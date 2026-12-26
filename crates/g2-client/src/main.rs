@@ -1,6 +1,6 @@
 //! Half Past Zero, the client.
 //!
-//!   g2-client [--map NAME] [--faction eu|apa|gla] [--enemy eu|apa|gla] [--general NAME]
+//!   g2-client [--map NAME] [--faction eu|apa|gla|aoc] [--enemy eu|apa|gla|aoc] [--general NAME]
 //!             [--enemy-general NAME] [--seed N] [--spectate] [--reveal] [--record FILE]
 //!   g2-client [match flags] --teams 1122                    a team game: a team digit (0-4) per player
 //!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF] [--movie-frame N] [--frames N] [--no-hud] [--points] [...]
@@ -9,7 +9,7 @@
 //!             build-grid button N (from 0) as if hovered, for the `--select`ed building;
 //!             `--place DEF` holds a building over the middle of the view, about to be placed
 //!
-//! `--mission N|KEY` plays a mission of the campaign (1-8, or its key, e.g. `first-light`) on
+//! `--mission N|KEY` plays a mission of the campaign (1-9, or its key, e.g. `first-light`) on
 //! its own map and forces instead of a skirmish, at `--difficulty easy|normal|hard` (Normal by
 //! default); with `--spectate` (or `--screenshot`) the Normal AI plays your side.
 //! `--ai easy|normal|hard|onslaught` sets the AI level; `onslaught` makes the enemy the Onslaught
@@ -188,7 +188,8 @@ fn parse_args() -> Result<Args, String> {
         Some("eu") => Ok(Faction::Eu),
         Some("apa") => Ok(Faction::Apa),
         Some("gla") => Ok(Faction::Gla),
-        other => Err(format!("expected eu|apa|gla, got {other:?}")),
+        Some("aoc") => Ok(Faction::Aoc),
+        other => Err(format!("expected eu|apa|gla|aoc, got {other:?}")),
     };
     while let Some(flag) = it.next() {
         a.direct |= matches!(
