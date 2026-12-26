@@ -755,6 +755,8 @@ impl World {
             steps: Vec::new(),
             cargo: 0,
             construction: None,
+            selling: None,
+            door: None,
             queue: Vec::new(),
             resource: 0,
             home: None,
@@ -778,6 +780,7 @@ impl World {
             route: Route::default(),
             stuck: (pos, 0),
             vel: Vec2::ZERO,
+            pace: (Fx::ZERO, 0),
             statuses: Vec::new(),
             subdued: 0,
             guard_at: 0,
@@ -1323,6 +1326,7 @@ impl World {
         self.apply_due_commands();
         self.update_production();
         self.update_construction();
+        self.update_sales();
         // After construction, so a building finished this tick is powered (or not) immediately.
         self.finish_fittings();
         self.update_plans();
@@ -1468,7 +1472,7 @@ impl World {
         }
     }
 
-    fn owned(&self, player: PlayerId, id: EntityId) -> Result<&Entity, Reject> {
+    pub(crate) fn owned(&self, player: PlayerId, id: EntityId) -> Result<&Entity, Reject> {
         let e = self.entities.get(id).ok_or(Reject::NoSuchEntity)?;
         if e.owner != Some(player) {
             return Err(Reject::NotOwner);
@@ -1631,7 +1635,7 @@ impl World {
         Ok(())
     }
 
-    fn pay(&mut self, player: PlayerId, item: Product, sign: i64) {
+    pub(crate) fn pay(&mut self, player: PlayerId, item: Product, sign: i64) {
         let cost = self.item_cost(item);
         let p = &mut self.players[player.0 as usize];
         p.credits -= sign * cost;
@@ -1782,20 +1786,7 @@ impl World {
                 }
                 Ok(())
             }
-            CommandKind::Sell { building } => {
-                self.owned(player, *building)?;
-                let credits = self.sale_price(*building).ok_or(Reject::CannotSell)?;
-                let b = self.entities.get_mut(*building).unwrap();
-                let (def, at) = (b.def, b.pos);
-                for p in core::mem::take(&mut b.queue) {
-                    self.pay(player, p.item, -1);
-                }
-                self.leave_for_good(*building);
-                self.players[player.0 as usize].credits += credits;
-                self.entities.despawn(*building);
-                self.events.push(Event::Sold { player, def, at, credits });
-                Ok(())
-            }
+            CommandKind::Sell { building } => self.sell(player, *building),
             CommandKind::Repair { units, target } => {
                 self.owned(player, *target)?;
                 let mut result = Err(Reject::CannotRepair);
@@ -2116,8 +2107,10 @@ impl World {
         // pocket walled in by buildings (measured: 85% of units held up 5 s or more on a move
         // were headed for one), and a unit sent there would push at the wall for good.
         let grid = self.grid_of(self.rules.def(self.entities.get(order[0]).unwrap().def)).0;
-        let slots: Vec<Vec2> = open.iter().map(|&p| grid.reachable_point(p, centre)).collect();
         let from: Vec<Vec2> = order.iter().map(|&u| pos(u)).collect();
+        // From where one of them is: the middle of a group may lie on a cliff between them.
+        let amid = from.iter().copied().min_by_key(|p| p.distance(centre)).unwrap_or(centre);
+        let slots: Vec<Vec2> = open.iter().map(|&p| grid.reachable_point(p, amid)).collect();
         let mut slot_of: Vec<usize> = (0..order.len()).collect();
         // Bounded for safety: each swap shortens the total, so it converges long before this.
         for _ in 0..order.len() * order.len() {
@@ -2137,7 +2130,10 @@ impl World {
         order
             .iter()
             .enumerate()
-            .map(|(i, &u)| (u, if flies[i] { open[slot_of[i]] } else { slots[slot_of[i]] }))
+            // Whoever is cut off from the others gets as near as it can.
+            .map(|(i, &u)| {
+                (u, if flies[i] { open[slot_of[i]] } else { grid.reachable_point(slots[slot_of[i]], from[i]) })
+            })
             .collect()
     }
 
@@ -2148,12 +2144,16 @@ impl World {
         let d = self.rules.def(b.def);
         let built = d.is_building() && !matches!(d.role(), Some(BuildingRole::Civilian | BuildingRole::Bunker));
         b.owner.filter(|_| built)?;
-        Some(self.cost_of(b.def).credits * SELL_PERCENT / 100)
+        Some(self.price_of(b.def))
+    }
+
+    pub(crate) fn price_of(&self, def: DefId) -> i64 {
+        self.cost_of(def).credits * SELL_PERCENT / 100
     }
 
     /// Everyone in the building about to be sold gets out. Those in a tunnel network stay in it
     /// while another of its tunnels stands, as when one is destroyed.
-    fn leave_for_good(&mut self, building: EntityId) {
+    pub(crate) fn leave_for_good(&mut self, building: EntityId) {
         let tunnel = self.rules.def(self.entities.get(building).unwrap().def).role() == Some(BuildingRole::Tunnel);
         match self.tunnels_with(building).into_iter().find(|&t| tunnel && t != building) {
             Some(other) => {
@@ -2273,9 +2273,13 @@ impl World {
     }
 
     /// How fast `player` builds and trains, in percent: 100, or less while their grid is short
-    /// of power (Zero Hour's `ThingTemplate::calcTimeToBuild`).
+    /// of power (Zero Hour's `ThingTemplate::calcTimeToBuild`). Half as fast without any power at
+    /// all, even while nothing draws any: before the first power plant, and always for the GLA.
     pub fn build_speed(&self, player: PlayerId) -> i32 {
         let p = self.player(player);
+        if p.power_supply <= 0 {
+            return 50;
+        }
         if p.power_supply >= p.power_drain {
             return 100;
         }
@@ -2302,7 +2306,8 @@ impl World {
                 Class::Building { power, .. } => power,
                 _ => -d.drain,
             };
-            if let (Some(owner), true) = (e.owner, e.is_complete()) {
+            // One being sold supplies it to the last.
+            if let (Some(owner), true) = (e.owner, e.construction.is_none()) {
                 // A plant jammed by a microwave supplies nothing.
                 let power = if e.stunned() { power.min(0) } else { power };
                 let power = d.overcharge.filter(|_| e.switched).map_or(power, |(percent, _)| power * percent / 100);
@@ -2342,10 +2347,23 @@ impl World {
             }
             let e = self.entities.get_mut(id).unwrap();
             let front = &mut e.queue[0];
-            front.progress += 1;
+            front.progress = (front.progress + 1).min(need);
             let item = front.item;
             if front.progress < need {
                 continue;
+            }
+            // It waits for the door.
+            let door = self.rules.def(e.def).door.filter(|_| front.unit().is_some());
+            if let Some(door) = door {
+                let tick = self.tick;
+                match e.door {
+                    Some(open) if tick < open => continue,
+                    Some(open) if tick <= open + door.stays + door.closes => e.door = Some(tick),
+                    _ => {
+                        e.door = Some(tick + door.opens);
+                        continue;
+                    }
+                }
             }
             e.queue.remove(0);
             let (pos, hull, edge, building, rally) = (e.pos, e.hull, front_edge(self.rules.def(e.def)), e.def, e.rally);
@@ -2673,6 +2691,7 @@ impl World {
         let stop = target + delta.scale(contact / dist);
         // Aircraft fly straight over buildings, cliffs and water.
         if self.rules.def(e.def).flies() {
+            let speed = self.ease(id, dist - contact, speed);
             let p = pos.step_toward(stop, speed);
             self.entities.get_mut(id).unwrap().route = Route::default();
             return (p, p.distance(target) <= contact + SLACK);
@@ -2746,11 +2765,15 @@ impl World {
             [last] => !route.partial && close(last),
             [] => false,
         };
-        let u = self.entities.get_mut(id).unwrap();
         if skip {
-            u.route.waypoints.pop();
+            self.entities.get_mut(id).unwrap().route.waypoints.pop();
         }
-        let mut left = speed;
+        let (mut far, mut from) = (Fx::ZERO, pos);
+        for &w in self.entities.get(id).unwrap().route.waypoints.iter().rev().chain([&stop]) {
+            (far, from) = (far + from.distance(w), w);
+        }
+        let mut left = self.ease(id, far, speed);
+        let u = self.entities.get_mut(id).unwrap();
         let mut p = pos;
         while let Some(&wp) = u.route.waypoints.last() {
             let d = p.distance(wp);
@@ -3054,7 +3077,23 @@ impl World {
                 && od.jet.is_none()
                 && o.inside.is_none()
                 && o.pos.distance(spot) < od.radius + d.radius
+                // Not one that only slows down on its way across.
+                && (o.pace.0 == Fx::ZERO || o.pace.1 + 1 < self.tick)
         })
+    }
+
+    /// Whether unit `id` has come as near as it can to a spot it can't reach, one that was built on
+    /// since it was sent there, say: its move is then done.
+    fn no_nearer(&self, id: EntityId) -> bool {
+        let e = self.entities.get(id).unwrap();
+        // What was built there may keep a wide one off the last of its way.
+        let close = |w: Vec2| e.pos.distance(w) <= self.rules.def(e.def).radius + SLACK;
+        e.route.partial
+            && match e.route.waypoints[..] {
+                [] => true,
+                [last] => close(last),
+                _ => false,
+            }
     }
 
     fn update_unit(&mut self, id: EntityId) {
@@ -3306,7 +3345,7 @@ impl World {
             }
             Order::Move { target, pace } => {
                 let (p, arrived) = self.approach(id, target, Fx::ZERO, pace.min(speed));
-                (p, if arrived || self.slot_taken(id, p, target) { Order::Idle } else { order })
+                (p, if arrived || self.slot_taken(id, p, target) || self.no_nearer(id) { Order::Idle } else { order })
             }
             Order::Construct { site } => match self.entities.get(site).filter(|s| s.construction.is_some()) {
                 None => (pos, Order::Idle),
@@ -3418,7 +3457,7 @@ impl World {
                                 return;
                             }
                             let (p, arrived) = self.approach(id, dest, Fx::ZERO, pace.min(speed));
-                            let done = arrived || self.slot_taken(id, p, dest);
+                            let done = arrived || self.slot_taken(id, p, dest) || self.no_nearer(id);
                             (p, if done { Order::Idle } else { Order::AttackMove { dest, pace, engaged: None } })
                         }
                     }
