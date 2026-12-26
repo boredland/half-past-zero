@@ -208,6 +208,8 @@ The AI plays differently too, whichever side it has:
   keeps three men with rockets and a rifleman in each, as the original's Hard does ("USA H Fire Base Units" in its
   scripts), and trains them for it once its army is big enough to spare them. Manned from the first minute they
   cost it a mission. The EU won 55% of 198 matches (Hard) with that and without.
+- As the APA, Hard also builds two bunkers at that point and keeps five Tank Hunters in each, up to four bunkers
+  if it has them ("China Bunker Team 1" to "4"). The APA won 37% of 198 matches (Hard) with that and without.
 - Once it can pay for a few fighters, a side whose research hides its buildings (Mirage's netting) saves for
   that before anything else it trains.
 - Once somebody unseen has shot at it, it makes two of those who find what hides (Sentry Drone, Listening Post,

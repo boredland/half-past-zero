@@ -251,7 +251,7 @@ impl Ai {
         }
     }
 
-    /// `Hard` puts men into its first turrets that take any (`base::posts`); returns those on their
+    /// `Hard` puts men into its first turrets and bunkers that take any (`base::posts`); returns those on their
     /// way in, whom the army leaves alone. Idle ones near the base go, the nearest first.
     fn man_turrets(
         &self,
