@@ -74,6 +74,14 @@ impl crate::map::MapDef {
             }
             t.cars.iter().for_each(|c| h.i64(c.0));
         }
+        // Hashed only when present, so maps without ways keep their fingerprint.
+        for w in &self.ways {
+            h.u64((w.to as u64) << 32 | w.side as u64);
+            for p in &w.points {
+                h.i64(p.x.0);
+                h.i64(p.y.0);
+            }
+        }
         h.0
     }
 }

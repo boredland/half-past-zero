@@ -118,7 +118,7 @@ impl Ai {
             Some(CommandKind::Move { units: vec![u.id], target })
         };
         for &u in boats.iter().filter(idle) {
-            let Some(w) = rules.def(u.def).weapon().filter(|_| world.tick() >= self.pace.first_attack) else {
+            let Some(w) = rules.def(u.def).weapon().filter(|_| world.tick() >= self.first) else {
                 continue;
             };
             if !w.suicidal {

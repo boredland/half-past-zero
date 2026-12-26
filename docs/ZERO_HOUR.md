@@ -155,16 +155,17 @@ starts of the 33 two-player maps (66 matches a pairing and level; won-lost, the 
 
 | | APA-EU | APA-GLA | EU-GLA |
 |---|---|---|---|
-| Hard | 37-22, 63% | 7-53, 12% | 12-49, 20% |
-| Normal | 25-30, 45% | 10-42, 19% | 15-46, 25% |
+| Hard | 34-29, 54% | 20-44, 31% | 10-49, 17% |
+| Normal | 45-19, 70% | 3-63, 5% | 5-53, 9% |
 
-That is with Zero Hour's economy (December 2026). Over its three pairings, the AntiOrcCoalition included, the
-APA wins 36% (Hard) and 28% (Normal), the EU 33 and 38%, the GLA 83 and 78%, the AntiOrcCoalition 44 and 54%.
-Before that step the four stood at 40, 55, 52 and 52% (Hard), 32, 52, 66 and 47% (Normal). The trips did it: a
-Worker's always took what it does in Zero Hour, while a Harvester's or a truck's was much too short. After eight
-minutes on Hard the EU has now earned $25,600 where it had 35,400, the GLA 27,400 where it had 28,500.
-In Zero Hour the computer is given money on Hard, the GLA less of it at first; ours isn't yet
-(step 7 in [COMPARISON.md](COMPARISON.md)).
+That is with Zero Hour's economy and its scripts for Normal and Hard (December 2026). Over its three pairings, the
+AntiOrcCoalition included, the APA wins 36% (Hard) and 29% (Normal), the EU 34 and 32%, the GLA 63 and 89%, the AntiOrcCoalition
+66 and 48%. With an army that weighed its chances, before the scripts, it was 36, 33, 83 and 44% on Hard and 28,
+38, 78 and 54% on Normal. The money Hard is given evens the sides out, as the GLA gets less of it; Normal has none.
+Before Zero Hour's economy the four stood at 40, 55, 52 and 52% (Hard), 32, 52, 66 and 47% (Normal). The collectors'
+trips did that: a Worker's always took what it does in Zero Hour, while a Harvester's or a truck's was much too short.
+A match lasts under 15 minutes, half of the time.
+Hard now beats Normal in 30 of 32 matches where it was 19, and Normal beats Easy in 31 of 32.
 
 The APA used to win 18% (Hard) and 10% (Normal) against the GLA, whose Gun Trucks mowed down the soldiers its
 barracks went on training. The trucks are as they were, 10 damage a shot; the AI learnt (below). Staged,
@@ -179,29 +180,41 @@ the GLA, and the APA 56 and 58%.
 A GLA Worker's time at a dock had to be ours from the start (it walks into Zero Hour's); 1 s to
 load, after the walk up to the pile, makes its income fit.
 
-The generals, Hard against each side without one, from both starts of eight maps (48 matches each,
-won-lost, the rest undecided; a share may be off by 14 points either way):
+The generals, Hard against each side without one, from both starts of eight maps (64 matches each,
+won-lost, the rest undecided; a share may be off by 12 points either way):
 
 | Zenith | Prism | Skyhammer | Iron Tide | Ten Thousand | Critical Mass | Green Wind | Mirage | Short Fuse |
 |---|---|---|---|---|---|---|---|---|
-| 22-23 | 18-30 | 29-16 | 30-18 | 21-19 | 24-19 | 26-17 | 11-26 | 29-15 |
+| 30-26 | 12-44 | 31-32 | 25-34 | 35-21 | 24-36 | 56-5 | 55-5 | 31-25 |
 
-Their prices are Zero Hour's as well. Mirage has no tank, and lived off enemies who sent soldiers. With
-Prism it is the weakest, though it hides its base now: on 16 maps that took it from 12-79 to 21-57 when it learnt to. Tried and
-dropped, as it lost more often with them: raids on the enemy's base by hidden soldiers, and more hidden
-turrets. Its men are only hidden while they stand, and seldom get to a building alive.
+Their prices are Zero Hour's as well, and since December 2026 so are the teams they send and when. Mirage was the weakest
+while the AI made up its own army (11-26); with the original's teams it is among the strongest, as is Green Wind.
+Prism stays the weakest. The AntiOrcCoalition's: Hive Mind 22-33, Long Shot 30-25, Open Secret 34-22.
 `g2-tools generals` measures it again (`--general NAME` for one).
 
-The AI plays differently too, whichever side it has:
-- Its army counts by price, not by heads: a crowd of cheap riflemen passed for an army that could spare
-  the money for a superweapon. Nor does a side facing the stronger army save for one.
+In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squads.rs`):
+- Normal and Hard train teams of fixed make-up in waves, each team for a task: to attack, to go after collectors, or to
+  guard. A team leaves at the wave's signal, three minutes in at first, on Hard some at once. It goes by the middle, the
+  flank or the back as the map's author drew it, then for whatever is nearest, seen or not, until it is dead.
+  Neither level weighs its chances or retreats.
+- Hard is given money: $10,000 at 0:40 (the GLA and two of the EU's generals 5,000) and at 3:10, 15,000 at 6:30, 20,000 at 12:20,
+  and some towards its laboratories. Both get about 4,000 for each new supply center.
+- An enemy with a technology building, and again one with a superweapon, brings the later waves on sooner.
+- Easy has a few units of fixed kinds, sent out at 7:00 and every three and a half minutes, no generals' powers, no
+  second supply center. Two of them can hold each other off for most of an hour.
+
+A mission has its own forces. There Easy sends waves of five, and Normal and Hard gather one army until it has the
+edge, as the missions were measured with that.
+
+What is ours:
+- Beside its teams, Normal and Hard keep up to eight units picked against what the enemy has; they leave with
+  the next team.
 - It looks for the enemy at the starts first, not at every supply pile round its own base.
 - A longer reach counts for more when it picks units, by its square, but only that of the gun it would use on
   each enemy: a Gatling Tank's gun against aircraft used to make it the answer to everything on the ground.
 - It remembers for some minutes what the enemy had in the field, and arms against that.
 - A unit worth less than half of the best it could make waits until the next two of those are paid for:
   the barracks no longer spends the war factory's money.
-- An army's size counts by price as well, so a few dear tanks attack as soon as many cheap soldiers would.
 - It puts control rods in when short of power, mines and netting when rich, and fits Heavy Tanks with guns
   and loudspeakers in turn. It lays no booby traps, fills no Heavy Tank's bunker and fires no neutron shells.
 - Once it can pay for a few fighters, a side whose research hides its buildings (Mirage's netting) saves for
@@ -211,17 +224,8 @@ The AI plays differently too, whichever side it has:
   helps the EU against it most. Easy does neither.
 - One armed flying transport is enough; the EU and the APA used to sink their money into them.
 - It keeps as many collectors for a supply center as Zero Hour's does: three, the GLA six.
-- Normal builds a second war factory, too, once it has the money; a third stays Hard's.
-- An army that has stopped growing attacks instead of waiting for more.
-- One that has waited three minutes for an edge asks for less of one, after nine for none: two careful sides
-  used to sit at home for good once the money had run out.
 - It gives the word to whoever doesn't fire unasked and has an enemy in reach. Until it did, its Sunstorm never
   fired, and the APA won 5 of 64 against the GLA.
-- Hard's first wave waits four minutes, as Normal's does. Normal's army is limited by
-  price, and that limit grows faster the longer the match lasts, so a bigger economy pays.
-- Easy plays by the original's scripts in a skirmish: a few units of fixed kinds (`opponent.toml`), sent out at
-  7:00 and every three and a half minutes, no generals' powers, no second supply center. Two of them can hold each other
-  off for most of an hour. In a mission it still sends waves of five, as the missions were measured with it.
 
 Measure it again after any change to a figure or to the AI; `G2_RULES_DIR` tries figures without
 building (docs/RULES.md):

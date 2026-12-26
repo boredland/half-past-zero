@@ -239,11 +239,11 @@ The original's is a set of scripts, which we read from the game's own file.
 | What | Original | Ours |
 |---|---|---|
 | Easy's attacks | A signal at about 7:00 and then every 210 s, with small teams of fixed make-up | **Done**, the same in a skirmish. Missions keep the old waves |
-| Hard's money | Given $10,000 at about 0:40 and 3:10, $15,000 at 6:30, $20,000 at 12:20 (the GLA less at first) | None |
-| Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | Gather one army until it is half as strong again as what they have seen |
-| Ways in | Middle, flank and back, by team | One line to the nearest building |
-| Harassing | Hard sends teams after supply trucks | None |
-| Sight | Sees everything | Only what it has scouted |
+| Hard's money | Given $10,000 at about 0:40 and 3:10, $15,000 at 6:30, $20,000 at 12:20 (the GLA less at first), more for its laboratories, superweapon and new supply centers | **Done**, the same in a skirmish |
+| Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | **Done:** teams of the original's make-up, five waves on Hard and four on Normal, at its times. Missions keep the old army |
+| Ways in | Middle, flank and back, by team | **Done**, along the paths the maps' authors drew (all 85 of the original's skirmish maps have them) |
+| Harassing | Hard sends teams after supply trucks | **Done** |
+| Sight | Sees everything | **Done** for teams on the attack. Powers and new supply centers still go only where it has been |
 | Powers on Easy | Superweapons only | **Done** |
 | Easy's handicap | None in a skirmish; 80% rate of fire and 150% health for the player only in the campaign | **Done**, removed |
 
@@ -264,8 +264,12 @@ Each step is its own change, with the AI surveys run again after it.
    houses with riflemen in them now count as much to them as units do.
 4. **Done. Economy:** acceleration (`pace.rs`), the collector's whole trip, doors, selling (`sale.rs`), and half speed
    without power, timed in the original first. Left in the table above: idle bulldozers, collectors whose dock is
-   empty, and where a building may be placed. The GLA's computer now wins four games in five,
-   as only the other sides' trips were too short ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
+   empty, and where a building may be placed. The GLA's computer won four games in five after
+   it, as only the other sides' trips were too short ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
 5. **The GLA:** holes, then salvage.
 6. **Garrisons, poison and fire.**
-7. **Normal and Hard:** money, waves and ways in.
+7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
+   clock. Beside its teams ours keeps up to eight units picked against what the enemy has, who leave with the next
+   team; the original has teams of such units. Left out: China's Hackers, teams of one specialist (Burton, Jarmen Kell,
+   saboteurs), tunnels and demo traps out in the field, bunkers and loudspeakers for Overlords, and the squads that
+   answer an alarm, as whoever is at home does that.

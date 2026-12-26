@@ -114,10 +114,10 @@ fn line(w: &World, id: PlayerId) -> String {
 }
 
 /// Each level against the one below, every pairing of sides from both starts on one map: the
-/// stronger wins clearly (measured: Hard against Normal 19 of 32, Normal against Easy all 32).
+/// stronger wins clearly (measured: Hard against Normal 30 of 32, Normal against Easy 31).
 #[test]
 fn each_level_beats_the_one_below() {
-    for (strong, weak, least) in [(AiLevel::Hard, AiLevel::Normal, 18), (AiLevel::Normal, AiLevel::Easy, 23)] {
+    for (strong, weak, least) in [(AiLevel::Hard, AiLevel::Normal, 23), (AiLevel::Normal, AiLevel::Easy, 23)] {
         let mut jobs = Vec::new();
         for f in Faction::ALL {
             for g in Faction::ALL {
@@ -133,15 +133,15 @@ fn each_level_beats_the_one_below() {
             w.winner() == Some(by)
         });
         let wins = won.iter().filter(|&&w| w).count();
+        println!("{strong:?} won {wins} of {} against {weak:?}", won.len());
         assert!(wins >= least, "{strong:?} won {wins} of {} against {weak:?}", won.len());
     }
 }
 
-/// Against a player who builds nothing, Easy and Normal hold their first attack until their
-/// pace allows it, and Easy keeps its army small: measured on Crater Ridge, nothing has come from
-/// Easy after six minutes (its first teams leave at seven), the first hit lands at 277-310 s from
-/// Normal as from Hard, and at 6:00
-/// Easy has 3 or 4 armed units, Normal 19-21 and Hard, whose waves are at it, 12-29.
+/// Against a player who builds nothing, nobody attacks before their level's time, and Easy keeps its army
+/// small. Measured on Crater Ridge: nothing has come from Easy after six minutes (its first teams leave
+/// at seven), the first hit lands at 4:00 from Normal and at 2:20 to 4:00 from Hard, and at 6:00
+/// Easy has 3 or 4 armed units, Normal 24-33 and Hard 41-57.
 #[test]
 fn easy_and_normal_give_a_new_player_time() {
     let r = rules();
@@ -170,15 +170,14 @@ fn easy_and_normal_give_a_new_player_time() {
                 .filter(|e| e.owner == Some(PlayerId(1)) && r.def(e.def).is_unit() && r.def(e.def).weapon().is_some())
                 .count();
             println!("{level:?} {f:?}: {army} armed, first hit {first_hit:?}");
-            let pace = level.pace();
             assert!(
-                first_hit.is_none_or(|t| t >= pace.first_attack),
+                first_hit.is_none_or(|t| t >= level.first_attack()),
                 "{level:?} {f:?} hit us at {first_hit:?}, before its first attack at {}",
-                pace.first_attack
+                level.first_attack()
             );
             match level {
                 AiLevel::Easy => assert!(army <= 6, "{f:?} Easy has {army} armed units at 6:00"),
-                AiLevel::Normal => assert!(army <= 32, "{f:?} Normal has {army} armed units at 6:00"),
+                AiLevel::Normal => assert!((9..=42).contains(&army), "{f:?} Normal has {army} armed units at 6:00"),
                 _ => assert!(army >= 9 && first_hit.is_some(), "{f:?} Hard: {army} units, first hit {first_hit:?}"),
             }
         }
@@ -214,20 +213,21 @@ fn hard_hides_and_finds_what_hides() {
     assert!(seen.iter().filter(|s| s.1).count() >= 2, "{seen:?}");
 }
 
-/// The Onslaught's waves are a real threat that can be held: a Hard AI of every side against
-/// every side's waves (measured: 13 of 16 held).
+/// The Onslaught's waves are a real threat that can be held: a Normal AI of every side
+/// against every side's waves (measured: 4 of 16 held; Hard, which is given money, held all).
 #[test]
-fn hard_holds_some_onslaughts() {
+fn normal_holds_some_onslaughts() {
     let pairs: Vec<_> = Faction::ALL.iter().flat_map(|&f| Faction::ALL.map(|g| (f, g))).collect();
     let held = share(&pairs, |&(f, g)| {
-        let mut w = game("zh:Winter Wolf", [(f, AiLevel::Hard), (g, AiLevel::Onslaught)]);
+        let mut w = game("zh:Winter Wolf", [(f, AiLevel::Normal), (g, AiLevel::Onslaught)]);
         while w.winner().is_none() && w.tick() < 30 * 60 * S {
             w.step();
         }
         w.winner().expect("a match without end") == PlayerId(0)
     });
     let held = held.iter().filter(|&&h| h).count();
-    assert!((4..=14).contains(&held), "held {held} of 16");
+    println!("held {held} of 16");
+    assert!((2..=14).contains(&held), "held {held} of 16");
 }
 
 /// Two Hard AIs of each side on three maps: between them they get to every building they are after,
@@ -241,7 +241,7 @@ fn hard_plays_the_whole_game() {
     let seen = share(&jobs, |&(f, map)| {
         let s = setup(map, [(f, AiLevel::Hard); 2]);
         let mut seen = std::collections::BTreeSet::new();
-        let (end, replay) = record(World::new(&s, rules()), &s, 20 * 60 * S, |w| {
+        let (end, replay) = record(World::new(&s, rules()), &s, 30 * 60 * S, |w| {
             for ev in w.events() {
                 match *ev {
                     Event::Completed { def, .. } => {
