@@ -196,6 +196,7 @@ fn own(sim: &Sim, keep: impl Fn(&g2_sim::Entity) -> bool) -> Vec<EntityId> {
             e.owner == Some(sim.local)
                 && e.inside.is_none()
                 && e.sent.is_none()
+                && !e.bound
                 && !rules.def(e.def).is_support_jet()
                 && keep(e)
         })

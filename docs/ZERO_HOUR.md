@@ -70,6 +70,12 @@ In the order they were built.
    defences, a bunker to build, demo traps that hide until an enemy is near, and a blast from a
    destroyed silo.
    EU rocket turrets call each other for help, a rocket site's men fall one by one and come back,
+   A destroyed GLA building leaves a hole (500 hit points, 0.5% of them back a second). After 20 seconds a worker comes
+   out of it, who takes no orders, and puts the building up again for nothing; killed, he is followed by another
+   20 seconds later. A side with a hole left isn't beaten (`holes.rs`).
+   An enemy ground vehicle killed by any man or vehicle of the GLA's, or by a rocket site, leaves a crate for about half a minute.
+   Its Technical, Scorpion, Shrapnel Tank, Mobile Chemist, Gun Truck, Rocket Artillery and Battle Bus get a better gun or
+   armour from it, twice; whoever else of the GLA's drives or walks into it, or has both, has a 25% chance of a rank, or gets $25 to 75 (`salvage.rs`).
    vehicles use the tunnels, the GLA's tech lab and the EU cannon turret take men who fire from them, the network center hacks
    satellites, and the EU tech lab has its three battle plans and, for one of them, a gun.
 4. **Aircraft** that take off from an airfield, fly their load and return to rearm: done, six of
@@ -155,12 +161,13 @@ starts of the 33 two-player maps (66 matches a pairing and level; won-lost, the 
 
 | | APA-EU | APA-GLA | EU-GLA |
 |---|---|---|---|
-| Hard | 34-29, 54% | 20-44, 31% | 10-49, 17% |
-| Normal | 45-19, 70% | 3-63, 5% | 5-53, 9% |
+| Hard | 34-29, 54% | 7-54, 11% | 5-51, 9% |
+| Normal | 45-19, 70% | 1-65, 2% | 3-57, 5% |
 
-That is with Zero Hour's economy and its scripts for Normal and Hard (December 2026). Over its three pairings, the
-AntiOrcCoalition included, the APA wins 36% (Hard) and 29% (Normal), the EU 34 and 32%, the GLA 63 and 89%, the AntiOrcCoalition
-66 and 48%. With an army that weighed its chances, before the scripts, it was 36, 33, 83 and 44% on Hard and 28,
+That is with Zero Hour's economy, its scripts for Normal and Hard, and the GLA's holes and salvage (December 2026). Over its three pairings, the
+AntiOrcCoalition included, the APA wins 29% (Hard) and 28% (Normal), the EU 32 and 30%, the GLA 80 and 95%, the AntiOrcCoalition
+58 and 44%. Before holes and salvage it was 36, 34, 63 and 66% on Hard and 29, 32, 89 and 48% on Normal: a GLA
+building has to be destroyed twice, and whoever loses tanks to the GLA arms it. With an army that weighed its chances, before the scripts, it was 36, 33, 83 and 44% on Hard and 28,
 38, 78 and 54% on Normal. The money Hard is given evens the sides out, as the GLA gets less of it; Normal has none.
 Before Zero Hour's economy the four stood at 40, 55, 52 and 52% (Hard), 32, 52, 66 and 47% (Normal). The collectors'
 trips did that: a Worker's always took what it does in Zero Hour, while a Harvester's or a truck's was much too short.

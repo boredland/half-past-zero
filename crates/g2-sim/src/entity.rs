@@ -125,6 +125,21 @@ impl Order {
         }
     }
 
+    /// Fights `new` instead of `old`.
+    pub(crate) fn turn_to(&mut self, old: EntityId, new: EntityId) {
+        match self {
+            Order::Attack { target } | Order::Avenge { target: Some(target), .. } if *target == old => *target = new,
+            Order::AttackMove { engaged: Some(e), .. }
+            | Order::Hold { engaged: Some(e) }
+            | Order::Guard { engaged: Some(e), .. }
+                if *e == old =>
+            {
+                *e = new
+            }
+            _ => {}
+        }
+    }
+
     /// What it is to get right up to, or into.
     pub(crate) fn goes_for(self) -> Option<EntityId> {
         match self {
@@ -301,8 +316,26 @@ pub struct Entity {
     pub plan: Option<(crate::defs::Plan, u32)>,
     /// The tick from which its superweapon can be used, for a building that launches one.
     pub launch_at: Option<u32>,
+    /// A building that was destroyed, or is going up again after that (`crate::holes`).
+    pub hole: Option<Hole>,
+    /// Came out of a hole to rebuild what stood there, and takes no orders.
+    pub bound: bool,
+    /// How much it has made of salvage crates (`Def::salvage`, `crate::salvage`).
+    pub gear: u8,
     /// Set for what a weapon has sent, for good.
     pub sent: Option<Box<Sent>>,
+}
+
+/// What is left of a building that goes up again by itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Hole {
+    /// Its own hit points while the building stands in it; those of the entity are its own otherwise.
+    pub hp: i32,
+    /// When the next worker comes, while there is none.
+    pub until: u32,
+    pub worker: Option<EntityId>,
+    /// Nothing stands in it.
+    pub bare: bool,
 }
 
 /// A plane's stand and where it is between it and the air.
@@ -591,6 +624,9 @@ mod tests {
             gun_at: 0,
             trap: None,
             sent: None,
+            hole: None,
+            bound: false,
+            gear: 0,
             ability_at: [0; crate::defs::MAX_ABILITIES],
             rally: None,
             route: Route::default(),

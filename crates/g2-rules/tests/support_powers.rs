@@ -283,11 +283,11 @@ fn a_fuel_air_bomb_levels_a_block() {
     let mut w = scene(
         Faction::Eu,
         ALL,
-        &[EYES, (1, "GLA Barracks", 200, 200), (1, "GLA Scorpion Tank", 180, 200), (1, "GLA Scorpion Tank", 150, 200)],
+        &[EYES, (1, "APA Barracks", 200, 200), (1, "GLA Scorpion Tank", 180, 200), (1, "GLA Scorpion Tank", 150, 200)],
     );
     use_new(&mut w, &["Fuel Air Bomb"], "Fuel Air Bomb");
     run(&mut w, 25);
-    assert_eq!((all(&w, P1, "GLA Barracks").count(), all(&w, P1, "GLA Scorpion Tank").count()), (0, 1));
+    assert_eq!((all(&w, P1, "APA Barracks").count(), all(&w, P1, "GLA Scorpion Tank").count()), (0, 1));
 }
 
 /// Leaflets hold everyone they reach for twenty seconds, unhurt.
@@ -506,7 +506,7 @@ fn bombers_and_guns_reach_the_point() {
         (&["Artillery Barrage 1", "Artillery Barrage 2"][..], "Artillery Barrage", 24),
         (&["Artillery Barrage 1", "Artillery Barrage 2", "Artillery Barrage 3"][..], "Artillery Barrage", 36),
     ] {
-        let mut w = scene(Faction::Apa, ALL, &[(0, "APA Crane", 200, 225), (1, "GLA Barracks", 200, 200)]);
+        let mut w = scene(Faction::Apa, ALL, &[(0, "APA Crane", 200, 225), (1, "APA Barracks", 200, 200)]);
         use_new(&mut w, sciences, power);
         let mut landed = 0;
         for _ in 0..25 * S {
@@ -514,7 +514,7 @@ fn bombers_and_guns_reach_the_point() {
             landed += w.events().iter().filter(|e| matches!(e, Event::Landed { .. })).count();
         }
         assert_eq!(landed, bombs, "{power}");
-        assert_eq!(all(&w, P1, "GLA Barracks").count(), 0, "{power}");
+        assert_eq!(all(&w, P1, "APA Barracks").count(), 0, "{power}");
     }
 }
 

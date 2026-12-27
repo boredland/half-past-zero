@@ -39,6 +39,8 @@ fn stats_agree_with_the_match() {
         // Units inside a building or vehicle as of the last tick; and losses that are no kill:
         // those that died with it, and those of a side's own doing.
         let (mut inside, mut no_kill) = (Vec::new(), 0u32);
+        // What was a hole or going up again in one as of the last tick: destroyed, it is neither lost nor a kill.
+        let mut holes: std::collections::BTreeSet<g2_sim::EntityId> = Default::default();
         let mut seen_units = vec![0u32; n];
         let mut seen: std::collections::BTreeSet<g2_sim::EntityId> = w.entities().map(|e| e.id).collect();
         while w.winner().is_none() && w.tick() < 30 * 60 * 30 {
@@ -47,7 +49,9 @@ fn stats_agree_with_the_match() {
                 match *e {
                     Event::Delivered { player, credits, .. } => earned[player.0 as usize] += credits,
                     Event::Sold { player, credits, .. } => sold[player.0 as usize] += credits,
-                    Event::Hit { shooter, target, killed: true, target_def, by, victim, .. } => {
+                    Event::Hit { shooter, target, killed: true, target_def, by, victim, .. }
+                        if !holes.contains(&target) =>
+                    {
                         // One that rolled out into its death was never there between two ticks.
                         let d = rules().def(target_def);
                         if seen.insert(target) && d.is_unit() && !d.is_support_jet() {
@@ -69,6 +73,7 @@ fn stats_agree_with_the_match() {
                 }
             }
             inside = w.entities().filter_map(|e| Some((e.inside?, e.owner?.0 as usize))).collect();
+            holes = w.entities().filter(|e| e.hole.is_some()).map(|e| e.id).collect();
             for e in w.entities() {
                 if seen.insert(e.id) {
                     let o = e.owner.unwrap();
