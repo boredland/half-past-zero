@@ -270,7 +270,8 @@ fn hard_plays_the_whole_game() {
 
 /// Hard uses what only the AntiOrcCoalition has, and the APA the Shadow Tank it has against it: a
 /// match on each of nine maps against each other side, as a Beekeeper and a Tractor meet over an empty
-/// vehicle in one match of some twenty.
+/// vehicle in one match of some twenty. Torpedoes it buys only from what is left over, so on three maps
+/// against each it starts with plenty.
 #[test]
 fn hard_plays_the_drones_side() {
     use g2_rules::ids::*;
@@ -278,9 +279,14 @@ fn hard_plays_the_drones_side() {
     let more = ["zh:Bitter Winter", "zh:Leipzig Lowlands", "gen:Final Crusade"];
     let more = more.into_iter().chain(["gen:Heartland Shield", "gen:Desert Fury", "gen:Winter Wolf"]);
     let maps: Vec<&str> = MAPS.into_iter().chain(more).collect();
-    let jobs: Vec<_> = others.iter().flat_map(|&f| maps.iter().map(move |&m| (f, m))).collect();
-    let seen = share(&jobs, |&(f, map)| {
-        let mut w = game(map, [(Faction::Aoc, AiLevel::Hard), (f, AiLevel::Hard)]);
+    let of = |maps: &[&'static str], extra: i64| -> Vec<_> {
+        others.iter().flat_map(|&f| maps.iter().map(move |&m| (f, m, extra))).collect()
+    };
+    let jobs = [of(&maps, 0), of(&maps[..3], 40_000)].concat();
+    let seen = share(&jobs, |&(f, map, extra)| {
+        let mut s = setup(map, [(Faction::Aoc, AiLevel::Hard), (f, AiLevel::Hard)]);
+        s.players[0].starting_credits += extra;
+        let mut w = World::new(&s, rules());
         let me = PlayerId(0);
         let mut seen = std::collections::BTreeSet::new();
         let mut abandoned = std::collections::BTreeSet::new();
@@ -310,8 +316,8 @@ fn hard_plays_the_drones_side() {
         }
         seen
     });
-    for ((f, m), s) in jobs.iter().zip(&seen) {
-        println!("{f:?} {m}: {s:?}");
+    for ((f, m, extra), s) in jobs.iter().zip(&seen) {
+        println!("{f:?} {m} +{extra}: {s:?}");
     }
     let tricks = ["a bug", "a vehicle towed", "a disguise", "a Swatter sent", "a Torpedo sent", "mines"];
     for what in tricks.into_iter().chain(["an Eavesdropper", "a Shadow Tank"]) {
