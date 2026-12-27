@@ -184,6 +184,10 @@ impl World {
             // Just inside reach, so separation can't push it back out.
             return self.approach(id, aim, reach - SLACK, speed).0;
         }
+        if self.spot_blocked(pos, aim) {
+            self.entities.get_mut(id).unwrap().busy_until = 0;
+            return self.approach(id, aim, d.radius, speed).0;
+        }
         self.entities.get_mut(id).unwrap().route = Route::default();
         if since == 0 {
             if self.lay(id, aim) {

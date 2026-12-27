@@ -188,10 +188,18 @@ fn some_get_out_of_a_wreck() {
         garrison(&mut w, P0, &men, box_);
         assert_eq!(w.occupants(box_).len(), 2);
         order(&mut w, P1, CommandKind::Attack { units: tanks, target: box_ });
-        until(&mut w, 180 * S, "its end", |w| w.entity(box_).is_none());
-        for &m in &men {
+        // A tank may have hit one on the way in, and a carrier heals.
+        let mut before = Vec::new();
+        until(&mut w, 180 * S, "its end", |w| {
+            let stands = w.entity(box_).is_some();
+            if stands {
+                before = men.iter().map(|&m| w.entity(m).unwrap().hp).collect();
+            }
+            !stands
+        });
+        for (&m, had) in men.iter().zip(before) {
             let left = w.entity(m).map(|e| (e.hp, w.max_hp(e)));
-            assert_eq!(left, lost.map(|l| left.map_or((0, 0), |l2| (l2.1 - l2.1 * l / 100, l2.1))), "{hold:?}");
+            assert_eq!(left, lost.map(|l| left.map_or((0, 0), |l2| (had - l2.1 * l / 100, l2.1))), "{hold:?}");
         }
     }
 }
