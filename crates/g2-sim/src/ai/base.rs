@@ -119,38 +119,48 @@ pub(super) struct Plan {
     first: bool,
 }
 
-/// How many turrets `Hard` keeps men in, and who sits in each: so many with rockets against aircraft
-/// and so many others (`hand`).
+/// Who `Hard` puts into a base defence men fire from: so many with rockets and so many others
+/// (`hand`), and how many of those buildings it mans.
 ///
-/// src: Zero Hour's SkirmishScripts.scb: "USA H Fire Base Units 1" and "2", three Missile Defenders
-/// and a Ranger each, on Hard only, and not before its count of `_ESCALATION` is past 20: they come
-/// on top of an army that is there already. Taken off the front at once, they cost it missions.
-const POSTS: usize = 2;
-const CREW: [usize; 2] = [3, 1];
-/// From how big an army in the field on it builds turrets that take men, and mans them.
-const POSTS_FROM: usize = 17;
-
-/// A turret with a gun of its own that men fire from (the EU's cannon).
-pub(super) fn takes_men(d: &Def) -> bool {
-    d.role() == Some(BuildingRole::Defense) && d.weapon().is_some() && d.garrison.is_some_and(|g| g.fires)
+/// src: Zero Hour's SkirmishScripts.scb, on Hard only: "USA H Fire Base Units 1" and "2", three
+/// Missile Defenders and a Ranger each; "China Bunker Team 1" to "4", five Tank Hunters each. It
+/// mans them as soon as they stand.
+struct Crew {
+    men: [usize; 2],
+    posts: usize,
 }
 
-/// Which of `CREW` a plain soldier can be; none for a hero, a sniper or a specialist.
+/// From how big an army in the field on it builds what takes men, and mans it, in a mission. Taken off
+/// the front at once they cost it some; in a skirmish it goes by the original's clock.
+const POSTS_FROM: usize = 17;
+
+fn crew_of(d: &Def) -> Option<Crew> {
+    if d.role() != Some(BuildingRole::Defense) || !d.garrison.is_some_and(|g| g.fires) {
+        return None;
+    }
+    // The EU's cannon has a gun of its own, the APA's bunker only who is inside.
+    Some(if d.weapon().is_some() { Crew { men: [3, 1], posts: 2 } } else { Crew { men: [5, 0], posts: 4 } })
+}
+
+/// A base defence that men fire from.
+pub(super) fn takes_men(d: &Def) -> bool {
+    crew_of(d).is_some()
+}
+
+/// Which of `Crew::men` a plain soldier can be; none for a hero, a sniper or a specialist.
 pub(super) fn hand(d: &Def) -> Option<usize> {
     let w = d.weapon().filter(|_| d.can_garrison() && !d.unique && !d.stealth && !d.is_constructor())?;
     Some(!w.targets.hits(true) as usize)
 }
 
-/// Its first `POSTS` turrets that take men, with who is missing from each: neither inside nor on
-/// the way. Nobody is, while its army is too small to spare them.
-pub(super) fn posts<'a>(world: &World, mine: &[&'a Entity]) -> Vec<(&'a Entity, [usize; 2])> {
-    let turrets = mine.iter().copied().filter(|e| e.is_complete() && takes_men(world.rules.def(e.def)));
-    let out = mine.iter().filter(|e| e.inside.is_none()).map(|e| world.rules.def(e.def));
-    let out = out.filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d));
-    let army = out.map(|d| d.cost.credits / d.batch.max(1) as i64).sum::<i64>() / FIGHTER;
-    let crew = if army < POSTS_FROM as i64 { [0; 2] } else { CREW };
-    let missing = |t: &'a Entity| {
-        let mut left = crew;
+/// Its first turrets and bunkers that take men, with who is missing from each: neither inside nor on
+/// the way. Nobody is, while an army that attacks as one (not in `waves`) is too small to spare them.
+pub(super) fn posts<'a>(world: &World, mine: &[&'a Entity], waves: bool) -> Vec<(&'a Entity, [usize; 2])> {
+    let field = mine.iter().filter(|e| e.inside.is_none()).map(|e| world.rules.def(e.def));
+    let field = field.filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d));
+    let army = field.map(|d| d.cost.credits / d.batch.max(1) as i64).sum::<i64>() / FIGHTER;
+    let missing = |t: &'a Entity, men: [usize; 2]| {
+        let mut left = if !waves && army < POSTS_FROM as i64 { [0; 2] } else { men };
         for e in mine {
             let bound = matches!(e.order, crate::entity::Order::Garrison { container } if container == t.id);
             if (bound || e.inside == Some(t.id))
@@ -161,7 +171,14 @@ pub(super) fn posts<'a>(world: &World, mine: &[&'a Entity]) -> Vec<(&'a Entity, 
         }
         (t, left)
     };
-    turrets.take(POSTS).map(missing).collect()
+    let mut out = Vec::new();
+    for &t in mine.iter().filter(|e| e.is_complete()) {
+        let Some(crew) = crew_of(world.rules.def(t.def)) else { continue };
+        if out.len() < crew.posts {
+            out.push(missing(t, crew.men));
+        }
+    }
+    out
 }
 
 /// Everything one second's decisions look at.
@@ -501,7 +518,9 @@ impl Ai {
             })
         };
         // Against the ground rather one that takes men as well (the EU's cannon).
-        let manned = find(&takes_men).or(gun(false));
+        let turret = find(&|d| takes_men(d) && d.weapon().is_some());
+        let manned = turret.or(gun(false));
+        let bunker = find(&|d| takes_men(d) && d.weapon().is_none()).filter(|_| hard);
         // What finds who hides, where the guns don't.
         let blind = gun(true).is_some_and(|g| rules.def(g).detection == Fx::ZERO);
         let ear = find(&|d| d.weapon().is_none() && d.detection > Fx::ZERO).filter(|_| blind);
@@ -538,9 +557,14 @@ impl Ai {
             let labs_paid = |n: usize| labs(true).map_or(n, |l| if rules.def(l).garrison.is_some() { 1 } else { n });
             if hard {
                 goal(gun(true), 1, 0, 1_200);
+                goal(bunker, 1, 0, 1_200);
                 goal(tank, 2, 0, 6_000);
                 goal(field, 1, 90, 2_500);
                 goal(gun(true), 2, 190, 1_200);
+                goal(bunker, 2, 190, 1_200);
+                // Before the rest of the guns, or those take all there is to spare.
+                goal(manned, 2, 390, 6_000);
+                goal(bunker, 4, 390, 6_000);
                 goal(labs(false), 1, 290, 0);
                 goal(labs(true), labs_paid(4), 290, 0);
                 goal(last, 1, 740, 0);
@@ -549,6 +573,7 @@ impl Ai {
                 goal(ground.first().copied(), 2, 0, 30_000);
             } else {
                 goal(gun(true), 1, 90, 1_200);
+                goal(turret, 1, 90, 1_200);
                 goal(field, 1, 90, 2_500);
                 goal(gun(true), 2, 190, 1_200);
                 goal(labs(false), 1, 290, 0);
@@ -572,6 +597,7 @@ impl Ai {
                 (find(&role(BuildingRole::Superweapon)), 1, 13),
                 (gun(true), 3, 15),
                 (manned, 2, POSTS_FROM),
+                (bunker, 2, POSTS_FROM),
                 (ear, 2, 18),
                 (labs(true), 3, 19),
             ]);
@@ -945,7 +971,7 @@ impl Ai {
             .max()
             .unwrap_or((0, 0));
         let mut chosen: Vec<DefId> = Vec::new();
-        let posts = if self.level == AiLevel::Hard { posts(world, look.mine) } else { Vec::new() };
+        let posts = if self.level == AiLevel::Hard { posts(world, look.mine, waves) } else { Vec::new() };
         let wanted = posts.iter().fold([0; 2], |s, p| [s[0] + p.1[0], s[1] + p.1[1]]);
         for f in look.mine.iter().filter(|e| e.is_complete() && e.queue.is_empty()) {
             let fd = rules.def(f.def);

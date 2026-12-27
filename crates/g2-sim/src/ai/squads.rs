@@ -86,6 +86,11 @@ impl Campaign {
     fn holds(&self, e: EntityId) -> bool {
         self.bands.iter().any(|b| b.units.contains(&e))
     }
+
+    /// Whether it is out with a squad.
+    pub(super) fn away(&self, e: EntityId) -> bool {
+        self.bands.iter().any(|b| matches!(b.stage, Stage::Away(..)) && b.units.contains(&e))
+    }
 }
 
 /// A clock's time for the waves, and which one is on.
@@ -197,6 +202,7 @@ impl Ai {
             && e.hp > 0
             && e.inside.is_none()
             && e.sent.is_none()
+            && !posted(world, e)
             && !world.scripted(e.id)
     }
 
@@ -215,11 +221,11 @@ impl Ai {
         let general = world.player(self.player).general;
         let mut bands = std::mem::take(&mut self.campaign.bands);
         for b in &mut bands {
-            // Whoever holds a house stays there.
+            // Whoever holds a house stays there, and so does who is sent to a turret or a bunker.
             b.units.retain(|&e| {
                 world.entity(e).is_some_and(|e| {
                     let housed = e.inside.and_then(|h| world.entity(h)).is_some_and(|h| rules.def(h.def).is_building());
-                    e.owner == Some(self.player) && e.hp > 0 && !housed
+                    e.owner == Some(self.player) && e.hp > 0 && !housed && !posted(world, e)
                 })
             });
         }
@@ -524,6 +530,12 @@ impl Ai {
             send(world, units.iter().copied(), target, out);
         }
     }
+}
+
+/// Whether it is on its way into a turret or a bunker (`Ai::man_turrets`).
+fn posted(world: &World, e: &Entity) -> bool {
+    let Order::Garrison { container } = e.order else { return false };
+    world.entity(container).is_some_and(|c| base::takes_men(world.rules.def(c.def)))
 }
 
 /// Whether there is somebody inside `e`, or it is one they shoot from.
