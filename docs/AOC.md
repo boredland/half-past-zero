@@ -211,8 +211,9 @@ Ours, each after the bargain of one of Zero Hour's (`generals.toml`):
 | **Open Secret**: spies | Stealth | Passer-By (hidden), Garden Gnome (a hidden Eavesdropper) | *Nobody Home* hides the units in one place for good; Doorstops and Babushkas hidden; the Neighbour for 600 without a Garage | Loaner, Torpedo |
 
 Hard against each of the four sides without a general, both starts of 32 maps, 256 matches each (won-lost, the rest
-undecided): Hive Mind 120-97, Long Shot 109-102, Open Secret 115-96, with Zero Hour's sight and waiting artillery; before those
-116-111, 114-108 and 129-97. Since Normal and Hard attack in Zero Hour's waves: 22-33, 30-25 and 34-22 on eight maps (64 matches each). Eight maps are too few to tell: on those alone they went from
+undecided): Hive Mind 96-136, Long Shot 121-107, Open Secret 149-75, since Hard attacks in Zero Hour's waves. Before the waves
+they stood at 99-114, 85-124 and 93-122, before Zero Hour's economy pace at 120-97, 109-102 and 115-96, and before its sight and
+waiting artillery at 116-111, 114-108 and 129-97. Eight maps are too few to tell: on those alone they went from
 35-22, 27-27, 31-26 to 35-24, 28-23, 38-19 as `main`'s houses and building ground came in. Without
 the Budget Cruise as well, Open Secret once won 15 of those and lost 40.
 
@@ -304,6 +305,7 @@ Each step ends with all tests green and something to play.
 
    In the same matches the GLA won 58% (Hard), the EU 46%, the APA 39%. Since Zero Hour's sight and waiting artillery
    came in: 25-35, 36-22, 27-30 (Hard, 50%) and 28-30, 36-22, 27-31 (Normal, 52%).
+   Since its economy pace: 27-26, 39-21, 12-51 (Hard, 44%); on Normal it stood at 54%.
    Since Normal and Hard attack in Zero Hour's waves: 34-23, 48-15, 37-23 (Hard, 66%) and 25-35, 52-8, 11-52 (Normal, 48%).
    Since the GLA has its holes and salvage: AOC-GLA 23-35 (Hard, 58% in all) and 4-59 (Normal, 44%).
    Since poison and fire work as in Zero Hour: AOC-EU 33-21, AOC-APA 31-33, AOC-GLA 24-40 (Hard, 48%) and 26-37, 34-26, 6-59 (Normal, 35%).
