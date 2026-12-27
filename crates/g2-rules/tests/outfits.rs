@@ -188,7 +188,7 @@ fn battle_plans() {
     s.replays();
 }
 
-/// A scan shows a place and what hides there for ten seconds.
+/// A scan shows a place and what hides there for ten seconds, and the fog takes five more to close.
 #[test]
 fn a_radar_van_scans() {
     let mut w =
@@ -202,7 +202,9 @@ fn a_radar_van_scans() {
     assert_eq!(does(&mut w, P0, van, "Radar Scan", Aim::Point(there)), vec![]);
     run(&mut w, S);
     assert!(sees(&w));
-    run(&mut w, 11 * S);
+    run(&mut w, 13 * S);
+    assert!(sees(&w));
+    run(&mut w, 3 * S);
     assert!(!sees(&w));
 }
 
@@ -220,12 +222,14 @@ fn satellites_see() {
     run(&mut w, S);
     assert!(sees(&w));
     run(&mut w, 13 * S);
+    assert!(sees(&w), "the fog takes its time");
+    run(&mut w, 5 * S);
     assert!(!sees(&w));
     assert_eq!(does(&mut w, P0, cc, "Spy Satellite", there), vec![Reject::AbilityNotReady]);
     assert_eq!(does(&mut w, P0, lab, "Intelligence", Aim::Here), vec![]);
     run(&mut w, S);
     assert!(sees(&w));
-    run(&mut w, 31 * S);
+    run(&mut w, 36 * S);
     assert!(!sees(&w));
 }
 
@@ -242,7 +246,7 @@ fn hacked_satellites_show_the_enemy() {
     assert!(sees(&w, cc) && !sees(&w, barracks));
     research(&mut w, P0, "APA Network Center", "Satellite Hack 2");
     until(&mut w, 240 * S, "the second", |w| sees(w, barracks));
-    until(&mut w, 21 * S, "its end", |w| !sees(w, barracks));
+    until(&mut w, 26 * S, "its end", |w| !sees(w, barracks));
 }
 
 /// An overcharged plant gives half as much again and wears out.

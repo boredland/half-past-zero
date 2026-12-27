@@ -209,7 +209,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Artillery | Never fires on its own when idle | **Done**, with the Shadow Tank, the Combat Cycle and planes in the air |
 | Hidden units | Rebel, Commando, Agent and Sentry Drone hold their fire while hidden | **Done** |
 | Buildings in the line of fire | Block direct shots, whosever they are and however low | **Done** (`sight.rs`), for base defences and those inside something too. Shells, planes and what is fired at them go over; a target right behind a wall can still be hit. Who is blocked drives to the nearest spot with a clear view |
-| Fog | Closes 5 s after the last look | At once |
+| Fog | Closes 5 s after the last look | **Done** |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A group goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | All at the slowest one's |

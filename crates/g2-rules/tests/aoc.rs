@@ -196,6 +196,8 @@ fn a_bug_sees_what_the_building_sees() {
             until(w, 121 * S, "its end", |w| w.bugs().is_empty());
         }
         run(w, 2);
+        assert!(w.vision(P0).is_visible(at), "the fog takes its time");
+        run(w, g2_sim::fog::LINGERS);
         assert!(!w.vision(P0).is_visible(at) && w.entity(she).is_some());
         s.replays();
     }

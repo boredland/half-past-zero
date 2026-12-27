@@ -1,10 +1,12 @@
 //! Fog of war: what each player can see and has seen.
 //!
-//! The map is divided into square cells of `CELL` world units. Every tick a player's *visible*
-//! cells are recomputed from the sight radius of each of their units and finished buildings,
-//! and their allies' (allies share vision, as in Generals and OpenRA); *explored* cells are the
-//! union of everything ever visible. Enemy units count only where visible; enemy buildings are
-//! remembered as last seen on explored cells (`Memory`).
+//! The map is divided into square cells of `CELL` world units. Every tick a player's units and
+//! finished buildings, and their allies' (allies share vision, as in Generals and OpenRA), look at
+//! the cells within their sight radius; a cell stays *visible* for `LINGERS` after the last look,
+//! whether whoever looked has gone on, is dead or was only a scan (Zero Hour's
+//! `UnlookPersistDuration`). *Explored* cells are the union of everything ever visible. Enemy
+//! units count only where visible; enemy buildings are remembered as last seen on explored cells
+//! (`Vision::memory`).
 //!
 //! Sight ranges are Zero Hour's `ShroudClearingRange` (`Def::sight`), from the middle of whoever
 //! looks. They have nothing to do with how far it shoots: a howitzer needs somebody to look for it.
@@ -17,6 +19,9 @@ use crate::fixed::{Fx, Vec2};
 
 /// Fog cell edge in world units.
 pub const CELL: i64 = 8;
+
+/// How long the fog stays away once nobody looks any more.
+pub const LINGERS: u32 = 5 * crate::world::TICKS_PER_SECOND;
 
 /// An enemy building as a player last saw it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,8 +36,10 @@ pub struct Seen {
 pub struct Vision {
     pub w: i32,
     pub h: i32,
-    visible: Vec<bool>,
-    explored: Vec<bool>,
+    /// The tick this was last brought up to.
+    now: u32,
+    /// Per cell, the tick at which the fog closes over it; 0 if nobody ever looked there.
+    closes: Vec<u32>,
     /// Enemy buildings last seen on explored cells, keyed by entity. A building seen destroyed
     /// (its cell visible, the building gone) is forgotten.
     pub memory: BTreeMap<EntityId, Seen>,
@@ -46,38 +53,35 @@ impl Vision {
         let w = (width.floor_int() / CELL + 1) as i32;
         let h = (height.floor_int() / CELL + 1) as i32;
         let n = (w * h) as usize;
-        Vision {
-            w,
-            h,
-            visible: vec![false; n],
-            explored: vec![false; n],
-            memory: BTreeMap::new(),
-            detected: Default::default(),
-        }
+        Vision { w, h, now: 0, closes: vec![0; n], memory: BTreeMap::new(), detected: Default::default() }
     }
 
     fn cell(&self, p: Vec2) -> Option<usize> {
         cell_index(self.w, self.h, p)
     }
 
+    fn open(&self, i: usize) -> bool {
+        self.closes[i] > self.now
+    }
+
     pub fn is_visible(&self, p: Vec2) -> bool {
-        self.cell(p).is_some_and(|i| self.visible[i])
+        self.cell(p).is_some_and(|i| self.open(i))
     }
 
     pub fn is_explored(&self, p: Vec2) -> bool {
-        self.cell(p).is_some_and(|i| self.explored[i])
+        self.cell(p).is_some_and(|i| self.closes[i] > 0)
     }
 
     /// Cell `(x, y)` state for drawing: `(explored, visible)`.
     pub fn cell_state(&self, x: i32, y: i32) -> (bool, bool) {
         let i = (y * self.w + x) as usize;
-        (self.explored[i], self.visible[i])
+        (self.closes[i] > 0, self.open(i))
     }
 
     /// Centres of the cells never explored, in row order.
     pub fn unexplored_centres(&self) -> impl Iterator<Item = Vec2> + '_ {
         let w = self.w;
-        self.explored.iter().enumerate().filter(|&(_, &e)| !e).map(move |(i, _)| centre(i as i32 % w, i as i32 / w))
+        self.closes.iter().enumerate().filter(|&(_, &c)| c == 0).map(move |(i, _)| centre(i as i32 % w, i as i32 / w))
     }
 
     /// Centres of the cells out of sight now, in row order.
@@ -86,7 +90,7 @@ impl Vision {
         (0..w * self.h).map(move |i| centre(i % w, i / w)).filter(|&c| !self.is_visible(c))
     }
 
-    /// Marks every cell whose centre lies within `r` of `c` as visible and explored. The test
+    /// Somebody looks at every cell whose centre lies within `r` of `c`. The test
     /// is exact on raw fixed-point values: squared sight distances stay far below `i64::MAX`.
     fn reveal(&mut self, c: Vec2, r: Fx) {
         let to_cell = |v: Fx| (v.floor_int().max(0) / CELL) as i32;
@@ -109,18 +113,16 @@ impl Vision {
             };
             let Some(first) = (x0..=x1).find(|&x| inside(x)) else { continue };
             let last = (first..=x1).rev().find(|&x| inside(x)).unwrap_or(first);
-            let span = row + first as usize..=row + last as usize;
-            self.visible[span.clone()].fill(true);
-            self.explored[span].fill(true);
+            self.closes[row + first as usize..=row + last as usize].fill(self.now + LINGERS + 1);
         }
     }
 
-    /// Hash input: the explored cells (visibility follows from positions) and the memory.
+    /// Hash input: the explored cells, with when each closes, and the memory.
     pub(crate) fn hash_into(&self, mut put: impl FnMut(u64)) {
-        let explored = self.explored.iter().filter(|&&e| e).count();
+        let explored = self.closes.iter().filter(|&&c| c > 0).count();
         put(explored as u64);
-        for (i, _) in self.explored.iter().enumerate().filter(|&(_, &e)| e) {
-            put(i as u64);
+        for (i, &c) in self.closes.iter().enumerate().filter(|&(_, &c)| c > 0) {
+            put((c as u64) << 32 | i as u64);
         }
         put(self.memory.len() as u64);
         for (id, s) in &self.memory {
@@ -166,7 +168,7 @@ pub struct Extra {
 pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: &Rules, tick: u32, extra: &Extra) {
     let allied = |a: usize, b: usize| a == b || (teams[a] != 0 && teams[a] == teams[b]);
     for v in visions.iter_mut() {
-        v.visible.fill(false);
+        v.now = tick;
         v.detected.clear();
     }
     for e in entities.iter() {
@@ -213,8 +215,8 @@ pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: 
     for (p, v) in visions.iter_mut().enumerate() {
         // Forget remembered buildings whose spot is in view again: if still there, they are
         // re-added below with their current state.
-        let (w, h, visible) = (v.w, v.h, &v.visible);
-        v.memory.retain(|_, s| !cell_index(w, h, s.pos).is_some_and(|i| visible[i]));
+        let (w, h, now, closes) = (v.w, v.h, v.now, &v.closes);
+        v.memory.retain(|_, s| !cell_index(w, h, s.pos).is_some_and(|i| closes[i] > now));
         for e in entities.iter() {
             let Some(owner) = e.owner else { continue };
             // Bases only: a civilian building changes hands, so its holder isn't remembered.
@@ -255,7 +257,9 @@ mod tests {
         assert!(v.is_visible(Vec2::from_int(65, 50)));
         assert!(!v.is_visible(Vec2::from_int(75, 50)), "outside the radius");
         assert!(!v.is_visible(Vec2::from_int(64, 64)), "the corner of the box is outside the disc");
-        v.visible.fill(false);
+        v.now = LINGERS;
+        assert!(v.is_visible(Vec2::from_int(50, 50)), "it lingers");
+        v.now += 1;
         assert!(!v.is_visible(Vec2::from_int(50, 50)));
         assert!(v.is_explored(Vec2::from_int(50, 50)), "explored stays");
     }
@@ -271,7 +275,7 @@ mod tests {
                     let d = centre(x, y) - c;
                     let inside =
                         d.x.0 as i128 * d.x.0 as i128 + d.y.0 as i128 * d.y.0 as i128 <= r.0 as i128 * r.0 as i128;
-                    assert_eq!(v.visible[(y * v.w + x) as usize], inside, "{c:?} r {r:?} cell ({x}, {y})");
+                    assert_eq!(v.open((y * v.w + x) as usize), inside, "{c:?} r {r:?} cell ({x}, {y})");
                 }
             }
         }

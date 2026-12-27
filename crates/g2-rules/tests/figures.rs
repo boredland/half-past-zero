@@ -43,6 +43,26 @@ fn everyone_sees_as_far_as_in_zero_hour() {
     assert!(!w.vision(P0).is_visible(Vec2::from_int(260, 200)));
 }
 
+/// Where somebody has just been the fog closes five seconds after they have gone.
+#[test]
+fn the_fog_takes_its_time() {
+    let (mut w, man, _) = duel((Faction::Eu, EU_RANGER), (Faction::Gla, GLA_WORKER), 180);
+    w.step();
+    let there = w.entity(man).unwrap().pos + Vec2::from_int(0, 60);
+    let sight = rules().def(EU_RANGER).sight;
+    assert!(w.vision(P0).is_visible(there));
+    order(&mut w, P0, CommandKind::Move { units: vec![man], target: Vec2::from_int(200, 60) });
+    // From the middle of the cell, which is up to half its diagonal off.
+    let cell = Fx::from_int(g2_sim::fog::CELL);
+    let far = |w: &World| w.entity(man).unwrap().pos.distance(there);
+    let near = until(&mut w, 60 * S, "nearly gone", |w| far(w) > sight - cell);
+    let left = until(&mut w, 60 * S, "gone", |w| far(w) > sight + cell);
+    assert!(near > 0 && w.vision(P0).is_visible(there), "still open after {left}");
+    let closed = until(&mut w, 60 * S, "the fog", |w| !w.vision(P0).is_visible(there));
+    let lingers = g2_sim::fog::LINGERS;
+    assert!(closed <= lingers && closed + left >= lingers, "{closed} after {left}");
+}
+
 /// Artillery holds its fire until it is told, set up or not; a tank doesn't.
 #[test]
 fn artillery_waits_for_orders() {
