@@ -27,6 +27,26 @@ pub struct MapDef {
     pub heights: Heights,
     /// The trains that run on it.
     pub trains: Vec<crate::train::TrainDef>,
+    /// The ways its author laid to each start, which the computer's armies come by (`ai::squads`).
+    pub ways: Vec<Way>,
+}
+
+/// One of the ways to a start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Way {
+    /// Which start it leads to (`MapDef::spawns`).
+    pub to: u8,
+    pub side: Side,
+    /// From far off to the start.
+    pub points: Vec<Vec2>,
+}
+
+/// Which of the ways to a start: up the middle, round the side, in from behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Side {
+    Center,
+    Flank,
+    Back,
 }
 
 /// A building of a map's own that infantry can garrison.
@@ -186,15 +206,16 @@ pub struct PlayerSetup {
     pub team: u8,
 }
 
-/// How strong the built-in AI plays. In a skirmish `Easy` keeps a few small teams and sends them out
-/// at Zero Hour's times (`Rules::easy`); in a mission it sends whoever is idle, five at a time. `Normal` and `Hard`
-/// judge the battle (army strength seen, threats at home, their own fights) before attacking,
-/// retreat from losing fights, guard their constructors and expand when their base's supply
-/// runs low. `Onslaught` runs no economy: its waves appear on a schedule (`crate::onslaught`)
-/// and attack.
+/// How strong the built-in AI plays. In a skirmish each plays as Zero Hour's scripts for that level do
+/// (`opponent.toml`). `Easy` keeps a few small teams and sends them out at fixed times. `Normal` and
+/// `Hard` attack in waves of squads, each with its own task and way to go, never weigh their chances
+/// and never retreat (`ai::squads`); `Hard` starts sooner and is given money. All of them guard their
+/// base and their constructors. `Onslaught` runs no economy: its waves appear on a schedule
+/// (`crate::onslaught`) and attack.
 ///
-/// In a skirmish the levels also differ in pace (`AiLevel::pace`). In a mission, whose own difficulty
-/// sets the pace, Normal plays as Hard.
+/// A mission has difficulties of its own. There `Easy` sends whoever is idle, five at a time, and `Normal`
+/// plays as `Hard`, which gathers one army and judges the battle (strength seen, threats at home, its own
+/// fights) before it attacks, and retreats from losing ones.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 pub enum AiLevel {
     #[default]
@@ -202,18 +223,6 @@ pub enum AiLevel {
     Normal,
     Hard,
     Onslaught,
-}
-
-/// A skirmish AI's pace: when its first attack may leave, how fast its army may grow, and
-/// whether it adds factories beyond its core barracks and war factory when credits pile up.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Pace {
-    /// No wave leaves and no support power is used before this tick; the base is still
-    /// defended.
-    pub first_attack: u32,
-    /// Its army is limited by price, more the longer the match lasts (`ai::base`).
-    pub limited: bool,
-    pub extra_factories: bool,
 }
 
 impl AiLevel {
@@ -229,18 +238,18 @@ impl AiLevel {
         }
     }
 
-    /// Its skirmish pace. Hard plays at full speed. Normal's first attack waits four minutes and its
-    /// army is limited by the time played; Easy's first teams leave at seven, and it has no others.
-    pub fn pace(self) -> Pace {
+    /// The tick in a skirmish before which nothing attacks and no support power is used; the base is
+    /// defended all the same.
+    pub fn first_attack(self) -> u32 {
         let second = crate::world::TICKS_PER_SECOND;
         match self {
-            AiLevel::Easy => Pace { first_attack: 420 * second, limited: false, extra_factories: false },
-            AiLevel::Normal => Pace { first_attack: 240 * second, limited: true, extra_factories: false },
-            AiLevel::Hard | AiLevel::Onslaught => Pace { first_attack: 0, limited: false, extra_factories: true },
+            AiLevel::Easy => 420 * second,
+            AiLevel::Normal => 140 * second,
+            AiLevel::Hard | AiLevel::Onslaught => 0,
         }
     }
 
-    /// Whether it judges the battle (`Normal`, `Hard`) rather than sending waves (`Easy`).
+    /// Whether it is one of those that play the whole game (`Normal`, `Hard`).
     pub fn judges(self) -> bool {
         matches!(self, AiLevel::Normal | AiLevel::Hard)
     }

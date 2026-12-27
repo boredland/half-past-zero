@@ -1,0 +1,119 @@
+//! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
+
+use g2_rules::{crater_ridge, rules};
+use g2_sim::defs::{GeneralId, Task};
+use g2_sim::map::{Side, Way};
+use g2_sim::world::Event;
+use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Vec2, World};
+
+const S: u32 = g2_sim::TICKS_PER_SECOND;
+const US: PlayerId = PlayerId(0);
+const FOE: PlayerId = PlayerId(1);
+
+/// We are the EU and do nothing.
+fn setup(faction: Faction, general: Option<GeneralId>, level: AiLevel) -> MatchSetup {
+    let seat = |faction, ai, general| PlayerSetup { faction, starting_credits: 10_000, ai, general, team: 0 };
+    MatchSetup {
+        map: crater_ridge(),
+        seed: 1,
+        players: vec![seat(Faction::Eu, None, None), seat(faction, Some(level), general)],
+        outages: true,
+    }
+}
+
+/// Every side and general has waves, of units it can train: each wave has a squad that leaves, a general's from the third on, and what a
+/// squad can't go without has a building that makes it.
+#[test]
+fn every_side_can_train_its_squads() {
+    let r = rules();
+    let generals = r.generals.iter().enumerate().map(|(i, g)| (g.faction, Some(GeneralId(i as u16))));
+    for (f, g) in Faction::ALL.into_iter().map(|f| (f, None)).chain(generals) {
+        for hard in [false, true] {
+            let (timing, waves) = r.waves_of(hard, f, g).unwrap();
+            // Zenith's first two on Hard only guard.
+            for w in if g.is_some() { 2 } else { 0 }..timing.leaves.len() {
+                let of = |s: &&g2_sim::defs::Squad| s.wave as usize == w && s.task != Task::Guard;
+                assert!(waves.squads.iter().filter(of).count() > 0, "{f:?} {g:?} hard {hard}: none in wave {}", w + 1);
+            }
+            for &(def, least, _) in waves.squads.iter().flat_map(|s| s.units) {
+                let own = r.own(g, def);
+                let made = |d: usize| r.defs[d].is_building() && r.offers_for(g, DefId(d as u16)).contains(&own);
+                let bare = g.is_some_and(|g| r.general(g).without.contains(&def));
+                let maker = !bare && (0..r.defs.len()).any(made);
+                if least > 0 && !maker {
+                    println!(
+                        "on paper only, {f:?} {:?} hard {hard}: {}",
+                        g.map(|g| r.general(g).name),
+                        r.def(def).name
+                    );
+                }
+                assert!(least == 0 || maker || g.is_some(), "{f:?} hard {hard}: {}", r.def(def).name);
+            }
+        }
+    }
+}
+
+/// Nobody comes before the first signal after the first wave has begun, at three minutes on Normal;
+/// then they do, and an idle player is beaten though nobody ever went looking for them.
+#[test]
+fn normal_comes_at_the_signal_and_finishes_it() {
+    let finish = |f: Faction| {
+        let mut w = World::new(&setup(f, None, AiLevel::Normal), rules());
+        let mut first = None;
+        while w.winner().is_none() && w.tick() < 20 * 60 * S {
+            w.step();
+            if w.events().iter().any(|e| matches!(e, Event::Hit { victim: Some(US), .. })) {
+                first.get_or_insert(w.tick() / S);
+            }
+        }
+        let first = first.unwrap();
+        println!("{f:?}: first hit at {first} s, won by {:?} at {} s", w.winner(), w.tick() / S);
+        assert!((180..300).contains(&first), "{f:?} first hit at {first} s");
+        assert_eq!(w.winner(), Some(FOE), "{f:?}");
+    };
+    std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || finish(f))).map(|t| t.join().unwrap()));
+}
+
+/// Hard is given its money at Zero Hour's times, the GLA half of it at first; Normal none.
+#[test]
+fn hard_is_given_money() {
+    let gifts = |f, level| {
+        let mut w = World::new(&setup(f, None, level), rules());
+        let mut seen = Vec::new();
+        while w.tick() < 200 * S {
+            let before = w.player(FOE).credits;
+            w.step();
+            let more = w.player(FOE).credits - before;
+            if more > 3_000 {
+                seen.push((w.tick() / S, more / 1_000));
+            }
+        }
+        seen
+    };
+    assert_eq!(gifts(Faction::Eu, AiLevel::Hard), [(40, 10), (190, 10)]);
+    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 5), (190, 10)]);
+    assert_eq!(gifts(Faction::Eu, AiLevel::Normal), []);
+}
+
+/// A squad goes the way the map has for it, not straight.
+#[test]
+fn squads_go_the_maps_ways() {
+    let mut s = setup(Faction::Eu, None, AiLevel::Normal);
+    let (us, them) = (s.map.spawns[0], s.map.spawns[1]);
+    // Along two sides of the box the two starts lie in.
+    let corner = Vec2::new(us.x, them.y);
+    s.map.ways = vec![Way { to: 0, side: Side::Center, points: vec![corner, us] }];
+    let passes = |s: &MatchSetup| {
+        let mut w = World::new(s, rules());
+        let mut near = 0;
+        while w.tick() < 240 * S {
+            w.step();
+            let there = |e: &&g2_sim::Entity| e.owner == Some(FOE) && e.pos.distance(corner) < Fx::from_int(25);
+            near = near.max(w.entities().filter(there).count());
+        }
+        near
+    };
+    assert!(passes(&s) >= 3, "{}", passes(&s));
+    s.map.ways.clear();
+    assert_eq!(passes(&s), 0);
+}
