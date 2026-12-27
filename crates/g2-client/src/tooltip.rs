@@ -253,6 +253,9 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                 "sweeps the ground before it with flames{burns}, which creeps outward; burns friend and foe, and goes on until told otherwise"
             )
         }
+        AbilityKind::Drop => {
+            "Recon Troopers aboard go down ropes, to the ground or onto a house, where each takes on two".to_owned()
+        }
         AbilityKind::TouchOff => "sets off its charges".to_owned(),
     }
 }

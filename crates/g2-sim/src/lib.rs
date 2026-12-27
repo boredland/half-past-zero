@@ -37,6 +37,7 @@ mod pace;
 pub mod powers;
 pub mod replay;
 pub mod rng;
+pub mod ropes;
 pub mod sale;
 pub mod salvage;
 pub mod sea;

@@ -451,3 +451,9 @@ spread = 40
 trip = 5
 blast = { damage = 50, kind = "mine", radius = 5, spares = "side" }
 cooldown = 60
+
+# Those aboard who can (`ropes`) go down on four ropes to a spot, or onto a house, killing up to two in it each.
+[combat_drop]
+name = "Combat Drop"
+kind = "drop"
+cooldown = 0

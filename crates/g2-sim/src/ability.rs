@@ -82,7 +82,8 @@ impl World {
                     seen && w.can_do(act, t) && w.open_to(act, player, t)
                 }
                 (AbilityAim::Do(_, act), Aim::Unit(t)) => w.attackable(player, t) && w.can_do(act, t),
-                (AbilityAim::At(_), Aim::Point(p)) => w.map.contains(p),
+                (AbilityAim::At(_) | AbilityAim::Down, Aim::Point(p)) => w.map.contains(p),
+                (AbilityAim::Down, Aim::Unit(t)) => w.entity(t).is_some_and(|t| w.sees(player, t) && w.drops_into(t)),
                 _ => false,
             }
         };
@@ -132,6 +133,9 @@ impl World {
         }
         if let (AbilityKind::Wall { weapon, sweep, creeps }, Aim::Point(at)) = (a.kind, aim) {
             return (self.spray(id, slot, at, *weapon, [sweep.0 as i64, creeps.0], speed), order);
+        }
+        if a.kind == AbilityKind::Drop {
+            return self.drop_step(id, slot, aim, pos, speed);
         }
         let (at, reach, edge) = match (a.kind.aim(), aim) {
             (AbilityAim::At(Some(range)), Aim::Point(p)) => (p, range, Fx::ZERO),
@@ -230,7 +234,7 @@ impl World {
                     b.lands = tick + 1;
                 }
             }
-            AbilityKind::Earn { .. } | AbilityKind::Clear { .. } | AbilityKind::Wall { .. } => {
+            AbilityKind::Earn { .. } | AbilityKind::Clear { .. } | AbilityKind::Wall { .. } | AbilityKind::Drop => {
                 unreachable!("done step by step")
             }
             _ => self.use_outfit(id, a, aim, owner),

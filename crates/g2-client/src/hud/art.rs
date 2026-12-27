@@ -75,6 +75,8 @@ pub(crate) enum Icon {
     Duck,
     Star,
     Fire,
+    /// A man on a rope.
+    Rope,
     // The generals' emblems, in their order (`of_general`).
     Zenith,
     Prism,
@@ -102,7 +104,7 @@ pub(crate) enum Icon {
     Unlinked,
 }
 
-const ICONS: [Icon; 44] = [
+const ICONS: [Icon; 45] = [
     Icon::Infantry,
     Icon::Vehicle,
     Icon::Aircraft,
@@ -125,6 +127,7 @@ const ICONS: [Icon; 44] = [
     Icon::Duck,
     Icon::Star,
     Icon::Fire,
+    Icon::Rope,
     Icon::Zenith,
     Icon::Prism,
     Icon::Skyhammer,
@@ -316,6 +319,13 @@ fn shape(icon: Icon, p: Vec2) -> f32 {
             };
             poly(p, &std::array::from_fn::<_, 10, _>(tip))
         }
+        // A man on a rope over a roof.
+        Icon::Rope => union(&[
+            rect(p, v(32.0, 14.0), v(1.6, 11.0), 1.0),
+            circle(p, v(32.0, 23.0), 6.0),
+            poly(p, &[v(24.0, 31.0), v(40.0, 31.0), v(37.0, 47.0), v(27.0, 47.0)]),
+            poly(p, &[v(10.0, 60.0), v(32.0, 50.0), v(54.0, 60.0)]),
+        ]),
         // Three tongues of flame over a burning line.
         Icon::Fire => {
             let tongue = |x: f32, top: f32, r: f32| {

@@ -406,7 +406,7 @@ fn ability_ready(sim: &Sim, sel: &[EntityId], slot: u8) -> (Vec<EntityId>, bool)
     for (id, kind) in ready {
         match kind {
             AbilityAim::Here => now.push(id),
-            AbilityAim::Do(..) | AbilityAim::At(_) => aimed = true,
+            AbilityAim::Do(..) | AbilityAim::At(_) | AbilityAim::Down => aimed = true,
         }
     }
     (now, aimed)
@@ -422,6 +422,7 @@ fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: g2_sim::Vec2) -> O
     let kinds = sel.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).abilities.get(slot as usize));
     let aim = match kinds.map(|a| a.kind.aim()).find(|k| *k != AbilityAim::Here)? {
         AbilityAim::At(_) => Aim::Point(here),
+        AbilityAim::Down => pick(sim, here, |e| world.drops_into(e)).map_or(Aim::Point(here), Aim::Unit),
         AbilityAim::Do(_, act) if act.any_side() => {
             Aim::Unit(pick(sim, here, |e| !sel.contains(&e.id) && act.takes(world.rules.def(e.def)))?)
         }

@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
-use g2_sim::command::Reject;
+use g2_sim::command::{Aim, Reject};
 use g2_sim::map::House;
 use g2_sim::mission::Force;
 use g2_sim::{AiLevel, Angle, CommandKind, EntityId, Faction, Fx, MapDef, Order, PlayerId, Vec2, World};
@@ -98,10 +98,11 @@ fn a_long_house_is_as_long_as_its_walls() {
     garrison(&mut w, P0, &squad, house);
     assert_eq!(w.occupants(house).len(), 4, "all got in");
     let dragons = all(&w, P1, APA_DRAGON);
-    let hp = w.entity(house).unwrap().hp;
     let near = Vec2::from_int(212, 222);
     assert_eq!(order(&mut w, P1, CommandKind::AttackMove { units: dragons, target: near }), vec![]);
-    until(&mut w, 60 * S, "the house burns", |w| w.entity(house).is_none_or(|h| h.hp < hp));
+    until(&mut w, 60 * S, "they are burnt out", |w| w.occupants(house).is_empty());
+    run(&mut w, 1);
+    assert_eq!(w.entity(house).unwrap().owner, None, "it is anybody's again");
 }
 
 /// Building beside a long house, its walls count and not a circle: there is room off its side
@@ -319,4 +320,114 @@ fn hard_mans_its_bunkers() {
         let hunters = |w: &World, b| w.occupants(b).into_iter().all(|m| w.entity(m).unwrap().def == APA_TANK_HUNTER);
         assert!(bunkers.iter().all(|&b| hunters(&w, b)));
     }
+}
+
+/// The EU's Harvester carries eight, a vehicle counting for three, and lets its Recon Troopers down on
+/// ropes: one on each at a time, the others stay aboard, and what it has collected is lost.
+#[test]
+fn a_harvester_lets_men_down_on_ropes() {
+    let rocket = EU_ROCKETS;
+    let (lifter, spot) = (rules().find("EU Harvester").unwrap(), Vec2::from_int(250, 150));
+    let forces = [
+        Force::new(0, lifter, 150, 120),
+        Force::new(0, EU_RANGER, 140, 110).times(7),
+        Force::new(0, rocket, 140, 130).times(2),
+    ];
+    let mut stage = town([Faction::Eu, Faction::Gla], &forces);
+    let w = &mut stage.w;
+    let (lift, men, others) = (first(w, P0, lifter), all(w, P0, EU_RANGER), all(w, P0, rocket));
+    let drop = CommandKind::Ability { units: vec![lift], slot: 0, aim: Aim::Point(spot) };
+    assert_eq!(order(w, P0, drop.clone()), vec![Reject::AbilityNotReady], "nobody aboard");
+    garrison(w, P0, &[&men[..], &others[..1]].concat(), lift);
+    assert_eq!(w.occupants(lift).len(), 8);
+    assert_eq!(
+        order(w, P0, CommandKind::Garrison { units: vec![others[1]], container: lift }),
+        vec![Reject::CannotGarrison]
+    );
+    assert_eq!(order(w, P0, drop), vec![]);
+    until(w, 20 * S, "the first rope", |w| w.rope_drops().iter().any(|d| !d.men.is_empty()));
+    let begun = w.tick();
+    let on = |w: &World| w.rope_drops().first().map_or(0, |d| d.men.len());
+    let mut most = 0;
+    until(w, 20 * S, "the last man down", |w| {
+        most = most.max(on(w));
+        w.entity(lift).unwrap().order == Order::Idle
+    });
+    let took = w.tick() - begun;
+    assert!((100 + 27..=100 + 18 + 45).contains(&took), "{took}");
+    assert!(most >= 5, "{most} on the ropes at once");
+    for &m in &men {
+        let m = w.entity(m).unwrap();
+        assert!(m.inside.is_none() && m.pos.distance(spot) < Fx::from_int(8), "{:?}", m.pos);
+    }
+    assert_eq!(w.occupants(lift), vec![others[0]]);
+    assert!(w.rope_drops().is_empty());
+    stage.replays();
+}
+
+/// Let down on a held house each man takes on two: with the second he falls himself, and who finds
+/// nobody left moves in.
+#[test]
+fn men_on_ropes_storm_a_house() {
+    let lifter = rules().find("EU Harvester").unwrap();
+    for (foes, left, holds) in [(3, 2, true), (1, 3, true), (0, 3, true), (5, 1, true), (8, 0, false)] {
+        let forces = [
+            Force::new(0, lifter, 150, 120),
+            Force::new(0, EU_RANGER, 140, 110).times(3),
+            Force::new(1, GLA_REBEL, 215, 215).times(foes.max(1)),
+        ];
+        let mut stage = town([Faction::Eu, Faction::Gla], &forces);
+        let w = &mut stage.w;
+        let (lift, men, rebels) = (first(w, P0, lifter), all(w, P0, EU_RANGER), all(w, P1, GLA_REBEL));
+        let house = w.entities().find(|e| e.body.is_some() && e.owner.is_none()).unwrap().id;
+        garrison(w, P0, &men, lift);
+        if foes > 0 {
+            garrison(w, P1, &rebels, house);
+        }
+        // Somebody has to see it; the lifter does from afar.
+        let kind = CommandKind::Ability { units: vec![lift], slot: 0, aim: Aim::Unit(house) };
+        assert_eq!(order(w, P0, kind), vec![]);
+        until(w, 40 * S, "the last man down", |w| {
+            w.entity(lift).is_none_or(|l| l.order == Order::Idle) && w.rope_drops().is_empty()
+        });
+        run(w, 2);
+        let alive = men.iter().filter(|&&m| w.entity(m).is_some()).count();
+        assert_eq!(alive, left, "{foes} inside");
+        let ours = w.entity(house).unwrap().owner == Some(P0);
+        assert_eq!(ours, holds, "{foes} inside");
+        assert_eq!(w.occupants(house).len(), if holds { left } else { foes as usize - 6 }, "{foes} inside");
+        stage.replays();
+    }
+}
+
+/// Shot down with men on its ropes, those stand on the ground, and whoever is still aboard is lost.
+#[test]
+fn a_lifter_lost_over_the_drop() {
+    let lifter = rules().find("EU Harvester").unwrap();
+    let forces = [
+        Force::new(0, lifter, 150, 120),
+        Force::new(0, EU_RANGER, 140, 110).times(8),
+        Force::new(1, EU_ROCKETS, 285, 150).times(12),
+    ];
+    let mut stage = town([Faction::Eu, Faction::Eu], &forces);
+    let w = &mut stage.w;
+    let (lift, men) = (first(w, P0, lifter), all(w, P0, EU_RANGER));
+    garrison(w, P0, &men, lift);
+    order(w, P0, CommandKind::Ability { units: vec![lift], slot: 0, aim: Aim::Point(Vec2::from_int(250, 150)) });
+    // On the ropes or down already when it was last seen.
+    let mut roped = Vec::new();
+    until(w, 20 * S, "its loss", |w| {
+        let lost = w.entity(lift).is_none();
+        if !lost {
+            let on = |m: &EntityId| w.rope_drops().iter().any(|d| d.men.iter().any(|r| r.man == *m));
+            let down = |m: &EntityId| w.entity(*m).is_some_and(|e| e.inside.is_none());
+            roped = men.iter().copied().filter(|m| on(m) || down(m)).collect();
+        }
+        lost
+    });
+    assert!((1..8).contains(&roped.len()) && w.rope_drops().is_empty(), "{roped:?}");
+    for &m in &men {
+        assert_eq!(w.entity(m).is_some_and(|e| e.inside.is_none()), roped.contains(&m));
+    }
+    stage.replays();
 }

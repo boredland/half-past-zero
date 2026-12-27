@@ -881,6 +881,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             ("fit", 12),
             ("lay", 13),
             ("wall", 14),
+            ("drop", 15),
         ])
     })?;
     let kind = match kind {
@@ -930,6 +931,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             })?,
             creeps: t.or("creeps", Fx::ZERO, Val::speed)?,
         },
+        15 => AbilityKind::Drop,
         11 => AbilityKind::Spy { ticks: t.need("lasts", Val::time)? },
         12 => AbilityKind::Fit {
             what: match t.need("fitting", |v| v.pick(&[("rods", 0), ("netting", 1), ("mines", 2)]))? {
@@ -1334,6 +1336,8 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         income: t.get("income", income)?,
         second: t.get("second_weapon", |v| weapon(v, ids))?,
         still: t.or("still", false, Val::bool)?,
+        quiet: t.or("quiet", false, Val::bool)?,
+        ropes: t.or("ropes", false, Val::bool)?,
         sight: t.or("sight", Fx::ZERO, Val::dist)?,
         damaged_speed: damaged,
         unasked: t.or("unasked", Unasked::InSight, |v| {

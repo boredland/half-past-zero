@@ -197,8 +197,8 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | **Done** (`fire.rs`) |
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
-| EU Harvester | Carries eight, drops men by rope | Supplies only |
-| EU Sniper | Hidden while still, even shooting; detects at 200 | Neither |
+| EU Harvester | Carries eight, drops men by rope | **Done** (`ropes.rs`): eight places, three for a vehicle, and its Recon Troopers come down on four ropes, to the ground or into a held house, where each takes on two. It hovers to take people in and doesn't land; stop it first, as it won't wait for them while it collects |
+| EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
 
 ### Different, and it shows
 
@@ -272,7 +272,8 @@ Each step is its own change, with the AI surveys run again after it.
 6. **Done. Garrisons, poison and fire** (`fire.rs`): poison that works on in soldiers, burning ground, firestorms,
    vehicles and buildings that catch fire, houses that are emptied or give way, and who gets out of a wreck. Whoever
    poison or fire kills later counts for the one who did it, as TheSuperHackers have mended it; in 1.04 for nobody.
-   Left in the table above: empty houses and the EU Harvester's men. Buildings block shots since (`sight.rs`).
+   Left in the table above: empty houses. Buildings block shots since (`sight.rs`), the EU Harvester carries men
+   (`ropes.rs`), and a house whose last man was killed in it is anybody's again.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
    clock. Beside its teams ours keeps up to eight units picked against what the enemy has, who leave with the next
    team; the original has teams of such units. Left out: China's Hackers, teams of one specialist (Burton, Jarmen Kell,

@@ -158,6 +158,7 @@ impl World {
             AbilityKind::Fit { .. } => e.fitting.is_none() && !e.fitted,
             AbilityKind::Drone { .. } => e.fitting.is_none() && self.drone_of(e.id).is_none(),
             AbilityKind::Plan(plan) => e.plan.is_none_or(|p| p.0 != plan),
+            AbilityKind::Drop => self.next_down(e.id).is_some(),
             _ => true,
         }
     }
