@@ -62,7 +62,8 @@ fn an_idle_player_is_overrun() {
 /// with the onslaught beaten only once its last wave is out and gone, and replays exactly.
 #[test]
 fn the_waves_end_one_way_or_the_other_and_replay_exactly() {
-    for f0 in Faction::ALL {
+    // A thread for each side: sixteen matches, each played three times.
+    let ends = |f0| {
         for f1 in Faction::ALL {
             let s = setup(Some(AiLevel::Hard), [f0, f1]);
             let mut w = World::new(&s, rules());
@@ -80,7 +81,8 @@ fn the_waves_end_one_way_or_the_other_and_replay_exactly() {
             assert_eq!(decoded.players[1].ai, Some(AiLevel::Onslaught));
             assert_eq!(verify_replay(&decoded, crater_ridge(), rules()), Ok(w.state_hash()), "{f0:?}/{f1:?}");
         }
-    }
+    };
+    std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || ends(f))).map(|t| t.join().unwrap()));
 }
 
 /// A wave is made of what fights: an unarmed specialist would sit hidden for good, and the match

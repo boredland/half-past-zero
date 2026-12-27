@@ -238,6 +238,7 @@ pub fn crater_ridge() -> MapDef {
         bridges: Vec::new(),
         heights: Default::default(),
         trains: Vec::new(),
+        ways: Vec::new(),
     }
 }
 

@@ -1,6 +1,6 @@
 # Rules files
 
-The game's units, buildings, weapons, armour, abilities, upgrades, generals, sciences, powers and Easy's teams are data: nine TOML files in `crates/g2-rules/data/`. They are compiled into every binary (`include_str!`), so a release needs nothing beside it, and parsed once at startup by `crates/g2-rules/src/data.rs` into the `Rules` the simulation reads. The campaign (`crates/g2-rules/src/missions.rs`) and the built-in Crater Ridge map stay Rust.
+The game's units, buildings, weapons, armour, abilities, upgrades, generals, sciences, powers and the computer opponent's teams are data: nine TOML files in `crates/g2-rules/data/`. They are compiled into every binary (`include_str!`), so a release needs nothing beside it, and parsed once at startup by `crates/g2-rules/src/data.rs` into the `Rules` the simulation reads. The campaign (`crates/g2-rules/src/missions.rs`) and the built-in Crater Ridge map stay Rust.
 
 | File | Holds |
 |---|---|
@@ -12,7 +12,7 @@ The game's units, buildings, weapons, armour, abilities, upgrades, generals, sci
 | `powers.toml` | `[[science]]`, `[[support]]` (powers and superweapons), and `ranks`, a player's ranks within a match |
 | `upgrades.toml` | `[[upgrade]]` |
 | `generals.toml` | `[[general]]`: the twelve generals and their own versions of their side's units and buildings |
-| `opponent.toml` | `[[easy]]`: what the Easy computer opponent of each side has in the field |
+| `opponent.toml` | `[[easy]]`, `[[normal]]`, `[[hard]]`: the teams each computer opponent trains and sends; `[timing]`: when the last two do |
 
 Comments (`#`) say where a number comes from: `src:` marks one read from Zero Hour 1.04 ([ZERO_HOUR.md](ZERO_HOUR.md) says how), "ours" one that isn't.
 
@@ -75,6 +75,13 @@ change.apa_heavy_tank = { name = "APA Colossus Tank", cost = 1900 }   # a new na
 Whatever names the side's unit counts for theirs as well: a building that needs it, a factory that trains it, an upgrade that improves it. The Generals page writes its lists from these fields.
 
 **Easy's teams** (`[[easy]]`): `faction`, `generals` (none: all of the side's who are named in no other entry), `every` (the time between two attacks; the first comes at the first multiple of it from seven minutes on), and `teams`, a list of `{ from, units = { <id> = count } }`: from that time on it has so many more of them, trained again as they are lost. The ids are the side's; a general gets their own versions.
+
+**Normal's and Hard's waves** (`[[normal]]`, `[[hard]]`, with `faction` and `generals` as above):
+- `every`: for each wave, the time between two signals at which its teams leave.
+- `teams`: a list of `{ wave, task, way, wait, units = { <id> = count or [fewest, most] } }`. The `task` is `attack` (leaves at the signal), `rush` (as soon as it is complete), `raid` (at the signal, for collectors and supply centers) or `guard` (stays). The `way` is `center`, `flank` or `back`, one of those the map has to the enemy; without one the team goes straight. A team goes once it has the most of each unit, or `wait` (100 s) after it has the fewest. It is trained again only once all of it is dead.
+- `expansion`: money for each new supply center. `gifts`: a list of `[time, credits]`. `pays`: by building, credits towards its first, second and so on.
+
+`[timing]` has a line for each of the two levels: from when each wave's teams are trained (`trains`), when it begins (`leaves`), whether none are trained ahead (`strict`), how far an enemy's first technology building and first superweapon put that clock forward (`tech`, `weapon`), and how long after one new supply center the next may come (`expands`).
 
 ## Modding
 

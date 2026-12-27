@@ -1,7 +1,7 @@
 //! How the AI runs its base: its economy, what it builds and trains, what its general's points buy
 //! and what it does with them. How its army fights is in `super`.
 
-use super::{Ai, find_spot, find_spot_toward, near_base, other_starts, roles, stand_off, strength};
+use super::{Ai, find_spot, find_spot_toward, near_base, other_starts, roles, squads, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
     AbilityKind, Act, Blast, BuildingRole, Cargo, Class, Def, DefId, Fitting, Origin, Power, PowerKind, Rules,
@@ -15,7 +15,7 @@ use crate::world::{TICKS_PER_SECOND, World};
 /// Credits it keeps when it buys what it could do without.
 const RESERVE: i64 = 2_000;
 /// A supply pile this close to a supply center, edge to edge, is that center's.
-const SUPPLY_REACH: Fx = Fx::from_int(60);
+pub(super) const SUPPLY_REACH: Fx = Fx::from_int(60);
 
 /// Damage a second at `damage` a shot, clip and spin counted; a plane's clip is filled at home.
 pub(super) fn per_second(d: &Def, w: &Weapon, damage: i32) -> i64 {
@@ -111,8 +111,8 @@ const TOW: Fx = Fx::from_int(150);
 const RAIDED: Fx = Fx::from_int(40);
 
 /// What the AI wants next, and what it must have left to pay for it.
-struct Plan {
-    want: Option<DefId>,
+pub(super) struct Plan {
+    pub(super) want: Option<DefId>,
     /// Where, if it is a supply center for a new pile.
     pile: Option<Vec2>,
     /// It comes before the army.
@@ -188,8 +188,6 @@ pub(super) struct Look<'a> {
     pub(super) home: Vec2,
     /// Its fighters, those in training included.
     heads: usize,
-    /// What they cost.
-    price: i64,
     /// How many average fighters its army is worth (`FIGHTER`).
     pub(super) army: usize,
 }
@@ -209,7 +207,7 @@ impl Look<'_> {
     }
 
     /// Ours of a kind, those in training and those refitted into another of its versions included.
-    fn owned(&self, def: DefId) -> usize {
+    pub(super) fn owned(&self, def: DefId) -> usize {
         let rules = self.world.rules;
         self.mine.iter().filter(|e| rules.kind(e.def) == rules.kind(def)).count() + self.queued(def)
     }
@@ -270,7 +268,13 @@ fn airfield(rules: &Rules, b: DefId) -> bool {
     d.hangar.is_some() || d.role() == Some(BuildingRole::Factory) && makes.peek().is_some() && makes.all(|u| u.flies())
 }
 
-fn is_supply(d: &Def) -> bool {
+/// Whether others wait for it, among the labs.
+pub(super) fn is_tech(rules: &Rules, b: DefId) -> bool {
+    rules.def(b).role() == Some(BuildingRole::Lab)
+        && rules.defs.iter().any(|d| d.needs.iter().any(|g| rules.names(g, b)))
+}
+
+pub(super) fn is_supply(d: &Def) -> bool {
     d.role() == Some(BuildingRole::SupplyCenter)
 }
 
@@ -284,7 +288,7 @@ impl Ai {
     /// Its base, economy, training, points and powers for this second. `fleeing` constructors
     /// are left alone. Returns the fighters who have something better to do than march.
     pub(super) fn manage(
-        &self,
+        &mut self,
         world: &World,
         mine: &[&Entity],
         home: Option<Vec2>,
@@ -302,7 +306,8 @@ impl Ai {
             .filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d))
             .collect();
         let price: i64 = fighters.iter().map(|d| d.cost.credits / d.batch.max(1) as i64).sum();
-        let look = Look { world, mine, home, heads: fighters.len(), price, army: (price / FIGHTER) as usize };
+        let look = Look { world, mine, home, heads: fighters.len(), army: (price / FIGHTER) as usize };
+        self.muster(&look);
         self.learn(&look, out);
         let saving = self.hide_base(&look, out);
         self.call_powers(&look, out);
@@ -476,7 +481,7 @@ impl Ai {
 
     /// The next building: the core base first, then, as the army grows, defences, technology,
     /// more money and a superweapon.
-    fn plan(&self, look: &Look) -> Plan {
+    pub(super) fn plan(&self, look: &Look) -> Plan {
         let (world, me, rules) = (look.world, self.player, look.world.rules);
         let none = Plan { want: None, pile: None, first: false };
         let Some(maker) = look.mine.iter().find(|e| rules.def(e.def).is_constructor()).map(|e| e.def) else {
@@ -489,6 +494,7 @@ impl Ai {
         let price = |b: Option<DefId>| b.map_or(0, |b| rules.def(b).cost.credits);
         let easy = self.level == AiLevel::Easy;
         let hard = self.level == AiLevel::Hard;
+        let waves = self.orders(world).is_some();
         let credits = world.player(me).credits;
 
         let mut factories: Vec<DefId> = offers.iter().copied().filter(|&b| makes_army(rules.def(b))).collect();
@@ -538,6 +544,38 @@ impl Ai {
                 let last = find(&role(BuildingRole::Superweapon));
                 goals.push((after(3_600, last).filter(|_| credits >= 6_000), 1, 0));
             }
+        } else if waves {
+            // By the clock too, as Zero Hour's scripts for the two have it; what only pays off later out
+            // of what is left over, but for what `Hard` is given the money for.
+            let clock = self.wave_clock(world);
+            let mut goal = |b: Option<DefId>, n: usize, from: u32, spare: i64| {
+                goals.push((b.filter(|_| clock >= from * TICKS_PER_SECOND && credits >= spare), n, 0));
+            };
+            let last = find(&role(BuildingRole::Superweapon));
+            let tank = ground.last().copied();
+            let labs_paid = |n: usize| labs(true).map_or(n, |l| if rules.def(l).garrison.is_some() { 1 } else { n });
+            if hard {
+                goal(gun(true), 1, 0, 1_200);
+                goal(tank, 2, 0, 6_000);
+                goal(field, 1, 90, 2_500);
+                goal(gun(true), 2, 190, 1_200);
+                goal(labs(false), 1, 290, 0);
+                goal(labs(true), labs_paid(4), 290, 0);
+                goal(last, 1, 740, 0);
+                goal(gun(true), 6, 390, 6_000);
+                goal(tank, 3, 0, 30_000);
+                goal(ground.first().copied(), 2, 0, 30_000);
+            } else {
+                goal(gun(true), 1, 90, 1_200);
+                goal(field, 1, 90, 2_500);
+                goal(gun(true), 2, 190, 1_200);
+                goal(labs(false), 1, 290, 0);
+                goal(labs(true), labs_paid(2), 290, 3_000);
+                goal(last, 1, 990, 6_000);
+            }
+            goal(ear, 1, 290, 3_000);
+            goal(gun(false), 2, 390, 6_000);
+            goal(ramp, 1, 390, 6_000);
         } else if easy {
             goals.push((gun(true), 1, 6));
             goals.push((labs(false), 1, 9));
@@ -558,18 +596,23 @@ impl Ai {
             ]);
         }
         // A side with more money than one factory can spend.
-        if !easy {
+        if !easy && !waves {
             goals.push((ground.last().copied(), 2, 12));
         }
-        if hard || (!easy && self.pace.extra_factories) {
+        if !waves && hard {
             goals.push((ground.last().copied(), 3, 24));
         }
         let core = 2 + ground.len();
         // A new pile, once home's runs low or its time has come.
         let center = find(&is_supply);
         let paying = look.mine.iter().filter(|c| is_supply(rules.def(c.def)) && supplied(world, c)).count();
-        let pile =
-            (look.count(is_supply) > 0 && paying < 4).then(|| self.new_pile(look)).flatten().filter(|_| !self.teams);
+        let pile = if waves {
+            self.campaign.site
+        } else {
+            (look.count(is_supply) > 0 && paying < 4 && !self.teams)
+                .then(|| self.new_pile(look, self.time_for_more(look)))
+                .flatten()
+        };
         if let Some(pile) = pile
             && look.count(is_supply) > 0
             && ground.iter().all(|&f| have(f) > 0)
@@ -577,8 +620,27 @@ impl Ai {
         {
             return Plan { want: Some(want), pile: Some(pile), first: true };
         }
+        // A gun for each that lies away from home.
+        if waves
+            && credits >= 1_200
+            && let Some(gun) = gun(true)
+            && let Class::Building { power, .. } = rules.def(gun).class
+            && look.spare_power() + power.min(0) >= 0
+            && rules.def(gun).needs.iter().all(|g| look.mine.iter().any(|e| e.is_complete() && rules.names(g, e.def)))
+            && let Some(bare) = look.mine.iter().find(|c| {
+                let guarded = |e: &&Entity| {
+                    rules.def(e.def).role() == Some(BuildingRole::Defense) && e.pos.distance(c.pos) <= Fx::from_int(50)
+                };
+                is_supply(rules.def(c.def))
+                    && c.is_complete()
+                    && c.pos.distance(look.home) > Fx::from_int(80)
+                    && !look.mine.iter().any(guarded)
+            })
+        {
+            return Plan { want: Some(gun), pile: Some(bare.pos), first: true };
+        }
         // Who faces the stronger army has other things to buy than a superweapon.
-        let outgunned = self.enemy_seen > look.mine.iter().map(|e| strength(world, e)).sum::<i64>();
+        let outgunned = !waves && self.enemy_seen > look.mine.iter().map(|e| strength(world, e)).sum::<i64>();
         for (i, &(goal, n, army)) in goals.iter().enumerate() {
             let Some(goal) = goal.filter(|&g| have(g) < n && !(rules.def(g).unique && have(g) > 0)) else { continue };
             if outgunned && rules.def(goal).role() == Some(BuildingRole::Superweapon) {
@@ -622,18 +684,9 @@ impl Ai {
         none
     }
 
-    /// The nearest pile worth a supply center that nobody on its side has one at, once those it
-    /// has run low; `Normal` and `Hard` also as time goes by.
-    fn new_pile(&self, look: &Look) -> Option<Vec2> {
+    /// Whether a mission's `Normal` or `Hard` takes another pile while those it has still pay.
+    fn time_for_more(&self, look: &Look) -> bool {
         let (world, rules) = (look.world, look.world.rules);
-        let near = |c: &Entity, p: Vec2| c.pos.distance(p) - rules.def(c.def).radius <= SUPPLY_REACH;
-        let piles = || world.entities().filter(|e| matches!(rules.def(e.def).class, Class::SupplyPile));
-        let left: i64 = look
-            .mine
-            .iter()
-            .filter(|c| is_supply(rules.def(c.def)))
-            .map(|c| piles().filter(|p| near(c, p.pos)).map(|p| p.resource).sum::<i64>())
-            .sum();
         let centers = look.count(is_supply) as u32;
         let every = if self.level == AiLevel::Hard { 120 } else { 240 };
         let by_time = self.level != AiLevel::Easy && world.tick() >= centers * every * TICKS_PER_SECOND;
@@ -647,7 +700,22 @@ impl Ai {
                     .filter(|c| is_supply(rules.def(c.def)))
                     .all(|c| c.is_complete() && world.depot_load(c.id) > 0)
         };
-        if left >= 4_000 && !(by_time && settled()) {
+        by_time && settled()
+    }
+
+    /// The nearest pile worth a supply center that nobody on its side has one at, once those it
+    /// has run low, or if it is to have `more`.
+    pub(super) fn new_pile(&self, look: &Look, more: bool) -> Option<Vec2> {
+        let (world, rules) = (look.world, look.world.rules);
+        let near = |c: &Entity, p: Vec2| c.pos.distance(p) - rules.def(c.def).radius <= SUPPLY_REACH;
+        let piles = || world.entities().filter(|e| matches!(rules.def(e.def).class, Class::SupplyPile));
+        let left: i64 = look
+            .mine
+            .iter()
+            .filter(|c| is_supply(rules.def(c.def)))
+            .map(|c| piles().filter(|p| near(c, p.pos)).map(|p| p.resource).sum::<i64>())
+            .sum();
+        if left >= 4_000 && !more {
             return None;
         }
         piles()
@@ -827,29 +895,11 @@ impl Ai {
         foes
     }
 
-    /// What a skirmish `Normal` may have in its army, in credits: five average fighters
-    /// at four minutes, eleven at six, thirty at ten. It
-    /// grows with the square of time, so the first attacks are ones a new player can meet, and
-    /// later on it is the economy that decides: held to the clock alone, a side that lives by a
-    /// big one got nothing for it, and the GLA won 84% of `Normal`'s games.
-    fn army_limit(&self, world: &World) -> i64 {
-        if !self.pace.limited {
-            return i64::MAX;
-        }
-        let seconds = (world.tick() / TICKS_PER_SECOND) as i64;
-        seconds * seconds * FIGHTER / 12_000
-    }
-
     /// The time Easy's teams and buildings go by: the match's, 200 seconds on while an enemy has a
     /// building that others wait for.
     fn clock(&self, look: &Look) -> u32 {
         let (world, rules) = (look.world, look.world.rules);
-        let tech = |e: &Entity| {
-            rules.def(e.def).role() == Some(BuildingRole::Lab)
-                && e.is_complete()
-                && world.hostile(self.player, e.owner)
-                && rules.defs.iter().any(|d| d.needs.iter().any(|g| rules.names(g, e.def)))
-        };
+        let tech = |e: &Entity| e.is_complete() && world.hostile(self.player, e.owner) && is_tech(rules, e.def);
         world.tick() + if world.entities().any(tech) { 200 * TICKS_PER_SECOND } else { 0 }
     }
 
@@ -896,8 +946,9 @@ impl Ai {
         let foes = self.foes(look);
         let mut credits = credits;
         let mut army = look.heads;
-        let mut army_price = look.price;
-        let limit = self.army_limit(world);
+        let waves = self.orders(world).is_some();
+        let mut lacking = self.lacking(look);
+        let mut spare = if waves { self.spare(look) } else { 0 };
         let mut planes = look.count(|d| d.flies() && d.weapon().is_some());
         // The best any of its factories could make, busy or not, and its price.
         let best = look
@@ -984,6 +1035,22 @@ impl Ai {
                     .max()
                     .map(|b| b.1.0)
             };
+            // Who answers what the enemy does is as urgent as ever. Then a squad's, and somebody extra only once
+            // nobody here is wanted for one.
+            let urgent = special.is_some_and(|u| {
+                let d = rules.def(u);
+                finds(d) || roles::rams(d) || d.weapon().is_some_and(|w| w.kind.subdues())
+            });
+            let short = lacking.iter_mut().find(|l| !urgent && l.1 > 0 && offers.contains(&l.0));
+            if let Some(l) = short {
+                let price = world.cost_of(l.0).credits;
+                if credits >= price {
+                    credits -= price;
+                    l.1 -= rules.def(l.0).batch.max(1) as i64;
+                    out.push(CommandKind::Train { producer: f.id, def: l.0 });
+                }
+                continue;
+            }
             // Men for the turrets.
             let crew = || {
                 let rules = |u: DefId| hand(rules.def(u));
@@ -996,7 +1063,7 @@ impl Ai {
             };
             let crew = special.is_none().then(crew).flatten();
             let pick = special.or(crew).or_else(|| {
-                let room = army_price < limit && (!airfield(rules, f.def) || planes * 3 <= army);
+                let room = (!waves || spare < squads::SPARE) && (!airfield(rules, f.def) || planes * 3 <= army);
                 room.then(fights).flatten()
             });
             let Some(unit) = pick else { continue };
@@ -1010,7 +1077,7 @@ impl Ai {
                 chosen.push(unit);
                 let apart = roles::apart(rules.def(unit));
                 army += (rules.def(unit).weapon().is_some() && !apart) as usize;
-                army_price += if apart { 0 } else { price };
+                spare += (rules.def(unit).weapon().is_some() && !apart) as usize;
                 planes += rules.def(unit).flies() as usize;
                 out.push(CommandKind::Train { producer: f.id, def: unit });
             }
@@ -1229,7 +1296,7 @@ impl Ai {
                 .find_map(|(slot, a)| {
                     let aim = match a.kind {
                         AbilityKind::Plan(_) if u.plan.is_none() => Aim::Here,
-                        AbilityKind::Spy { .. } if tick >= self.pace.first_attack => Aim::Here,
+                        AbilityKind::Spy { .. } if tick >= self.first => Aim::Here,
                         AbilityKind::Switch if rules.def(u.def).overcharge.is_some() => {
                             let whole = world.max_hp(u) as i64;
                             let (least, on) = if u.switched { (30, short) } else { (70, short) };
@@ -1255,7 +1322,7 @@ impl Ai {
                             *credits -= price;
                             Aim::Here
                         }
-                        AbilityKind::Scan { .. } if tick >= self.pace.first_attack => {
+                        AbilityKind::Scan { .. } if tick >= self.first => {
                             let known =
                                 vision.memory.values().filter(|s| world.hostile(me, Some(s.owner))).map(|s| s.pos);
                             let there = known.min_by_key(|p| (p.distance(look.home), p.x, p.y));
@@ -1299,7 +1366,7 @@ impl Ai {
             .filter(|e| rules.def(e.def).is_unit() && strength(world, e) > 0 && near_base(world, look.mine, e.pos))
             .max_by_key(dear);
         let far = || {
-            (ready.len() >= 2 && tick >= self.pace.first_attack)
+            (ready.len() >= 2 && tick >= self.first)
                 .then(|| known().filter(|e| rules.def(e.def).is_building() || strength(world, e) > 0).max_by_key(dear))
                 .flatten()
         };
@@ -1312,7 +1379,7 @@ impl Ai {
     /// superweapon.
     fn call_powers(&self, look: &Look, out: &mut Vec<CommandKind>) {
         let (world, me) = (look.world, self.player);
-        if world.tick() < self.pace.first_attack {
+        if world.tick() < self.first {
             return;
         }
         for (slot, power) in world.powers_of(me).into_iter().enumerate() {

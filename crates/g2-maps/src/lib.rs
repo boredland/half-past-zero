@@ -488,6 +488,7 @@ impl MapFile {
                     g2_sim::train::TrainDef { line, cars: t.cars.iter().map(|(_, f)| half(f)).collect() }
                 })
                 .collect(),
+            ways: self.ways(&starts, at),
         }
     }
 
@@ -515,6 +516,58 @@ impl MapFile {
                 Some(Building { template, size, house, angle: o.angle })
             })
             .collect()
+    }
+
+    /// The ways its author laid to each of `starts` for the computer's armies: waypoints with a label
+    /// like `Center1`, `Flank2` or `BackDoor3`, the number being the start's. (Some maps say
+    /// `CenterPath1`.)
+    fn ways(&self, starts: &[(i32, &MapObject)], at: impl Fn(f32, f32) -> Vec2) -> Vec<g2_sim::map::Way> {
+        use g2_sim::map::Side;
+        let mut ways = Vec::new();
+        for (to, &(n, start)) in starts.iter().enumerate() {
+            for (side, word) in [(Side::Center, "center"), (Side::Flank, "flank"), (Side::Back, "backdoor")] {
+                let named = |o: &MapObject| {
+                    ["waypointPathLabel1", "waypointPathLabel2", "waypointPathLabel3"].iter().any(|k| {
+                        let Some(Value::Str(label)) = o.props.get(*k) else { return false };
+                        let label = label.to_ascii_lowercase();
+                        label == format!("{word}{n}") || label == format!("{word}path{n}")
+                    })
+                };
+                let on: BTreeMap<i32, &MapObject> = self
+                    .objects
+                    .iter()
+                    .filter(|o| named(o))
+                    .filter_map(|o| match o.props.get("waypointID") {
+                        Some(&Value::Int(id)) => Some((id, o)),
+                        _ => None,
+                    })
+                    .collect();
+                let links: Vec<(i32, i32)> =
+                    self.links.iter().copied().filter(|(a, b)| on.contains_key(a) && on.contains_key(b)).collect();
+                // From each that none leads to; the longest, if there are several pieces.
+                let line = |first: i32| {
+                    let mut line = vec![first];
+                    while let Some(&(_, b)) =
+                        links.iter().find(|l| l.0 == *line.last().unwrap() && !line.contains(&l.1))
+                    {
+                        line.push(b);
+                    }
+                    line
+                };
+                let heads = on.keys().copied().filter(|id| !links.iter().any(|l| l.1 == *id));
+                let Some(mut line) = heads.map(line).max_by_key(|l| (l.len(), std::cmp::Reverse(l[0]))) else {
+                    continue;
+                };
+                // Drawn from the start outward on a few.
+                let far = |id: i32| (on[&id].x - start.x).powi(2) + (on[&id].y - start.y).powi(2);
+                if far(line[0]) < far(line[line.len() - 1]) {
+                    line.reverse();
+                }
+                let points = line.iter().map(|id| at(on[id].x, on[id].y)).collect();
+                ways.push(g2_sim::map::Way { to: to as u8, side, points });
+            }
+        }
+        ways
     }
 
     /// The trains that run on it. An engine follows the waypoints from the one nearest to it, as
@@ -1602,6 +1655,35 @@ mod tests {
         // The fixed-point sim positions and the float render mapping agree.
         let (x, z) = map.to_world(1005.0, 584.0);
         assert!(near(def.spawns[0], x, z));
+    }
+
+    /// The ways the authors drew for the computer's attacks come in: towards each start of every
+    /// official skirmish map one through the middle at least, that ends nearer than it begins.
+    #[test]
+    fn maps_bring_their_ways() {
+        use g2_sim::map::Side;
+        let sides = [Side::Center, Side::Flank, Side::Back];
+        let maps: Vec<String> = crate::skirmish_maps(&crate::vendored_root()).into_iter().map(|m| m.name).collect();
+        // How many starts each side has a way to.
+        let count = |maps: &[String]| {
+            let mut all = [0; 3];
+            for name in maps {
+                let def = crate::resolve(name).unwrap();
+                for way in &def.ways {
+                    let far = |p: Option<&Vec2>| p.unwrap().distance(def.spawns[way.to as usize]);
+                    assert!(far(way.points.last()) <= far(way.points.first()), "{name} {} {:?}", way.to, way.side);
+                    all[sides.iter().position(|&s| s == way.side).unwrap()] += 1;
+                }
+            }
+            all
+        };
+        let all = std::thread::scope(|s| {
+            let parts: Vec<_> = maps.chunks(maps.len().div_ceil(6)).map(|c| s.spawn(move || count(c))).collect();
+            parts.into_iter().map(|t| t.join().unwrap()).fold([0; 3], |a, b| [0, 1, 2].map(|i| a[i] + b[i]))
+        });
+        let maps = maps.len();
+        println!("{all:?} on {maps} maps");
+        assert!(all.iter().all(|&n| n >= 2 * maps), "{all:?} on {maps} maps");
     }
 
     #[test]

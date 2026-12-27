@@ -1205,6 +1205,67 @@ pub struct Teams {
     pub units: &'static [(u32, DefId, u32)],
 }
 
+/// How `Normal` or `Hard` attacks in a skirmish, whatever it plays: in waves, each with squads of its
+/// own, by the clock (`ai::squads`).
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    /// From when on each wave's squads are trained.
+    pub trains: &'static [u32],
+    /// When each wave begins; until then the one before goes on.
+    pub leaves: &'static [u32],
+    /// Whether squads are only trained for the wave that is on, not ahead for the next.
+    pub strict: bool,
+    /// How far an enemy's first technology building and first superweapon put its clock forward.
+    pub tech: u32,
+    pub weapon: u32,
+    /// How long after one new supply center the next may come.
+    pub expands: u32,
+}
+
+/// What `Normal` or `Hard` of a side, or of some of its generals, sends and is given.
+#[derive(Clone, Copy, Debug)]
+pub struct Waves {
+    pub faction: Faction,
+    /// Empty: all of the side's who have none of their own.
+    pub generals: &'static [GeneralId],
+    /// Of each wave, how far apart the signals are at which its squads leave.
+    pub every: &'static [u32],
+    /// Money for each new supply center.
+    pub expansion: i64,
+    /// Money it is given, and when.
+    pub gifts: &'static [(u32, i64)],
+    /// Money towards its first, second, ... of a building, as it comes to build it.
+    pub pays: &'static [(DefId, &'static [i64])],
+    pub squads: &'static [Squad],
+}
+
+/// Units trained together, who act together and are only replaced once all of them are dead.
+#[derive(Clone, Copy, Debug)]
+pub struct Squad {
+    /// Of which wave, the first being 0.
+    pub wave: u8,
+    pub task: Task,
+    /// Which way it goes to the enemy; straight if none.
+    pub side: Option<crate::map::Side>,
+    /// How long it waits for the last of them once it has the fewest it goes with.
+    pub wait: u32,
+    /// Of which units (the side's defs) how many at least, and how many it wants.
+    pub units: &'static [(DefId, u32, u32)],
+}
+
+/// What a squad is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Task {
+    /// Leaves at the signal, goes its way and then for whatever is nearest.
+    Attack,
+    /// The same as soon as it is complete.
+    Rush,
+    /// Leaves at the signal for the enemy's collectors and supply centers.
+    Raid,
+    /// Stays and defends.
+    Guard,
+}
+
 /// A power a player uses from the points sheet or a superweapon. Aimed at a point the player has
 /// explored, unless it is `blind`, then unavailable for `cooldown_ticks`. One that `requires` a
 /// building is possible `first_ticks` after the player's first one of them is finished; while none
@@ -1430,6 +1491,8 @@ pub struct Rules {
     pub ranks: &'static [(u32, u32)],
     /// Easy's teams.
     pub easy: &'static [Teams],
+    /// How `Normal` and `Hard` attack, and with what.
+    pub waves: [(Timing, &'static [Waves]); 2],
     /// The missions, by `MissionId` (`crate::mission`).
     pub missions: &'static [crate::mission::Mission],
 }
@@ -1501,6 +1564,19 @@ impl Rules {
     pub fn own(&self, general: Option<GeneralId>, def: DefId) -> DefId {
         let changes = general.map_or(&[][..], |g| self.general(g).changes);
         changes.iter().find(|c| c.0 == def).map_or(def, |c| c.1)
+    }
+
+    /// What `Normal` or `Hard` (`hard`) of `faction` under `general` sends.
+    pub fn waves_of(
+        &self,
+        hard: bool,
+        faction: Faction,
+        general: Option<GeneralId>,
+    ) -> Option<(Timing, &'static Waves)> {
+        let (timing, all) = self.waves[hard as usize];
+        let own = all.iter().find(|w| w.faction == faction && general.is_some_and(|g| w.generals.contains(&g)));
+        let waves = own.or_else(|| all.iter().find(|w| w.faction == faction && w.generals.is_empty()))?;
+        Some((timing, waves))
     }
 
     /// The teams of an Easy opponent of `faction` under `general`.
