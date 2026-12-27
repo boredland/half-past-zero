@@ -186,7 +186,8 @@ Before turrets had to turn, shells to fly and hulls to keep apart, the EU won 67
 the GLA, and the APA 56 and 58%.
 
 A GLA Worker's time at a dock had to be ours from the start (it walks into Zero Hour's); 1 s to
-load, after the walk up to the pile, makes its income fit.
+load, after the walk up to the pile, makes its income fit. Timed in the original since, one Worker and six come within
+6% of ours (`docs/COMPARISON.md`, "Income is probably too fast").
 
 The generals, Hard against each side without one, from both starts of eight maps (64 matches each,
 won-lost, the rest undecided; a share may be off by 12 points either way):
