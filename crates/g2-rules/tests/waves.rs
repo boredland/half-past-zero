@@ -126,8 +126,8 @@ fn hard_fills_its_bunkers_and_cannon_turrets() {
     // When it first had a building with `crew` men in it, and the most of those buildings it had.
     let first = |f: Faction, level, post: DefId, crew: usize| {
         let mut s = setup(f, None, level);
-        // Somebody who lasts.
-        s.players[0].ai = Some(AiLevel::Hard);
+        // Somebody who lasts, and lets it last.
+        s.players[0].ai = Some(level);
         // The EU's Hard has the money for one in some matches only.
         s.seed = if f == Faction::Eu { 3 } else { 1 };
         let mut w = World::new(&s, rules());

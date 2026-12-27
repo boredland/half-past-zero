@@ -499,6 +499,8 @@ pub struct World {
     pub(crate) sea: Option<crate::nav::Grid>,
     /// Every building and pile that stands in the way of shots (`sight.rs`), derived like the grid.
     pub(crate) cover: Vec<crate::sight::Cover>,
+    /// How many formations there have been (`World::form_up`).
+    pub(crate) formations: u32,
     /// Men on their way down ropes (`ropes.rs`).
     pub(crate) rope_drops: Vec<crate::ropes::RopeDrop>,
     /// Hash of the statics the grid was built from; when it changes, every unit replans.
@@ -684,6 +686,7 @@ impl World {
             log: Vec::new(),
             nav: crate::nav::Grid::default(),
             cover: Vec::new(),
+            formations: 0,
             rope_drops: Vec::new(),
             sea: crate::sea::chart(&setup.map),
             nav_key: u64::MAX,
@@ -813,6 +816,7 @@ impl World {
             ability_at: [0; crate::defs::MAX_ABILITIES],
             rally: None,
             route: Route::default(),
+            formation: None,
             stuck: (pos, 0),
             spot: None,
             vel: Vec2::ZERO,
@@ -1717,8 +1721,7 @@ impl World {
         match &cmd.kind {
             CommandKind::Move { units, target } => {
                 let units = self.own_units(player, units, |_| true)?;
-                let pace = self.group_pace(&units);
-                for (u, dest) in self.formation(&units, *target) {
+                for (u, dest, pace) in self.set_forth(&units, *target) {
                     self.give(u, Order::Move { target: dest, pace });
                 }
                 Ok(())
@@ -1930,10 +1933,24 @@ impl World {
             }
             CommandKind::AttackMove { units, target } => {
                 let units = self.own_units(player, units, |d| d.fights()).map_err(|_| Reject::CannotAttack)?;
-                let pace = self.group_pace(&units);
-                for (u, dest) in self.formation(&units, *target) {
+                for (u, dest, pace) in self.set_forth(&units, *target) {
                     self.give(u, Order::AttackMove { dest, pace, engaged: None });
                 }
+                Ok(())
+            }
+            CommandKind::March { units, target, fights } => {
+                let units = self.own_units(player, units, |_| true)?;
+                let pace = self.group_pace(&units);
+                for (u, dest) in self.formation(&units, *target) {
+                    let fights = *fights && self.rules.def(self.entities.get(u).unwrap().def).fights();
+                    let armed = Order::AttackMove { dest, pace, engaged: None };
+                    self.give(u, if fights { armed } else { Order::Move { target: dest, pace } });
+                }
+                Ok(())
+            }
+            CommandKind::Formation { units } => {
+                let units = self.own_units(player, units, |_| true)?;
+                self.form_up(&units);
                 Ok(())
             }
             CommandKind::Deploy { units, deployed } => {
@@ -2117,10 +2134,60 @@ impl World {
         self.set_out(id, None);
     }
 
-    /// The slowest selected unit's speed, were they all whole: a group moves at one pace and
-    /// arrives together.
+    /// The speed of the slowest of `units`, were they all whole: at that a formation or a band of the
+    /// computer's moves, so that it arrives together.
     pub(crate) fn group_pace(&self, units: &[EntityId]) -> Fx {
         units.iter().map(|&u| self.full_speed_of(self.entities.get(u).unwrap())).min().unwrap_or(Fx::ZERO)
+    }
+
+    /// `units` are a formation from now on, each with the place it has now; a formation, or one of
+    /// it alone, is one no longer.
+    ///
+    /// src: Zero Hour's `AIGroup::groupCreateFormation`.
+    fn form_up(&mut self, units: &[EntityId]) {
+        let of = |w: &World, u: EntityId| w.entities.get(u).unwrap().formation.map(|f| f.0);
+        let first = of(self, units[0]);
+        let already = first.is_some() && units.iter().all(|&u| of(self, u) == first);
+        let middle = self.middle_of(units);
+        self.formations += 1;
+        let id = self.formations;
+        for &u in units {
+            let e = self.entities.get_mut(u).unwrap();
+            e.formation = (!already && units.len() > 1).then_some((id, e.pos - middle));
+        }
+    }
+
+    fn middle_of(&self, units: &[EntityId]) -> Vec2 {
+        let sum = units.iter().fold(Vec2::ZERO, |s, &u| s + self.entities.get(u).unwrap().pos);
+        let n = Fx::from_int(units.len().max(1) as i64);
+        Vec2::new(sum.x / n, sum.y / n)
+    }
+
+    /// Where each of `units` goes that are sent to `target`, and how fast. A formation keeps its
+    /// places and to the pace of its slowest; everyone else goes at their own and belongs to no
+    /// formation any more. Aircraft are never in one.
+    ///
+    /// src: Zero Hour's `AIGroup::groupMoveToPosition` and `AIMoveToState::onEnter`.
+    fn set_forth(&mut self, units: &[EntityId], target: Vec2) -> Vec<(EntityId, Vec2, Fx)> {
+        let get = |u: EntityId| self.entities.get(u).unwrap();
+        let first = units.first().and_then(|&u| get(u).formation).map(|f| f.0);
+        let one = units.len() > 1
+            && first.is_some()
+            && units.iter().all(|&u| get(u).formation.map(|f| f.0) == first && !self.rules.def(get(u).def).flies());
+        if one {
+            let pace = self.group_pace(units);
+            let place = |u: EntityId| {
+                let e = get(u);
+                let at = self.map.clamp(target + e.formation.unwrap().1);
+                (u, self.grid_of(self.rules.def(e.def)).0.reachable_point(at, e.pos), pace)
+            };
+            return units.iter().map(|&u| place(u)).collect();
+        }
+        for &u in units {
+            self.entities.get_mut(u).unwrap().formation = None;
+        }
+        let own = |(u, dest)| (u, dest, self.full_speed_of(self.entities.get(u).unwrap()));
+        self.formation(units, target).into_iter().map(own).collect()
     }
 
     /// One destination per unit around `target`: a square block of slots, spaced by the widest

@@ -2839,6 +2839,9 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
     if world.cut_off(e) {
         out += "  ·  no Skylink";
     }
+    if e.formation.is_some() {
+        out += "  ·  in formation";
+    }
     if e.sick.is_some() {
         out += "  ·  poisoned";
     }

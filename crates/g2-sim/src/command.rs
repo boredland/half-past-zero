@@ -85,6 +85,18 @@ pub enum CommandKind {
         units: Vec<EntityId>,
         target: Vec2,
     },
+    /// The whole band goes at the pace of its slowest, whoever can't fight too: how the computer's
+    /// teams go to the enemy. If it `fights`, then whatever it meets on the way, as with `AttackMove`.
+    March {
+        units: Vec<EntityId>,
+        target: Vec2,
+        fights: bool,
+    },
+    /// `units` are a formation from now on: sent somewhere together they keep their places and to
+    /// the pace of the slowest. Those who are one already fall out.
+    Formation {
+        units: Vec<EntityId>,
+    },
     /// Deployable units set up for their main gun (`deployed: true`) or pack up to move. Any
     /// order that moves a deployed unit packs it up first, so packing is rarely needed.
     Deploy {
@@ -182,6 +194,7 @@ impl CommandKind {
             | CommandKind::Repair { units, .. }
             | CommandKind::Attack { units, .. }
             | CommandKind::AttackMove { units, .. }
+            | CommandKind::March { units, .. }
             | CommandKind::Garrison { units, .. }
             | CommandKind::AttackBridge { units, .. }
             | CommandKind::RepairBridge { units, .. }

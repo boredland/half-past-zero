@@ -370,6 +370,9 @@ fn tools(
         out.push(key(Action::Guard, "Guard"));
         out.push(key(Action::Hold, "Hold"));
     }
+    if crate::input::in_ranks(sim, &sel.0).len() > 1 {
+        out.push(key(Action::Formation, "Formation"));
+    }
     if units().next().is_some() {
         out.push(key(Action::Stop, "Stop"));
         out.push((Tool::Queue, "Queue".to_owned(), touch.queue));

@@ -15,6 +15,7 @@ pub enum Action {
     Stop,
     Hold,
     Guard,
+    Formation,
     Deploy,
     Ability1,
     Ability2,
@@ -42,7 +43,7 @@ pub enum Action {
     Mute,
 }
 
-pub const ACTIONS: usize = 28;
+pub const ACTIONS: usize = 29;
 
 /// The unit abilities' actions, by slot (`Def::abilities`).
 pub const ABILITIES: [Action; g2_sim::defs::MAX_ABILITIES] =
@@ -56,6 +57,7 @@ const TABLE: [(Action, &str, &str, KeyCode); ACTIONS] = [
     (Stop, "stop", "Stop", KeyCode::KeyH),
     (Hold, "hold", "Hold position", KeyCode::KeyJ),
     (Guard, "guard", "Guard a spot or a unit", KeyCode::KeyK),
+    (Formation, "formation", "Formation on or off", KeyCode::KeyY),
     (Deploy, "deploy", "Deploy or transform", KeyCode::KeyT),
     (Ability1, "ability-1", "First ability", KeyCode::KeyR),
     (Ability2, "ability-2", "Second ability", KeyCode::KeyF),
@@ -85,7 +87,7 @@ const TABLE: [(Action, &str, &str, KeyCode); ACTIONS] = [
 
 /// What the page groups them by.
 pub const GROUPS: [(&str, std::ops::Range<usize>); 3] =
-    [("Orders", 0..10), ("Camera", 10..19), ("Selection and match", 19..ACTIONS)];
+    [("Orders", 0..11), ("Camera", 11..20), ("Selection and match", 20..ACTIONS)];
 
 impl Action {
     pub fn all() -> impl Iterator<Item = Action> {
