@@ -59,6 +59,18 @@ fn shown(damage: i32) -> String {
     if tenths % 10 == 0 { format!("{}", tenths / 10) } else { format!("{}.{}", tenths / 10, tenths % 10) }
 }
 
+/// What a hit leaves on the ground: "fire, 20 a second for 2.5 s".
+fn lies(c: g2_sim::defs::Residue) -> String {
+    use g2_sim::defs::DamageKind;
+    let what = match c.kind {
+        DamageKind::Flame => "fire",
+        DamageKind::Radiation => "radiation",
+        _ => "poison",
+    };
+    let a_second = c.damage * g2_sim::TICKS_PER_SECOND as i32 / c.every as i32;
+    format!("{what}, {} a second for {}", shown(a_second), seconds(c.ticks))
+}
+
 /// What a kind of damage is for, by Zero Hour's armour tables.
 fn against(kind: g2_sim::defs::DamageKind) -> &'static str {
     use g2_sim::defs::DamageKind::*;
@@ -111,7 +123,13 @@ fn weapon_lines(label: &str, w: Weapon) -> Vec<Line> {
         out.push(Line::Info("Everyone fires faster at what it points out".into()));
     }
     if let Some(c) = w.residue {
-        out.push(Line::Info(format!("Leaves {} a second on the ground for {}", shown(c.damage), seconds(c.ticks))));
+        out.push(Line::Info(format!("Leaves {} on the ground", lies(c))));
+    }
+    if let Some(s) = w.storm {
+        out.push(Line::Info(format!("{} hits close together start a firestorm", s.count)));
+    }
+    if w.empties > 0 {
+        out.push(Line::Info(format!("Kills {} of those in a building with each shot", w.empties)));
     }
     out
 }
@@ -133,8 +151,8 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
         if let Some(u) = def.blast_by {
             s += &format!(", once {} is researched", g2_rules::rules().upgrade(u).name);
         }
-        if b.cloud_ticks > 0 {
-            s += &format!(", leaving {} a second for {}", shown(b.cloud_damage), seconds(b.cloud_ticks));
+        if let Some(c) = b.cloud {
+            s += &format!(", leaving {}", lies(c));
         }
         out.push(s);
     }
@@ -491,8 +509,8 @@ mod tests {
             Line::Info("Weapon 60, range 38, every 2 s, ground only".into()),
             Line::Info("Strong against vehicles, weak against infantry".into()),
             Line::Info(
-                "Blows up for 25 within 6 when destroyed, once Nuclear Tanks is researched, leaving 6.6 a second for \
-                 2.5 s"
+                "Blows up for 25 within 6 when destroyed, once Nuclear Tanks is researched, leaving radiation, 6.5 a \
+                 second for 2.5 s"
                     .into(),
             ),
             Line::Info("5 of them together fire 50% faster".into()),

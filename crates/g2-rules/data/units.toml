@@ -105,7 +105,7 @@ experience = [20, 20, 40, 60]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture", "flash_bangs"]
-other_weapon = { damage = 35, kind = "explosion", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, clears = 175 }
+other_weapon = { damage = 35, kind = "explosion", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, empties = 10 }
 
 [[unit]]
 id = "eu_rockets"
@@ -253,7 +253,7 @@ experience = 50
 # washes toxins and radiation away.
 cleans = 100
 aura = { radius = 100, infantry = 4, vehicles = 5 }
-garrison = { capacity = 3, heal_time = 4 }
+garrison = { capacity = 3, heal_time = 4, harm = 10 }
 sight = 400
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
 
@@ -498,7 +498,7 @@ ranks = { at = [200, 300, 600] }
 weapon = "tank_gun"
 horde = { count = 5, radius = 75, rub_off = 150, same = true, rate = 150 }
 blast_by = "nuclear_tanks"
-blast = { damage = 25, kind = "explosion", radius = 25, outer = { damage = 10, radius = 75 }, cloud = { radius = 15, damage = 6.66, duration = 2.5, kind = "radiation" } }
+blast = { damage = 25, kind = "explosion", radius = 25, outer = { damage = 10, radius = 75 }, cloud = { radius = 15, damage = 5, every = 0.75, duration = 2.5, kind = "radiation" } }
 
 [[unit]]
 id = "apa_heavy_tank"
@@ -524,7 +524,7 @@ ranks = { at = [400, 600, 1200] }
 weapon = { damage = 80, kind = "armour_piercing", splash = 5, outer = { damage = 20, radius = 10 }, scatter_infantry = 10, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 2 } }
 needs = ["apa_tech_lab"]
 blast_by = "nuclear_tanks"
-blast = { damage = 25, kind = "explosion", radius = 25, outer = { damage = 10, radius = 75 }, cloud = { radius = 15, damage = 6.66, duration = 2.5, kind = "radiation" } }
+blast = { damage = 25, kind = "explosion", radius = 25, outer = { damage = 10, radius = 75 }, cloud = { radius = 15, damage = 5, every = 0.75, duration = 2.5, kind = "radiation" } }
 abilities = ["heavy_gatling", "heavy_speaker", "heavy_bunker"]
 
 [[unit]]
@@ -566,7 +566,7 @@ watch = 100
 turret = 120
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
-weapon = { damage = 10, kind = "flame", splash = 5, outer = { damage = 1, radius = 10 }, range = 75, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
+weapon = { empties = 2, damage = 10, kind = "flame", splash = 5, outer = { damage = 1, radius = 10 }, range = 75, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
 
 [[unit]]
 id = "apa_thunderfist"
@@ -589,7 +589,7 @@ turret = 100
 turns = 120
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 200, 400] }
-weapon = { damage = 30, kind = "explosion", range = 300, min_range = 50, cooldown = 4, scatter_infantry = 30, spares = "kin", shell = { radius = 15, speed = 250, slow = 75, arc = { heights = [50, 150], percent = [20, 90] } } }
+weapon = { damage = 30, kind = "explosion", range = 300, min_range = 50, cooldown = 4, scatter_infantry = 30, spares = "kin", shell = { radius = 15, speed = 250, slow = 75, arc = { heights = [50, 150], percent = [20, 90] }, cloud = { radius = 30, damage = 5, every = 0.25, duration = 2.5, kind = "flame" } }, storm = { count = 3, within = 20, time = 3, cloud = { radius = 90, damage = 100, every = 0.5, delay = 0.8, swells = 3, duration = 6, kind = "flame" } } }
 needs = ["apa_tech_lab"]
 
 [[unit]]
@@ -631,7 +631,7 @@ body = [19, 43]
 speed = 40
 damaged_speed = 30
 experience = 50
-garrison = { capacity = 8, heal_time = 10 }
+garrison = { capacity = 8, heal_time = 10, harm = 10 }
 payload = { unit = "apa_red_guard", count = 8 }
 detection = 175
 sight = 400
@@ -653,7 +653,7 @@ speed = 40
 damaged_speed = 30
 momentum = { gain = 20, damaged = 16, brakes = 1000 }
 experience = 50
-garrison = { capacity = 2, fires = true, heal_time = 10 }
+garrison = { capacity = 2, fires = true, heal_time = 10, harm = 10 }
 payload = { unit = "apa_tank_hunter", count = 2 }
 stealth = true
 still = true
@@ -685,7 +685,7 @@ turns = 90
 experience = [50, 100, 200, 400]
 ranks = { at = [400, 600, 1000] }
 # It has to set up to fire. The crater glows for 30 s: 15 every three quarters of a second.
-deploy = { time = 3.333, weapon = { damage = 400, kind = "explosion", outer = { damage = 20, radius = 60 }, range = 350, min_range = 150, cooldown = 10, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [50, 150], percent = [30, 70] }, speed = 200, cloud = { radius = 50, damage = 20, duration = 30, kind = "radiation" } } } }
+deploy = { time = 3.333, weapon = { damage = 400, kind = "explosion", outer = { damage = 20, radius = 60 }, range = 350, min_range = 150, cooldown = 10, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [50, 150], percent = [30, 70] }, speed = 200, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } } }
 needs = ["apa_tech_lab"]
 other_weapon = { damage = 1, kind = "explosion", range = 350, min_range = 150, cooldown = 10, scatter_infantry = 10, spares = "kin", neutron = 70, shell = { radius = 10, speed = 200 } }
 abilities = ["neutron_shells"]
@@ -974,7 +974,7 @@ watch = 100
 turret = 180
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
-weapon = { damage = 10, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
+weapon = { empties = 2, damage = 10, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
 salvage = [{ percent = 125 }, { percent = 150, with = { upgrade = "anthrax_beta", percent = 125 } }]
 
 [[unit]]
@@ -1120,11 +1120,11 @@ ranks = { at = [100, 200, 400] }
 # The explosive warhead, and the toxin one.
 weapon = { damage = 300, kind = "explosion", outer = { damage = 50, radius = 100 }, range = 350, min_range = 200, cooldown = 10, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 }, missile = true }
 needs = ["gla_tech_lab"]
-other_weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 350, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 5, duration = 30, kind = "poison" } } }
+other_weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 350, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } } }
 abilities = ["toxin_warhead"]
 salvage = [
-  { weapon = { damage = 300, kind = "explosion", outer = { damage = 50, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } }, other_weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 5, duration = 30, kind = "poison" } } } },
-  { weapon = { damage = 400, kind = "explosion", outer = { damage = 75, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } }, other_weapon = { damage = 250, kind = "explosion", outer = { damage = 50, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 5, duration = 30, kind = "poison" } } } },
+  { weapon = { damage = 300, kind = "explosion", outer = { damage = 50, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } }, other_weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } } } },
+  { weapon = { damage = 400, kind = "explosion", outer = { damage = 75, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } }, other_weapon = { damage = 250, kind = "explosion", outer = { damage = 50, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } } } },
 ]
 
 # Aircraft. Planes (`jet`) each need a stand on an airfield; helicopters are only made there. Zero
@@ -1243,7 +1243,7 @@ flies = true
 jet = {}
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 200, 400] }
-weapon = { damage = 75, kind = "jet_missile", splash = 5, outer = { damage = 40, radius = 30 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 8 }, missile = true }
+weapon = { damage = 75, kind = "jet_missile", splash = 5, outer = { damage = 40, radius = 30 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 8 }, missile = true, cloud = { radius = 30, damage = 5, every = 0.25, duration = 2.5, kind = "flame" }, storm = { count = 8, within = 100, time = 3, cloud = { radius = 90, damage = 100, every = 0.5, delay = 0.8, swells = 3, duration = 6, kind = "flame" } } }
 
 # Carries five men, or one vehicle that isn't too big and two men, who get in and out under it as
 # it hovers. It is fitted out with one of three things. src: `Slots` 5, a vehicle's 3.
@@ -1307,7 +1307,7 @@ id = "gla_bomb_truck_bio"
 name = "GLA Bomb Truck (Bio)"
 like = "gla_bomb_truck"
 abilities = ["bomb_disguise"]
-blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 140, damage = 30, kind = "poison", duration = 45 } }
+blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 140, damage = 15, every = 0.5, kind = "poison", duration = 45 } }
 
 # The drones that follow an EU vehicle (abilities.toml). `mends`: what they give it back a second.
 [[unit]]
@@ -1491,7 +1491,7 @@ id = "apa_heavy_tank_bunker"
 name = "APA Heavy Tank (Bunker)"
 like = "apa_heavy_tank"
 abilities = []
-garrison = { capacity = 5, fires = true }
+garrison = { capacity = 5, fires = true, harm = 50 }
 
 # ---- AOC (AntiOrcCoalition) -----------------------------------------------------------------
 # docs/AOC.md: a side of our own, each unit with the figures of the Zero Hour one named beside it;

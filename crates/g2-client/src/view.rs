@@ -350,8 +350,6 @@ pub(crate) struct Assets3d {
     team: Vec<Handle<StandardMaterial>>,
     /// Rubble left where something died (its scorch mark is `fx::Palette::scorch`).
     rubble: Handle<StandardMaterial>,
-    /// A toxin cloud's low green haze.
-    toxin: Handle<StandardMaterial>,
     /// Imported alpha models by def name: scene and the offset that puts its footprint's
     /// centre on the entity.
     alpha: BTreeMap<&'static str, (Handle<WorldAsset>, Vec3)>,
@@ -619,12 +617,6 @@ pub(crate) fn setup_scene(
         rubble: materials.add(StandardMaterial {
             base_color: Color::srgb(0.16, 0.14, 0.12),
             perceptual_roughness: 0.95,
-            ..default()
-        }),
-        toxin: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.4, 0.75, 0.15, 0.22),
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
             ..default()
         }),
         alpha: cache.map_or_else(BTreeMap::new, |c| alpha_models(&c, &server)),
@@ -1430,37 +1422,46 @@ fn spawn_wreck(
 #[derive(Component)]
 struct CloudHaze(g2_sim::Vec2);
 
-/// One flat green haze per active toxin cloud the local player can see, rebuilt whenever the
-/// set of active clouds changes.
+/// One soft pool per active cloud of poison or radiation the local player can see, rebuilt whenever
+/// the set of them changes; the fumes over it are `fx::live`'s, and so is ground on fire.
 fn sync_clouds(
     mut commands: Commands,
     sim: Res<Sim>,
-    assets: Option<Res<Assets3d>>,
+    palette: Option<Res<crate::fx::Palette>>,
     drawn: Query<(Entity, &CloudHaze)>,
 ) {
-    let Some(assets) = assets else { return };
-    let world = &sim.world;
-    let vision = world.vision(sim.local);
-    let active: Vec<_> =
-        world.clouds().iter().filter(|c| c.from <= world.tick() && (!sim.fog || vision.is_visible(c.at))).collect();
-    if active.len() == drawn.iter().count() && drawn.iter().all(|(_, h)| active.iter().any(|c| c.at == h.0)) {
+    let Some(palette) = palette else { return };
+    let mut pools = Vec::new();
+    for c in crate::fx::clouds(&sim).filter(|c| c.kind != g2_sim::defs::DamageKind::Flame) {
+        // One in another shows nothing more: a toxin tank leaves one with every shot.
+        let covers = |o: &&g2_sim::world::Cloud| {
+            o.kind == c.kind && o.radius >= c.radius && o.at.distance(c.at).to_f32() < c.radius.to_f32() * 0.6
+        };
+        if !pools.iter().any(covers) {
+            pools.push(c);
+        }
+    }
+    if pools.len() == drawn.iter().count() && drawn.iter().all(|(_, h)| pools.iter().any(|c| c.at == h.0)) {
         return;
     }
     for (e, _) in &drawn {
         commands.entity(e).despawn();
     }
-    for c in active {
+    for c in pools {
         let r = c.radius.to_f32();
+        let radiation = c.kind == g2_sim::defs::DamageKind::Radiation;
         commands.spawn((
             crate::menu::MatchEntity,
             CloudHaze(c.at),
-            Mesh3d(assets.cylinder.clone()),
-            MeshMaterial3d(assets.toxin.clone()),
-            Transform::from_translation(sim.to_world(c.at) + Vec3::Y * 0.6).with_scale(Vec3::new(
-                r * 2.0,
-                1.2,
-                r * 2.0,
+            Mesh3d(palette.decal.clone()),
+            MeshMaterial3d(if radiation { palette.fallout.clone() } else { palette.poison.clone() }),
+            // The sprite is clear well before its rim.
+            Transform::from_translation(sim.to_world(c.at) + Vec3::Y * (0.2 + r * 0.02)).with_scale(Vec3::new(
+                r * 2.6,
+                1.0,
+                r * 2.6,
             )),
+            bevy::light::NotShadowCaster,
         ));
     }
 }

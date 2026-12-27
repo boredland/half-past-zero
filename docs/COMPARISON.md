@@ -194,8 +194,8 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | GLA holes | A destroyed GLA building leaves a hole of 500 hit points; after 20 s a free worker rebuilds it | **Done** (`holes.rs`) |
 | Salvage | A vehicle killed by a GLA salvager leaves a crate: up to two better weapons or armour, else a 25% chance of a rank, else $25-75 | **Done** (`salvage.rs`) |
 | Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, without the option to turn it off |
-| Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | Only while in the cloud, once a second |
-| Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | None of it |
+| Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | **Done** (`fire.rs`) |
+| Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too. The Dragon Tank's wall of fire is still missing |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
 | EU Harvester | Carries eight, drops men by rope | Supplies only |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | Neither |
@@ -213,8 +213,8 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A group goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | All at the slowest one's |
-| Who is inside when it dies | Nothing for houses, bunker and palace, 10% for four carriers, 50% for the Internet Center, death in the rest | Death everywhere but tunnels and the Battle Bus |
-| Emptying a garrison | A flash bang kills up to ten, flame and toxin shots two each; bunkers are proof; below 35% a house throws its men out | A flash bang kills one, the others none; bunkers can be emptied, the EU Cannon Turret can't |
+| Who is inside when it dies | Nothing for houses, bunker and palace, 10% for four carriers, 50% for the Internet Center, death in the rest | **Done** |
+| Emptying a garrison | A flash bang kills up to ten, flame and toxin shots two each; bunkers are proof; below 35% a house throws its men out | **Done** |
 | Veterans | From elite on 10 hit points a second, after 5 s of peace | **Done** |
 | Empty houses | Can be shot down | Can't be harmed |
 
@@ -269,7 +269,10 @@ Each step is its own change, with the AI surveys run again after it.
 5. **Done. The GLA:** holes (`holes.rs`) and salvage (`salvage.rs`), each step of gear with its own look, and the Battle
    Bus's own armour, which was a plain truck's. The GLA's computer wins more by it, 80% on Hard where it was 63
    ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
-6. **Garrisons, poison and fire.**
+6. **Done. Garrisons, poison and fire** (`fire.rs`): poison that works on in soldiers, burning ground, firestorms,
+   vehicles and buildings that catch fire, houses that are emptied or give way, and who gets out of a wreck. Whoever
+   poison or fire kills later counts for the one who did it, as TheSuperHackers have mended it; in 1.04 for nobody.
+   Left in the table above: empty houses, buildings in the line of fire and the EU Harvester's men.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
    clock. Beside its teams ours keeps up to eight units picked against what the enemy has, who leave with the next
    team; the original has teams of such units. Left out: China's Hackers, teams of one specialist (Burton, Jarmen Kell,

@@ -182,6 +182,18 @@ impl World {
             if e.bound {
                 h.u64(0x0062_6f75_6e64);
             }
+            if let Some(s) = e.sick {
+                h.u64(0x7369_636b_0000_0000 | s.damage as u64);
+                h.u64(((s.next as u64) << 32) | s.until as u64);
+                id(&mut h, s.by);
+                h.u64(s.owner.0 as u64);
+            }
+            if let Some(f) = e.fire {
+                h.u64(0x6669_7265_0000_0000 | f.taken as u64);
+                h.u64(((f.last as u64) << 32) | f.since.unwrap_or(u32::MAX) as u64);
+                id(&mut h, f.by);
+                h.u64(f.owner.0 as u64);
+            }
             if let Some(t) = e.door {
                 h.u64(0x646f_6f72);
                 h.u64(t as u64);
@@ -386,7 +398,15 @@ impl World {
             h.i64(c.radius.0);
             h.i64(c.damage as i64);
             h.u64(((c.from as u64) << 32) | c.until as u64);
-            h.u64(c.kind as u64);
+            h.u64(c.kind as u64 | (c.every as u64) << 8 | (c.swells as u64) << 32);
+        }
+        // Only once shells have fallen that make a storm together.
+        for e in &self.embers {
+            h.u64(0x656d_6272_0000_0000 | e.tick as u64);
+            h.i64(e.at.x.0);
+            h.i64(e.at.y.0);
+            h.i64(e.storm.cloud.damage as i64);
+            h.u64(((e.storm.count as u64) << 32) | e.storm.ticks as u64);
         }
         // Only while an area power is on its way, so matches without them hash as before.
         for f in &self.fields {
@@ -421,10 +441,13 @@ impl World {
             let x = b.blast;
             h.i64(x.damage as i64);
             h.i64(x.radius.0);
-            h.i64(x.cloud_radius.0);
-            h.i64(x.cloud_damage as i64);
-            h.u64(x.cloud_ticks as u64);
-            h.u64((x.spares as u64) << 32 | (x.kind as u64) << 8 | x.cloud_kind as u64);
+            h.u64((x.spares as u64) << 32 | (x.kind as u64) << 8);
+            if let Some(c) = x.cloud {
+                h.i64(c.radius.0);
+                h.i64(c.damage as i64);
+                h.u64((c.ticks as u64) << 32 | (c.every as u64) << 8 | c.kind as u64);
+                h.u64((c.delay as u64) << 32 | c.swells as u64);
+            }
             if let Some(o) = x.outer {
                 h.i64(o.damage as i64);
                 h.i64(o.radius.0 << o.fades as u32);

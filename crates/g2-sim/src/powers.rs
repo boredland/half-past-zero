@@ -5,6 +5,7 @@
 use crate::command::Reject;
 use crate::defs::{BuildingRole, Cargo, DamageKind, DefId, Power, PowerKind, ScienceId, StatusKind};
 use crate::entity::{Entity, EntityId, Order, PlayerId};
+use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
 use crate::world::{
     Event, POWER_SOURCE, PendingBlast, PendingField, ShellInFlight, ShellSource, World, edge_point, perpendicular,
@@ -396,7 +397,7 @@ impl World {
             if near && e.pos.distance(b.foot) - d.radius <= b.radius {
                 let damage = crate::defs::resisted(damage, kind, self.resists_of(e));
                 if damage > 0 {
-                    self.shots.push((POWER_SOURCE, b.owner, e.id, damage, true));
+                    self.shots.push(Shot::spread(kind, POWER_SOURCE, b.owner, e.id, damage));
                 }
             }
         }
@@ -457,7 +458,7 @@ impl World {
             let Some(t) = target else { continue };
             let (target, tpos) = (t.id, t.pos);
             let Some(shell) = w.shell else {
-                self.shots.push((id, owner, target, w.damage_on(self.resists_of(t), false), false));
+                self.shots.push(Shot::of(w.kind, id, owner, target, w.damage_on(self.resists_of(t), false)));
                 continue;
             };
             let lands = tick + w.shell_ticks(shell, pos.distance(tpos));
@@ -476,6 +477,8 @@ impl World {
                 spares: w.spares,
                 residue: shell.residue,
                 neutron: w.neutron,
+                storm: w.storm,
+                empties: w.empties,
                 missile: w.is_missile(),
                 source,
             });
@@ -491,7 +494,7 @@ impl World {
         if self.aloft(e) {
             // Not enough to push it past what an `i32` holds once scaled.
             let all = self.max_hp(e).max(e.hp).saturating_mul(2);
-            self.shots.push((POWER_SOURCE, owner, id, all, true));
+            self.shots.push(Shot::spread(DamageKind::Bomb, POWER_SOURCE, owner, id, all));
         } else if d.is_building() || d.armour != crate::defs::Armour::Infantry {
             let stun = crate::defs::StatusEffect { kind: StatusKind::Stun, percent: 0, ticks };
             self.entities.get_mut(id).unwrap().add_status(stun, tick);

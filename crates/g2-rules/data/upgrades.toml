@@ -42,7 +42,7 @@ id = "black_napalm"
 name = "Black Napalm"
 cost = 2000
 research_time = 45
-effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_fighter", effect = "damage", percent = 125 }]
+effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_fighter", effect = "damage", percent = 125 }, { units = ["apa_thunderfist", "apa_fighter"], effect = "clouds", percent = 150 }]
 
 # The Air Transport's bomb. Ours: once for all of them; in Zero Hour each one's own, for 800.
 [[upgrade]]
@@ -77,7 +77,7 @@ id = "anthrax_beta"
 name = "Anthrax Beta"
 cost = 2500
 research_time = 30
-effects = [{ unit = "gla_mobile_chemist", effect = "damage", percent = 125 }]
+effects = [{ unit = "gla_mobile_chemist", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "clouds", percent = 125 }]
 
 # src: Zero Hour, as all that follow.
 [[upgrade]]
@@ -236,7 +236,7 @@ id = "toxin_shells"
 name = "Toxin Shells"
 cost = 1000
 research_time = 30
-effects = [{ units = ["gla_scorpion", "gla_shrapnel_tank"], effect = "leaves", cloud = { radius = 12, damage = 4, duration = 10, kind = "poison" } }]
+effects = [{ units = ["gla_scorpion", "gla_shrapnel_tank"], effect = "leaves", cloud = { radius = 12, damage = 2, every = 0.5, duration = 10, kind = "poison" } }]
 
 # All ten with a rifle.
 [[upgrade]]

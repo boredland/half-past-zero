@@ -15,8 +15,8 @@ use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, BuildingRole, Cargo, Class, Clip, CollectorSpec, Cost, Crew,
     DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Gains, Garrison, Gear, General, GeneralId,
     Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer, Plan, Power, PowerKind, Rebuilt,
-    Residue, Resists, Rules, Science, ScienceId, Shell, Spares, Spin, Squad, StatusEffect, StatusKind, StrikesBack,
-    Taps, Targets, Task, Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    Residue, Resists, Rules, Science, ScienceId, Shell, Spares, Spin, Squad, StatusEffect, StatusKind, Storm,
+    StrikesBack, Taps, Targets, Task, Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -715,6 +715,8 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
         aim_ticks: t.or("aim", 0, Val::time)?,
         spares: t.or("spares", Spares::Nobody, spares)?,
         air_damage: t.get("air_damage", Val::points)?,
+        empties: t.or("empties", 0, Val::int)?,
+        storm: t.get("storm", storm)?,
         clears: t.get("clears", Val::dist)?,
         jolt_radius: t.or("jolt_radius", Fx::ZERO, Val::dist)?,
         neutron: t.or("neutron", Fx::ZERO, Val::dist)?,
@@ -778,40 +780,45 @@ fn outer(v: &Val) -> Res<Outer> {
 
 fn blast(v: &Val) -> Res<Blast> {
     let mut t = v.table()?;
-    let mut b = Blast {
+    let b = Blast {
         damage: t.need("damage", Val::points)?,
         radius: t.need("radius", Val::dist)?,
         kind: t.need("kind", Val::kind)?,
         outer: t.get("outer", outer)?,
-        cloud_radius: Fx::ZERO,
-        cloud_damage: 0,
-        cloud_ticks: 0,
-        cloud_kind: DamageKind::Poison,
+        cloud: t.get("cloud", residue)?,
         spares: t.or("spares", Spares::Nobody, spares)?,
     };
-    if let Some((radius, damage, ticks, kind)) = t.get("cloud", cloud)? {
-        (b.cloud_radius, b.cloud_damage, b.cloud_ticks, b.cloud_kind) = (radius, damage, ticks, kind);
-    }
     t.done()?;
     Ok(b)
 }
 
-/// A lingering cloud: its radius, damage a second, how long it lasts and what it harms with.
-fn cloud(v: &Val) -> Res<(Fx, i32, u32, DamageKind)> {
+/// A lingering cloud, or ground that burns: `damage` of `kind` `every` so many seconds (1).
+fn residue(v: &Val) -> Res<Residue> {
     let mut t = v.table()?;
-    let c = (
-        t.need("radius", Val::dist)?,
-        t.need("damage", Val::points)?,
-        t.need("duration", Val::time)?,
-        t.need("kind", Val::kind)?,
-    );
+    let r = Residue {
+        radius: t.need("radius", Val::dist)?,
+        damage: t.need("damage", Val::points)?,
+        ticks: t.need("duration", Val::time)?,
+        kind: t.need("kind", Val::kind)?,
+        every: t.or("every", TICKS_PER_SECOND, Val::time)?.max(1),
+        delay: t.or("delay", 0, Val::time)?,
+        swells: t.or("swells", 0, Val::time)?,
+    };
     t.done()?;
-    Ok(c)
+    Ok(r)
 }
 
-fn residue(v: &Val) -> Res<Residue> {
-    let (radius, damage, ticks, kind) = cloud(v)?;
-    Ok(Residue { radius, damage, ticks, kind })
+/// What so many shots together set off.
+fn storm(v: &Val) -> Res<Storm> {
+    let mut t = v.table()?;
+    let s = Storm {
+        count: t.need("count", Val::int)?,
+        within: t.need("within", Val::dist)?,
+        ticks: t.need("time", Val::time)?,
+        cloud: t.need("cloud", residue)?,
+    };
+    t.done()?;
+    Ok(s)
 }
 
 fn status_effect(v: &Val) -> Res<StatusEffect> {
@@ -1184,6 +1191,7 @@ fn garrison(v: &Val, ids: &Ids) -> Res<Garrison> {
         vehicles: t.or("vehicles", 0, Val::int)?,
         fort: t.or("fort", false, Val::bool)?,
         proof: t.or("proof", false, Val::bool)?,
+        harm: t.or("harm", 100, percent)?,
     };
     t.done()?;
     Ok(g)
@@ -1366,6 +1374,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         wreck: t.get("wreck", |v| v.def(ids))?,
         salvage: t
             .or("salvage", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| gear(v, ids)).collect::<Res<_>>()?)))?,
+        burns: t.or("burns", -1, Val::points)?,
         rebuilt: t.get("rebuilt", |v| {
             let mut r = v.table()?;
             let rebuilt = Rebuilt {
@@ -1490,6 +1499,16 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         floats: t.or("floats", false, Val::bool)?,
         shore: t.or("shore", false, Val::bool)?,
     };
+    if d.burns < 0 {
+        // src: Zero Hour's FlammableUpdate: the same for all vehicles, all sides' buildings, and most houses.
+        d.burns = HP_SCALE
+            * match d.role() {
+                Some(BuildingRole::Civilian) => 25,
+                Some(_) => 5,
+                None if d.is_unit() && d.armour != Armour::Infantry => 3,
+                None => 0,
+            };
+    }
     // Ours all say how far they see. A mod's that doesn't sees as far as it shoots, or 100.
     if d.sight == Fx::ZERO && !placed {
         let reach = d.deploy.map(|p| p.weapon).into_iter().chain(d.weapon()).map(|w| w.range).max();
@@ -1563,6 +1582,7 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
                 ("safe", 15),
                 ("busts", 16),
                 ("wired", 17),
+                ("clouds", 18),
             ])
         })?;
         let kept = |w: Weapon| -> &'static Weapon { Box::leak(Box::new(w)) };
@@ -1590,6 +1610,7 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
             14 => Effect::Aura { share: t.need("share", Val::int)?, rate: t.need("rate", Val::int)? },
             15 => Effect::Safe,
             17 => Effect::Wired,
+            18 => Effect::Clouds { percent: t.need("percent", Val::int)? },
             _ => Effect::Busts { damage: t.need("damage", Val::points)? },
         };
         t.done()?;

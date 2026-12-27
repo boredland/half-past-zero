@@ -8,6 +8,7 @@
 use crate::ability::Mine;
 use crate::defs::{Armour, Burst, DamageKind, Fitting, HP_SCALE, Spares, UpgradeId};
 use crate::entity::{EntityId, PlayerId};
+use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
 use crate::world::{Event, POWER_SOURCE, ShellSource, TICKS_PER_SECOND, Touch, World};
 
@@ -199,7 +200,7 @@ impl World {
         }
         for id in dead {
             let all = self.entities.get(id).unwrap().hp;
-            self.shots.push((shooter, owner, id, all, true));
+            self.shots.push(Shot::spread(DamageKind::Radiation, shooter, owner, id, all));
         }
     }
 

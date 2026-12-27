@@ -77,7 +77,8 @@ impl Look {
             return Look::of_bolt(d);
         }
         if w.shell.is_some() {
-            return Look::Shell { toxic: has("Toxin"), napalm: has("Napalm") };
+            let fire = |c: g2_sim::defs::Residue| c.kind == g2_sim::defs::DamageKind::Flame;
+            return Look::Shell { toxic: has("Toxin"), napalm: w.residue.is_some_and(fire) };
         }
         if has("Flame") || has("Inferno") || has("Dragon") {
             return Look::Flame;
@@ -493,6 +494,9 @@ pub struct Palette {
     /// tracks on the same square (`Fade::Scar`, `Fade::Tread`).
     pub decal: Handle<Mesh>,
     pub scorch: Handle<StandardMaterial>,
+    /// The pool of a poison cloud, and of radiation, on the same square.
+    pub poison: Handle<StandardMaterial>,
+    pub fallout: Handle<StandardMaterial>,
     tracks: [(Fade, [Handle<StandardMaterial>; STAGES]); 19],
 }
 
@@ -816,6 +820,8 @@ pub fn setup(
         }),
         decal: meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5))),
         scorch,
+        poison: materials.add(haze(Color::srgba(0.36, 0.62, 0.1, 0.75))),
+        fallout: materials.add(haze(Color::srgba(0.72, 0.74, 0.16, 0.6))),
         tracks: [
             (Fade::Fire, fire),
             (Fade::Flame, flame),
@@ -2089,6 +2095,8 @@ pub enum Emitter {
     Blaze,
     /// A burning vehicle's trail of soot.
     Trail,
+    /// A vehicle set alight: flames all over it.
+    Aflame,
     /// A stack's pale steam plume.
     Plume,
     /// A wreck smouldering: soot thinning out over its life, and fire at first for a building.
@@ -2105,6 +2113,7 @@ impl Emitter {
             Emitter::Wisp => 1.6,
             Emitter::Blaze => 4.0,
             Emitter::Trail => 3.0,
+            Emitter::Aflame => 18.0,
             Emitter::Plume => 1.2,
             Emitter::Smoulder { .. } => 2.4,
         }
@@ -2116,6 +2125,7 @@ impl Emitter {
             Emitter::Wisp => 4.5,
             Emitter::Blaze => 5.0,
             Emitter::Trail => 2.2,
+            Emitter::Aflame => 0.8,
             Emitter::Plume => 5.5,
             Emitter::Smoulder { .. } => 5.0,
         }
@@ -2128,6 +2138,7 @@ impl Emitter {
         match self {
             Emitter::Wisp | Emitter::Blaze => (r / 4.0).clamp(1.0, 2.2),
             Emitter::Trail => (r * 0.5).max(1.0),
+            Emitter::Aflame => r.max(1.0),
             Emitter::Plume | Emitter::Smoulder { .. } => 1.0,
         }
     }
@@ -2514,6 +2525,10 @@ fn emit(s: &mut Spawner, e: Emitter, at: Vec3, scale: f32, age: f32, rng: &mut R
             let p = haze(e.life(), Vec3::Y * 1.5, (0.6 * scale, 2.6 * scale), Fade::Soot, 0.5);
             card(s, at + jitter * 0.3, p);
         }
+        Emitter::Aflame => {
+            let p = haze(e.life(), Vec3::Y * 2.5, (1.0 * scale, 0.45 * scale), Fade::Flame, 2.0);
+            card(s, at + jitter * 1.4, p);
+        }
         Emitter::Plume => {
             let p = haze(e.life(), Vec3::Y * 2.2, (0.7 * scale, 3.4 * scale), Fade::Steam, 0.3);
             card(s, at + jitter * 0.15, p);
@@ -2613,6 +2628,8 @@ enum Cue {
     Weak,
     /// Interference builds up in something that flies: it crackles before it falls.
     Jam,
+    /// Poison at work in a soldier: green fumes about him.
+    Sick,
 }
 
 impl Cue {
@@ -2633,6 +2650,7 @@ impl Cue {
             Cue::Fury => (4.0, 0.6),
             Cue::Weak => (2.5, 1.4),
             Cue::Jam => (12.0, 0.22),
+            Cue::Sick => (3.0, 0.9),
         }
     }
 
@@ -2679,6 +2697,10 @@ impl Cue {
                 let p = mote(Vec3::Y * 2.0 + around(rng, 0.3), (0.35, 0.1), Fade::Flame, -1.0);
                 s.card(at + Vec3::Y * (r * 0.6 + 1.2) + around(rng, 0.5), p, age);
             }
+            Cue::Sick => {
+                let p = mote(Vec3::Y * 1.2, (0.5, 1.3), Fade::Fumes, -0.2);
+                s.card(at + Vec3::Y * (r * 0.6 + 0.8) + around(rng, 0.4), p, age);
+            }
             Cue::Weak => {
                 let p = mote(Vec3::Y * 1.0, (0.5, 1.6), Fade::Soot, -0.3);
                 s.card(at + Vec3::Y * (r * 0.6 + 1.0) + around(rng, 0.4), p, age);
@@ -2700,14 +2722,15 @@ fn status_cues(
     let world = &sim.world;
     let tick = world.tick();
     let jammed = |e: &g2_sim::Entity| e.subdued > 0 && world.rules.def(e.def).flies();
-    let shows = |e: &&g2_sim::Entity| !e.statuses.is_empty() || jammed(e);
+    let shows = |e: &&g2_sim::Entity| !e.statuses.is_empty() || e.sick.is_some() || jammed(e);
     for e in world.entities().filter(shows).filter(|e| e.inside.is_none() && sim.sees(e)) {
         let def = world.rules.def(e.def);
         let ground = sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(sim, e);
         let at = roots(e.id).map_or(ground, |(at, _)| at);
         let r = def.radius.to_f32();
         let mut rng = Rng(e.id.index.wrapping_mul(0x2c1b_3c6d) ^ tick.wrapping_mul(0x297a_2d39) ^ dt.to_bits());
-        for cue in e.statuses.iter().filter_map(Cue::of).chain(jammed(e).then_some(Cue::Jam)) {
+        let own = [jammed(e).then_some(Cue::Jam), e.sick.map(|_| Cue::Sick)];
+        for cue in e.statuses.iter().filter_map(Cue::of).chain(own.into_iter().flatten()) {
             let (rate, life) = cue.rate();
             if prime {
                 for k in 0..(rate * life).ceil() as usize {
@@ -2725,6 +2748,80 @@ fn status_cues(
     }
 }
 
+/// The clouds on the ground at work that the local player sees.
+pub fn clouds(sim: &Sim) -> impl Iterator<Item = &g2_sim::world::Cloud> {
+    let (tick, vision) = (sim.world.tick(), sim.world.vision(sim.local));
+    sim.world.clouds().iter().filter(move |c| c.from <= tick && (!sim.fog || vision.is_visible(c.at)))
+}
+
+/// What rises from the `clouds`: flames all over ground that burns, a wall of them that turns as it
+/// spreads where it is a firestorm, and fumes over poison and radiation. For `dt` seconds of match
+/// time, or (`prime`) each one's last life at once. Counts against `budget`.
+fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, budget: &mut usize) {
+    use g2_sim::defs::DamageKind;
+    let tick = sim.world.tick();
+    for (k, c) in clouds(sim).enumerate() {
+        let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame.wrapping_mul(0x85eb_ca6b) ^ 0xf1a3 ^ (k as u32) << 8);
+        let (r, storm, flames) = (c.reach(tick).to_f32(), c.swells > 0, c.kind == DamageKind::Flame);
+        // How many a second, and how long each lives.
+        let (rate, life) = match (flames, storm) {
+            (true, true) => (90.0 + r * 14.0, 0.9),
+            (true, false) => (r * 9.0, 0.9),
+            _ => ((r * 0.8).min(40.0), 2.2),
+        };
+        let light = Color::srgb(1.0, 0.5, 0.15);
+        if flames && (prime || rng.next() < dt * 9.0) {
+            s.flare(sim.to_world(c.at) + Vec3::Y * (2.0 + r * 0.3), light, 1.5e6 * r.min(14.0) / 7.0, r * 3.5, 0.25);
+        }
+        let n = if prime { rate * life } else { rate * dt + rng.next() } as usize;
+        for _ in 0..n {
+            if *budget < 2 {
+                return;
+            }
+            let a = rng.next() * std::f32::consts::TAU;
+            let wall = storm && rng.next() < 0.75;
+            let out = if wall { rng.range(0.85, 1.0) } else { rng.next().sqrt() * if flames { 1.0 } else { 0.8 } };
+            let at = sim.to_world(c.at) + Vec3::new(a.cos(), 0.0, a.sin()) * r * out;
+            let at = at.with_y(sim.ground_y(at.x, at.z) + 0.5);
+            let big = match (flames, storm) {
+                (true, true) => rng.range(3.5, 6.5),
+                (true, false) => rng.range(1.4, 2.6),
+                _ => rng.range(1.2, 2.0),
+            };
+            let round = Vec3::new(-a.sin(), 0.0, a.cos()) * if storm { 9.0 } else { 0.0 };
+            let puff = Particle {
+                age: 0.0,
+                life,
+                vel: round + Vec3::Y * if flames { big * 1.6 } else { 0.7 },
+                drag: 1.0,
+                gravity: if flames { -big } else { 0.0 },
+                size: (Vec3::splat(big), Vec3::splat(big * if flames { 0.4 } else { 2.0 })),
+                fade: match c.kind {
+                    DamageKind::Flame => Fade::Flame,
+                    DamageKind::Radiation => Fade::Sand,
+                    _ => Fade::Fumes,
+                },
+                spin: 1.5,
+                ground: 0.0,
+            };
+            let age = if prime { rng.next() * life } else { 0.0 };
+            s.card(at, puff, age).insert(Ambient);
+            *budget -= 1;
+            if flames && rng.next() < 0.1 {
+                let soot = Particle {
+                    life: life * 2.0,
+                    size: (Vec3::splat(big * 0.6), Vec3::splat(big * 1.8)),
+                    fade: Fade::Soot,
+                    spin: 0.6,
+                    ..puff
+                };
+                s.card(at + Vec3::Y * big, soot, age).insert(Ambient);
+                *budget -= 1;
+            }
+        }
+    }
+}
+
 /// The statuses on `e` for its selection line: "  ·  shielded 0:07  ·  stunned 0:02".
 pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
     use g2_sim::defs::StatusKind;
@@ -2732,6 +2829,12 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
     let mut out = String::new();
     if world.cut_off(e) {
         out += "  ·  no Skylink";
+    }
+    if e.sick.is_some() {
+        out += "  ·  poisoned";
+    }
+    if e.burning() {
+        out += "  ·  on fire";
     }
     for st in &e.statuses {
         let what = match (st.kind, st.raises()) {
@@ -2764,8 +2867,15 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool) -> Vec<Source> {
         }
         let r = def.radius.to_f32();
         let at = sim.to_world(e.pos);
-        let harm = if e.is_complete() { Harm::of(e.hp, world.max_hp(e)) } else { Harm::Whole };
+        let harm = match e.is_complete() {
+            _ if e.burning() => Harm::Burning,
+            true => Harm::of(e.hp, world.max_hp(e)),
+            false => Harm::Whole,
+        };
         let mut emitters = Vec::new();
+        if e.burning() && !building {
+            emitters.push((Emitter::Aflame, Vec3::Y * (0.5 + r * 0.7)));
+        }
         for &em in harm_emitters(harm, building) {
             if building {
                 // Just under the overlay anchor, which floats over the roofs (8 for most
@@ -2915,6 +3025,7 @@ pub fn live(
     living.trails.retain(|_, t| t.frame == frame);
     in_flight(&mut s, sim, living, roots, false);
     status_cues(&mut s, sim, roots, dt, false, &mut budget);
+    ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
     building_sites(&mut s, living, tick, frame, dt, &mut budget);
     // Wrecks smoulder for their life, thinning out.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491) ^ frame);
@@ -3162,6 +3273,7 @@ fn prime(
     }
     in_flight(s, sim, living, roots, true);
     status_cues(s, sim, roots, 0.0, true, &mut budget);
+    ground_clouds(s, sim, 0, 0.0, true, &mut budget);
     // Wrecks: each column's last seconds, thinning as the wreck has aged.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491));
     for &(at, r, building, age, life) in &living.wrecks {

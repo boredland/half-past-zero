@@ -280,10 +280,10 @@ fn a_rocket_sites_men_can_be_killed() {
     until(&mut w, 31 * S, "new men", |w| men(w).0 == 3);
 }
 
-/// Flash bangs clear a bunker man by man, and so does the EU Railgun Tank; nobody else gets at them.
+/// A bunker is proof against all that empties a house (`fire.rs`).
 #[test]
-fn garrisons_are_cleared() {
-    for (who, clears) in [("EU Railgun Tank", true), ("EU Recon Trooper", true), ("EU Fox LRV", false)] {
+fn nobody_is_got_out_of_a_bunker() {
+    for who in ["EU Railgun Tank", "EU Recon Trooper"] {
         let mut forces = vec![(0, "EU Barracks", 60, 320), (0, who, 130, 200), (0, "EU Harvester", 215, 240)];
         forces.extend([(1, "APA Bunker", 215, 200), (1, "APA Red Guard", 222, 200), (1, "APA Red Guard", 222, 205)]);
         let mut w = scene(EA, &forces);
@@ -295,11 +295,9 @@ fn garrisons_are_cleared() {
             research(&mut w, P0, "EU Barracks", "Flash Bangs");
             assert_eq!(does(&mut w, P0, unit, "Flash Bangs", Aim::Here), vec![]);
         }
-        assert_eq!(order(&mut w, P0, CommandKind::Attack { units: vec![unit], target: bunker }), vec![]);
+        order(&mut w, P0, CommandKind::Attack { units: vec![unit], target: bunker });
         run(&mut w, 40 * S);
-        let left = w.occupants(bunker).len();
-        assert_eq!(left == 0, clears, "{who}: {left} left, bunker {}", hp(&w, bunker));
-        assert!(w.entity(bunker).is_some());
+        assert_eq!(w.occupants(bunker).len(), 2, "{who}");
     }
 }
 

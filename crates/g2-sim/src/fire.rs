@@ -1,0 +1,256 @@
+//! What goes on after the shot: poison that works on in a soldier, vehicles and buildings that catch
+//! fire, ground that burns, and the firestorms of shells that fall together. And who is in a house
+//! that is emptied, burns down or falls.
+//!
+//! src: Zero Hour's `PoisonedBehavior`, `FlammableUpdate`, `FireWeaponUpdate`, `HistoricBonus` and
+//! `FirestormDynamicGeometryInfoUpdate`; `DumbProjectileBehavior`, `GarrisonContain` and `OpenContain`
+//! for the houses. There nobody gets anything for whom poison or fire kills later on; that is an
+//! oversight TheSuperHackers have since mended, and here it is the kill of whoever it came from.
+
+use crate::defs::{Armour, BuildingRole, DamageKind, HP_SCALE, Residue, Storm, resisted};
+use crate::entity::{Entity, EntityId, PlayerId};
+use crate::fixed::{Fx, Vec2};
+use crate::world::{Cloud, POWER_SOURCE, TICKS_PER_SECOND, World};
+
+/// How often poison takes its toll, and how long after the last touch.
+const SICK_EVERY: u32 = TICKS_PER_SECOND / 10;
+const SICK_FOR: u32 = 3 * TICKS_PER_SECOND;
+/// How much has to be burnt off a thing before it catches fire, and how long it may be left alone
+/// before that starts anew.
+const CATCHES: i32 = 20 * HP_SCALE;
+const COOLS: u32 = 2 * TICKS_PER_SECOND;
+/// How often it burns off some more (`Def::burns`), and how long.
+const BURNS_EVERY: u32 = TICKS_PER_SECOND / 2;
+const BURNS_FOR: u32 = 5 * TICKS_PER_SECOND;
+/// A house with no more of its hit points than this, in percent, holds nobody.
+const UNSAFE: i64 = 35;
+
+/// Harm dealt this tick (`World::resolve_shots`). A shell's gun may be gone by the time it lands, so
+/// whose it was comes with it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shot {
+    pub shooter: EntityId,
+    pub by: PlayerId,
+    pub target: EntityId,
+    pub damage: i32,
+    pub kind: DamageKind,
+    /// Not aimed at it, or fired on an earlier tick.
+    pub splash: bool,
+    /// Poison or fire at work, not a hit.
+    pub after: bool,
+}
+
+impl Shot {
+    pub fn of(kind: DamageKind, shooter: EntityId, by: PlayerId, target: EntityId, damage: i32) -> Shot {
+        Shot { shooter, by, target, damage, kind, splash: false, after: false }
+    }
+
+    pub fn spread(kind: DamageKind, shooter: EntityId, by: PlayerId, target: EntityId, damage: i32) -> Shot {
+        Shot { splash: true, ..Shot::of(kind, shooter, by, target, damage) }
+    }
+}
+
+/// Poison that goes on working in a soldier. Part of the state hash.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Sick {
+    /// What the last touch took, and takes again each time.
+    pub damage: i32,
+    pub next: u32,
+    pub until: u32,
+    pub by: EntityId,
+    pub owner: PlayerId,
+}
+
+/// How close to burning a vehicle or a building is, or since when it burns. Part of the state hash.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Fire {
+    /// What flames took off it lately, and when they last did.
+    pub taken: i32,
+    pub last: u32,
+    pub since: Option<u32>,
+    pub by: EntityId,
+    pub owner: PlayerId,
+}
+
+/// A shot of a weapon with a `Storm` came down here. Part of the state hash.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Ember {
+    pub at: Vec2,
+    pub tick: u32,
+    pub storm: Storm,
+}
+
+impl Entity {
+    /// Whether it is on fire.
+    pub fn burning(&self) -> bool {
+        self.fire.is_some_and(|f| f.since.is_some())
+    }
+}
+
+impl Cloud {
+    pub(crate) fn of(r: Residue, owner: PlayerId, at: Vec2, tick: u32) -> Cloud {
+        Cloud {
+            owner,
+            at,
+            radius: r.radius,
+            damage: r.damage,
+            kind: r.kind,
+            every: r.every,
+            swells: r.swells,
+            from: tick + r.delay,
+            until: tick + r.ticks,
+        }
+    }
+
+    /// How far it reaches at `tick`.
+    pub fn reach(&self, tick: u32) -> Fx {
+        if self.swells == 0 {
+            return self.radius;
+        }
+        let t = tick.saturating_sub(self.from);
+        let t = if t > self.swells { (2 * self.swells).saturating_sub(t) } else { t };
+        Fx(self.radius.0 * t as i64 / self.swells as i64)
+    }
+}
+
+impl World {
+    /// A shot of `owner`'s came down at `at` and leaves `residue`, and a storm where it is the last of enough.
+    pub(crate) fn leave(&mut self, owner: PlayerId, at: Vec2, residue: Option<Residue>, storm: Option<Storm>) {
+        let tick = self.tick();
+        self.clouds.extend(residue.map(|r| Cloud::of(r, owner, at, tick)));
+        let Some(storm) = storm else { return };
+        self.embers.retain(|e| e.tick + e.storm.ticks >= tick);
+        let near = |e: &Ember| e.storm == storm && e.at.distance(at) <= storm.within;
+        if self.embers.iter().filter(|e| near(e)).count() as u32 + 1 >= storm.count {
+            self.embers.retain(|e| !near(e));
+            self.clouds.push(Cloud::of(storm.cloud, owner, at, tick));
+        } else {
+            self.embers.push(Ember { at, tick, storm });
+        }
+    }
+
+    /// Each active cloud harms every ground unit and building in its reach whenever its time comes
+    /// (aircraft and units inside something are untouched, as with shells). Clouds past their end are
+    /// dropped.
+    pub(crate) fn step_clouds(&mut self) {
+        let tick = self.tick();
+        self.clouds.retain(|c| c.until > tick);
+        for c in self.clouds.iter().filter(|c| c.from <= tick && (tick - c.from).is_multiple_of(c.every)) {
+            let reach = c.reach(tick);
+            for e in self.entities.iter() {
+                if e.owner.is_none() || e.hp <= 0 || e.inside.is_some() {
+                    continue;
+                }
+                let d = self.rules.def(e.def);
+                if self.aloft(e) || e.pos.distance(c.at) - d.radius > reach {
+                    continue;
+                }
+                let damage = resisted(c.damage, c.kind, self.resists_of(e));
+                if damage > 0 {
+                    self.shots.push(Shot::spread(c.kind, POWER_SOURCE, c.owner, e.id, damage));
+                }
+            }
+        }
+    }
+
+    /// The poisoned and what burns lose some more.
+    pub(crate) fn smoulder(&mut self) {
+        let tick = self.tick();
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            if e.hp <= 0 {
+                continue;
+            }
+            if let Some(mut s) = e.sick {
+                if tick >= s.next {
+                    self.shots
+                        .push(Shot { after: true, ..Shot::spread(DamageKind::Poison, s.by, s.owner, id, s.damage) });
+                    s.next = tick + SICK_EVERY;
+                }
+                self.entities.get_mut(id).unwrap().sick = (tick < s.until).then_some(s);
+            }
+            let e = self.entities.get(id).unwrap();
+            let Some(mut f) = e.fire else { continue };
+            if let Some(since) = f.since {
+                let burnt = tick - since;
+                if burnt > 0 && burnt.is_multiple_of(BURNS_EVERY) {
+                    let damage = resisted(self.rules.def(e.def).burns, DamageKind::Flame, self.resists_of(e));
+                    if damage > 0 {
+                        let shot = Shot::spread(DamageKind::Flame, f.by, f.owner, id, damage);
+                        self.shots.push(Shot { after: true, ..shot });
+                    }
+                }
+                f.since = (burnt < BURNS_FOR).then_some(since);
+            }
+            let over = f.since.is_none() && tick > f.last + COOLS;
+            self.entities.get_mut(id).unwrap().fire = (!over).then_some(f);
+        }
+    }
+
+    /// `shot` has just taken its damage off its target, which stands: poison stays in a soldier, and
+    /// what isn't one may catch fire.
+    pub(crate) fn linger(&mut self, shot: &Shot) {
+        let tick = self.tick();
+        let Some(e) = self.entities.get(shot.target).filter(|e| e.hp > 0 && shot.damage > 0) else { return };
+        let d = self.rules.def(e.def);
+        let soldier = d.is_unit() && d.armour == Armour::Infantry;
+        let (sick, fire, burns) = (e.sick, e.fire, d.burns > 0);
+        let e = self.entities.get_mut(shot.target).unwrap();
+        match shot.kind {
+            DamageKind::Poison if soldier && !shot.after => {
+                e.sick = Some(Sick {
+                    damage: shot.damage,
+                    next: sick.map_or(tick + SICK_EVERY, |s| s.next.min(tick + SICK_EVERY)),
+                    until: tick + SICK_FOR,
+                    by: shot.shooter,
+                    owner: shot.by,
+                });
+            }
+            DamageKind::Flame | DamageKind::ParticleBeam if burns && !soldier => {
+                let fresh = Fire { taken: 0, last: tick, since: None, by: shot.shooter, owner: shot.by };
+                let mut f = fire.filter(|f| f.since.is_some() || tick <= f.last + COOLS).unwrap_or(fresh);
+                f.last = tick;
+                // What burns off it by itself doesn't set it alight anew.
+                if f.since.is_none() && !shot.after {
+                    f.taken = f.taken.saturating_add(shot.damage);
+                    (f.by, f.owner) = (shot.shooter, shot.by);
+                    f.since = (f.taken >= CATCHES).then_some(tick);
+                }
+                e.fire = Some(f);
+            }
+            _ => {}
+        }
+    }
+
+    /// Up to `most` of those who hold `house` are killed by a shot of `shooter`'s, if anybody does.
+    pub(crate) fn clear_out(&mut self, shooter: EntityId, owner: PlayerId, house: Option<EntityId>, most: u32) -> bool {
+        let Some(house) = house.filter(|&h| self.holed_up(h).is_some()) else { return false };
+        for man in self.occupants(house).into_iter().take(most as usize) {
+            let all = self.entities.get(man).unwrap().hp;
+            self.shots.push(Shot::spread(DamageKind::Stun, shooter, owner, man, all));
+        }
+        true
+    }
+
+    /// The held building at `at`, if one stands there.
+    pub(crate) fn house_at(&self, at: Vec2) -> Option<EntityId> {
+        let there = |e: &&Entity| e.hp > 0 && e.pos.distance(at) <= self.girth(e, at);
+        self.entities.iter().filter(there).map(|e| e.id).find(|&e| self.holed_up(e).is_some())
+    }
+
+    /// Whether nobody stays in `e` because it is about to come down: a house, not a bunker.
+    pub(crate) fn rickety(&self, e: &Entity) -> bool {
+        self.rules.def(e.def).role() == Some(BuildingRole::Civilian)
+            && e.hp as i64 * 100 <= self.max_hp(e) as i64 * UNSAFE
+    }
+
+    /// Whoever is in a house that has become unsafe comes out.
+    pub(crate) fn quit_houses(&mut self) {
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            if e.owner.is_some() && e.hp > 0 && self.rickety(e) {
+                self.evacuate(id);
+            }
+        }
+    }
+}

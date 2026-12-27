@@ -1469,7 +1469,7 @@ impl Ai {
             PowerKind::Gunship { area, .. } => best(&all, area, least, true),
             PowerKind::Flyby { cargo: Cargo::Bomb(b), spacing, count, .. } => {
                 let run = spacing * Fx::from_int(count as i64) / Fx::from_int(3);
-                best(&all, b.radius.max(b.cloud_radius).max(run), least, true)
+                best(&all, b.radius.max(b.cloud.map_or(Fx::ZERO, |c| c.radius)).max(run), least, true)
             }
             PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, false),
             PowerKind::Flyby { cargo: Cargo::Unit(_), .. } => landing(),

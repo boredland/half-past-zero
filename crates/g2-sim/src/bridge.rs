@@ -190,6 +190,8 @@ impl World {
                     spares: w.spares,
                     residue: s.residue,
                     neutron: w.neutron,
+                    storm: w.storm,
+                    empties: w.empties,
                     missile: w.is_missile(),
                     source,
                 });
