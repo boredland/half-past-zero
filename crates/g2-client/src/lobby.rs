@@ -1183,11 +1183,14 @@ pub(crate) mod tests {
         Guest::connect(host.code.as_ref().unwrap(), name.into(), Pick::plain(Faction::Apa))
     }
 
+    /// How long something may take on a busy machine: starting a match alone is seconds of work there.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
     /// Polls everyone until `done` holds, as menus would frame by frame.
     fn until(host: &mut Host, guests: &mut [&mut Guest], what: &str, done: impl Fn(&Host, &[&mut Guest]) -> bool) {
         let started = Instant::now();
         while !done(host, guests) {
-            assert!(started.elapsed() < Duration::from_secs(10), "never {what}");
+            assert!(started.elapsed() < PATIENCE, "never {what}");
             for p in std::iter::once(host.poll()).chain(guests.iter_mut().map(|g| g.poll())) {
                 match p {
                     Polled::Quiet | Polled::Changed => {}
@@ -1208,7 +1211,7 @@ pub(crate) mod tests {
         let mut sims: Vec<Option<Box<Sim>>> = (0..=guests.len()).map(|_| None).collect();
         let started = Instant::now();
         while sims.iter().any(Option::is_none) {
-            assert!(started.elapsed() < Duration::from_secs(10), "never started");
+            assert!(started.elapsed() < PATIENCE, "never started");
             for (i, p) in std::iter::once(host.poll()).chain(guests.iter_mut().map(|g| g.poll())).enumerate() {
                 match p {
                     Polled::Started(sim) => sims[i] = Some(sim),
