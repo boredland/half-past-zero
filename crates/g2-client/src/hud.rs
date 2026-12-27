@@ -1689,6 +1689,7 @@ impl Slot {
             AbilityKind::Switch if rules.def(d).is_building() => (Icon::Power, None),
             AbilityKind::Switch | AbilityKind::Salvo { .. } => (Icon::Missile, None),
             AbilityKind::Detonate { .. } | AbilityKind::TouchOff | AbilityKind::Lay { .. } => (Icon::Barrage, None),
+            AbilityKind::Wall { .. } => (Icon::Fire, None),
             AbilityKind::Clear { .. } => (Icon::Dozer, None),
             AbilityKind::Fit { what, .. } => (
                 match what {

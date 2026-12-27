@@ -198,3 +198,97 @@ fn houses_are_emptied() {
         }
     }
 }
+
+/// The slot of the Dragon Tank's wall.
+fn wall(who: DefId) -> u8 {
+    rules().def(who).abilities.iter().position(|a| a.name == "Fire Wall").expect("a wall") as u8
+}
+
+/// The Dragon Tank drives up and lays a wall of fire over 120 degrees, as far off as it was told, which creeps on
+/// outward for four seconds; it goes on until it is told something else, and burns friend and foe.
+#[test]
+fn a_wall_of_fire() {
+    let d = def("APA Dragon Tank");
+    let mut stage = scene(
+        [Faction::Apa, Faction::Eu],
+        &[(0, "APA Dragon Tank", 200, 80), (0, "APA Red Guard", 206, 119), (1, "EU Recon Trooper", 194, 119)],
+    );
+    let w = &mut stage.w;
+    let (tank, own, foe) = (first(w, P0, d), first(w, P0, def("APA Red Guard")), first(w, P1, def("EU Recon Trooper")));
+    for (p, u) in [(P0, own), (P1, foe)] {
+        order(w, p, CommandKind::Hold { units: vec![u] });
+    }
+    let at = Vec2::from_int(200, 110);
+    let lay = CommandKind::Ability { units: vec![tank], slot: wall(d), aim: Aim::Point(at) };
+    assert_eq!(order(w, P0, lay), vec![]);
+    until(w, 20 * S, "the first flame", |w| !w.clouds().is_empty());
+    let from = w.entity(tank).unwrap().pos;
+    let far = from.distance(at);
+    let reach = rules().def(d).radius + Fx::from_ratio(25, 4);
+    assert!(far <= reach && far > reach - Fx::from_int(1), "{far:?} of {reach:?}");
+    // Every flame lands that far off; one every other tick, to both sides.
+    let (mut shots, mut sides) = (0, [0; 2]);
+    for _ in 0..10 * S {
+        w.step();
+        for e in w.events() {
+            if let Event::Hit { target, shooter, .. } = *e {
+                assert!(target != tank || shooter == foe, "it is proof against its own");
+            }
+            let Event::Sprayed { shooter, at: spot, .. } = *e else { continue };
+            assert_eq!(shooter, tank);
+            shots += 1;
+            assert!((spot.distance(from) - far).abs() < Fx::from_ratio(1, 4));
+            let off = (at - from).bearing().off((spot - from).bearing());
+            assert!(off.abs() <= Angle::degrees(61).0 as i32, "{off}");
+            sides[(off > 0) as usize] = sides[(off > 0) as usize].max(off.abs());
+        }
+    }
+    assert_eq!(shots, 10 * S / 2);
+    assert!(sides.iter().all(|&s| s >= Angle::degrees(55).0 as i32), "{sides:?}");
+    assert!(w.entity(own).is_none() && w.entity(foe).is_none(), "both burn");
+    // As many as were laid in four seconds, the oldest a hundred of the original's units further out.
+    assert!((58..=60).contains(&w.clouds().len()), "{}", w.clouds().len());
+    let out = w.clouds().iter().map(|c| c.at.distance(from) - far).max().unwrap();
+    assert!((23..=25).contains(&out.floor_int()), "{out:?}");
+    // Told to stop, it does, and the fire goes out.
+    order(w, P0, CommandKind::Stop { units: vec![tank] });
+    for _ in 0..4 * S + 1 {
+        w.step();
+        assert!(!w.events().iter().any(|e| matches!(e, Event::Sprayed { .. })));
+    }
+    assert!(w.clouds().is_empty());
+    stage.replays();
+}
+
+/// Black Napalm makes the flames and what they leave a quarter hotter.
+#[test]
+fn black_napalm_heats_the_wall() {
+    let d = def("APA Dragon Tank");
+    let mut stage = scene(
+        [Faction::Apa, Faction::Eu],
+        &[
+            (0, "APA Dragon Tank", 200, 80),
+            (0, "APA War Factory", 80, 330),
+            (0, "APA Power Plant", 60, 290),
+            (0, "APA Tech Lab", 110, 290),
+        ],
+    );
+    let w = &mut stage.w;
+    let tank = first(w, P0, d);
+    let aim = Aim::Point(Vec2::from_int(200, 100));
+    let lay = CommandKind::Ability { units: vec![tank], slot: wall(d), aim };
+    assert_eq!(order(w, P0, lay), vec![]);
+    until(w, 20 * S, "the first flame", |w| !w.clouds().is_empty());
+    assert_eq!(w.clouds()[0].damage, 4 * HP_SCALE);
+    let upgrade = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Black Napalm").unwrap() as u16);
+    let shop = w
+        .entities()
+        .find(|e| e.owner == Some(P0) && rules().def(e.def).researches.contains(&upgrade))
+        .expect("somebody researches it")
+        .id;
+    assert_eq!(order(w, P0, CommandKind::Research { producer: shop, upgrade }), vec![]);
+    until(w, 120 * S, "it", |w| w.player(P0).upgrades.contains(&upgrade));
+    w.step();
+    w.step();
+    assert_eq!(w.clouds().last().unwrap().damage, 5 * HP_SCALE);
+}

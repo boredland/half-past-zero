@@ -195,7 +195,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Salvage | A vehicle killed by a GLA salvager leaves a crate: up to two better weapons or armour, else a 25% chance of a rank, else $25-75 | **Done** (`salvage.rs`) |
 | Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, without the option to turn it off |
 | Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | **Done** (`fire.rs`) |
-| Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too. The Dragon Tank's wall of fire is still missing |
+| Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
 | EU Harvester | Carries eight, drops men by rope | Supplies only |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | Neither |

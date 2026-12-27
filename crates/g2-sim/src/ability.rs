@@ -130,6 +130,9 @@ impl World {
             let (p, done) = self.clear_step(id, at, radius, ticks, speed);
             return (p, if done { Order::Idle } else { order });
         }
+        if let (AbilityKind::Wall { weapon, sweep, creeps }, Aim::Point(at)) = (a.kind, aim) {
+            return (self.spray(id, slot, at, *weapon, [sweep.0 as i64, creeps.0], speed), order);
+        }
         let (at, reach, edge) = match (a.kind.aim(), aim) {
             (AbilityAim::At(Some(range)), Aim::Point(p)) => (p, range, Fx::ZERO),
             (AbilityAim::Do(range, act), Aim::Unit(t)) if act.any_side() => {
@@ -227,7 +230,9 @@ impl World {
                     b.lands = tick + 1;
                 }
             }
-            AbilityKind::Earn { .. } | AbilityKind::Clear { .. } => unreachable!("done step by step"),
+            AbilityKind::Earn { .. } | AbilityKind::Clear { .. } | AbilityKind::Wall { .. } => {
+                unreachable!("done step by step")
+            }
             _ => self.use_outfit(id, a, aim, owner),
         }
         self.events.push(Event::AbilityUsed { player: owner, unit: id, def, slot, at });

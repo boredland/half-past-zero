@@ -306,7 +306,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | APA Warlord Tank | BattleMaster | 800 | 10 | 400 | 60 armor piercing at 150, 2000 ms | APA War Factory | au_mediumcannontank |
 | APA Heavy Tank | Overlord | 2000 | 20 | 1100 | 80 armor piercing at 175, 300 ms, 2 then 2000 ms | APA War Factory, APA Tech Lab | au_heavycannontank |
 | APA Gatling Tank | Gattling | 800 | 10 | 300 | 15 gattling at 150, 400 ms | APA War Factory | au_mediumguntank |
-| APA Dragon Tank | Dragon | 800 | 10 | 280 | 10 flame at 75, 40 ms, 30 then 40 ms | APA War Factory | au_mediumflametank |
+| APA Dragon Tank | Dragon | 800 | 10 | 280 | 10 flame at 75, 40 ms, 30 then 40 ms; its wall of fire 10 flame at 25, 40 ms, each leaving 4 within 10 every 0.25 s for 4 s | APA War Factory | au_mediumflametank |
 | APA Shadow Tank | ECM | 800 | 10 | 300 | 24 subdual vehicle at 200, 100 ms | APA War Factory, APA Tech Lab | au_mediumstealthtank |
 | APA Troop Carrier | TroopCrawler | 1400 | 15 | 240 | 1e-05 deploy at 175, 1000 ms | APA War Factory | au_lightreconvehicle |
 | APA Listening Post | ListeningOutpost | 800 | 15 | 240 | 0.1 small arms at 90, 1000 ms | APA War Factory | - |

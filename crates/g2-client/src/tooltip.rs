@@ -247,6 +247,12 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
             n => format!("{n} rockets of {} around a spot within {}", shown(blast.damage), r(range)),
         },
         AbilityKind::Lay { count, blast, .. } => format!("{count} hidden mines of {} below", shown(blast.damage)),
+        AbilityKind::Wall { weapon: w, .. } => {
+            let burns = w.residue.map_or(String::new(), |c| format!(" and leaves {}", lies(c)));
+            format!(
+                "sweeps the ground before it with flames{burns}, which creeps outward; burns friend and foe, and goes on until told otherwise"
+            )
+        }
         AbilityKind::TouchOff => "sets off its charges".to_owned(),
     }
 }
