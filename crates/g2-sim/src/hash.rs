@@ -396,6 +396,7 @@ impl World {
             h.u64((b.fired as u64) << 32 | b.lands as u64);
             h.i64(b.weapon.damage as i64);
         }
+        self.hash_ropes(|v| h.u64(v));
         // Only once there are clouds, so matches without them hash as before.
         for c in &self.clouds {
             h.u64(0x636c_6f75 | (c.owner.0 as u64) << 32);

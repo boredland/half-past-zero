@@ -336,7 +336,7 @@ impl SculptMeshes {
 #[derive(Resource)]
 pub(crate) struct Assets3d {
     cube: Handle<Mesh>,
-    cylinder: Handle<Mesh>,
+    pub cylinder: Handle<Mesh>,
     /// `part_meshes`; none with an imported alpha: a part it has no model for (scaffolds,
     /// mostly) is drawn on the plain primitives above.
     parts: PartMeshes,
@@ -511,7 +511,7 @@ impl Plugin for ViewPlugin {
                 crate::fx::face_camera,
                 age_wrecks,
                 sync_clouds,
-                (sync_mines, sync_crates),
+                (sync_mines, sync_crates, crate::ropes::sync),
             )
                 .chain()
                 .in_set(ViewSet)
@@ -992,7 +992,8 @@ fn sync_entities(
             }
             // Those in an open turret can be seen in it, though they can't be picked.
             let crew = || crate::crew::stands_in(world, e).is_some_and(|c| sim.sees(c)) && assets.sculpted_look();
-            vis.set_if_neq(if sim.shows(e) || crew() { Visibility::Inherited } else { Visibility::Hidden });
+            let roped = || crate::ropes::on(world, e).is_some() && sim.sees(e);
+            vis.set_if_neq(if sim.shows(e) || roped() || crew() { Visibility::Inherited } else { Visibility::Hidden });
         }
         // A remembered building out of sight keeps the look it had when last seen.
         if !sim.sees(e) {
@@ -1098,6 +1099,12 @@ fn interpolate(
         if !sim.world.rules.def(e.def).is_unit() {
             continue;
         }
+        if let Some((d, m)) = crate::ropes::on(&sim.world, e) {
+            let yaw = sim.world.entity(d.carrier).map_or(0.0, |c| prev.bearings(c, alpha)[0]);
+            let (at, way) = crate::ropes::slides(&sim, d, m, alpha, yaw);
+            (tf.translation, tf.rotation) = (at, Quat::from_rotation_y(way));
+            continue;
+        }
         if let Some(c) = crate::crew::stands_in(&sim.world, e) {
             let gun: f32 = prev.bearings(c, alpha).iter().sum();
             let off = crate::crew::place(&sim.world, e, gun).unwrap_or(Vec3::ZERO);
@@ -1162,7 +1169,7 @@ fn interpolate(
                     * Quat::from_rotation_z(heave * 0.6 * (t * 1.55).cos());
                 continue;
             }
-            if def.flies() && def.collector().is_some() && (0.0..=LIFT).contains(&was) {
+            if def.flies() && def.collector().is_some() && (-0.1..=crate::ropes::HIGHEST).contains(&was) {
                 // It climbs from where it stood rather than jumping up.
                 let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
                 at.y = ground + was + (want - was).clamp(-14.0 * dt, 14.0 * dt);
@@ -1235,6 +1242,7 @@ fn lift(sim: &Sim, e: &g2_sim::Entity) -> f32 {
     use g2_sim::Order;
     let to = match e.order {
         Order::Gather { .. } => return LIFT,
+        Order::Cast { aim, .. } => return crate::ropes::hover(sim, aim),
         Order::Move { target, .. } => Some((target, e.def)),
         _ => None,
     };

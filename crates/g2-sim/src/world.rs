@@ -499,6 +499,8 @@ pub struct World {
     pub(crate) sea: Option<crate::nav::Grid>,
     /// Every building and pile that stands in the way of shots (`sight.rs`), derived like the grid.
     pub(crate) cover: Vec<crate::sight::Cover>,
+    /// Men on their way down ropes (`ropes.rs`).
+    pub(crate) rope_drops: Vec<crate::ropes::RopeDrop>,
     /// Hash of the statics the grid was built from; when it changes, every unit replans.
     pub(crate) nav_key: u64,
     /// The collectors' roads (`lanes.rs`), derived like the grid.
@@ -682,6 +684,7 @@ impl World {
             log: Vec::new(),
             nav: crate::nav::Grid::default(),
             cover: Vec::new(),
+            rope_drops: Vec::new(),
             sea: crate::sea::chart(&setup.map),
             nav_key: u64::MAX,
             roads: Default::default(),
@@ -1417,6 +1420,7 @@ impl World {
             }
         }
         self.make_way();
+        self.step_ropes();
         // Shells fired on earlier ticks land before this tick's shots are applied, so their
         // damage joins the same simultaneous resolution.
         self.land_bridge_shells();
@@ -1599,7 +1603,7 @@ impl World {
         (d.can_garrison() || rides) && (only.is_empty() || self.rules.names(only, u.def))
     }
 
-    fn enterable(&self, player: PlayerId, container: EntityId, unit: EntityId) -> bool {
+    pub(crate) fn enterable(&self, player: PlayerId, container: EntityId, unit: EntityId) -> bool {
         if self.crewless(container) {
             return true;
         }
@@ -3725,7 +3729,7 @@ impl World {
 
     /// `unit` gets in: it takes the container's position, and a neutral building becomes its
     /// player's. One with a trap in it goes off instead.
-    fn enter(&mut self, unit: EntityId, container: EntityId) {
+    pub(crate) fn enter(&mut self, unit: EntityId, container: EntityId) {
         if self.spring_trap(container, Some(unit)) {
             self.entities.get_mut(unit).unwrap().order = Order::Idle;
             return;
@@ -4018,6 +4022,7 @@ impl World {
         }
         let e = self.entities.get(id).unwrap();
         let (stealthy, leads) = (self.stealthy(e), self.second_of(e).is_some_and(|s| s.1));
+        let quiet = self.rules.def(e.def).quiet;
         let e = self.entities.get_mut(id).unwrap();
         e.cooldown = e.shot(w, tick);
         if let (true, Some(clip), 0) = (leads, w.clip, e.clip_spent) {
@@ -4029,7 +4034,7 @@ impl World {
         let e = self.entities.get_mut(id).unwrap();
         e.cooldown = (e.cooldown * 100 / lit.max(1)).max(1);
         // Firing gives a stealth unit away for a while; pointing something out doesn't.
-        if stealthy && w.mark.is_none() {
+        if stealthy && w.mark.is_none() && !quiet {
             e.revealed_until = Some(tick + STEALTH_REVEAL_TICKS);
         }
         if w.suicidal {
@@ -5426,6 +5431,7 @@ impl World {
     }
 
     fn cleanup(&mut self) {
+        self.cut_ropes();
         // A unit that leaves something standing (the Battle Bus) does so when destroyed, its
         // occupants inside the new entity.
         for id in self.entities.ids() {
@@ -5507,6 +5513,16 @@ impl World {
                     });
                 }
                 self.entities.despawn(id);
+            }
+        }
+        // A house whose last man was killed in it is anybody's again.
+        let held: std::collections::BTreeSet<EntityId> = self.entities.iter().filter_map(|e| e.inside).collect();
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            let d = self.rules.def(e.def);
+            let house = d.role() == Some(BuildingRole::Civilian) && d.garrison.is_some();
+            if house && e.owner.is_some() && !held.contains(&id) {
+                self.entities.get_mut(id).unwrap().owner = None;
             }
         }
     }

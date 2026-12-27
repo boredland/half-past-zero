@@ -641,6 +641,8 @@ pub enum AbilityKind {
     /// order, its turret swinging `sweep` to either side of it. What each shot leaves there moves on
     /// the way it was fired by `creeps` a tick (`World::spray`).
     Wall { weapon: &'static Weapon, sweep: Angle, creeps: Fx },
+    /// A combat drop: those aboard who can go down ropes to a spot or onto a house (`ropes.rs`).
+    Drop,
 }
 
 /// What a building can be given, each its own (`AbilityKind::Fit`).
@@ -733,6 +735,8 @@ pub enum AbilityAim {
     Do(Fx, Act),
     /// A point no further away than this; anywhere without it.
     At(Option<Fx>),
+    /// Any house that can be held, whoever is in it, or any point on the ground.
+    Down,
 }
 
 impl AbilityKind {
@@ -751,6 +755,7 @@ impl AbilityKind {
             AbilityKind::Salvo { range, .. } | AbilityKind::Lay { range, .. } => AbilityAim::At(Some(range)),
             AbilityKind::Wall { weapon, .. } => AbilityAim::At(Some(weapon.range)),
             AbilityKind::Act { range, act, .. } => AbilityAim::Do(range, act),
+            AbilityKind::Drop => AbilityAim::Down,
         }
     }
 
@@ -896,6 +901,10 @@ pub struct Def {
     pub second: Option<Weapon>,
     /// A stealth unit that is hidden only while it stands still.
     pub still: bool,
+    /// Its shots don't give it away.
+    pub quiet: bool,
+    /// It can go down a rope (`AbilityKind::Drop`; Zero Hour's `CAN_RAPPEL`).
+    pub ropes: bool,
     /// How far it sees from its middle (Zero Hour's `ShroudClearingRange`); zero for what the map
     /// places, whose holders see from it for themselves.
     pub sight: Fx,

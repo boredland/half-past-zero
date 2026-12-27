@@ -91,6 +91,27 @@ fn the_hidden_hold_their_fire() {
     until(&mut w, 10 * S, "a shot", |w| hit(w, agent, man));
 }
 
+/// The EU's Sniper is hidden while it stands, even as it fires, and fires unasked; walking it shows. It
+/// finds who is hidden within 200, but not from inside something.
+#[test]
+fn the_sniper_hides_and_finds() {
+    let sniper = rules().find("EU Sniper").unwrap();
+    let (mut w, me, man) = duel((Faction::Eu, sniper), (Faction::Gla, GLA_RPG), 60);
+    until(&mut w, 10 * S, "a shot", |w| hit(w, me, man));
+    assert!(w.hidden(w.entity(me).unwrap()), "hidden as it fires");
+    assert_eq!(w.entity(me).unwrap().hp, w.max_hp(w.entity(me).unwrap()), "nobody fires back");
+    let to = w.entity(me).unwrap().pos - Vec2::from_int(20, 0);
+    order(&mut w, P0, CommandKind::Move { units: vec![me], target: to });
+    run(&mut w, 5);
+    assert!(!w.hidden(w.entity(me).unwrap()), "seen as it walks");
+
+    for (gap, seen) in [(45, true), (60, false)] {
+        let (mut w, _, agent) = duel((Faction::Eu, sniper), (Faction::Gla, GLA_AGENT), gap);
+        run(&mut w, 2);
+        assert_eq!(w.sees(P0, w.entity(agent).unwrap()), seen, "at {gap}");
+    }
+}
+
 /// At 35% of its hit points and below a unit is slowed down, and only then.
 #[test]
 fn the_badly_damaged_are_slow() {

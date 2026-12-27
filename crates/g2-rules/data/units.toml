@@ -11,7 +11,8 @@
 # (Acceleration, AccelerationDamaged, Braking). Who is at full speed within a third of a second, infantry and
 # most tanks, goes without.
 #
-# `still`: hidden (`stealth`) only while it stands. `aura`: what it does to all near it each second. `guard`: lasers that
+# `still`: hidden (`stealth`) only while it stands; `quiet`: even while it fires. `ropes`: goes down one in a
+# combat drop. `aura`: what it does to all near it each second. `guard`: lasers that
 # shoot down missiles. `payload`: who is inside from the start. `wreck`: what is left of it.
 # `other_weapon`: what it fires once switched over. `cleans`: how far it washes poison and radiation
 # away. A garrison's `vehicles`: how many of its places a vehicle takes. `like`: all of another
@@ -86,6 +87,8 @@ flies = true
 experience = 50
 sight = 600
 collector = { capacity = 600, load_time = 10.8, unload_time = 2.9, lines_up = 4.2 }
+garrison = { capacity = 8, vehicles = 3 }
+abilities = ["combat_drop"]
 
 [[unit]]
 id = "eu_ranger"
@@ -105,6 +108,7 @@ experience = [20, 20, 40, 60]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture", "flash_bangs"]
+ropes = true
 other_weapon = { damage = 35, kind = "explosion", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, empties = 10 }
 
 [[unit]]
@@ -138,10 +142,15 @@ radius = 7
 speed = 30
 damaged_speed = 20
 sight = 400
+unasked = "hidden"
 strikes_back = "never"
 experience = [40, 40, 60, 80]
 ranks = { at = [50, 100, 200] }
 weapon = { damage = 100, kind = "sniper", range = 300, cooldown = 2 }
+stealth = true
+still = true
+quiet = true
+detection = 200
 
 [[unit]]
 id = "eu_commando"

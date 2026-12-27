@@ -1690,6 +1690,7 @@ impl Slot {
             AbilityKind::Switch | AbilityKind::Salvo { .. } => (Icon::Missile, None),
             AbilityKind::Detonate { .. } | AbilityKind::TouchOff | AbilityKind::Lay { .. } => (Icon::Barrage, None),
             AbilityKind::Wall { .. } => (Icon::Fire, None),
+            AbilityKind::Drop => (Icon::Rope, None),
             AbilityKind::Clear { .. } => (Icon::Dozer, None),
             AbilityKind::Fit { what, .. } => (
                 match what {
@@ -1745,6 +1746,7 @@ fn unready(world: &g2_sim::World, e: &g2_sim::Entity, slot: u8) -> Option<String
     }
     match world.ability_wait(e, slot) {
         Some(0) if e.fitting.is_some() && a.kind.price() > 0 => Some("At it".into()),
+        Some(0) if a.kind == g2_sim::defs::AbilityKind::Drop && !world.fit_for(e, a.kind) => Some("No Troopers".into()),
         Some(0) if !world.fit_for(e, a.kind) => Some(if switched(world, e, slot) { "On" } else { "Has one" }.into()),
         Some(0) => None,
         Some(left) => Some(clock(left.next_multiple_of(TICKS_PER_SECOND))),
@@ -1910,6 +1912,7 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
     let a = defs().find_map(|d| d.abilities.get(slot))?;
     let at = match a.kind.aim() {
         AbilityAim::At(_) => "the ground",
+        AbilityAim::Down => "the ground or a house",
         AbilityAim::Do(_, act) if act.any_side() => "a vehicle",
         _ => "an enemy",
     };

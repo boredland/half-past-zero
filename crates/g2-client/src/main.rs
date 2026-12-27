@@ -62,6 +62,7 @@ mod procanim;
 mod profile;
 mod rejoin;
 mod rig;
+mod ropes;
 mod saves;
 mod sculpt;
 mod select;
