@@ -1,5 +1,6 @@
 //! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
 
+use g2_rules::ids::{APA_BUNKER, EU_CANNON_TURRET};
 use g2_rules::{crater_ridge, rules};
 use g2_sim::defs::{GeneralId, Task};
 use g2_sim::map::{Side, Way};
@@ -116,4 +117,40 @@ fn squads_go_the_maps_ways() {
     assert!(passes(&s) >= 3, "{}", passes(&s));
     s.map.ways.clear();
     assert_eq!(passes(&s), 0);
+}
+
+/// In a skirmish Hard has its bunkers early and its cannon turrets after the money at 6:30, and
+/// fills both; Normal builds one cannon turret and leaves it empty.
+#[test]
+fn hard_fills_its_bunkers_and_cannon_turrets() {
+    // When it first had a building with `crew` men in it, and the most of those buildings it had.
+    let first = |f: Faction, level, post: DefId, crew: usize| {
+        let mut s = setup(f, None, level);
+        // Somebody who lasts.
+        s.players[0].ai = Some(AiLevel::Hard);
+        let mut w = World::new(&s, rules());
+        let (mut full, mut most) = (None, 0);
+        while w.winner().is_none() && w.tick() < 12 * 60 * S {
+            w.step();
+            if w.tick().is_multiple_of(S) {
+                let stand = |e: &&g2_sim::Entity| e.owner == Some(FOE) && e.def == post && e.is_complete();
+                let posts: Vec<_> = w.entities().filter(stand).map(|e| e.id).collect();
+                most = most.max(posts.len());
+                if posts.iter().any(|&p| w.occupants(p).len() >= crew) {
+                    full.get_or_insert(w.tick() / S);
+                }
+            }
+        }
+        println!("{f:?} {level:?}: {most}, manned at {full:?} s, over at {} s", w.tick() / S);
+        (full, most)
+    };
+    std::thread::scope(|s| {
+        let apa = s.spawn(|| first(Faction::Apa, AiLevel::Hard, APA_BUNKER, 5));
+        let eu = s.spawn(|| first(Faction::Eu, AiLevel::Hard, EU_CANNON_TURRET, 4));
+        let normal = s.spawn(|| first(Faction::Eu, AiLevel::Normal, EU_CANNON_TURRET, 1));
+        let (apa, eu, normal) = (apa.join().unwrap(), eu.join().unwrap(), normal.join().unwrap());
+        assert!(apa.0.is_some_and(|t| t < 240) && apa.1 >= 2, "{apa:?}");
+        assert!(eu.0.is_some_and(|t| t > 390) && eu.1 >= 1, "{eu:?}");
+        assert!(normal.0.is_none() && normal.1 >= 1, "{normal:?}");
+    });
 }

@@ -238,3 +238,40 @@ fn hard_mans_its_cannon_turrets() {
         assert_eq!(crews(&w), want, "{level:?}, later");
     }
 }
+
+/// A Hard AI keeps five Tank Hunters in each bunker, up to four of them, as Zero Hour's does, and
+/// leaves its Red Guards out of it. With an army too small to spare anyone it leaves them empty.
+#[test]
+fn hard_mans_its_bunkers() {
+    for tanks in [2, 14] {
+        let forces = vec![
+            Force::new(1, rules().command_center(Faction::Apa), 60, 60),
+            Force::new(1, APA_POWER, 60, 110),
+            Force::new(1, APA_BARRACKS, 110, 60),
+            Force::new(1, APA_BUNKER, 110, 110),
+            Force::new(1, APA_BUNKER, 130, 95),
+            Force::new(1, APA_BUNKER, 95, 130),
+            Force::new(1, APA_BUNKER, 75, 140),
+            Force::new(1, APA_BUNKER, 140, 75),
+            Force::new(1, APA_SUPPLY, 100, 75),
+            Force::new(1, APA_HARVESTER, 120, 75),
+            Force::new(1, APA_WARLORD, 150, 110).times(tanks),
+            Force::new(1, APA_RED_GUARD, 95, 95).times(4),
+            // Two short of four crews.
+            Force::new(1, APA_TANK_HUNTER, 85, 95).times(18),
+            Force::new(0, rules().command_center(Faction::Gla), 340, 340),
+        ];
+        let sides = [(Faction::Gla, None), (Faction::Apa, Some(AiLevel::Hard))];
+        let mut w = seated(crater_ridge(), &sides, forces).w;
+        let bunkers: Vec<_> = all(&w, P1, APA_BUNKER).into_iter().take(5).collect();
+        let crews = |w: &World| -> Vec<usize> { bunkers.iter().map(|&b| w.occupants(b).len()).collect() };
+        if tanks == 2 {
+            run(&mut w, 10 * S);
+            assert_eq!(crews(&w), [0; 5]);
+            continue;
+        }
+        until(&mut w, 300 * S, "full bunkers", |w| crews(w) == [5, 5, 5, 5, 0]);
+        let hunters = |w: &World, b| w.occupants(b).into_iter().all(|m| w.entity(m).unwrap().def == APA_TANK_HUNTER);
+        assert!(bunkers.iter().all(|&b| hunters(&w, b)));
+    }
+}
