@@ -102,6 +102,9 @@ it needs a spotter. (An earlier version of this table reckoned our own figures a
 - **Not a clean comparison:** the original's Supply Center stood roughly twice as far from the yard.
 - **Since then** ours speeds up, brakes and lines up as well (section 7, step 4): 24 s a trip at 300 from the
   dock and 28 s at 600 for the EU's Harvester.
+- **The GLA's Workers, measured (December 2026)** on Alpine Assault with the Supply Stash right beside the pile, about 150
+  from middle to middle (reckoned from a screenshot, so give or take 15): one brings $75 every 7.6 s in the original, 8.0 s in ours; six bring $2,740
+  a minute in the original, $2,810 in ours. Six wait for one another in both, about 10 s a trip. So the GLA's income is Zero Hour's.
 
 ### The computer opponent
 
@@ -222,7 +225,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 
 | What | Original | Ours |
 |---|---|---|
-| A collector's trip, 300 and 600 to the dock | Chinook 24 and 28 s, truck 21 and 36, worker 20 and 44 (modelled from the locomotors, within 2 s; fits the 28 s measured) | **Done:** 24 and 28, 21 and 36, 20 and 45 (measured in the sim). Before: 15.6, 14.1 and 20.5 at 300 |
+| A collector's trip, 300 and 600 to the dock | Chinook 24 and 28 s, truck 21 and 36, worker 20 and 44 (modelled from the locomotors, within 2 s; fits the 28 s measured); worker right beside the pile 7.6 (measured) | **Done:** 24 and 28, 21 and 36, 20 and 45, worker beside the pile 8.0 (measured in the sim). Before: 15.6, 14.1 and 20.5 at 300 |
 | How many a dock serves | One while it loads; the maps have 575 docks and not one of the yards that keep others waiting until it has left | The same, and loading takes one box longer than it did |
 | Factory doors | Open before the unit is there, and the next one waits: 3.25 s, China 4, GLA 2 | **Done** in the rules; our models don't show them |
 | A building site | Starts at one hit point and gains as it is built | **Done.** Nor does anybody learn from knocking one down |
