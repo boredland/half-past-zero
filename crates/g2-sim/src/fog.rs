@@ -68,6 +68,11 @@ impl Vision {
         self.cell(p).is_some_and(|i| self.open(i))
     }
 
+    /// Whether somebody looks there at this moment, not only did so a little while ago.
+    pub(crate) fn is_watched(&self, p: Vec2) -> bool {
+        self.cell(p).is_some_and(|i| self.closes[i] > self.now + LINGERS)
+    }
+
     pub fn is_explored(&self, p: Vec2) -> bool {
         self.cell(p).is_some_and(|i| self.closes[i] > 0)
     }
