@@ -26,6 +26,7 @@ mod kit;
 mod neutral;
 mod outfits;
 mod own;
+mod salvage;
 pub mod site;
 mod snow;
 mod support;
@@ -78,8 +79,25 @@ const fn house(name: &'static str, body: [f32; 3], shape: fn(&mut Clay) -> Finis
 /// The Gamer's drone on a fibre: what `AOC FPV Drone` looks like once that is researched.
 pub const WIRED_FPV: &str = "AOC FPV Drone (Fibre)";
 
+/// What is left of a building of the GLA's, and what is left of a vehicle one of theirs destroys.
+pub const HOLE: &str = "GLA Hole";
+pub const CRATE: &str = "Salvage Crate";
+
+/// The model of the def called `name` once it has made something of `gear` salvage crates.
+pub fn geared(name: &str, gear: u8) -> Option<u8> {
+    MODELS
+        .iter()
+        .position(|m| m.name.rsplit_once(" +").is_some_and(|(n, g)| n == name && g == gear.to_string()))
+        .map(|k| k as u8)
+}
+
+/// The def whose looks the model called `name` is one of.
+fn plain(name: &str) -> &str {
+    name.rsplit_once(" +").map_or(if name == WIRED_FPV { "AOC FPV Drone" } else { name }, |n| n.0)
+}
+
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 217] = [
+static MODELS: [Model; 235] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -298,6 +316,24 @@ static MODELS: [Model; 217] = [
     house("Tunnel Mouth", [4.70, 2.60, 5.80], town::tunnel_mouth),
     house("Flat Wagon", [4.85, 1.25, 2.60], town::flat_wagon),
     house("Brake Van", [4.85, 1.25, 3.70], town::brake_van),
+    model("GLA Technical +1", 2.76, salvage::technical_1),
+    model("GLA Technical +2", 2.76, salvage::technical_2),
+    model("GLA Scorpion Tank +1", 4.45, salvage::scorpion_1),
+    model("GLA Scorpion Tank +2", 4.45, salvage::scorpion_2),
+    model("GLA Shrapnel Tank +1", 3.89, salvage::shrapnel_1),
+    model("GLA Shrapnel Tank +2", 3.89, salvage::shrapnel_2),
+    model("GLA Gun Truck +1", 3.0, salvage::gun_truck_1),
+    model("GLA Gun Truck +2", 3.0, salvage::gun_truck_2),
+    model("GLA Mobile Chemist +1", 2.75, salvage::chemist_1),
+    model("GLA Mobile Chemist +2", 2.75, salvage::chemist_2),
+    model("GLA Rocket Artillery +1", 3.43, salvage::artillery_1),
+    model("GLA Rocket Artillery +2", 3.43, salvage::artillery_2),
+    model("GLA Battle Bus +1", 4.53, salvage::bus_1),
+    model("GLA Battle Bus +2", 4.53, salvage::bus_2),
+    model("GLA Battle Bus Wreck +1", 4.53, salvage::wreck_1),
+    model("GLA Battle Bus Wreck +2", 4.53, salvage::wreck_2),
+    model(HOLE, 6.25, salvage::hole),
+    model(CRATE, 3.0, salvage::crate_of_parts),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
@@ -457,7 +493,10 @@ pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
 /// Whose materials sculpted model `model` is drawn in, whoever holds it.
 pub fn faction(model: u8) -> Option<Faction> {
     let name = MODELS[model as usize].name;
-    def(name)?.faction
+    if [HOLE, CRATE].contains(&name) {
+        return Some(Faction::Gla);
+    }
+    def(plain(name))?.faction
 }
 
 /// The def called `name`.
@@ -1635,10 +1674,12 @@ mod tests {
     fn sculpted_models_are_sound_and_within_budget() {
         let mut heavy = Vec::new();
         for (k, &Model { name, .. }) in MODELS.iter().enumerate() {
-            // The drone on a fibre is a second look of the plain one.
-            let name = if name == WIRED_FPV { "AOC FPV Drone" } else { name };
-            let def = def(name);
-            assert!(def.is_some() || MODELS[k].body.is_some(), "no def is called {name}");
+            // Some are a second look of a plain one.
+            let def = def(plain(name));
+            assert!(
+                def.is_some() || MODELS[k].body.is_some() || [HOLE, CRATE].contains(&name),
+                "no def is called {name}"
+            );
             let radius = def.map_or(MODELS[k].radius, |d| d.radius.to_f32());
             let built = built(k);
             let pieces = &built.near;

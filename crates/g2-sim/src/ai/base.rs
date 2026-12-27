@@ -419,7 +419,7 @@ impl Ai {
                 .min()
                 .map(|b| b.2)
         };
-        for site in look.mine.iter().filter(|e| !e.is_complete()) {
+        for site in look.mine.iter().filter(|e| !e.is_complete() && e.hole.is_none()) {
             let tended = look.mine.iter().any(|e| e.order == (Order::Construct { site: site.id }));
             if !tended && let Some(b) = builder(site.pos, &busy) {
                 out.push(CommandKind::Construct { units: vec![b], site: site.id });

@@ -18,6 +18,28 @@ fn plate(c: &mut Clay, at: Vec3, yaw: f32, roll: f32, w: f32, h: f32, tint: Vec3
 
 /// The technical: a battered pickup with a heavy machine gun in the bed.
 pub(super) fn technical(c: &mut Clay) -> Finish {
+    technical_with(c, |c, post| {
+        // A machine gun with a split shield.
+        c.paint(rust());
+        for s in [-1.0, 1.0] {
+            c.set(v(s * 0.36, 2.02, -1.05), turn(s * 0.18, -0.1, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.5, 0.75, 0.05)));
+        }
+        c.paint(green());
+        c.cuboid(v(0.27, 1.95, -1.5), v(0.24, 0.28, 0.36));
+        c.moving(Motion::Barrel { pivot: post, trunnion: v(0.0, 1.98, -1.45) });
+        gunmetal(c);
+        c.turned(
+            v(0.0, 1.98, -1.95),
+            Vec3::Z,
+            &[(0.0, 0.1), (0.95, 0.1), (0.97, 0.05), (2.3, 0.045), (2.32, 0.085), (2.55, 0.085)],
+            9,
+        );
+        c.cuboid(v(0.0, 1.98, -2.05), v(0.34, 0.06, 0.06));
+    })
+}
+
+/// The pickup with `gun` on the post in its bed, which turns.
+pub(super) fn technical_with(c: &mut Clay, gun: impl FnOnce(&mut Clay, Vec3)) -> Finish {
     for z in [1.75, -1.6] {
         axle(c, 1.12, z, 0.46, 0.32, rust());
     }
@@ -72,26 +94,12 @@ pub(super) fn technical(c: &mut Clay) -> Finish {
     c.paint(blue());
     drum(c, v(-0.68, 0.9, -2.35), Vec3::Y, 0.7, 0.24);
     aerial(c, v(-0.85, 1.4, -0.1), 1.8);
-    // The gun on its post, with a split shield.
+    // What it fires, on its post.
     let post = v(0.0, 0.9, -1.45);
     c.metal(rgb(0.18, 0.15, 0.12));
     c.turned(post, Vec3::Y, &[(0.0, 0.32), (0.08, 0.28), (0.1, 0.09), (0.95, 0.07)], 10);
     c.moving(Motion::Turret(post));
-    c.paint(rust());
-    for s in [-1.0, 1.0] {
-        c.set(v(s * 0.36, 2.02, -1.05), turn(s * 0.18, -0.1, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.5, 0.75, 0.05)));
-    }
-    c.paint(green());
-    c.cuboid(v(0.27, 1.95, -1.5), v(0.24, 0.28, 0.36));
-    c.moving(Motion::Barrel { pivot: post, trunnion: v(0.0, 1.98, -1.45) });
-    gunmetal(c);
-    c.turned(
-        v(0.0, 1.98, -1.95),
-        Vec3::Z,
-        &[(0.0, 0.1), (0.95, 0.1), (0.97, 0.05), (2.3, 0.045), (2.32, 0.085), (2.55, 0.085)],
-        9,
-    );
-    c.cuboid(v(0.0, 1.98, -2.05), v(0.34, 0.06, 0.06));
+    gun(c, post);
     finish()
 }
 

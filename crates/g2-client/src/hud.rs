@@ -1761,7 +1761,7 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     let d = world.rules.def(e.def);
     let ours = e.owner == Some(sim.local);
     if !e.is_complete() {
-        return if ours && e.construction.is_some() { vec![Some(Slot::Cancel)] } else { Vec::new() };
+        return if ours && e.construction.is_some() && !e.is_hole() { vec![Some(Slot::Cancel)] } else { Vec::new() };
     }
     let mut menu: Vec<Option<Slot>> =
         world.offers_of(sim.local, e.def).into_iter().map(|d| Some(Slot::Def(d))).collect();
@@ -1835,7 +1835,8 @@ pub(crate) fn refund(sim: &Sim, sel: &Selection) -> Option<i64> {
     if e.construction.is_none() {
         return sim.world.sale_price(e.id);
     }
-    Some(sim.world.cost_of(e.def).credits)
+    // What goes up again in a hole cost nothing.
+    Some(if e.hole.is_some() { 0 } else { sim.world.cost_of(e.def).credits })
 }
 
 pub(crate) fn clock(ticks: u32) -> String {
@@ -2006,6 +2007,7 @@ fn update_fields(
             Field::SelName => {
                 t.0 = match (sel.0.len(), focus) {
                     (0, _) | (_, None) => me.general.map_or(me.faction.name(), |g| rules.general(g).name).to_owned(),
+                    (1, Some(e)) if e.is_hole() => format!("Hole: {}", rules.def(e.def).name),
                     (1, Some(e)) => crate::view::house(&sim, e).map_or(rules.def(e.def).name, |h| h.name()).to_owned(),
                     (n, Some(_)) => format!("{n} units"),
                 }
@@ -2022,7 +2024,14 @@ fn update_fields(
                     if e.massed {
                         s += "  ·  Horde";
                     }
-                    if let Some(done) = e.construction {
+                    if e.gear > 0 {
+                        s += &format!("  ·  salvage {}/{}", e.gear, d.salvage.len());
+                    }
+                    let waits = e.hole.filter(|h| h.worker.is_none()).map(|h| h.until.saturating_sub(world.tick()));
+                    if let Some(t) = waits {
+                        s += &format!("  ·  worker {}", clock(t + TICKS_PER_SECOND - 1));
+                    }
+                    if let Some(done) = e.construction.filter(|_| !e.is_hole()) {
                         s += &format!("  ·  building {}%", done * 100 / world.build_ticks_of(e.def));
                     }
                     if let Class::Building { power, .. } = d.class
@@ -2123,7 +2132,9 @@ fn update_fields(
             }
             Field::GridTag(i) => {
                 t.0 = match menu.get(*i).and_then(Option::as_ref) {
-                    Some(Slot::Cancel | Slot::Sell) => refund(&sim, &sel).map_or(String::new(), |c| format!("+${c}")),
+                    Some(Slot::Cancel | Slot::Sell) => {
+                        refund(&sim, &sel).filter(|&c| c > 0).map_or(String::new(), |c| format!("+${c}"))
+                    }
                     Some(&slot) if slot_cost(&sim, slot) == 0 => slot.name(rules).to_owned(),
                     Some(&slot) => format!("${}", slot_cost(&sim, slot)),
                     None => String::new(),

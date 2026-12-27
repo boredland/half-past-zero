@@ -260,6 +260,10 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             return out;
         }
         Slot::Cancel => {
+            if sel.0.first().and_then(|&id| world.entity(id)).is_some_and(|e| e.hole.is_some()) {
+                out.push(Line::Info("Takes the building down; the hole stays, and it all begins again".into()));
+                return out;
+            }
             let back = crate::hud::refund(sim, sel).unwrap_or(0);
             out.push(Line::Info(format!("Removes the foundation and pays back ${back}")));
             return out;
@@ -328,6 +332,13 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
                 out.push(Line::Info("Runs over soldiers and vehicles".into()));
             } else if def.crusher > 0 {
                 out.push(Line::Info("Runs over soldiers".into()));
+            }
+            if def.rebuilt.is_some() {
+                out.push(Line::Info("Goes up again for nothing until its hole is destroyed too".into()));
+            }
+            if let Some(g) = def.salvage.first() {
+                let gets = if g.resists.is_some() { "thicker plates" } else { "a better gun" };
+                out.push(Line::Info(format!("Gets {gets} out of a salvage crate, up to {} times", def.salvage.len())));
             }
             if def.veteran {
                 out.push(Line::Info("Starts as a veteran".into()));

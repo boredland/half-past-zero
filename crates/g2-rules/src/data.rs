@@ -13,10 +13,10 @@ use std::path::Path;
 
 use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, BuildingRole, Cargo, Class, Clip, CollectorSpec, Cost, Crew,
-    DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Gains, Garrison, General, GeneralId, Guard,
-    HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer, Plan, Power, PowerKind, Residue, Resists,
-    Rules, Science, ScienceId, Shell, Spares, Spin, Squad, StatusEffect, StatusKind, StrikesBack, Taps, Targets, Task,
-    Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Gains, Garrison, Gear, General, GeneralId,
+    Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer, Plan, Power, PowerKind, Rebuilt,
+    Residue, Resists, Rules, Science, ScienceId, Shell, Spares, Spin, Squad, StatusEffect, StatusKind, StrikesBack,
+    Taps, Targets, Task, Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -1364,6 +1364,17 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         armed_by: t.get("armed_by", |v| v.upgrade(ids))?,
         wreck: t.get("wreck", |v| v.def(ids))?,
+        salvage: t
+            .or("salvage", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| gear(v, ids)).collect::<Res<_>>()?)))?,
+        rebuilt: t.get("rebuilt", |v| {
+            let mut r = v.table()?;
+            let rebuilt = Rebuilt {
+                worker: r.need("worker", |v| v.def(ids))?,
+                resists: r.need("resists", |v| v.lookup(&ids.resists, "armour table"))?,
+            };
+            r.done()?;
+            Ok(rebuilt)
+        })?,
         jet: t.get("jet", |v| {
             let mut j = v.table()?;
             let attack_speed = j.or("attack_speed", cruise, Val::speed)?;
@@ -1486,6 +1497,25 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
     }
     t.done()?;
     Ok(d)
+}
+
+fn gear(v: &Val, ids: &Ids) -> Res<Gear> {
+    let mut g = v.table()?;
+    let gear = Gear {
+        weapon: g.get("weapon", |v| weapon(v, ids))?,
+        second: g.get("second_weapon", |v| weapon(v, ids))?,
+        other: g.get("other_weapon", |v| weapon(v, ids))?,
+        resists: g.get("resists", |v| v.lookup(&ids.resists, "armour table"))?,
+        percent: g.or("percent", 100, percent)?,
+        with: g.get("with", |v| {
+            let mut w = v.table()?;
+            let with = (w.need("upgrade", |v| v.upgrade(ids))?, w.need("percent", percent)?);
+            w.done()?;
+            Ok(with)
+        })?,
+    };
+    g.done()?;
+    Ok(gear)
 }
 
 fn aura(v: &Val) -> Res<Aura> {

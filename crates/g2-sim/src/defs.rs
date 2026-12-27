@@ -913,6 +913,10 @@ pub struct Def {
     pub armed_by: Option<UpgradeId>,
     /// What it leaves standing where it is destroyed, its occupants inside (the Battle Bus).
     pub wreck: Option<DefId>,
+    /// Destroyed, it leaves a hole and goes up again by itself (`crate::holes`).
+    pub rebuilt: Option<Rebuilt>,
+    /// What it makes of salvage crates, one after the other (`crate::salvage`).
+    pub salvage: &'static [Gear],
     /// It destroys itself, to let off its `blast`, once an enemy on the ground is this near;
     /// zero for everything that doesn't.
     pub trip: Fx,
@@ -1035,6 +1039,28 @@ pub struct Hangar {
     pub runway: [Fx; 3],
     /// Hit points a plane on its stand gets back a second.
     pub mends: i32,
+}
+
+/// What a salvage crate makes of a unit: each level replaces the one before.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Gear {
+    pub weapon: Option<Weapon>,
+    /// For the second weapon, if it has one by its def or by research.
+    pub second: Option<Weapon>,
+    /// For the one it switches to (`AbilityKind::Switch`).
+    pub other: Option<Weapon>,
+    pub resists: Option<&'static Resists>,
+    /// Damage in percent of normal, added up with every other bonus; and as much again once its
+    /// player has this upgrade.
+    pub percent: i32,
+    pub with: Option<(UpgradeId, i32)>,
+}
+
+/// Who puts a building up again, and the armour of the hole.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Rebuilt {
+    pub worker: DefId,
+    pub resists: &'static Resists,
 }
 
 /// Zero Hour's `BaseRegenDelay`, 3 s.

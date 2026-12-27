@@ -23,7 +23,26 @@ pub struct SimRef(pub EntityId);
 /// What the model under a root was made for: the def, in whose colours. Another one is made when a
 /// unit is refitted, changes hands, or drops its disguise.
 #[derive(Component, Clone, Copy, PartialEq)]
-struct Made(g2_sim::DefId, Option<g2_sim::PlayerId>);
+struct Made(g2_sim::DefId, Option<g2_sim::PlayerId>, Look);
+
+/// Which of a def's looks something has: how much it has made of salvage, or that it is a hole.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Plain,
+    Geared(u8),
+    Hole,
+}
+
+impl Look {
+    fn of(e: &g2_sim::Entity) -> Look {
+        match e.gear {
+            _ if e.is_hole() => Look::Hole,
+            0 => Look::Plain,
+            _ if e.disguise.is_some() => Look::Plain,
+            g => Look::Geared(g),
+        }
+    }
+}
 
 /// The finished model under a root; scaled vertically while under construction.
 #[derive(Component)]
@@ -397,6 +416,9 @@ impl Assets3d {
             if def.name == "AOC FPV Drone" {
                 self.sculpts.stock(crate::sculpt::WIRED_FPV, false, meshes);
             }
+            (1..=def.salvage.len() as u8)
+                .filter_map(|g| crate::sculpt::geared(def.name, g))
+                .for_each(|m| self.sculpts.stock_model(m, false, meshes));
         }
     }
 
@@ -411,6 +433,10 @@ impl Assets3d {
             if !self.stocked.contains(&(f, snow)) {
                 self.stocked.push((f, snow));
                 world.rules.defs.iter().filter(|d| d.faction == f).for_each(|d| self.stock(d, snow, meshes));
+                if f == Some(Faction::Gla) {
+                    self.sculpts.stock(crate::sculpt::HOLE, false, meshes);
+                    self.sculpts.stock(crate::sculpt::CRATE, false, meshes);
+                }
                 if f.is_none() && self.alpha.is_empty() {
                     sim.town.models().into_iter().for_each(|m| self.sculpts.stock_model(m, snow, meshes));
                 }
@@ -487,7 +513,7 @@ impl Plugin for ViewPlugin {
                 crate::fx::face_camera,
                 age_wrecks,
                 sync_clouds,
-                sync_mines,
+                (sync_mines, sync_crates),
             )
                 .chain()
                 .in_set(ViewSet)
@@ -792,6 +818,12 @@ fn spawn_landmarks(mut commands: Commands, assets: Res<Assets3d>, sim: Res<Sim>)
     }
 }
 
+/// The hole a building leaves takes up as much of its ground as a hole can.
+fn hole_parts(def: &g2_sim::Def) -> Vec<Part> {
+    let model = crate::sculpt::model_of(crate::sculpt::HOLE).unwrap();
+    crate::sculpt::parts_for(model, def.radius.to_f32().clamp(5.0, 8.5))
+}
+
 fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_sim::Entity) -> Entity {
     let (what, owner) = sim.looks(e);
     let def = sim.world.rules.def(what);
@@ -803,7 +835,12 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     // A drone on a fibre has a look of its own.
     let wired = e.sent.as_ref().is_some_and(|s| s.wired) && def.name == "AOC FPV Drone";
     let wired = wired.then(|| crate::sculpt::model_of(crate::sculpt::WIRED_FPV)).flatten();
-    let parts = match (stand, wired) {
+    let geared = match Look::of(e) {
+        Look::Geared(g) => crate::sculpt::geared(def.name, g),
+        _ => None,
+    };
+    let parts = match (stand, wired.or(geared)) {
+        _ if e.is_hole() => hole_parts(def),
         _ if alpha.is_some() => Vec::new(),
         (Some(stand), _) => stand.parts(),
         (None, Some(k)) => crate::sculpt::parts_for(k, def.radius.to_f32()),
@@ -815,7 +852,7 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     let mut root = commands.spawn((
         crate::menu::MatchEntity,
         SimRef(e.id),
-        Made(what, owner),
+        Made(what, owner, Look::of(e)),
         crate::procanim::Drive::new(e.id),
         Transform::from_translation(sim.to_world(e.pos) + Vec3::Y * flight_height(sim, e)).with_rotation(
             // A plane comes into view on its course.
@@ -831,23 +868,25 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     ));
     let owner = root.id();
     root.with_children(|c| {
-        c.spawn((Body, Transform::default(), Visibility::default())).with_children(|b| match alpha {
-            Some((scene, offset)) => {
-                // The alpha's models carry no team colour: a thin ring on the ground in the
-                // team's colour keeps the sides apart, as the alpha's selection rings did.
-                // Civilian buildings change hands, so they have none; a garrison's pips show
-                // who holds one.
-                let r = def.radius.to_f32();
-                if def.role() != Some(g2_sim::BuildingRole::Civilian) {
-                    b.spawn((
-                        Mesh3d(assets.ring.clone()),
-                        MeshMaterial3d(assets.team[team].clone()),
-                        Transform::from_xyz(0.0, 0.08, 0.0).with_scale(Vec3::new(r, 1.0, r)),
-                    ));
+        c.spawn((Body, Transform::default(), Visibility::default())).with_children(|b| {
+            match alpha.filter(|_| !e.is_hole()) {
+                Some((scene, offset)) => {
+                    // The alpha's models carry no team colour: a thin ring on the ground in the
+                    // team's colour keeps the sides apart, as the alpha's selection rings did.
+                    // Civilian buildings change hands, so they have none; a garrison's pips show
+                    // who holds one.
+                    let r = def.radius.to_f32();
+                    if def.role() != Some(g2_sim::BuildingRole::Civilian) {
+                        b.spawn((
+                            Mesh3d(assets.ring.clone()),
+                            MeshMaterial3d(assets.team[team].clone()),
+                            Transform::from_xyz(0.0, 0.08, 0.0).with_scale(Vec3::new(r, 1.0, r)),
+                        ));
+                    }
+                    b.spawn((WorldAssetRoot(scene.clone()), Transform::from_translation(*offset)));
                 }
-                b.spawn((WorldAssetRoot(scene.clone()), Transform::from_translation(*offset)));
+                None => spawn_parts(b, assets, Some(owner), faction, team, vehicle, &parts),
             }
-            None => spawn_parts(b, assets, Some(owner), faction, team, vehicle, &parts),
         });
         // Our own models get a whole building site (`site.rs`); the alpha's keep a still scaffold.
         if def.is_building() && !assets.sculpted_look() {
@@ -946,7 +985,7 @@ fn sync_entities(
         // Kept as it was last seen while it is out of sight.
         if (sim.sees(e) || e.disguise.is_some())
             && let Some(&old) = mirror.0.get(&e.id)
-            && made.get(old).is_ok_and(|&Made(what, owner)| (what, owner) != sim.looks(e))
+            && made.get(old).is_ok_and(|&Made(what, owner, look)| (what, owner) != sim.looks(e) || look != Look::of(e))
         {
             commands.entity(old).despawn();
             mirror.0.remove(&e.id);
@@ -1462,6 +1501,40 @@ fn sync_mines(mut commands: Commands, sim: Res<Sim>, assets: Option<Res<Assets3d
                 Transform::from_translation(base + Vec3::Y * y).with_scale(size),
             ));
         }
+    }
+}
+
+#[derive(Component)]
+struct CrateMark(g2_sim::Vec2);
+
+/// Salvage crates in sight, for the GLA and for who only watches: nobody else can take one.
+fn sync_crates(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    assets: Option<Res<Assets3d>>,
+    drawn: Query<(Entity, &CrateMark)>,
+) {
+    let Some(assets) = assets else { return };
+    let shown = sim.spectating() || sim.world.salvages(sim.local);
+    let there: Vec<g2_sim::Vec2> =
+        sim.world.crates().iter().map(|c| c.at).filter(|&at| shown && sim.sees_spot(at)).collect();
+    for (e, c) in &drawn {
+        if !there.contains(&c.0) {
+            commands.entity(e).despawn();
+        }
+    }
+    let model = crate::sculpt::model_of(crate::sculpt::CRATE).unwrap();
+    for &at in there.iter().filter(|&&at| drawn.iter().all(|(_, c)| c.0 != at)) {
+        let turn = Quat::from_rotation_y((at.x.to_f32() * 7.3 + at.y.to_f32() * 3.1).sin() * 3.0);
+        let parts = crate::sculpt::parts_for(model, 3.9);
+        commands
+            .spawn((
+                crate::menu::MatchEntity,
+                CrateMark(at),
+                Transform::from_translation(sim.to_world(at)).with_rotation(turn),
+                Visibility::default(),
+            ))
+            .with_children(|c| spawn_parts(c, &assets, None, Some(Faction::Gla), 0, false, &parts));
     }
 }
 

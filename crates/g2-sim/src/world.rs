@@ -243,6 +243,13 @@ pub enum Event {
         at: Vec2,
         act: crate::defs::Act,
     },
+    /// `player`'s `unit` took the salvage crate at `at`. Output only.
+    Salvaged {
+        player: PlayerId,
+        unit: EntityId,
+        at: Vec2,
+        found: crate::salvage::Find,
+    },
     /// `player`'s unit of def `from` at `at` was destroyed and left an `into` standing (the
     /// Battle Bus its wreck). Output only.
     Transformed {
@@ -501,6 +508,7 @@ pub struct World {
     pub(crate) mines: Vec<crate::ability::Mine>,
     /// Mines around buildings, in order of laying.
     pub(crate) minefields: Vec<crate::minefield::Minefield>,
+    pub(crate) crates: Vec<crate::salvage::Crate>,
     /// Men, mines and buildings on their way, in order of use (`crate::powers`).
     pub(crate) drops: Vec<crate::powers::PendingDrop>,
     pub(crate) beams: Vec<crate::powers::Beam>,
@@ -667,6 +675,7 @@ impl World {
             blasts: Vec::new(),
             mines: Vec::new(),
             minefields: Vec::new(),
+            crates: Vec::new(),
             drops: Vec::new(),
             beams: Vec::new(),
             pings: Vec::new(),
@@ -807,6 +816,9 @@ impl World {
             gun_at: 0,
             trap: None,
             sent: None,
+            hole: None,
+            bound: false,
+            gear: 0,
         }
     }
 
@@ -1117,6 +1129,9 @@ impl World {
     /// Maximum hit points: the def's, plus any health upgrades its owner researched, by its
     /// rank's share.
     pub fn max_hp(&self, e: &Entity) -> i32 {
+        if e.is_hole() {
+            return crate::holes::HOLE_HP;
+        }
         let base = self.max_hp_of(e.owner, e.def);
         if self.plan_at(e) == Some(crate::defs::Plan::Hold) {
             return base.saturating_mul(2);
@@ -1196,6 +1211,10 @@ impl World {
         if let (rank @ 1.., Some(v)) = (self.rank(e) as usize, self.rules.def(e.def).veterancy) {
             damage += v.gains.damage[rank - 1] - 100;
             rate += v.gains.rate[rank - 1] - 100;
+        }
+        if let Some(g) = self.gear_of(e) {
+            damage += g.percent - 100;
+            damage += g.with.filter(|w| e.owner.is_some_and(|o| self.has(o, w.0))).map_or(0, |w| w.1 - 100);
         }
         damage += e.status_percent(StatusKind::Damage) - 100;
         rate += e.status_percent(StatusKind::Rate) - 100;
@@ -1327,6 +1346,7 @@ impl World {
         self.think_ai();
         self.apply_due_commands();
         self.update_production();
+        self.update_holes();
         self.update_construction();
         self.update_sales();
         // After construction, so a building finished this tick is powered (or not) immediately.
@@ -1397,10 +1417,13 @@ impl World {
         self.separate_units();
         // After separation, so a transport pushed aside carries its passengers along.
         self.carry_occupants();
+        self.update_crates();
         self.update_income();
         self.update_outfits();
         // Before defeat, so the side a mission's result puts out goes in the same tick.
         self.update_mission();
+        // A hole keeps its player in the match.
+        self.leave_holes();
         // Defeat first, so an eliminated player's remaining units go in the same tick.
         self.update_defeat();
         self.cleanup();
@@ -1479,7 +1502,7 @@ impl World {
 
     pub(crate) fn owned(&self, player: PlayerId, id: EntityId) -> Result<&Entity, Reject> {
         let e = self.entities.get(id).ok_or(Reject::NoSuchEntity)?;
-        if e.owner != Some(player) {
+        if e.owner != Some(player) || e.bound {
             return Err(Reject::NotOwner);
         }
         Ok(e)
@@ -1584,11 +1607,13 @@ impl World {
     /// full health, the same owner, its occupants moved inside it; the unit itself goes.
     fn transform(&mut self, id: EntityId) {
         let e = self.entities.get(id).unwrap();
-        let (Some(into), Some(owner), pos, def) = (self.rules.def(e.def).wreck, e.owner, e.pos, e.def) else {
+        let (Some(into), Some(owner), pos, def, gear) = (self.rules.def(e.def).wreck, e.owner, e.pos, e.def, e.gear)
+        else {
             return;
         };
         let occupants = self.occupants(id);
         let new = self.spawn_owned(into, owner, pos);
+        self.entities.get_mut(new).unwrap().gear = gear;
         for u in occupants {
             self.entities.get_mut(u).unwrap().inside = Some(new);
         }
@@ -1710,7 +1735,7 @@ impl World {
             }
             CommandKind::Construct { units, site } => {
                 let s = self.owned(player, *site)?;
-                if s.construction.is_none() {
+                if s.construction.is_none() || s.hole.is_some() {
                     return Err(Reject::NoSuchEntity);
                 }
                 for u in self.own_units(player, units, |d| d.is_constructor())? {
@@ -1777,8 +1802,13 @@ impl World {
             }
             CommandKind::CancelConstruction { site } => {
                 let s = self.owned(player, *site)?;
-                if s.construction.is_none() {
+                if s.construction.is_none() || s.is_hole() {
                     return Err(Reject::NoSuchEntity);
+                }
+                // It cost nothing, and the hole is still there.
+                if s.hole.is_some() {
+                    self.fall_back(*site);
+                    return Ok(());
                 }
                 let def = s.def;
                 self.pay(player, Product::Unit(def), -1);
@@ -2235,7 +2265,12 @@ impl World {
         out.retain(|&id| {
             self.entities.get(id).is_some_and(|e| {
                 let d = self.rules.def(e.def);
-                e.owner == Some(player) && e.is_complete() && !d.is_support_jet() && e.sent.is_none() && filter(d)
+                e.owner == Some(player)
+                    && e.is_complete()
+                    && !d.is_support_jet()
+                    && e.sent.is_none()
+                    && !e.bound
+                    && filter(d)
             })
         });
         out.dedup();
@@ -2256,7 +2291,12 @@ impl World {
                 self.entities.get(id).is_some_and(|e| {
                     let d = self.rules.def(e.def);
                     // A support jet flies its one pass and takes no orders.
-                    e.owner == Some(player) && d.is_unit() && !d.is_support_jet() && e.sent.is_none() && filter(d)
+                    e.owner == Some(player)
+                        && d.is_unit()
+                        && !d.is_support_jet()
+                        && e.sent.is_none()
+                        && !e.bound
+                        && filter(d)
                 })
             })
             .collect();
@@ -2560,7 +2600,8 @@ impl World {
 
     fn update_construction(&mut self) {
         for site in self.entities.ids() {
-            let s = self.entities.get(site).unwrap();
+            // The worker of a hole goes with the last of its work.
+            let Some(s) = self.entities.get(site) else { continue };
             let Some(progress) = s.construction else { continue };
             let working = self.entities.iter().any(|b| {
                 b.order == Order::Construct { site } && b.pos.distance(s.pos) <= self.touch(b.id, site) + SLACK
@@ -2588,7 +2629,13 @@ impl World {
             if done {
                 self.stats[owner.0 as usize].buildings_built += 1;
                 self.events.push(Event::Completed { player: owner, def, at });
-                self.bring_along(site);
+                let hole = self.entities.get_mut(site).unwrap().hole.take();
+                if let Some(w) = hole.and_then(|h| h.worker) {
+                    self.entities.despawn(w);
+                    let hides = self.rules.def(def).stealth_by.is_some_and(|u| self.has(owner, u));
+                    self.entities.get_mut(site).unwrap().scrambled |= hides;
+                }
+                self.bring_along(site, hole.is_some());
                 for b in self.entities.ids() {
                     let b = self.entities.get_mut(b).unwrap();
                     if b.order == (Order::Construct { site }) {
@@ -2601,7 +2648,7 @@ impl World {
 
     /// Building `id` is finished: what it brings along (`Def::comes_with`) steps out, a
     /// collector straight to work, and its crew (`Def::payload`) is inside.
-    fn bring_along(&mut self, id: EntityId) {
+    fn bring_along(&mut self, id: EntityId, again: bool) {
         let b = self.entities.get(id).unwrap();
         let (pos, owner, d, way) = (b.pos, b.owner.unwrap(), self.rules.def(b.def), self.exit_way(b.pos, b.hull));
         if d.fitted {
@@ -2610,6 +2657,10 @@ impl World {
                     self.fit(id, owner, what);
                 }
             }
+        }
+        // Who comes with it does so once.
+        if again {
+            return;
         }
         if let Some((rider, count)) = d.payload {
             // As many as its network has room for.
@@ -4784,7 +4835,8 @@ impl World {
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;
             // What a weapon has sent is no unit: nobody has built, lost or beaten one.
-            let counts = t.sent.is_none();
+            // Nor is what goes up again in a hole a building, until it stands.
+            let counts = t.sent.is_none() && t.hole.is_none();
             let at = t.pos;
             let rank = rank_for(self.rules.def(t.def).veterancy, t.experience);
             let (victim, def, finished) = (t.owner, t.def, t.is_complete());
@@ -4810,6 +4862,9 @@ impl World {
                 }
                 if let Some(v) = victim.filter(|_| finished && hostile) {
                     self.reward(by, v, def, rank, at);
+                }
+                if hostile {
+                    self.leave_crate(shooter, by, def, at);
                 }
             }
         }
@@ -5458,10 +5513,9 @@ impl World {
             // buildings Zero Hour counts keep a player in (`Def::counts_for_victory`): a
             // constructor or an army left somewhere is swept with the rest, so the match ends
             // with the base instead of after a search for one hidden unit.
-            let alive = self
-                .entities
-                .iter()
-                .any(|e| e.owner == owner && e.hp > 0 && self.rules.def(e.def).counts_for_victory());
+            let alive = self.entities.iter().any(|e| {
+                e.owner == owner && e.hp > 0 && (e.hole.is_some() || self.rules.def(e.def).counts_for_victory())
+            });
             // The onslaught has no base to lose: it is beaten once its last wave is out and gone.
             p.defeated = if onslaught {
                 crate::onslaught::next_wave(self.tick).is_none()

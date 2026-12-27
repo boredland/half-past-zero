@@ -305,6 +305,7 @@ Each step ends with all tests green and something to play.
    In the same matches the GLA won 58% (Hard), the EU 46%, the APA 39%. Since Zero Hour's sight and waiting artillery
    came in: 25-35, 36-22, 27-30 (Hard, 50%) and 28-30, 36-22, 27-31 (Normal, 52%).
    Since Normal and Hard attack in Zero Hour's waves: 34-23, 48-15, 37-23 (Hard, 66%) and 25-35, 52-8, 11-52 (Normal, 48%).
+   Since the GLA has its holes and salvage: AOC-GLA 23-35 (Hard, 58% in all) and 4-59 (Normal, 44%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

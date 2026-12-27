@@ -191,8 +191,8 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 
 | What | Original | Ours |
 |---|---|---|
-| GLA holes | A destroyed GLA building leaves a hole of 500 hit points; after 20 s a free worker rebuilds it | The building is gone |
-| Salvage | A vehicle killed by a GLA salvager leaves a crate: up to two better weapons or armour, else a 25% chance of a rank, else $25-75 | None |
+| GLA holes | A destroyed GLA building leaves a hole of 500 hit points; after 20 s a free worker rebuilds it | **Done** (`holes.rs`) |
+| Salvage | A vehicle killed by a GLA salvager leaves a crate: up to two better weapons or armour, else a 25% chance of a rank, else $25-75 | **Done** (`salvage.rs`) |
 | Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, without the option to turn it off |
 | Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | Only while in the cloud, once a second |
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | None of it |
@@ -266,7 +266,9 @@ Each step is its own change, with the AI surveys run again after it.
    without power, timed in the original first. Left in the table above: idle bulldozers, collectors whose dock is
    empty, and where a building may be placed. The GLA's computer won four games in five after
    it, as only the other sides' trips were too short ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
-5. **The GLA:** holes, then salvage.
+5. **Done. The GLA:** holes (`holes.rs`) and salvage (`salvage.rs`), each step of gear with its own look, and the Battle
+   Bus's own armour, which was a plain truck's. The GLA's computer wins more by it, 80% on Hard where it was 63
+   ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
 6. **Garrisons, poison and fire.**
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
    clock. Beside its teams ours keeps up to eight units picked against what the enemy has, who leave with the next

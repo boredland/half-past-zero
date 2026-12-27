@@ -182,7 +182,7 @@ impl Ai {
         }
         let me = self.player;
         let rules = world.rules;
-        let mine: Vec<_> = world.entities().filter(|e| e.owner == Some(me)).collect();
+        let mine: Vec<_> = world.entities().filter(|e| e.owner == Some(me) && !e.bound).collect();
         let cc = mine.iter().find(|e| rules.def(e.def).role() == Some(BuildingRole::CommandCenter));
         // Endangered constructors get away first; one sent off this second builds nothing.
         let fleeing = self.protect_constructors(world, &mine, cc.map(|c| c.pos), out);
