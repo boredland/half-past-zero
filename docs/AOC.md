@@ -306,6 +306,7 @@ Each step ends with all tests green and something to play.
    came in: 25-35, 36-22, 27-30 (Hard, 50%) and 28-30, 36-22, 27-31 (Normal, 52%).
    Since Normal and Hard attack in Zero Hour's waves: 34-23, 48-15, 37-23 (Hard, 66%) and 25-35, 52-8, 11-52 (Normal, 48%).
    Since the GLA has its holes and salvage: AOC-GLA 23-35 (Hard, 58% in all) and 4-59 (Normal, 44%).
+   Since poison and fire work as in Zero Hour: AOC-EU 33-21, AOC-APA 31-33, AOC-GLA 24-40 (Hard, 48%) and 26-37, 34-26, 6-59 (Normal, 35%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

@@ -8,6 +8,7 @@ use crate::defs::{
     StatusKind, Targets, Weapon,
 };
 use crate::entity::{DeployState, Entity, EntityId, Order, PlayerId, Route};
+use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
 use crate::powers::PendingDrop;
 use crate::world::{Event, PendingBlast, SLACK, ShellSource, TICKS_PER_SECOND, World, around};
@@ -61,6 +62,8 @@ impl Weapon {
             mark: None,
             jolt: 0,
             residue: None,
+            storm: None,
+            empties: 0,
             scatter: Fx::ZERO,
             scatter_infantry: Fx::ZERO,
             aim_ticks: 0,
@@ -330,7 +333,7 @@ impl World {
                     DamageKind::Melee,
                     self.resists_of(self.entities.get(target).unwrap()),
                 );
-                self.shots.push((unit, player, target, damage, false));
+                self.shots.push(Shot::of(DamageKind::Melee, unit, player, target, damage));
             }
             Act::Disguise => {
                 let e = self.entities.get_mut(unit).unwrap();

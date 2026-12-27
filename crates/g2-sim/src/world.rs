@@ -4,6 +4,7 @@ use crate::defs::{BuildingRole, Class, DefId, Effect, Faction, PowerKind, Rules,
 use crate::entity::{
     DeployState, Entities, Entity, EntityId, GatherPhase, Order, PlayerId, Product, Production, Route,
 };
+use crate::fire::Shot;
 use crate::fixed::{Angle, Fx, Vec2};
 use crate::flight::JET_ARRIVES;
 use crate::map::{AiLevel, MapDef, MatchSetup};
@@ -381,6 +382,9 @@ pub struct ShellInFlight {
     /// What it leaves (`Shell::residue`), and how far its neutrons reach (`Weapon::neutron`).
     pub residue: Option<crate::defs::Residue>,
     pub neutron: Fx,
+    /// As its weapon's (`Weapon::storm`, `Weapon::empties`).
+    pub storm: Option<crate::defs::Storm>,
+    pub empties: u32,
     /// It can be shot down (`Weapon::is_missile`).
     pub missile: bool,
     pub source: ShellSource,
@@ -426,9 +430,12 @@ pub struct Cloud {
     pub owner: PlayerId,
     pub at: Vec2,
     pub radius: Fx,
-    /// Damage each second to every ground unit and building within `radius`, whosever.
+    /// Damage each time, `every` so many ticks, to every ground unit and building within `radius`, whosever.
     pub damage: i32,
     pub kind: crate::defs::DamageKind,
+    pub every: u32,
+    /// As a `Residue`'s.
+    pub swells: u32,
     /// The cloud is active from `from` and gone at `until`.
     pub from: u32,
     pub until: u32,
@@ -489,7 +496,7 @@ pub struct World {
     /// `(shooter, shooter's owner, target, damage, splash)` fired this tick, applied together
     /// by `resolve_shots`. The owner travels with the shot because a shell's gun may be gone
     /// by the time it lands. Empty between ticks, so it needs no hash.
-    pub(crate) shots: Vec<(EntityId, PlayerId, EntityId, i32, bool)>,
+    pub(crate) shots: Vec<Shot>,
     /// Interference and marks dealt this tick, applied with the shots. Empty between ticks.
     pub(crate) touches: Vec<(EntityId, Touch)>,
     /// What units have done with their hands this tick (`Act`): who, to what.
@@ -500,6 +507,8 @@ pub struct World {
     pub(crate) bolts: Vec<Bolt>,
     /// Toxin clouds, in order of creation.
     pub(crate) clouds: Vec<Cloud>,
+    /// Where shots that make a storm together landed of late (`crate::fire`).
+    pub(crate) embers: Vec<crate::fire::Ember>,
     /// Area powers still to take effect, in order of use.
     pub(crate) fields: Vec<PendingField>,
     /// Blasts still to go off, in order of setting off.
@@ -671,6 +680,7 @@ impl World {
             shells: Vec::new(),
             bolts: Vec::new(),
             clouds: Vec::new(),
+            embers: Vec::new(),
             fields: Vec::new(),
             blasts: Vec::new(),
             mines: Vec::new(),
@@ -819,6 +829,8 @@ impl World {
             hole: None,
             bound: false,
             gear: 0,
+            sick: None,
+            fire: None,
         }
     }
 
@@ -1178,7 +1190,7 @@ impl World {
     /// `unit_weapon`, or with `on_top` for one of its guns on top (`Def::guns`).
     fn bettered(&self, e: &Entity, mut w: crate::defs::Weapon, on_top: bool) -> crate::defs::Weapon {
         let (mut damage, mut rate, mut range) = (100, 100, 100);
-        let mut leaves = None;
+        let (mut leaves, mut hotter) = (None, 100);
         // Of a crowd only those still standing fire.
         let (crowd, max) = (self.rules.def(e.def).crowd as i64, self.max_hp(e).max(1) as i64);
         if crowd > 0 {
@@ -1199,6 +1211,7 @@ impl World {
                     Effect::Rate { percent } => rate += percent - 100,
                     Effect::Range { percent } => range += percent - 100,
                     Effect::Leaves(cloud) => leaves = Some(cloud),
+                    Effect::Clouds { percent } => hotter += percent - 100,
                     _ => {}
                 }
             }
@@ -1233,6 +1246,12 @@ impl World {
             match &mut w.shell {
                 Some(s) => s.residue = s.residue.or(leaves),
                 None => w.residue = w.residue.or(leaves),
+            }
+        }
+        if hotter != 100 {
+            let shell = w.shell.as_mut().and_then(|s| s.residue.as_mut());
+            for c in shell.into_iter().chain(&mut w.residue).chain(w.storm.as_mut().map(|s| &mut s.cloud)) {
+                c.damage = c.damage * hotter / 100;
             }
         }
         w
@@ -1397,13 +1416,15 @@ impl World {
         self.update_beams();
         self.land_blasts();
         self.land_fields();
-        self.poison_clouds();
+        self.step_clouds();
+        self.smoulder();
         self.spring_mines();
         self.step_minefields();
         self.radiate();
         self.hurt_crews();
         self.run_over();
         self.resolve_shots();
+        self.quit_houses();
         self.step_trains();
         self.resolve_touches();
         self.resolve_acts();
@@ -1543,7 +1564,7 @@ impl World {
     /// already inside. `None` if it has no garrison, isn't finished, or isn't theirs to enter
     /// (an enemy's, or a neutral one someone else holds).
     pub fn garrison_room(&self, player: PlayerId, container: EntityId) -> Option<u32> {
-        let c = self.entities.get(container).filter(|c| c.hp > 0 && c.is_complete())?;
+        let c = self.entities.get(container).filter(|c| c.hp > 0 && c.is_complete() && !self.rickety(c))?;
         let g = self.rules.def(c.def).garrison?;
         let civilian = self.rules.def(c.def).role() == Some(BuildingRole::Civilian);
         if !(c.owner == Some(player) || (civilian && c.owner.is_none())) {
@@ -2251,6 +2272,7 @@ impl World {
             let max = self.max_hp(self.entities.get(whom).unwrap());
             let e = self.entities.get_mut(whom).unwrap();
             e.hp = (e.hp + (max * percent / 100).max(1)).min(max);
+            e.sick = None;
         }
     }
 
@@ -2589,6 +2611,7 @@ impl World {
             let e = self.entities.get_mut(id).unwrap();
             if heal > 0 && e.hp < max {
                 e.hp = (e.hp + heal).min(max);
+                e.sick = None;
             }
             if spurred {
                 // Until the next second's.
@@ -3647,7 +3670,7 @@ impl World {
             let Some(t) = told.or_else(|| self.enemy_in_band(owner, e.pos, w, Fx::ZERO)) else { continue };
             let victim = self.entities.get(t).unwrap();
             let damage = w.damage_on(self.resists_of(victim), self.aloft(victim));
-            self.shots.push((id, owner, t, damage, false));
+            self.shots.push(Shot::of(gun.kind, id, owner, t, damage));
             let e = self.entities.get_mut(id).unwrap();
             e.gun_at = tick + e.shot(w, tick);
             return;
@@ -3992,7 +4015,7 @@ impl World {
             self.stats[owner.0 as usize].units_lost += 1;
             if w.rams {
                 let damage = w.damage_on(self.resists_of(self.entities.get(target).unwrap()), flying);
-                self.shots.push((id, owner, target, damage, false));
+                self.shots.push(Shot::of(w.kind, id, owner, target, damage));
             }
             return pos;
         }
@@ -4000,7 +4023,7 @@ impl World {
             && let Some(man) = self.holed_up(target)
         {
             let all = self.entities.get(man).unwrap().hp;
-            self.shots.push((id, owner, man, all, false));
+            self.shots.push(Shot::of(w.kind, id, owner, man, all));
             return pos;
         }
         if let Some(def) = w.sends {
@@ -4106,6 +4129,8 @@ impl World {
                     spares: w.spares,
                     residue: s.residue,
                     neutron: w.neutron,
+                    storm: w.storm,
+                    empties: w.empties,
                     missile: w.is_missile(),
                     source,
                 });
@@ -4184,6 +4209,9 @@ impl World {
     ) {
         let hit = target.and_then(|t| self.entities.get(t)).map(|t| (t.id, self.rules.def(t.def), self.aloft(t)));
         let flying = hit.is_some_and(|(.., aloft)| aloft);
+        if w.empties > 0 && self.clear_out(shooter, owner, target, w.empties) {
+            return;
+        }
         if let Some((target, tdef, _)) = hit {
             if w.jolt > 0 {
                 self.touches.push((target, Touch::Jolt(owner, w.jolt)));
@@ -4192,7 +4220,8 @@ impl World {
                 self.touches.push((target, Touch::Bust(shooter, owner, damage, kind)));
             }
             let resists = self.resists_of(self.entities.get(target).unwrap());
-            self.shots.push((shooter, owner, target, w.damage_on(resists, flying), flown));
+            self.shots
+                .push(Shot { splash: flown, ..Shot::of(w.kind, shooter, owner, target, w.damage_on(resists, flying)) });
             if let Some(c) = tdef.crew {
                 self.crew_hits.push((target, crate::defs::resisted(w.damage, w.kind, c.resists).min(c.hp)));
             }
@@ -4209,16 +4238,8 @@ impl World {
             let near: Vec<_> = near.map(|e| (e.id, Touch::Jolt(owner, w.jolt))).collect();
             self.touches.extend(near);
         }
-        if let Some(r) = w.residue.filter(|_| !flying) {
-            self.clouds.push(Cloud {
-                owner,
-                at,
-                radius: r.radius,
-                damage: r.damage,
-                kind: r.kind,
-                from: self.tick,
-                until: self.tick + r.ticks,
-            });
+        if !flying {
+            self.leave(owner, at, w.residue, w.storm);
         }
         if w.splash > Fx::ZERO || w.outer.is_some() {
             self.burst(shooter, owner, Some(def), at, w.burst(), [Some(shooter), target]);
@@ -4305,7 +4326,7 @@ impl World {
                 self.crew_hits.push((e.id, damage.min(c.hp) * c.men));
             }
             if let Some(damage) = burst.damage_to(self.resists_of(e), gap) {
-                self.shots.push((shooter, owner, e.id, damage, true));
+                self.shots.push(Shot::spread(burst.kind, shooter, owner, e.id, damage));
             }
         }
     }
@@ -4333,18 +4354,11 @@ impl World {
             if s.missile && self.intercepted(s.owner, s.at, false) {
                 continue;
             }
-            if let Some(r) = s.residue {
-                self.clouds.push(Cloud {
-                    owner: s.owner,
-                    at: s.at,
-                    radius: r.radius,
-                    damage: r.damage,
-                    kind: r.kind,
-                    from: tick,
-                    until: tick + r.ticks,
-                });
-            }
+            self.leave(s.owner, s.at, s.residue, s.storm);
             self.events.push(Event::Landed { at: s.at, radius: s.radius, source: s.source });
+            if s.empties > 0 && self.clear_out(s.shooter, s.owner, self.house_at(s.at), s.empties) {
+                continue;
+            }
             self.burst(s.shooter, s.owner, s.source.def(), s.at, s.burst(), [Some(s.shooter), None]);
             if s.neutron > Fx::ZERO {
                 self.neutron_blast(s.shooter, s.owner, s.at, s.neutron, false);
@@ -4384,7 +4398,7 @@ impl World {
                 }
                 let damage = crate::defs::resisted(a.damage, a.kind, self.resists_of(e));
                 if damage > 0 {
-                    self.shots.push((b.id, owner, e.id, damage, true));
+                    self.shots.push(Shot::spread(a.kind, b.id, owner, e.id, damage));
                 }
             }
         }
@@ -4422,7 +4436,7 @@ impl World {
                     for u in inside {
                         let damage =
                             crate::defs::resisted(damage, kind, self.resists_of(self.entities.get(u).unwrap()));
-                        self.shots.push((shooter, owner, u, damage, true));
+                        self.shots.push(Shot::spread(kind, shooter, owner, u, damage));
                     }
                 }
                 continue;
@@ -4451,31 +4465,6 @@ impl World {
         if tick.is_multiple_of(WEAR) {
             for e in self.entities.iter_mut().filter(|e| e.subdued > 0) {
                 e.subdued = (e.subdued - rate(self.rules.def(e.def).is_building())).max(0);
-            }
-        }
-    }
-
-    /// Every second, each active cloud damages every ground unit and building within its radius (aircraft and units inside something are untouched, as
-    /// with shells). Clouds past their end are dropped.
-    fn poison_clouds(&mut self) {
-        let tick = self.tick;
-        self.clouds.retain(|c| c.until > tick);
-        if !tick.is_multiple_of(TICKS_PER_SECOND) {
-            return;
-        }
-        for c in self.clouds.iter().filter(|c| c.from <= tick) {
-            for e in self.entities.iter() {
-                if e.owner.is_none() || e.hp <= 0 || e.inside.is_some() {
-                    continue;
-                }
-                let d = self.rules.def(e.def);
-                if self.aloft(e) || e.pos.distance(c.at) - d.radius > c.radius {
-                    continue;
-                }
-                let damage = crate::defs::resisted(c.damage, c.kind, self.resists_of(e));
-                if damage > 0 {
-                    self.shots.push((POWER_SOURCE, c.owner, e.id, damage, true));
-                }
             }
         }
     }
@@ -4523,6 +4512,7 @@ impl World {
                         let max = self.max_hp(self.entities.get(id).unwrap());
                         let e = self.entities.get_mut(id).unwrap();
                         e.hp = (e.hp + f.hp).min(max);
+                        e.sick = None;
                     }
                 }
             }
@@ -4615,18 +4605,7 @@ impl World {
             self.events.push(Event::Landed { at: p.at, radius: b.radius, source: p.source });
             // Whoever set a charge had better be gone.
             self.burst(p.shooter, p.owner, p.source.def(), p.at, b.burst(), [None, None]);
-            if b.cloud_ticks > 0 {
-                let (radius, damage) = (b.cloud_radius, b.cloud_damage);
-                self.clouds.push(Cloud {
-                    owner: p.owner,
-                    at: p.at,
-                    radius,
-                    damage,
-                    kind: b.cloud_kind,
-                    from: tick,
-                    until: tick + b.cloud_ticks,
-                });
-            }
+            self.leave(p.owner, p.at, b.cloud, None);
         }
     }
 
@@ -4808,7 +4787,7 @@ impl World {
                 let max = self.max_hp(m);
                 // Twice over, so that nothing that softens a hit saves him.
                 let damage = if crowd > 0 { max / crowd as i32 } else { max.saturating_mul(2) };
-                self.shots.push((id, e.owner.unwrap(), man, damage, true));
+                self.shots.push(Shot::spread(crate::defs::DamageKind::Crush, id, e.owner.unwrap(), man, damage));
                 self.events.push(Event::RunOver { by: id, man, at: m.pos });
                 // Once is enough, whatever else of it is under the hull.
                 under_it = Some(man);
@@ -4820,17 +4799,21 @@ impl World {
     /// and the outcome does not depend on entity order: two units that shoot each other both
     /// land their hit. `killed` is reported once, by the shot that took the target to zero.
     fn resolve_shots(&mut self) {
-        for (shooter, by, target, damage, splash) in core::mem::take(&mut self.shots) {
+        for shot in core::mem::take(&mut self.shots) {
+            let Shot { shooter, by, target, damage, splash, after, .. } = shot;
             let Some(t) = self.entities.get(target) else { continue };
             let held = t.owner.is_some_and(|o| self.plans(o)[1]) && crate::outfit::drilled(self.rules.def(t.def));
-            let damage = if held { (damage as i64 * crate::defs::PLAN_TAKEN / 100) as i32 } else { damage };
+            let damage = if held && !after { (damage as i64 * crate::defs::PLAN_TAKEN / 100) as i32 } else { damage };
             let tick = self.tick;
             let t = self.entities.get_mut(target).unwrap();
             let was_alive = t.hp > 0;
             t.hp -= damage;
             if damage > 0 {
                 t.last_hit = Some(tick);
-                self.call_avengers(target, shooter);
+                if !after {
+                    self.call_avengers(target, shooter);
+                }
+                self.linger(&Shot { damage, ..shot });
             }
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;
@@ -5432,9 +5415,9 @@ impl World {
             }
         }
         self.wreck_parked();
-        // Units inside a destroyed building or vehicle die with it (the alpha's
-        // `DieWithGarrison`); in a tunnel network they move to another standing tunnel of it,
-        // and die with the last (Zero Hour's `TunnelContain`).
+        // Units inside a destroyed building or vehicle take their share of it (`Garrison::harm`), and who
+        // lives gets out; in a tunnel network they move to another standing tunnel of it, and die with
+        // the last (Zero Hour's `TunnelContain`).
         for id in self.entities.ids() {
             let e = self.entities.get(id).unwrap();
             let Some(c) = e.inside else { continue };
@@ -5445,9 +5428,13 @@ impl World {
                     .get(c)
                     .filter(|c| self.rules.def(c.def).role() == Some(BuildingRole::Tunnel))
                     .and_then(|_| self.tunnels_with(c).first().copied());
+                let garrison = self.entities.get(c).and_then(|c| self.rules.def(c.def).garrison);
+                let harm = garrison.map_or(100, |g| g.harm) as i64;
+                let max = self.max_hp(e) as i64;
                 let e = self.entities.get_mut(id).unwrap();
                 match other {
                     Some(t) => e.inside = Some(t),
+                    None if harm < 100 && e.hp as i64 > max * harm / 100 => e.hp -= (max * harm / 100) as i32,
                     None => {
                         e.hp = 0;
                         if let Some(o) = owner {
@@ -5469,6 +5456,10 @@ impl World {
             }
             if e.hp <= 0 && !owner_out {
                 self.spring_trap(id, None);
+                // Whoever has lived through it.
+                if d.garrison.is_some_and(|g| g.harm < 100) {
+                    self.evacuate(id);
+                }
             }
             let e = self.entities.get(id).unwrap();
             if depleted || e.hp <= 0 || owner_out {

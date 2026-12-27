@@ -160,6 +160,7 @@ fn does(effect: g2_sim::defs::Effect) -> String {
         Effect::Weapon(_) => "a better weapon".into(),
         Effect::Second { .. } => "one more weapon".into(),
         Effect::Leaves(_) => "leaves poison where it hits".into(),
+        Effect::Clouds { percent } => format!("{} damage of what they leave on the ground", more(percent)),
         Effect::Aura { .. } => "its propaganda does more".into(),
         Effect::Safe => "no longer blows up when destroyed".into(),
         Effect::Busts { .. } => "drives soldiers out of buildings".into(),

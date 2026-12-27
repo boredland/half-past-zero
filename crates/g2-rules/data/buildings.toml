@@ -446,7 +446,7 @@ id = "apa_network"
 name = "APA Network Center"
 faction = "apa"
 role = "lab"
-garrison = { capacity = 8, only = ["apa_saboteur"], earn = { credits = [5, 6, 8, 10], every = 1.8 }, heal_time = 10 }
+garrison = { capacity = 8, only = ["apa_saboteur"], earn = { credits = [5, 6, 8, 10], every = 1.8 }, heal_time = 10, harm = 50 }
 hp = 2500
 resists = "network"
 cost = 2500
@@ -466,7 +466,7 @@ id = "apa_bunker"
 name = "APA Bunker"
 faction = "apa"
 role = "defense"
-garrison = { capacity = 5, fires = true, fort = true }
+garrison = { capacity = 5, fires = true, fort = true, harm = 0, proof = true }
 hp = 1000
 resists = "structure"
 cost = 400
@@ -590,7 +590,7 @@ experience = 300
 needs = ["gla_factory"]
 researches = ["anthrax_beta", "toxin_shells", "scorpion_rocket", "arm_the_mob", "camouflage", "fortified_structures"]
 # Those inside fire out, and nothing gets them out but bringing it down.
-garrison = { capacity = 5, fires = true, fort = true }
+garrison = { capacity = 5, fires = true, fort = true, harm = 0, proof = true }
 
 [[building]]
 id = "gla_black_market"
@@ -955,7 +955,7 @@ role = "civilian"
 hp = 500
 resists = "structure"
 radius = 8
-garrison = { capacity = 5, fires = true, fort = true }
+garrison = { capacity = 5, fires = true, fort = true, harm = 0 }
 experience = 0
 
 [[building]]
@@ -965,7 +965,7 @@ role = "civilian"
 hp = 1000
 resists = "structure"
 radius = 12
-garrison = { capacity = 10, fires = true, fort = true }
+garrison = { capacity = 10, fires = true, fort = true, harm = 0 }
 experience = 0
 
 [[building]]
@@ -975,5 +975,5 @@ role = "civilian"
 hp = 1500
 resists = "structure"
 radius = 20
-garrison = { capacity = 10, fires = true, fort = true }
+garrison = { capacity = 10, fires = true, fort = true, harm = 0 }
 experience = 0

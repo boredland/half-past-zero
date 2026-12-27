@@ -322,6 +322,9 @@ pub struct Entity {
     pub bound: bool,
     /// How much it has made of salvage crates (`Def::salvage`, `crate::salvage`).
     pub gear: u8,
+    /// Poison in it, and fire on it.
+    pub sick: Option<crate::fire::Sick>,
+    pub fire: Option<crate::fire::Fire>,
     /// Set for what a weapon has sent, for good.
     pub sent: Option<Box<Sent>>,
 }
@@ -627,6 +630,8 @@ mod tests {
             hole: None,
             bound: false,
             gear: 0,
+            sick: None,
+            fire: None,
             ability_at: [0; crate::defs::MAX_ABILITIES],
             rally: None,
             route: Route::default(),

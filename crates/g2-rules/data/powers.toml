@@ -533,7 +533,7 @@ blind = true
 kind = "shelling"
 delay = 3                                               # ours, as is the speed: its climb and fall
 speed = 200
-blast = { damage = 3500, kind = "explosion", radius = 60, outer = { damage = 300, radius = 210, fades = true }, cloud = { radius = 200, damage = 33.33, kind = "radiation", duration = 30 } }
+blast = { damage = 3500, kind = "explosion", radius = 60, outer = { damage = 300, radius = 210, fades = true }, cloud = { radius = 200, damage = 25, every = 0.75, kind = "radiation", duration = 30 } }
 
 # ---- GLA --------------------------------------------------------------------------------
 
@@ -692,7 +692,7 @@ recharge = 360
 kind = "flyby"
 aircraft = "gla_cargo_plane"
 fall = 2
-cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { radius = 300, damage = 80, kind = "poison", duration = 60 } } }
+cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { radius = 300, damage = 40, every = 0.5, kind = "poison", duration = 60 } } }
 
 # A tunnel of its owner's network comes up under the enemy's feet.
 [[support]]
@@ -726,8 +726,8 @@ delay = 3
 every = 0.5
 speed = 300
 spread = 120
-blast = { damage = 500, kind = "explosion", radius = 50, outer = { damage = 150, radius = 200 }, cloud = { radius = 140, damage = 30, kind = "poison", duration = 45 } }
-better = [{ upgrade = "anthrax_beta", kind = "shelling", shells = 9, delay = 3, every = 0.5, speed = 300, spread = 120, blast = { damage = 500, kind = "explosion", radius = 50, outer = { damage = 200, radius = 200 }, cloud = { radius = 140, damage = 37.5, kind = "poison", duration = 45 } } }]
+blast = { damage = 500, kind = "explosion", radius = 50, outer = { damage = 150, radius = 200 }, cloud = { radius = 140, damage = 15, every = 0.5, kind = "poison", duration = 45 } }
+better = [{ upgrade = "anthrax_beta", kind = "shelling", shells = 9, delay = 3, every = 0.5, speed = 300, spread = 120, blast = { damage = 500, kind = "explosion", radius = 50, outer = { damage = 200, radius = 200 }, cloud = { radius = 140, damage = 25, every = 0.5, kind = "poison", duration = 45 } } }]
 
 # ---- AOC (AntiOrcCoalition, docs/AOC.md) ---------------------------------------------------
 
@@ -1237,7 +1237,7 @@ count = 10
 every = 0.3
 spacing = 37.5
 fall = 1.5
-cargo = { bomb = { damage = 300, kind = "explosion", radius = 75, cloud = { radius = 50, damage = 20, kind = "radiation", duration = 30 } } }
+cargo = { bomb = { damage = 300, kind = "explosion", radius = 75, cloud = { radius = 50, damage = 15, every = 0.75, kind = "radiation", duration = 30 } } }
 
 [[support]]
 faction = "apa"
@@ -1249,7 +1249,7 @@ blind = true
 kind = "shelling"
 delay = 3
 speed = 200
-blast = { damage = 3500, kind = "explosion", radius = 60, outer = { damage = 300, radius = 210, fades = true }, cloud = { radius = 200, damage = 33.33, kind = "radiation", duration = 30 } }
+blast = { damage = 3500, kind = "explosion", radius = 60, outer = { damage = 300, radius = 210, fades = true }, cloud = { radius = 200, damage = 25, every = 0.75, kind = "radiation", duration = 30 } }
 
 [[support]]
 faction = "gla"
@@ -1271,8 +1271,7 @@ recharge = 360
 kind = "flyby"
 aircraft = "gla_cargo_plane"
 fall = 2
-cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { radius = 300, damage = 80, kind = "poison", duration = 60 } } }
-better = [{ upgrade = "strong_toxins", kind = "flyby", aircraft = "gla_cargo_plane", fall = 2, cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { radius = 300, damage = 100, kind = "poison", duration = 60 } } } }]
+cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { radius = 300, damage = 40, every = 0.5, kind = "poison", duration = 60 } } }
 
 [[support]]
 faction = "gla"
@@ -1287,7 +1286,7 @@ delay = 3
 every = 0.5
 speed = 300
 spread = 120
-blast = { damage = 550, kind = "explosion", radius = 50, outer = { damage = 200, radius = 200 }, cloud = { radius = 140, damage = 50, kind = "poison", duration = 45 } }
+blast = { damage = 550, kind = "explosion", radius = 50, outer = { damage = 200, radius = 200 }, cloud = { radius = 140, damage = 25, every = 0.5, kind = "poison", duration = 45 } }
 
 [[support]]
 faction = "gla"

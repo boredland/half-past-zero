@@ -198,7 +198,7 @@ name = "Napalm Bomb"
 kind = "salvo"
 range = 10
 speed = 10
-blast = { damage = 75, kind = "explosion", radius = 5, outer = { damage = 40, radius = 30 }, spares = "kin", cloud = { radius = 30, damage = 10, kind = "flame", duration = 5 } }
+blast = { damage = 75, kind = "explosion", radius = 5, outer = { damage = 40, radius = 30 }, spares = "kin", cloud = { radius = 90, damage = 100, every = 0.5, delay = 0.8, swells = 3, duration = 6, kind = "flame" } }
 cooldown = 10
 needs = "helix_bomb"
 
@@ -208,7 +208,7 @@ name = "Nuke Bomb"
 kind = "salvo"
 range = 10
 speed = 10
-blast = { damage = 300, kind = "explosion", radius = 50, outer = { damage = 50, radius = 60 }, spares = "kin", cloud = { radius = 50, damage = 20, kind = "radiation", duration = 30 } }
+blast = { damage = 300, kind = "explosion", radius = 50, outer = { damage = 50, radius = 60 }, spares = "kin", cloud = { radius = 50, damage = 15, every = 0.75, kind = "radiation", duration = 30 } }
 cooldown = 10
 needs = "helix_bomb"
 

@@ -17,6 +17,7 @@ pub mod bridge;
 pub mod command;
 pub mod defs;
 pub mod entity;
+pub mod fire;
 pub mod fixed;
 mod flight;
 pub mod fog;

@@ -277,6 +277,10 @@ pub struct Weapon {
     pub spares: Spares,
     /// Damage to aircraft, where that is another.
     pub air_damage: Option<i32>,
+    /// A shot at a building with a garrison kills so many of those inside instead of doing its damage
+    /// (Zero Hour's `GarrisonHitKillCount`).
+    pub empties: u32,
+    pub storm: Option<Storm>,
     /// Used at a building with a garrison from this near, a shot kills one of those inside
     /// instead of doing its damage (Zero Hour's `KILL_GARRISONED`).
     pub clears: Option<Fx>,
@@ -344,13 +348,29 @@ pub struct Horde {
     pub rate: i32,
 }
 
-/// What a shell leaves where it lands: `damage` of `kind` a second for `ticks`.
+/// What a shell leaves where it lands: `damage` of `kind` `every` so many ticks, until `ticks` are over.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Residue {
     pub radius: Fx,
     pub damage: i32,
     pub ticks: u32,
     pub kind: DamageKind,
+    pub every: u32,
+    /// How long it takes to begin, within `ticks`.
+    pub delay: u32,
+    /// It grows to its `radius` over so many ticks and shrinks again as fast (a firestorm); 0 for one that
+    /// is as big from the start.
+    pub swells: u32,
+}
+
+/// What shots of the same weapon set off together: the last of `count` of them that land `within` of each
+/// other in `ticks` leaves `cloud` as well (Zero Hour's `HistoricBonus`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Storm {
+    pub count: u32,
+    pub within: Fx,
+    pub ticks: u32,
+    pub cloud: Residue,
 }
 
 impl Weapon {
@@ -493,6 +513,9 @@ pub struct Garrison {
     pub fort: bool,
     /// Nobody inside can be got at from outside (Zero Hour's `ImmuneToClearBuildingAttacks`).
     pub proof: bool,
+    /// How much of their hit points those inside lose, in percent, when it is destroyed; whoever is left
+    /// gets out (Zero Hour's `DamagePercentToUnits`). Not for a tunnel, whose network has other ways out.
+    pub harm: i32,
 }
 
 /// What a soldier's range and damage are, in percent, while he fires from a building or a Helix
@@ -739,8 +762,7 @@ impl AbilityKind {
 
 /// What goes off where a unit is destroyed, however it dies (the alpha's `PartingShot`
 /// weapons): on the next tick, `damage` to every ground
-/// unit and building whose edge is within `radius`, then a cloud of `cloud_radius` dealing
-/// `cloud_damage` every second for `cloud_ticks` (none when `cloud_ticks` is 0).
+/// unit and building whose edge is within `radius`, then `cloud`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Blast {
     pub damage: i32,
@@ -748,10 +770,7 @@ pub struct Blast {
     /// As a weapon's (`Weapon::kind`, `Weapon::outer`).
     pub kind: DamageKind,
     pub outer: Option<Outer>,
-    pub cloud_radius: Fx,
-    pub cloud_damage: i32,
-    pub cloud_ticks: u32,
-    pub cloud_kind: DamageKind,
+    pub cloud: Option<Residue>,
     /// Whom the blast leaves alone (its cloud nobody).
     pub spares: Spares,
 }
@@ -917,6 +936,9 @@ pub struct Def {
     pub rebuilt: Option<Rebuilt>,
     /// What it makes of salvage crates, one after the other (`crate::salvage`).
     pub salvage: &'static [Gear],
+    /// On fire it loses this much every half second, as from flames (Zero Hour's `AflameDamageAmount`);
+    /// 0 for what doesn't catch fire.
+    pub burns: i32,
     /// It destroys itself, to let off its `blast`, once an enemy on the ground is this near;
     /// zero for everything that doesn't.
     pub trip: Fx,
@@ -1493,6 +1515,8 @@ pub enum Effect {
     Second { weapon: &'static Weapon, leads: bool },
     /// What its shots leave where they hit.
     Leaves(Residue),
+    /// What its shots leave (`Residue`, `Storm`) harms so much more, in percent.
+    Clouds { percent: i32 },
     /// Its aura mends this percent of what it does, and speeds its side's fire up by so many more.
     Aura { share: i32, rate: i32 },
     /// It no longer goes up when destroyed (`Def::blast`).

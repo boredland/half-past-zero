@@ -146,17 +146,54 @@ fn a_garrison_fires_from_the_edge_and_cannot_be_targeted() {
     assert!(w.entity(house).unwrap().hp < rules().def(TOWN_HOUSE).hp, "the tank fired at the house");
 }
 
-/// Units inside die with the building.
+/// A house down to about a third of its hit points throws out who holds it, unharmed, and takes nobody in again.
 #[test]
-fn a_garrison_dies_with_its_building() {
-    let forces = [Force::new(0, GLA_REBEL, 185, 200).times(2), Force::new(1, APA_WARLORD, 200, 290).times(4)];
+fn an_unsafe_house_holds_nobody() {
+    let forces = [Force::new(0, GLA_REBEL, 185, 200).times(2), Force::new(1, APA_WARLORD, 200, 245).times(4)];
     let mut w = town([Faction::Gla, Faction::Apa], &forces).w;
     let house = first(&w, None, TOWN_HOUSE);
     let (squad, tanks) = (all(&w, P0, GLA_REBEL), all(&w, P1, APA_WARLORD));
     garrison(&mut w, P0, &squad, house);
-    order(&mut w, P1, CommandKind::AttackMove { units: tanks, target: Vec2::from_int(200, 215) });
-    until(&mut w, 120 * S, "the house falls", |w| w.entity(house).is_none());
-    assert!(squad.iter().all(|&s| w.entity(s).is_none()), "someone survived their building");
+    let full: Vec<i32> = squad.iter().map(|&s| w.entity(s).unwrap().hp).collect();
+    assert_eq!(order(&mut w, P1, CommandKind::Attack { units: tanks, target: house }), vec![]);
+    until(&mut w, 120 * S, "they come out", |w| w.occupants(house).is_empty());
+    let e = w.entity(house).unwrap();
+    let share = e.hp * 100 / rules().def(TOWN_HOUSE).hp;
+    assert!(e.owner.is_none() && (15..=35).contains(&share), "{share}% left");
+    let now: Vec<i32> = squad.iter().map(|&s| w.entity(s).unwrap().hp).collect();
+    assert_eq!(now, full);
+    let again = CommandKind::Garrison { units: squad, container: house };
+    assert_eq!(order(&mut w, P0, again), vec![Reject::CannotGarrison]);
+}
+
+/// Who is inside something as it is destroyed: nobody in a bunker is hurt, a troop carrier's men lose a tenth
+/// of their hit points, a bus wreck's their lives.
+#[test]
+fn some_get_out_of_a_wreck() {
+    for (hold, man, foe, lost) in [
+        (APA_BUNKER, APA_RED_GUARD, EU_AEGIS, Some(0)),
+        (APA_TROOP_CARRIER, APA_RED_GUARD, EU_AEGIS, Some(10)),
+        (EU_APC, EU_RANGER, APA_WARLORD, Some(10)),
+        (rules().find("GLA Battle Bus Wreck").unwrap(), GLA_REBEL, APA_WARLORD, None),
+    ] {
+        let side = |d| rules().def(d).faction.unwrap();
+        // The tanks are too close to turn on the men before they are counted.
+        let forces = [
+            Force::new(0, hold, 200, 120),
+            Force::new(0, man, 180, 120).times(2),
+            Force::new(1, foe, 200, 160).times(4),
+        ];
+        let mut w = town([side(hold), side(foe)], &forces).w;
+        let (box_, men, tanks) = (first(&w, P0, hold), all(&w, P0, man), all(&w, P1, foe));
+        garrison(&mut w, P0, &men, box_);
+        assert_eq!(w.occupants(box_).len(), 2);
+        order(&mut w, P1, CommandKind::Attack { units: tanks, target: box_ });
+        until(&mut w, 180 * S, "its end", |w| w.entity(box_).is_none());
+        for &m in &men {
+            let left = w.entity(m).map(|e| (e.hp, w.max_hp(e)));
+            assert_eq!(left, lost.map(|l| left.map_or((0, 0), |l2| (l2.1 - l2.1 * l / 100, l2.1))), "{hold:?}");
+        }
+    }
 }
 
 /// A troop carrier's passengers ride along and get out where it stops.
