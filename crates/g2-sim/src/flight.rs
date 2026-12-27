@@ -243,7 +243,7 @@ impl World {
         let mends = f.field.and_then(|h| self.rules.def(self.entity(h)?.def).hangar).map_or(0, |h| h.mends);
         let (most, second) = (self.max_hp(e), tick.is_multiple_of(TICKS_PER_SECOND));
         let clear = matches!(f.phase, FlightPhase::Leaving { at } if tick >= at) && self.way_out(f.field, id);
-        let gone = matches!(order, Order::Attack { target } if self.live_enemy(owner, target).is_none());
+        let gone = matches!(order, Order::Attack { target } if self.shootable(owner, target).is_none());
         let mut free = false;
         let e = self.entities.get_mut(id).unwrap();
         match f.phase {

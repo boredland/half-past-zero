@@ -216,7 +216,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Who is inside when it dies | Nothing for houses, bunker and palace, 10% for four carriers, 50% for the Internet Center, death in the rest | **Done** |
 | Emptying a garrison | A flash bang kills up to ten, flame and toxin shots two each; bunkers are proof; below 35% a house throws its men out | **Done** |
 | Veterans | From elite on 10 hit points a second, after 5 s of peace | **Done** |
-| Empty houses | Can be shot down | Can't be harmed |
+| Empty houses | Can be shot down: what goes off beside one hurts it, and Ctrl has it fired at. Nine in ten have 2000 hit points | **Done**, with 2000 for all (500 to 1500 before), and vehicles without a crew likewise. Whoever fires at a held house stops once it is left. Nobody aims at an empty one unasked |
 
 ### Economy
 
@@ -272,8 +272,8 @@ Each step is its own change, with the AI surveys run again after it.
 6. **Done. Garrisons, poison and fire** (`fire.rs`): poison that works on in soldiers, burning ground, firestorms,
    vehicles and buildings that catch fire, houses that are emptied or give way, and who gets out of a wreck. Whoever
    poison or fire kills later counts for the one who did it, as TheSuperHackers have mended it; in 1.04 for nobody.
-   Left in the table above: empty houses. Buildings block shots since (`sight.rs`), the EU Harvester carries men
-   (`ropes.rs`), and a house whose last man was killed in it is anybody's again.
+   Buildings block shots since (`sight.rs`), the EU Harvester carries men (`ropes.rs`), a house whose last man was
+   killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
    clock. Beside its teams ours keeps up to eight units picked against what the enemy has, who leave with the next
    team; the original has teams of such units. Left out: China's Hackers, teams of one specialist (Burton, Jarmen Kell,

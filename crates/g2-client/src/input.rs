@@ -791,8 +791,8 @@ fn selected_producers(sim: &Sim, sel: &Selection) -> Vec<EntityId> {
 
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help
 /// build our foundation, get into a building with room, else move (attack-move with Ctrl).
-/// On a bridge deck, Ctrl fires at the bridge (Zero Hour's force-attack) and constructors
-/// repair a damaged one. Selected production buildings set their rally point at a click on
+/// On a bridge deck, Ctrl fires at the bridge (Zero Hour's force-attack), as it does at an empty
+/// house or a vehicle without a crew, and constructors repair a damaged one. Selected production buildings set their rally point at a click on
 /// open ground, as OpenRA's rally targets terrain only. With `queue` the units do it after what
 /// they are doing. Each order leaves its mark (`feedback`).
 fn give_orders(
@@ -821,8 +821,9 @@ fn give_orders(
             sim.order(kind);
         }
     }
-    // Turrets and bunkers fire at an enemy in their reach.
-    if let Some(t) = enemy {
+    // Turrets and bunkers fire at an enemy in their reach, and with Ctrl at what is nobody's.
+    let unclaimed = |t: &EntityId| attack_move && sim.world.entity(*t).is_some_and(|t| sim.world.unclaimed(t));
+    if let Some(t) = enemy.or(target.filter(unclaimed)) {
         let guns: Vec<_> =
             sel.0.iter().copied().filter(|&id| !units.contains(&id) && sim.world.takes_on(id, t)).collect();
         if !guns.is_empty() {
@@ -858,6 +859,13 @@ fn give_orders(
             let (hands, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|&u| sim.world.repairs_at(u, t.id));
             [
                 Some(CommandKind::Repair { units: hands, target: t.id }),
+                (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
+            ]
+        }
+        Some(t) if attack_move && sim.world.unclaimed(t) => {
+            let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| sim.world.takes_on(*u, t.id));
+            [
+                (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
@@ -1493,6 +1501,32 @@ mod tests {
         }
         assert_eq!(sim.world.entity(dozer).unwrap().order, g2_sim::Order::Repair { target: hurt });
         assert!(marks.0.iter().any(|m| m.target == Some(hurt)), "{:?}", marks.0);
+    }
+
+    /// Ctrl at an empty house has soldiers fire at it (Zero Hour's force-attack); without it they get in.
+    #[test]
+    fn ctrl_fires_at_an_empty_house() {
+        let mut map = g2_rules::crater_ridge();
+        let r = g2_sim::Fx::from_int(3);
+        let at = |s: &g2_sim::Vec2| {
+            let side = if s.y.to_f32() > 100.0 { -45 } else { 45 };
+            *s + g2_sim::Vec2::from_int(0, side)
+        };
+        let house = |at| g2_sim::map::House { at, radius: r, body: [r, r], facing: g2_sim::Angle(0) };
+        map.civilians = map.spawns.iter().map(|s| house(at(s))).collect();
+        let (mut sim, squads) = crate::select::tests::sim_with_units_on(map);
+        let mut marks = crate::feedback::Marks::default();
+        let sel = Selection(squads.clone());
+        let near = sim.world.entity(squads[0]).unwrap().pos;
+        let houses = sim.world.entities().filter(|e| e.def == g2_rules::ids::TOWN_HOUSE);
+        let (house, spot) = houses.map(|e| (e.id, e.pos)).min_by_key(|h| h.1.distance(near)).unwrap();
+        for (ctrl, want) in
+            [(true, g2_sim::Order::Attack { target: house }), (false, g2_sim::Order::Garrison { container: house })]
+        {
+            give_orders(&mut sim, &sel, spot, ctrl, false, &mut marks);
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+            assert!(squads.iter().all(|&s| sim.world.entity(s).unwrap().order == want), "{want:?}");
+        }
     }
 
     /// A double click on one squad selects every squad of ours on screen, not the worker; two

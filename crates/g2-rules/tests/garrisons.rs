@@ -167,6 +167,64 @@ fn an_unsafe_house_holds_nobody() {
     assert_eq!(order(&mut w, P0, again), vec![Reject::CannotGarrison]);
 }
 
+/// An empty house is left alone until somebody is told to fire at it; then it comes down.
+#[test]
+fn an_empty_house_is_shot_down_on_order() {
+    let forces = [Force::new(0, APA_WARLORD, 200, 235).times(4), Force::new(1, GLA_SCORPION, 340, 300)];
+    let mut w = town([Faction::Apa, Faction::Gla], &forces).w;
+    let (house, tanks) = (first(&w, None, TOWN_HOUSE), all(&w, P0, APA_WARLORD));
+    let full = w.entity(house).unwrap().hp;
+    let there = CommandKind::AttackMove { units: tanks.clone(), target: Vec2::from_int(200, 225) };
+    assert_eq!(order(&mut w, P0, there), vec![]);
+    run(&mut w, 15 * S);
+    assert_eq!(w.entity(house).unwrap().hp, full, "nobody told them to");
+    // Who has never been there can't have it shot at.
+    let far = CommandKind::Attack { units: vec![first(&w, P1, GLA_SCORPION)], target: house };
+    assert_eq!(order(&mut w, P1, far), vec![Reject::CannotAttack]);
+    assert_eq!(order(&mut w, P0, CommandKind::Attack { units: tanks.clone(), target: house }), vec![]);
+    until(&mut w, 180 * S, "the house falls", |w| w.entity(house).is_none());
+    run(&mut w, 2);
+    assert!(tanks.iter().all(|&t| w.entity(t).unwrap().order == Order::Idle));
+    assert_eq!(w.stats(P0).kills, 0, "nobody's loss is no kill");
+}
+
+/// Shells that fall beside an empty house hurt it too.
+#[test]
+fn what_goes_off_beside_a_house_hurts_it() {
+    // A lookout for the gun.
+    let forces = [
+        Force::new(0, APA_THUNDERFIST, 200, 135),
+        Force::new(0, APA_CRANE, 170, 175),
+        Force::new(1, GLA_WORKER, 200, 194),
+    ];
+    let mut w = town([Faction::Apa, Faction::Gla], &forces).w;
+    let (house, gun, man) = (first(&w, None, TOWN_HOUSE), first(&w, P0, APA_THUNDERFIST), first(&w, P1, GLA_WORKER));
+    let full = w.entity(house).unwrap().hp;
+    assert_eq!(order(&mut w, P0, CommandKind::Attack { units: vec![gun], target: man }), vec![]);
+    until(&mut w, 60 * S, "the house is hit", |w| w.entity(house).unwrap().hp < full);
+}
+
+/// Tanks firing at a held house leave it be once those inside have gone.
+#[test]
+fn nobody_goes_on_firing_at_a_house_that_was_left() {
+    let forces = [Force::new(0, GLA_REBEL, 185, 200).times(2), Force::new(1, APA_WARLORD, 200, 245).times(2)];
+    let mut w = town([Faction::Gla, Faction::Apa], &forces).w;
+    let house = first(&w, None, TOWN_HOUSE);
+    let (squad, tanks) = (all(&w, P0, GLA_REBEL), all(&w, P1, APA_WARLORD));
+    garrison(&mut w, P0, &squad, house);
+    order(&mut w, P1, CommandKind::Attack { units: tanks.clone(), target: house });
+    let full = rules().def(TOWN_HOUSE).hp;
+    until(&mut w, 60 * S, "they fire", |w| w.entity(house).unwrap().hp < full * 9 / 10);
+    order(&mut w, P0, CommandKind::Evacuate { container: house });
+    let aims = |w: &World| tanks.iter().any(|&t| w.entity(t).unwrap().order.target() == Some(house));
+    assert!(!aims(&w));
+    // What was in the air still hits it.
+    run(&mut w, 2 * S);
+    let left = w.entity(house).unwrap().hp;
+    run(&mut w, 10 * S);
+    assert_eq!(w.entity(house).unwrap().hp, left);
+}
+
 /// Who is inside something as it is destroyed: nobody in a bunker is hurt, a troop carrier's men lose a tenth
 /// of their hit points, a bus wreck's their lives.
 #[test]

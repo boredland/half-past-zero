@@ -211,6 +211,9 @@ impl World {
     /// `id` changes sides: whoever is in it gets out, what it was making or doing is dropped.
     pub(crate) fn hand_over(&mut self, id: EntityId, to: Option<PlayerId>) {
         self.evacuate(id);
+        if to.is_none() {
+            self.abandon(id);
+        }
         let e = self.entities.get_mut(id).unwrap();
         e.owner = to;
         e.order = Order::Idle;

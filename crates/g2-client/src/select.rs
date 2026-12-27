@@ -344,10 +344,14 @@ pub(crate) mod tests {
     /// A match whose local player has, besides the start, a few units near its base, given
     /// by stepping the sim with training orders.
     pub(crate) fn sim_with_units() -> (Sim, Vec<EntityId>) {
+        sim_with_units_on(g2_rules::crater_ridge())
+    }
+
+    pub(crate) fn sim_with_units_on(map: g2_sim::MapDef) -> (Sim, Vec<EntityId>) {
         use g2_rules::ids::*;
         let mut players = Sim::players([g2_sim::Faction::Gla, g2_sim::Faction::Eu], false);
         players[0].starting_credits = 100_000;
-        let mut sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
+        let mut sim = Sim::new(map, None, 1, players);
         let me = sim.local;
         let worker = sim.world.entities().find(|e| e.owner == Some(me) && e.def == GLA_WORKER).unwrap().id;
         let cc = sim.world.entities().find(|e| e.owner == Some(me) && e.def == GLA_CC).unwrap().pos;
