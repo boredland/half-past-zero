@@ -284,7 +284,7 @@ impl Ai {
         if self.level != AiLevel::Hard || !base::earning(world, self.player, mine) {
             return Vec::new();
         }
-        let posts = base::posts(world, mine);
+        let posts = base::posts(world, mine, self.orders(world).is_some());
         let post = |id: EntityId| posts.iter().any(|p| p.0.id == id);
         let bound = |e: &&&Entity| matches!(e.order, Order::Garrison { container } if post(container));
         let mut sent: Vec<EntityId> = army.iter().filter(bound).map(|e| e.id).collect();
@@ -292,6 +292,7 @@ impl Ai {
             let mut men: Vec<&&Entity> = army
                 .iter()
                 .filter(|e| e.order == Order::Idle && !sent.contains(&e.id) && near_base(world, mine, e.pos))
+                .filter(|e| !self.campaign.away(e.id))
                 .collect();
             men.sort_by_key(|e| (e.pos.distance(turret.pos), e.id));
             let mut units = Vec::new();
