@@ -239,9 +239,7 @@ fn hard_plays_the_whole_game() {
     let maps = ["zh:Killing Fields", "gen:Heartland Shield", "zh:Winding River"];
     let jobs: Vec<_> = Faction::ALL.into_iter().flat_map(|f| maps.map(|m| (f, m))).collect();
     let seen = share(&jobs, |&(f, map)| {
-        let mut s = setup(map, [(f, AiLevel::Hard); 2]);
-        // Enough for a superweapon in time: from what a match starts with, few of the APA's live to fire.
-        s.players.iter_mut().for_each(|p| p.starting_credits += 40_000);
+        let s = setup(map, [(f, AiLevel::Hard); 2]);
         let mut seen = std::collections::BTreeSet::new();
         let (end, replay) = record(World::new(&s, rules()), &s, 30 * 60 * S, |w| {
             for ev in w.events() {

@@ -207,11 +207,17 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
 - Hard is given money: $10,000 at 0:40 (the GLA and two of the EU's generals 5,000) and at 3:10, 15,000 at 6:30, 20,000 at 12:20,
   and some towards its laboratories. Both get about 4,000 for each new supply center.
 - An enemy with a technology building, and again one with a superweapon, brings the later waves on sooner.
+- As the APA, Hard builds a bunker after its first Gatling gun, a second at 3:10 and two more at 6:30 if it has $6,000
+  to spare, and keeps five Tank Hunters in each. As the EU it builds two Cannon Turrets at 6:30, on the same terms, and
+  keeps three men with rockets and a rifleman in each. Normal builds one Cannon Turret at 1:30 and leaves it empty. In
+  204 matches (Hard) this changed no side's share of the wins by more than three points (EU 27% with it, 29% without;
+  APA 28 and 27%); 28 were undecided after half an hour instead of 17.
 - Easy has a few units of fixed kinds, sent out at 7:00 and every three and a half minutes, no generals' powers, no
   second supply center. Two of them can hold each other off for most of an hour.
 
 A mission has its own forces. There Easy sends waves of five, and Normal and Hard gather one army until it has the
-edge, as the missions were measured with that.
+edge, as the missions were measured with that. Hard builds and fills two bunkers or two Cannon
+Turrets there once its army is big enough to spare the men: manned from the first minute they cost it a mission.
 
 What is ours:
 - Beside its teams, Normal and Hard keep up to eight units picked against what the enemy has; they leave with
@@ -224,12 +230,6 @@ What is ours:
   the barracks no longer spends the war factory's money.
 - It puts control rods in when short of power, mines and netting when rich, and fits Heavy Tanks with guns
   and loudspeakers in turn. It lays no booby traps, fills no Heavy Tank's bunker and fires no neutron shells.
-- As the EU, Normal and Hard build two Cannon Turrets late on, where they used to build Rocket Turrets only. Hard
-  keeps three men with rockets and a rifleman in each, as the original's Hard does ("USA H Fire Base Units" in its
-  scripts), and trains them for it once its army is big enough to spare them. Manned from the first minute they
-  cost it a mission. The EU won 55% of 198 matches (Hard) with that and without.
-- As the APA, Hard also builds two bunkers at that point and keeps five Tank Hunters in each, up to four bunkers
-  if it has them ("China Bunker Team 1" to "4"). The APA won 37% of 198 matches (Hard) with that and without.
 - Once it can pay for a few fighters, a side whose research hides its buildings (Mirage's netting) saves for
   that before anything else it trains.
 - Once somebody unseen has shot at it, it makes two of those who find what hides (Sentry Drone, Listening Post,
