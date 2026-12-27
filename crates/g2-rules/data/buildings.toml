@@ -945,14 +945,14 @@ experience = 400
 needs = ["aoc_tech_lab"]
 
 # ---- Nobody's: soldiers may hold them ------------------------------------------------------
-# Ours: Zero Hour has some two hundred civilian buildings, most with 10 places. Which one a map's
+# Ours: Zero Hour has some two hundred civilian buildings, nine in ten of 2000 hit points, most with 10 places. Which one a map's
 # building becomes is by its size (`World::new`).
 
 [[building]]
 id = "shanty"
 name = "Shanty"
 role = "civilian"
-hp = 500
+hp = 2000
 resists = "structure"
 radius = 8
 garrison = { capacity = 5, fires = true, fort = true, harm = 0 }
@@ -962,7 +962,7 @@ experience = 0
 id = "town_house"
 name = "Town House"
 role = "civilian"
-hp = 1000
+hp = 2000
 resists = "structure"
 radius = 12
 garrison = { capacity = 10, fires = true, fort = true, harm = 0 }
@@ -972,7 +972,7 @@ experience = 0
 id = "urban_block"
 name = "Urban Block"
 role = "civilian"
-hp = 1500
+hp = 2000
 resists = "structure"
 radius = 20
 garrison = { capacity = 10, fires = true, fort = true, harm = 0 }

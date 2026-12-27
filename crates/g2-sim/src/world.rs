@@ -1636,7 +1636,7 @@ impl World {
             e.route = Route::default();
         }
         if self.rules.def(self.entities.get(container).unwrap().def).role() == Some(BuildingRole::Civilian) {
-            self.entities.get_mut(container).unwrap().owner = None;
+            self.abandon(container);
         }
     }
 
@@ -1886,7 +1886,7 @@ impl World {
                 Ok(())
             }
             CommandKind::Attack { units, target } => {
-                if !self.attackable(player, *target) {
+                if !self.attackable(player, *target) && !self.stands_open(player, *target) {
                     return Err(Reject::CannotAttack);
                 }
                 // Units whose weapons can't reach the target's domain, or can't hurt it, keep
@@ -3474,7 +3474,7 @@ impl World {
             }
             Order::Attack { target } | Order::Avenge { target: Some(target), .. } => match (
                 weapon,
-                self.live_enemy(owner, target)
+                self.shootable(owner, target)
                     .filter(|t| !self.hidden(t) || self.visions[owner.0 as usize].detected.contains(&t.id))
                     .map(|t| (t.pos, t.def, self.aloft(t))),
             ) {
@@ -3852,6 +3852,50 @@ impl World {
         self.entities.get(target).filter(|t| self.hostile(owner, t.owner) && t.hp > 0 && t.inside.is_none())
     }
 
+    /// Whether `e` is nobody's, but can be shot to pieces: a house, or a vehicle without a crew. What
+    /// goes off beside it hurts it, and it is fired at only when somebody is told to.
+    ///
+    /// src: Zero Hour's `WEAPON_AFFECTS_NEUTRALS`, which all but a few weapons have, and
+    /// `WeaponSet::getAbleToAttackSpecificObject`.
+    pub fn unclaimed(&self, e: &Entity) -> bool {
+        let d = self.rules.def(e.def);
+        e.owner.is_none() && e.hp > 0 && (d.is_unit() || d.role() == Some(BuildingRole::Civilian))
+    }
+
+    /// Whether what goes off beside `e` can hurt it: anyone's, or `unclaimed`.
+    pub(crate) fn hurts(&self, e: &Entity) -> bool {
+        e.hp > 0 && (e.owner.is_some() || self.unclaimed(e))
+    }
+
+    /// `target` if `owner`'s may go on firing at it: a live enemy or something `unclaimed`.
+    pub(crate) fn shootable(&self, owner: PlayerId, target: EntityId) -> Option<&Entity> {
+        let unclaimed = || self.entities.get(target).filter(|t| self.unclaimed(t));
+        self.live_enemy(owner, target).or_else(unclaimed)
+    }
+
+    /// Whether `player` may have something `unclaimed` fired at: a house wherever they have been, a
+    /// vehicle where they see it.
+    fn stands_open(&self, player: PlayerId, target: EntityId) -> bool {
+        self.entities.get(target).filter(|t| self.unclaimed(t)).is_some_and(|t| {
+            let house = self.rules.def(t.def).is_building();
+            self.sees(player, t) || house && self.visions[player.0 as usize].is_explored(t.pos)
+        })
+    }
+
+    /// `id` is nobody's from now on, and whoever was after its owner lets it be.
+    ///
+    /// src: Zero Hour's `AIAttackState::update`, which ends once the victim's team is no enemy.
+    pub(crate) fn abandon(&mut self, id: EntityId) {
+        let Some(owner) = self.entities.get_mut(id).unwrap().owner.take() else { return };
+        for u in self.entities.ids() {
+            let u = self.entities.get_mut(u).unwrap();
+            if u.owner != Some(owner) {
+                u.order.leave(id);
+                u.steps.retain(|s| !matches!(s, Order::Attack { target } if *target == id));
+            }
+        }
+    }
+
     /// Whether `owner` may order an attack on `target`: a live enemy it sees now (a stealth
     /// unit only while detected or revealed), or an enemy building it remembers.
     pub(crate) fn attackable(&self, owner: PlayerId, target: EntityId) -> bool {
@@ -3862,7 +3906,7 @@ impl World {
     /// Whether enemy `t` lives, can be seen and hurt, and is within `w`'s reach of `pos`, or up
     /// to `extra` beyond it.
     pub(crate) fn in_reach(&self, owner: PlayerId, t: EntityId, pos: Vec2, w: crate::defs::Weapon, extra: Fx) -> bool {
-        self.live_enemy(owner, t).is_some_and(|e| {
+        self.shootable(owner, t).is_some_and(|e| {
             let (d, aloft) = (self.rules.def(e.def), self.aloft(e));
             let gap = (e.pos.distance(pos) - self.girth(e, pos)).max(Fx::ZERO);
             e.inside.is_none()
@@ -4319,7 +4363,7 @@ impl World {
 
     /// `burst` goes off at `at` for `owner`, set off by `shooter`, a `def`: every live ground
     /// unit and building whose edge it reaches takes its damage against its armour, but for
-    /// `except`, neutrals, those of its own side it spares, and what is inside
+    /// `except`, a pile or an oil well, those of its own side it spares, and what is inside
     /// something (the building or vehicle shields it). The damage joins this tick's direct
     /// shots, so it applies together with them.
     pub(crate) fn burst(
@@ -4333,16 +4377,15 @@ impl World {
     ) {
         use crate::defs::Spares;
         for e in self.entities.iter() {
-            if e.hp <= 0 || e.inside.is_some() || except.contains(&Some(e.id)) || self.aloft(e) {
+            if !self.hurts(e) || e.inside.is_some() || except.contains(&Some(e.id)) || self.aloft(e) {
                 continue;
             }
-            let Some(whose) = e.owner else { continue };
             let spared = match burst.spares {
                 Spares::Nobody => false,
                 Spares::Kin => Some(e.def) == def,
                 Spares::Side => true,
             };
-            if spared && !self.hostile(owner, Some(whose)) {
+            if spared && e.owner.is_some_and(|o| self.allied(owner, o)) {
                 continue;
             }
             let d = self.rules.def(e.def);
@@ -5480,7 +5523,7 @@ impl World {
             let owner_out = e.owner.is_some_and(|o| self.players[o.0 as usize].defeated);
             // A civilian building outlives whoever held it: it is neutral again.
             if owner_out && e.hp > 0 && d.role() == Some(BuildingRole::Civilian) {
-                self.entities.get_mut(id).unwrap().owner = None;
+                self.abandon(id);
                 continue;
             }
             if e.hp <= 0 && !owner_out {
@@ -5522,7 +5565,7 @@ impl World {
             let d = self.rules.def(e.def);
             let house = d.role() == Some(BuildingRole::Civilian) && d.garrison.is_some();
             if house && e.owner.is_some() && !held.contains(&id) {
-                self.entities.get_mut(id).unwrap().owner = None;
+                self.abandon(id);
             }
         }
     }

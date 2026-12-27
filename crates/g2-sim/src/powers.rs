@@ -393,7 +393,7 @@ impl World {
     fn burn(&mut self, b: Beam, damage: i32, kind: DamageKind) {
         for e in self.entities.iter() {
             let d = self.rules.def(e.def);
-            let near = e.owner.is_some() && e.hp > 0 && e.inside.is_none() && !self.aloft(e);
+            let near = self.hurts(e) && e.inside.is_none() && !self.aloft(e);
             if near && e.pos.distance(b.foot) - d.radius <= b.radius {
                 let damage = crate::defs::resisted(damage, kind, self.resists_of(e));
                 if damage > 0 {

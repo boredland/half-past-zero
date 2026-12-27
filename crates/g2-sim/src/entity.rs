@@ -125,6 +125,22 @@ impl Order {
         }
     }
 
+    /// Fights `foe` no longer.
+    pub(crate) fn leave(&mut self, foe: EntityId) {
+        match self {
+            Order::Attack { target } if *target == foe => *self = Order::Idle,
+            Order::AttackMove { engaged: e, .. }
+            | Order::Hold { engaged: e }
+            | Order::Guard { engaged: e, .. }
+            | Order::Avenge { target: e, .. }
+                if *e == Some(foe) =>
+            {
+                *e = None
+            }
+            _ => {}
+        }
+    }
+
     /// Fights `new` instead of `old`.
     pub(crate) fn turn_to(&mut self, old: EntityId, new: EntityId) {
         match self {

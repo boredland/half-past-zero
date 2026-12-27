@@ -144,7 +144,7 @@ impl World {
         for c in self.clouds.iter().filter(|c| c.from <= tick && (tick - c.from).is_multiple_of(c.every)) {
             let reach = c.reach(tick);
             for e in self.entities.iter() {
-                if e.owner.is_none() || e.hp <= 0 || e.inside.is_some() {
+                if !self.hurts(e) || e.inside.is_some() {
                     continue;
                 }
                 let d = self.rules.def(e.def);
