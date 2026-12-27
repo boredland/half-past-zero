@@ -319,7 +319,7 @@ impl Ai {
             let radius = d.radius;
             w.range += radius;
             w.air_range = w.air_range.map(|r| r + radius);
-            if world.enemy_in_band(self.player, e.pos, w, crate::world::ACQUIRE).is_some() {
+            if world.enemy_in_band(e.id, self.player, e.pos, w, crate::world::ACQUIRE).is_some() {
                 out.push(CommandKind::AttackMove { units: vec![e.id], target: e.pos });
             }
         }

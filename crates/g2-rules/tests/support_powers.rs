@@ -712,11 +712,13 @@ fn attack_ems_fly_in_and_can_be_shot_down() {
     let mut forces = vec![(0, "AOC Tractor", 200, 225), (1, "GLA Barracks", 200, 200)];
     forces.extend((0..6).map(|i| (1, "GLA Rocket Site", 130 + 12 * i, 270 - 12 * i)));
     let mut w = scene(Faction::Aoc, ALL, &forces);
-    let goal = the(&w, P1, "GLA Barracks");
-    let full = hp(&w, goal);
     use_new(&mut w, &["Attack 'Ems 1"], "Attack 'Ems");
-    run(&mut w, 15);
-    assert_eq!(hp(&w, goal), full);
+    let mut landed = 0;
+    for _ in 0..15 * S {
+        w.step();
+        landed += w.events().iter().filter(|e| matches!(e, Event::Landed { .. })).count();
+    }
+    assert_eq!((landed, all(&w, P0, "AOC Attack 'Ems").count()), (0, 0));
 }
 
 /// The Flamboyance leaves its Pond one by one; the rest never does once that is gone.

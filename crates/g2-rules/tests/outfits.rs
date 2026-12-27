@@ -482,7 +482,7 @@ fn rocket_turrets_help_each_other() {
             (0, "EU Power Plant", 60, 280),
             (0, "EU Power Plant", 80, 280),
             (0, "EU Rocket Turret", 200, 200),
-            (0, "EU Rocket Turret", 160, 200),
+            (0, "EU Rocket Turret", 165, 225),
             (1, "GLA Scorpion Tank", 250, 200),
         ],
     );

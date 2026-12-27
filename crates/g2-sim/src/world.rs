@@ -497,6 +497,8 @@ pub struct World {
     pub(crate) nav: crate::nav::Grid,
     /// The water boats can use, on a map that has some (`crate::sea`).
     pub(crate) sea: Option<crate::nav::Grid>,
+    /// Every building and pile that stands in the way of shots (`sight.rs`), derived like the grid.
+    pub(crate) cover: Vec<crate::sight::Cover>,
     /// Hash of the statics the grid was built from; when it changes, every unit replans.
     pub(crate) nav_key: u64,
     /// The collectors' roads (`lanes.rs`), derived like the grid.
@@ -679,6 +681,7 @@ impl World {
             ai: Vec::new(),
             log: Vec::new(),
             nav: crate::nav::Grid::default(),
+            cover: Vec::new(),
             sea: crate::sea::chart(&setup.map),
             nav_key: u64::MAX,
             roads: Default::default(),
@@ -808,6 +811,7 @@ impl World {
             rally: None,
             route: Route::default(),
             stuck: (pos, 0),
+            spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
             statuses: Vec::new(),
@@ -2733,6 +2737,7 @@ impl World {
     /// Rebuilds the blocked-cell grid when the set of statics (buildings, foundations, piles,
     /// wells) changed since the last build. Units notice through `Route::key`.
     fn refresh_nav(&mut self) {
+        self.refresh_cover();
         let statics: Vec<crate::nav::Obstacle> = self
             .entities
             .iter()
@@ -3303,7 +3308,7 @@ impl World {
         let loaded = self.tick >= e.second_at;
         let (second, leads) = self.second_of(e).unzip();
         let second = second.filter(|_| loaded).map(|w| from_edge(self.unit_weapon(e, w)));
-        let weapon = self.pick_weapon(weapon, second, order, owner, pos, leads == Some(true));
+        let weapon = self.pick_weapon(id, weapon, second, order, leads == Some(true));
         // A deployed unit given anything that moves it packs up first; the order waits. On an
         // attack-move it stays set up while its howitzer has a target, and moves on after.
         let moves = match order {
@@ -3312,10 +3317,12 @@ impl World {
                 let (post, near) = self.post(ward, at, within, radius);
                 let near = near.max(radius * Fx::from_int(3)) + ACQUIRE;
                 pos.distance(post) > near
-                    && weapon.is_none_or(|w| self.enemy_in_band(owner, pos, w, Fx::ZERO).is_none())
+                    && weapon.is_none_or(|w| self.enemy_in_band(id, owner, pos, w, Fx::ZERO).is_none())
             }
             Order::AttackMove { dest, .. } if dest == pos => false,
-            Order::AttackMove { .. } => weapon.is_none_or(|w| self.enemy_in_band(owner, pos, w, Fx::ZERO).is_none()),
+            Order::AttackMove { .. } => {
+                weapon.is_none_or(|w| self.enemy_in_band(id, owner, pos, w, Fx::ZERO).is_none())
+            }
             _ => true,
         };
         if deployed && moves {
@@ -3328,11 +3335,11 @@ impl World {
             let passing = match order {
                 Order::Move { .. } => true,
                 Order::Attack { target } | Order::Avenge { target: Some(target), .. } => {
-                    !self.in_reach(owner, target, pos, w, Fx::ZERO)
+                    !self.in_reach(owner, target, pos, w, Fx::ZERO) || self.blocked(id, target, w)
                 }
                 _ => false,
             };
-            if passing && let Some(t) = self.enemy_in_band(owner, pos, w, Fx::ZERO) {
+            if passing && let Some(t) = self.enemy_in_band(id, owner, pos, w, Fx::ZERO) {
                 self.fire_in_passing(id, t, w);
             }
         }
@@ -3347,7 +3354,9 @@ impl World {
                 // deployed one can't close in, so only an enemy already in its band counts:
                 // one just beyond it would flip it to attack-move and straight back every tick.
                 if let Some(dep) = deploy.filter(|_| !deployed && unasked)
-                    && self.enemy_in_band(owner, pos, dep.weapon, unless_human(human, dep.weapon, ACQUIRE)).is_some()
+                    && self
+                        .enemy_in_band(id, owner, pos, dep.weapon, unless_human(human, dep.weapon, ACQUIRE))
+                        .is_some()
                 {
                     self.start_deploy(id, dep.ticks);
                     return;
@@ -3358,14 +3367,14 @@ impl World {
                     weapon.map_or(ACQUIRE, |w| unless_human(human, w, acquires(w)))
                 };
                 let weapon = weapon.filter(|_| !waits && unasked);
-                match weapon.and_then(|w| self.seek(human.then_some(d), owner, pos, w, acquire, !human)) {
+                match weapon.and_then(|w| self.seek(Some(id), owner, pos, w, acquire, !human)) {
                     Some(t) => (pos, Order::AttackMove { dest: pos, pace: speed, engaged: Some(t) }),
                     None => (pos, Order::Idle),
                 }
             }
             Order::Hold { engaged } => {
                 if let Some(dep) = deploy.filter(|_| !deployed)
-                    && self.enemy_in_band(owner, pos, dep.weapon, Fx::ZERO).is_some()
+                    && self.enemy_in_band(id, owner, pos, dep.weapon, Fx::ZERO).is_some()
                 {
                     self.start_deploy(id, dep.ticks);
                     return;
@@ -3373,8 +3382,8 @@ impl World {
                 let weapon = weapon.filter(|_| !waits);
                 let target = weapon.and_then(|w| {
                     engaged
-                        .filter(|&t| self.in_reach(owner, t, pos, w, Fx::ZERO))
-                        .or_else(|| self.enemy_in_band(owner, pos, w, Fx::ZERO))
+                        .filter(|&t| self.in_reach(owner, t, pos, w, Fx::ZERO) && !self.blocked(id, t, w))
+                        .or_else(|| self.enemy_in_band(id, owner, pos, w, Fx::ZERO))
                 });
                 if let (Some(w), Some(t)) = (weapon, target) {
                     self.engage(id, t, w, Fx::ZERO);
@@ -3396,7 +3405,7 @@ impl World {
                                 || self.in_reach(owner, t, pos, w, Fx::ZERO)
                         })
                         // A guard doesn't spare buildings either.
-                        .or_else(|| self.seek(None, owner, pos, w, Fx::ZERO, true))
+                        .or_else(|| self.seek(Some(id), owner, pos, w, Fx::ZERO, true))
                         .or_else(|| self.seek(None, owner, post, any, GUARD, true))
                 });
                 let guard = |engaged| Order::Guard { ward, at, within, engaged };
@@ -3407,7 +3416,7 @@ impl World {
                     _ if deployed => (pos, guard(None)),
                     _ => {
                         if let Some(dep) = deploy
-                            && self.enemy_in_band(owner, pos, dep.weapon, Fx::ZERO).is_some()
+                            && self.enemy_in_band(id, owner, pos, dep.weapon, Fx::ZERO).is_some()
                         {
                             self.start_deploy(id, dep.ticks);
                             return;
@@ -3473,14 +3482,19 @@ impl World {
                     match deploy {
                         // Packed, with the target beyond the cannon but within the howitzer's
                         // reach: stop and set up rather than drive closer.
-                        Some(dep) if !deployed && gap > reach && in_band(dep.weapon, gap, flying) => {
+                        Some(dep)
+                            if !deployed
+                                && gap > reach
+                                && in_band(dep.weapon, gap, flying)
+                                && !self.blocked(id, target, dep.weapon) =>
+                        {
                             self.start_deploy(id, dep.ticks);
                             return;
                         }
                         // Too close for a gun that is all it has.
                         Some(dep) if !deployed && reach < Fx::ZERO && gap < dep.weapon.min_range => (pos, order),
-                        // Deployed but the target left the howitzer's band: pack up to follow.
-                        Some(_) if deployed && !in_band(w, gap, flying) => {
+                        // Deployed but the target left the howitzer's band or is out of sight: pack up to follow.
+                        Some(_) if deployed && (!in_band(w, gap, flying) || self.blocked(id, target, w)) => {
                             self.pack(id);
                             return;
                         }
@@ -3489,7 +3503,8 @@ impl World {
                 }
                 // Unarmed itself, it takes those inside near enough.
                 (_, Some((tpos, tdef, _))) if let Some(reach) = self.reach_inside(id, target) => {
-                    let near = self.rules.def(tdef).radius + reach - SLACK;
+                    let hidden = self.view_blocked(id, target);
+                    let near = self.rules.def(tdef).radius + if hidden { Fx::ZERO } else { reach - SLACK };
                     (self.approach(id, tpos, near, speed).0, order)
                 }
                 _ => match order {
@@ -3500,7 +3515,6 @@ impl World {
             Order::AttackMove { dest, pace, engaged } => match weapon {
                 None => (pos, Order::Idle),
                 Some(w) => {
-                    let sd = d;
                     // Keep the current target while it lives, stays visible and within
                     // acquisition range (a leash: a guard isn't dragged across the map, nor
                     // into the fog); else look around.
@@ -3512,12 +3526,12 @@ impl World {
                                 let d = self.rules.def(e.def);
                                 let margin = if d.floats { Fx::ZERO } else { margin };
                                 self.sees(owner, e)
-                                    && !(human && self.terrain_blocks(sd, pos, d, e.pos, w.shell.is_some()))
+                                    && !(human && self.blocked(id, t, w))
                                     && w.range_vs(self.aloft(e))
                                         .is_some_and(|r| e.pos.distance(pos) - d.radius <= r + margin)
                             })
                         })
-                        .or_else(|| self.seek(human.then_some(sd), owner, pos, w, margin, !human));
+                        .or_else(|| self.seek(Some(id), owner, pos, w, margin, !human));
                     match target {
                         // A deployed unit can't chase: it fires at what is in its band, else
                         // waits for the guard check (Idle) to pick another target.
@@ -3538,7 +3552,7 @@ impl World {
                             // Nothing for the cannon, but something in the howitzer's band: stop
                             // and set up. The order stays, so it moves on once packed again.
                             if let Some(dep) = deploy
-                                && self.enemy_in_band(owner, pos, dep.weapon, Fx::ZERO).is_some()
+                                && self.enemy_in_band(id, owner, pos, dep.weapon, Fx::ZERO).is_some()
                             {
                                 self.start_deploy(id, dep.ticks);
                                 return;
@@ -3609,16 +3623,17 @@ impl World {
     /// hurts it; else the first while it has a target near, then the second if that has one.
     fn pick_weapon(
         &self,
+        id: EntityId,
         first: Option<crate::defs::Weapon>,
         second: Option<crate::defs::Weapon>,
         order: Order,
-        owner: PlayerId,
-        pos: Vec2,
         second_leads: bool,
     ) -> Option<crate::defs::Weapon> {
         let (Some(a), Some(b)) = (first, second) else { return first.or(second) };
+        let e = self.entity(id)?;
+        let (owner, pos) = (e.owner?, e.pos);
         let human = self.is_human(owner);
-        let near = |w| self.enemy_in_band(owner, pos, w, unless_human(human, w, ACQUIRE));
+        let near = |w| self.enemy_in_band(id, owner, pos, w, unless_human(human, w, ACQUIRE));
         if second_leads {
             let target = match order {
                 o if o.target().is_some() => o.target(),
@@ -3675,7 +3690,7 @@ impl World {
             let mut w = self.bettered(e, gun, true);
             w.range += d.radius;
             let told = self.told(id, w);
-            let Some(t) = told.or_else(|| self.enemy_in_band(owner, e.pos, w, Fx::ZERO)) else { continue };
+            let Some(t) = told.or_else(|| self.enemy_in_band(id, owner, e.pos, w, Fx::ZERO)) else { continue };
             let victim = self.entities.get(t).unwrap();
             let damage = w.damage_on(self.resists_of(victim), self.aloft(victim));
             self.shots.push(Shot::of(gun.kind, id, owner, t, damage));
@@ -3750,7 +3765,7 @@ impl World {
         let owner = e.owner.unwrap();
         let cpos = c.pos;
         let ready = e.cooldown == 0;
-        if let Some(t) = self.told(container, w).or_else(|| self.enemy_in_band(owner, cpos, w, Fx::ZERO)) {
+        if let Some(t) = self.told(container, w).or_else(|| self.enemy_in_band(id, owner, cpos, w, Fx::ZERO)) {
             self.engage(id, t, w, Fx::ZERO);
             // Shots from inside give a hidden vehicle away.
             let hides = cdef.stealth || self.entities.get(container).is_some_and(|c| c.disguise.is_some());
@@ -3786,9 +3801,9 @@ impl World {
             w.air_range = w.air_range.map(|r| r + d.radius);
             (w.damage, w.air_damage) = (w.damage * standing / men, w.air_damage.map(|a| a * standing / men));
             // It finishes turning onto one target before it looks at another.
-            let on = e.laying.filter(|&t| self.in_reach(owner, t, e.pos, w, Fx::ZERO));
+            let on = e.laying.filter(|&t| self.in_reach(owner, t, e.pos, w, Fx::ZERO) && !self.blocked(id, t, w));
             let all = d.razes || !self.is_human(owner);
-            let next = || self.seek(None, owner, e.pos, w, Fx::ZERO, all);
+            let next = || self.seek(Some(id), owner, e.pos, w, Fx::ZERO, all);
             if let Some(t) = self.told(id, w).or(on).or_else(next) {
                 self.engage(id, t, w, Fx::ZERO);
                 if d.assist.is_some() {
@@ -3860,25 +3875,26 @@ impl World {
             .map_or((at, Fx::ZERO), |w| (w.pos, self.rules.def(w.def).radius + radius + within))
     }
 
-    /// The visible enemy whose edge is nearest `pos`, in the band weapon `w` can fire at: of a
+    /// The enemy `shooter` has in view whose edge is nearest `pos`, in the band weapon `w` can fire at: of a
     /// domain it targets (ground or air), no closer than its shell's minimum range and no
     /// further than its range against that domain plus `extra` (the acquisition margin). Who
     /// fights comes before buildings that don't (`World::harmless`), which a person's units leave
     /// alone altogether; ties go to the lower entity id.
     pub(crate) fn enemy_in_band(
         &self,
+        shooter: EntityId,
         owner: PlayerId,
         pos: Vec2,
         w: crate::defs::Weapon,
         extra: Fx,
     ) -> Option<EntityId> {
-        self.seek(None, owner, pos, w, extra, !self.is_human(owner))
+        self.seek(Some(shooter), owner, pos, w, extra, !self.is_human(owner))
     }
 
-    /// The same, `harmless` buildings among them or not, and only what `shooter` has in view.
+    /// The same, `harmless` buildings among them or not, and without a `shooter` whatever is between.
     pub(crate) fn seek(
         &self,
-        shooter: Option<&crate::defs::Def>,
+        shooter: Option<EntityId>,
         owner: PlayerId,
         pos: Vec2,
         w: crate::defs::Weapon,
@@ -3921,9 +3937,7 @@ impl World {
                 continue;
             }
             let key = (idle || plain, gap, e.id);
-            if best.is_none_or(|b| key < b)
-                && !shooter.is_some_and(|sd| self.terrain_blocks(sd, pos, d, e.pos, w.shell.is_some()))
-            {
+            if best.is_none_or(|b| key < b) && !shooter.is_some_and(|s| self.blocked(s, e.id, w)) {
                 best = Some(key);
             }
         }
@@ -3956,12 +3970,13 @@ impl World {
             // Close to a point just inside range, so separation can't push it back out.
             return self.approach(id, tpos, (tr + range - SLACK).max(Fx::ZERO), speed).0;
         }
-        // Terrain between them: a mobile unit closes in until it sees the target (Zero Hour's
-        // `outOfWeaponRangeObject` with the view blocked); one that can't move holds fire.
+        // Terrain or a building between them: a mobile unit goes where it sees the target (Zero
+        // Hour's `outOfWeaponRangeObject` with the view blocked); one that can't move holds fire.
         let sd = self.rules.def(self.entities.get(id).unwrap().def);
         let inside = self.entities.get(id).unwrap().inside.is_some();
-        if !inside && self.terrain_blocks(sd, pos, tdef, tpos, w.shell.is_some()) {
-            return if deployed { pos } else { self.approach(id, tpos, tr, speed).0 };
+        if self.blocked(id, target, w) {
+            let stays = deployed || inside || !sd.is_unit();
+            return if stays { pos } else { self.close_in(id, target, w, tr, speed) };
         }
         // What is sent needs somebody to see where it goes, and its operator the link.
         if w.sends.is_some() {
@@ -5543,10 +5558,11 @@ impl World {
             let (faction, general) = (self.players[i].faction, self.players[i].general);
             // Ground units only: the waves walk in, so the schedule's tuning holds. One with no
             // weapon (one that only points things out has none) would never attack, and outlast
-            // the match hidden somewhere; heroes are for
-            // a side to have one of, and what a science unlocks for who has bought it.
+            // the match hidden somewhere, and one that only jams would hold somebody for good without
+            // ever ending them; heroes are for a side to have one of, and what a science unlocks for
+            // who has bought it.
             let fights = |d: &crate::defs::Def| {
-                let armed = d.weapon().is_some_and(|w| w.mark.is_none()) && d.armed_by.is_none();
+                let armed = d.weapon().is_some_and(|w| w.mark.is_none() && !w.kind.subdues()) && d.armed_by.is_none();
                 !d.flies() && armed && !d.unique && d.science.is_none()
             };
             let roster: Vec<DefId> = self

@@ -53,11 +53,11 @@ impl World {
     }
 
     /// Of those told to attack `target` by way of `id`, the one it fires at with `w`, if that is in
-    /// reach.
+    /// reach and in view.
     pub(crate) fn told(&self, id: EntityId, w: Weapon) -> Option<EntityId> {
         let e = self.entities.get(id)?;
         let Order::Attack { target } = e.order else { return None };
-        self.in_reach(e.owner?, target, e.pos, w, Fx::ZERO).then_some(target)
+        (self.in_reach(e.owner?, target, e.pos, w, Fx::ZERO) && !self.blocked(id, target, w)).then_some(target)
     }
 
     /// How near `e`'s middle must come to `target`'s edge for all inside who can hurt it to fire.

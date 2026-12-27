@@ -85,8 +85,8 @@ fn the_waves_end_one_way_or_the_other_and_replay_exactly() {
     std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || ends(f))).map(|t| t.join().unwrap()));
 }
 
-/// A wave is made of what fights: an unarmed specialist would sit hidden for good, and the match
-/// would never end.
+/// A wave is made of what fights: an unarmed specialist would sit hidden for good, one that only jams
+/// would hold a harvester for good, and the match would never end.
 #[test]
 fn every_unit_of_a_wave_is_armed() {
     for f in Faction::ALL {
@@ -97,7 +97,8 @@ fn every_unit_of_a_wave_is_armed() {
             for e in w.events() {
                 if let Event::Produced { player: WAVES_PLAYER, def, .. } = *e {
                     let d = rules().def(def);
-                    assert!(d.weapon().is_some() && !d.unique && d.science.is_none(), "{}", d.name);
+                    let fights = d.weapon().is_some_and(|w| !w.kind.subdues());
+                    assert!(fights && !d.unique && d.science.is_none(), "{}", d.name);
                     seen += 1;
                 }
             }

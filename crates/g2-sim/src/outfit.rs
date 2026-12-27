@@ -267,7 +267,7 @@ impl World {
         e.pos = pos.step_toward(post, d.speed());
         e.cooldown = e.cooldown.saturating_sub(1);
         if let Some(w) = d.weapon()
-            && let Some(t) = self.enemy_in_band(owner, pos, w, Fx::ZERO)
+            && let Some(t) = self.enemy_in_band(id, owner, pos, w, Fx::ZERO)
         {
             self.engage(id, t, w, Fx::ZERO);
         }

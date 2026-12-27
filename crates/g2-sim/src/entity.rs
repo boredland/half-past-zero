@@ -284,6 +284,9 @@ pub struct Entity {
     pub pace: (Fx, u32),
     /// A vehicle's: where it last got ahead, and since when it has been no further while it drives.
     pub stuck: (Vec2, u32),
+    /// While something is between it and its target: whom it wants to see, from where, and when it
+    /// looked for that spot (`World::close_in`).
+    pub spot: Option<(EntityId, Vec2, u32)>,
     /// Timed changes from powers and abilities (`Status`), at most one raising and one
     /// lowering entry per kind, in `(kind, raising)` order. Every entry is active: an entry
     /// is dropped as the tick it ends on begins (`World::step`).
@@ -636,6 +639,7 @@ mod tests {
             rally: None,
             route: Route::default(),
             stuck: (Vec2::ZERO, 0),
+            spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
             statuses: Vec::new(),

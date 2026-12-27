@@ -208,7 +208,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Ordinary buildings | A human's units leave them alone unless told | **Done**, and turrets, bunkers and the men in a vehicle can be told; only the Rocket Site takes them by itself. A guard spares nothing |
 | Artillery | Never fires on its own when idle | **Done**, with the Shadow Tank, the Combat Cycle and planes in the air |
 | Hidden units | Rebel, Commando, Agent and Sentry Drone hold their fire while hidden | **Done** |
-| Buildings in the line of fire | Block direct shots | Only terrain does |
+| Buildings in the line of fire | Block direct shots, whosever they are and however low | **Done** (`sight.rs`), for base defences and those inside something too. Shells, planes and what is fired at them go over; a target right behind a wall can still be hit. Who is blocked drives to the nearest spot with a clear view |
 | Fog | Closes 5 s after the last look | At once |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A group goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
@@ -272,7 +272,7 @@ Each step is its own change, with the AI surveys run again after it.
 6. **Done. Garrisons, poison and fire** (`fire.rs`): poison that works on in soldiers, burning ground, firestorms,
    vehicles and buildings that catch fire, houses that are emptied or give way, and who gets out of a wreck. Whoever
    poison or fire kills later counts for the one who did it, as TheSuperHackers have mended it; in 1.04 for nobody.
-   Left in the table above: empty houses, buildings in the line of fire and the EU Harvester's men.
+   Left in the table above: empty houses and the EU Harvester's men. Buildings block shots since (`sight.rs`).
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
    clock. Beside its teams ours keeps up to eight units picked against what the enemy has, who leave with the next
    team; the original has teams of such units. Left out: China's Hackers, teams of one specialist (Burton, Jarmen Kell,
