@@ -197,7 +197,8 @@ won-lost, the rest undecided; a share may be off by 12 points either way):
 
 Their prices are Zero Hour's as well, and since December 2026 so are the teams they send and when. Mirage was the weakest
 while the AI made up its own army (11-26); with the original's teams it is among the strongest, as is Green Wind.
-Prism stays the weakest. The AntiOrcCoalition's: Hive Mind 22-33, Long Shot 30-25, Open Secret 34-22.
+Prism stays the weakest. The AntiOrcCoalition's: Hive Mind 22-33, Long Shot 30-25, Open Secret 34-22
+(Hive Mind has other waves since: `docs/AOC.md`, 4.1).
 `g2-tools generals` measures it again (`--general NAME` for one).
 
 In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squads.rs`):
