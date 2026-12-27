@@ -188,6 +188,16 @@ impl Sim {
         }));
     }
 
+    /// Whether a computer plays the local player's side, and someone only watches.
+    pub fn spectating(&self) -> bool {
+        self.world.is_ai(self.local)
+    }
+
+    /// Whether the spot `at` is in sight.
+    pub fn sees_spot(&self, at: g2_sim::Vec2) -> bool {
+        !self.fog || self.world.vision(self.local).is_visible(at)
+    }
+
     /// Whether it is winter on the map: snow lies on what stands there.
     pub fn snowy(&self) -> bool {
         self.source.as_ref().is_some_and(MapFile::snowy)
@@ -574,6 +584,9 @@ fn step_sim(
                 g2_sim::world::Event::Delivered { player, depot, credits } if player == me => {
                     deliveries.0.push((depot, credits));
                 }
+                g2_sim::world::Event::Salvaged {
+                    player, unit, found: g2_sim::salvage::Find::Credits(credits), ..
+                } if player == me => deliveries.0.push((unit, credits)),
                 g2_sim::world::Event::Produced { player, def, .. } if player == me => rolled_out = Some(def),
                 _ => {}
             }
@@ -668,7 +681,9 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                 }
             }
             // Dust where one is dug up, and where a vehicle has been fitted out.
-            g2_sim::world::Event::Cleared { at, .. } | g2_sim::world::Event::Fitted { at, .. } => {
+            g2_sim::world::Event::Cleared { at, .. }
+            | g2_sim::world::Event::Fitted { at, .. }
+            | g2_sim::world::Event::Salvaged { at, found: g2_sim::salvage::Find::Gear(_), .. } => {
                 hits.0.push(Shot::DigIn { at })
             }
             // A point defence's laser meets the missile short of what it was meant for.

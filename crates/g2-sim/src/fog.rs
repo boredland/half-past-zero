@@ -175,6 +175,7 @@ pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: 
             continue;
         }
         let r = extra.sights.get(&e.id).map_or_else(|| sight(rules, e.def, e.construction.is_none()), |s| s.0);
+        let r = if e.hole.is_some() { r.max(crate::holes::HOLE_SIGHT) } else { r };
         let center = rules.def(e.def).role() == Some(BuildingRole::CommandCenter);
         for (p, v) in visions.iter_mut().enumerate() {
             let (centers, all) = extra.taps.get(p).copied().unwrap_or_default();

@@ -397,6 +397,12 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
             Event::Bounty { player, at, .. } if player == me => out.push((Cue::Cash, Some(at))),
             Event::Garrisoned { player, at, .. } if player == me => out.push((Cue::Click, Some(at))),
             Event::Fitted { player, at, .. } if player == me => out.push((Cue::Ready, Some(at))),
+            Event::Salvaged { player, at, found, .. } if player == me => match found {
+                g2_sim::salvage::Find::Gear(_) => out.push((Cue::Ready, Some(at))),
+                g2_sim::salvage::Find::Credits(_) => out.push((Cue::Cash, Some(at))),
+                // It is told as every promotion is.
+                g2_sim::salvage::Find::Rank => {}
+            },
             Event::Cleared { player, at, .. } if player == me => out.push((Cue::Click, Some(at))),
             Event::Link(g2_sim::link::Signal::Lost) => out.push((Cue::Static, None)),
             Event::Washed { at, .. } if seen(at) => out.push((Cue::Shot(Gun::Spray), Some(at))),

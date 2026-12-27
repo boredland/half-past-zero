@@ -115,6 +115,134 @@ stun = 0
 crush = 50
 subdual_vehicle = 100
 
+# The Battle Bus: as it leaves the factory, and with one and two rows of plates from crates.
+[battle_bus]
+small_arms = 25
+gatling = 25
+vulcan = 25
+armour_piercing = 90
+infantry_missile = 50
+jet_missile = 75
+stealth_jet_missile = 50
+flame = 50
+poison = 25
+radiation = 50
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+crush = 50
+subdual_vehicle = 100
+
+[battle_bus_1]
+default = 90
+small_arms = 20
+gatling = 20
+vulcan = 20
+armour_piercing = 81
+infantry_missile = 45
+jet_missile = 70
+stealth_jet_missile = 45
+flame = 45
+poison = 20
+radiation = 45
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+crush = 45
+subdual_vehicle = 90
+
+[battle_bus_2]
+default = 80
+small_arms = 15
+gatling = 15
+vulcan = 15
+armour_piercing = 75
+infantry_missile = 40
+jet_missile = 65
+stealth_jet_missile = 40
+flame = 40
+poison = 15
+radiation = 40
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+crush = 40
+subdual_vehicle = 80
+
+# What is left of it, the same three ways.
+[bus_wreck]
+small_arms = 25
+gatling = 25
+vulcan = 25
+armour_piercing = 90
+infantry_missile = 50
+jet_missile = 50
+stealth_jet_missile = 75
+bomb = 200
+flame = 50
+poison = 1
+radiation = 1
+microwave = 0
+sniper = 0
+laser = 0
+particle_beam = 200
+melee = 0
+mine = 0
+stun = 0
+subdual_building = 100
+
+[bus_wreck_1]
+default = 90
+small_arms = 20
+gatling = 20
+vulcan = 20
+armour_piercing = 81
+infantry_missile = 45
+jet_missile = 45
+stealth_jet_missile = 75
+explosion = 80
+bomb = 150
+flame = 45
+poison = 1
+radiation = 1
+microwave = 0
+sniper = 0
+laser = 0
+particle_beam = 100
+melee = 0
+mine = 0
+stun = 0
+subdual_building = 90
+
+[bus_wreck_2]
+default = 80
+small_arms = 15
+gatling = 15
+vulcan = 15
+armour_piercing = 75
+infantry_missile = 40
+jet_missile = 40
+stealth_jet_missile = 65
+explosion = 70
+bomb = 100
+flame = 40
+poison = 1
+radiation = 1
+microwave = 0
+sniper = 0
+laser = 0
+particle_beam = 100
+melee = 0
+mine = 0
+stun = 0
+subdual_building = 80
+
 # Sealed: proof against poison and radiation.
 [sealed_truck]
 small_arms = 50

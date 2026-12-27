@@ -111,7 +111,7 @@ fn row(sheet: &Sheet) -> (f32, Vec<(usize, usize, f32)>) {
             * match (crate::sculpt::def(name), own_box(name)) {
                 (_, Some([x, z, _])) => x.hypot(z) * 0.9,
                 (Some(d), _) => d.radius.to_f32() * if d.is_building() { 1.45 } else { 1.75 },
-                _ => unreachable!("checked by run"),
+                _ => crate::sculpt::model_of(name).map_or(5.0, crate::sculpt::radius) * 1.4,
             };
         for copy in 0..if sheet.built.is_empty() { 2 } else { sheet.built.len() } {
             out.push((k, copy, x + r));
@@ -143,17 +143,22 @@ fn stand(
     let (_, places) = row(&sheet);
     for (k, copy, x) in places {
         let Some(def) = crate::sculpt::def(&sheet.models[k]) else {
-            // Nobody's: a house or a landmark.
-            let Some((model, own)) = crate::sculpt::model_of(&sheet.models[k]).zip(own_box(&sheet.models[k])) else {
-                continue;
+            let Some(model) = crate::sculpt::model_of(&sheet.models[k]) else { continue };
+            // Nobody's, a house or a landmark, or another look of something somebody has.
+            let mut parts = match own_box(&sheet.models[k]) {
+                Some(own) => crate::sculpt::parts_in(model, own),
+                None => crate::sculpt::parts_for(model, crate::sculpt::radius(model)),
             };
-            let mut parts = crate::sculpt::parts_in(model, own);
-            parts.extend(crate::sculpt::snow_in(model, own).filter(|_| sheet.snow));
+            parts.extend(
+                own_box(&sheet.models[k]).and_then(|own| crate::sculpt::snow_in(model, own)).filter(|_| sheet.snow),
+            );
+            let faction = crate::sculpt::faction(model);
+            let (team, vehicle) = (faction.map_or(0, |f| f as usize), sheet.models[k].contains(" +"));
             let turned = Quat::from_rotation_y(if copy == 1 { std::f32::consts::PI + 0.45 } else { 0.4 });
             commands
                 .spawn((Transform::from_xyz(x, 0.0, 0.0).with_rotation(turned), Visibility::Visible))
                 .with_children(|s| {
-                    for (mut mesh, material, tf) in crate::view::still_parts(&assets, &parts, None, 0, false) {
+                    for (mut mesh, material, tf) in crate::view::still_parts(&assets, &parts, faction, team, vehicle) {
                         if sheet.far {
                             mesh = assets.far_mesh(&mesh);
                         }

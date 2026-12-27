@@ -873,6 +873,11 @@ turret = 240
 experience = [25, 25, 50, 100]
 ranks = { at = [50, 75, 150] }
 weapon = { damage = 10, kind = "gatling", range = 150, cooldown = 0.2 }
+# Each crate it finds is another gun (docs/RULES.md): a cannon, then rockets.
+salvage = [
+  { weapon = { damage = 45, kind = "gatling", splash = 25, scatter_infantry = 10, range = 150, speed = 300, cooldown = 1 } },
+  { weapon = { damage = 50, kind = "explosion", splash = 5, range = 150, min_range = 5, speed = { from = 150, to = 225, gain = 675 }, cooldown = 1, missile = true } },
+]
 
 [[unit]]
 id = "gla_scorpion"
@@ -894,6 +899,11 @@ turret = { rate = 100, rests = 5 }
 experience = [60, 60, 120, 200]
 ranks = { at = [100, 200, 400] }
 weapon = { damage = 20, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, speed = 400, cooldown = 1 }
+# A bigger gun, then a second rocket.
+salvage = [
+  { weapon = { damage = 25, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, speed = 400, cooldown = 1 } },
+  { weapon = { damage = 25, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, speed = 400, cooldown = 1 }, second_weapon = { damage = 100, kind = "explosion", splash = 5, scatter_infantry = 10, outer = { damage = 80, radius = 25 }, range = 150, min_range = 40, cooldown = 0.2, clip = { shots = 2, reload = 15 }, speed = 150, missile = true } },
+]
 
 [[unit]]
 id = "gla_shrapnel_tank"
@@ -915,6 +925,10 @@ watch = 125
 experience = [100, 100, 200, 300]
 ranks = { at = [200, 300, 600] }
 weapon = { damage = 60, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 170, speed = 300, cooldown = 2 }
+salvage = [
+  { weapon = { damage = 60, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 170, speed = 400, cooldown = 1.5 } },
+  { weapon = { damage = 60, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 170, speed = 500, cooldown = 0.75, clip = { shots = 2, reload = 0.1 } } },
+]
 
 [[unit]]
 id = "gla_rocket_buggy"
@@ -961,6 +975,7 @@ turret = 180
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 weapon = { damage = 10, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
+salvage = [{ percent = 125 }, { percent = 150, with = { upgrade = "anthrax_beta", percent = 125 } }]
 
 [[unit]]
 id = "gla_gun_truck"
@@ -983,6 +998,10 @@ experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 weapon = { damage = 10, kind = "small_arms", range = 150, cooldown = 0.1 }
 second_weapon = { damage = 5, kind = "small_arms", range = 350, cooldown = 0.1, targets = "air" }
+salvage = [
+  { weapon = { damage = 8, kind = "small_arms", range = 150, cooldown = 0.05 }, second_weapon = { damage = 5, kind = "small_arms", range = 350, cooldown = 0.05, targets = "air" } },
+  { weapon = { damage = 8, kind = "small_arms", range = 150, cooldown = 0.025 }, second_weapon = { damage = 5, kind = "small_arms", range = 350, cooldown = 0.025, targets = "air" } },
+]
 
 [[unit]]
 id = "gla_cycle"
@@ -1035,7 +1054,7 @@ name = "GLA Battle Bus"
 faction = "gla"
 hp = 400
 armour = "light"
-resists = "truck"
+resists = "battle_bus"
 cost = 1000
 build_time = 15
 radius = 14
@@ -1048,6 +1067,8 @@ experience = 50
 garrison = { capacity = 8, fires = true }
 wreck = "gla_bus_wreck"
 needs = ["gla_tech_lab"]
+# Plates on its sides, which stay on the wreck.
+salvage = [{ resists = "battle_bus_1" }, { resists = "battle_bus_2" }]
 
 [[unit]]
 id = "gla_bomb_truck"
@@ -1101,6 +1122,10 @@ weapon = { damage = 300, kind = "explosion", outer = { damage = 50, radius = 100
 needs = ["gla_tech_lab"]
 other_weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 350, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 5, duration = 30, kind = "poison" } } }
 abilities = ["toxin_warhead"]
+salvage = [
+  { weapon = { damage = 300, kind = "explosion", outer = { damage = 50, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } }, other_weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 5, duration = 30, kind = "poison" } } } },
+  { weapon = { damage = 400, kind = "explosion", outer = { damage = 75, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } }, other_weapon = { damage = 250, kind = "explosion", outer = { damage = 50, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 5, duration = 30, kind = "poison" } } } },
+]
 
 # Aircraft. Planes (`jet`) each need a stand on an airfield; helicopters are only made there. Zero
 # Hour's planes taxi and use its two runways in turn: ours lift off from their stands.

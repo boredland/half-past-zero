@@ -15,6 +15,12 @@ impl World {
 
     /// What share of each kind of damage `e` takes.
     pub fn resists_of(&self, e: &Entity) -> &'static Resists {
+        if let Some(r) = self.rules.def(e.def).rebuilt.filter(|_| e.is_hole()) {
+            return r.resists;
+        }
+        if let Some(r) = self.gear_of(e).and_then(|g| g.resists) {
+            return r;
+        }
         let better = self.gains(e).filter_map(|x| if let Effect::Resists(r) = x { Some(r) } else { None });
         better.last().unwrap_or(self.rules.def(e.def).resists)
     }
@@ -86,7 +92,8 @@ impl World {
             self.gains(e)
                 .find_map(|x| if let Effect::Second { weapon, leads } = x { Some((*weapon, leads)) } else { None })
         };
-        d.second.map(|w| (w, d.second_leads)).or_else(added)
+        let own = d.second.map(|w| (w, d.second_leads)).or_else(added);
+        own.map(|(w, leads)| (self.gear_of(e).and_then(|g| g.second).unwrap_or(w), leads))
     }
 
     /// The weapon research has put in place of `e`'s first.

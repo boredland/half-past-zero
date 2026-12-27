@@ -170,6 +170,18 @@ impl World {
                 h.u64(0x7365_6c6c);
                 h.u64(t as u64);
             }
+            if let Some(o) = e.hole {
+                h.u64(0x686f_6c65_0000 | (o.bare as u64) << 8 | o.worker.is_some() as u64);
+                h.i64(o.hp as i64);
+                h.u64(o.until as u64);
+                h.u64(o.worker.map_or(u64::MAX, |w| ((w.index as u64) << 32) | w.generation as u64));
+            }
+            if e.gear != 0 {
+                h.u64(0x0067_6561_7200 | e.gear as u64);
+            }
+            if e.bound {
+                h.u64(0x0062_6f75_6e64);
+            }
             if let Some(t) = e.door {
                 h.u64(0x646f_6f72);
                 h.u64(t as u64);
@@ -445,6 +457,12 @@ impl World {
                 h.i64(at.x.0);
                 h.i64(at.y.0);
             }
+        }
+        for c in &self.crates {
+            h.u64(0x6372_6174 << 32 | c.until as u64);
+            h.i64(c.at.x.0);
+            h.i64(c.at.y.0);
+            h.u64(c.by.map_or(u64::MAX, |b| ((b.index as u64) << 32) | b.generation as u64));
         }
         // Only while something is looked at from above.
         for p in &self.pings {

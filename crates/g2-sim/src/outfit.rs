@@ -98,8 +98,11 @@ impl World {
         }
         let d = self.rules.def(e.def);
         let set_up = e.deploy == DeployState::Deployed;
-        let other = d.other.filter(|_| e.switched && (set_up || d.deploy.is_none()));
-        other.or_else(|| self.rearmed(e).filter(|_| !set_up)).or(d.weapon_for(set_up))
+        let gear = self.gear_of(e);
+        let other = gear.and_then(|g| g.other).or(d.other);
+        let other = other.filter(|_| e.switched && (set_up || d.deploy.is_none()));
+        let better = || self.rearmed(e).or(gear.and_then(|g| g.weapon)).filter(|_| !set_up);
+        other.or_else(better).or(d.weapon_for(set_up))
     }
 
     /// How far `e` is with what it is busy with, as ticks left of how many: an act that takes

@@ -139,7 +139,8 @@ pub fn build(
         l.welds.clear();
     }
     for (root, r, children, site) in &mut roots {
-        let Some(e) = sim.world.entity(r.0) else { continue };
+        // Nothing goes up yet in a hole that was only just left.
+        let Some(e) = sim.world.entity(r.0).filter(|e| !e.is_hole()) else { continue };
         let now = sim.world.standing_share(e);
         let Some(mut site) = site else {
             let Some(done) = now else { continue };

@@ -715,7 +715,7 @@ fn mouse(
         }
         // Support jets fly their pass on their own: they can't be selected.
         let selectable = |e: &g2_sim::Entity| {
-            let ours = e.owner == Some(me) && e.sent.is_none() && e.selling.is_none();
+            let ours = e.owner == Some(me) && e.sent.is_none() && !e.bound && e.selling.is_none();
             ours && !sim.world.rules.def(e.def).is_support_jet()
         };
         // A double click on one of ours adds every one of its kind on screen (OpenRA's
@@ -848,7 +848,7 @@ fn give_orders(
         Some(t) if matches!(rules.def(t.def).class, Class::SupplyPile) => {
             [Some(CommandKind::Gather { units, pile: t.id }), None]
         }
-        Some(t) if t.owner == Some(me) && t.construction.is_some() => {
+        Some(t) if t.owner == Some(me) && t.construction.is_some() && t.hole.is_none() => {
             [Some(CommandKind::Construct { units, site: t.id }), None]
         }
         // Constructors mend a damaged building of ours, damaged units have themselves mended
@@ -922,7 +922,7 @@ fn overrides_selection(sim: &Sim, sel: &Selection, here: g2_sim::Vec2) -> bool {
     };
     let infantry = sel.0.iter().any(|&id| sim.world.admits(own.id, id));
     let mends = sel.0.iter().any(|&id| sim.world.repairs_at(id, own.id));
-    own.construction.is_some()
+    own.construction.is_some() && own.hole.is_none()
         || mends
         || (infantry && sim.world.garrison_room(me, own.id).is_some_and(|room| room > 0))
 }
