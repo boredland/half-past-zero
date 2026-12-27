@@ -373,6 +373,10 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
                 out.push((Cue::Horn, Some(at)));
             }
             Event::Struck { at, .. } if seen(at) => out.push((Cue::Burst, Some(at))),
+            Event::Sprayed { shooter, from, at } if seen(from) || seen(at) => {
+                let gun = world.entity(shooter).map_or(Gun::Rifle, |s| Gun::of_hit(world, s));
+                out.push((Cue::Shot(gun), Some(from)));
+            }
             Event::Fired { from, .. } if seen(from) => out.push((Cue::Launch, Some(from))),
             Event::Landed { at, source, .. } if seen(at) => {
                 let strike = matches!(Look::of_shell(world, source), Look::Strike { .. });

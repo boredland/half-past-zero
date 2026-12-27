@@ -156,6 +156,12 @@ pub enum Event {
         lands: u32,
         source: ShellSource,
     },
+    /// `shooter` fired at the ground at `at`, which is nobody (`AbilityKind::Wall`). Output only.
+    Sprayed {
+        shooter: EntityId,
+        from: Vec2,
+        at: Vec2,
+    },
     /// A tank's shell or a rocket left `shooter`, a `def`, at `from`, to hit `target` (none: it
     /// goes astray) or the spot `at` on tick `lands`. Output only.
     Loosed {
@@ -436,6 +442,8 @@ pub struct Cloud {
     pub every: u32,
     /// As a `Residue`'s.
     pub swells: u32,
+    /// How far it moves in a tick.
+    pub drift: Vec2,
     /// The cloud is active from `from` and gone at `until`.
     pub from: u32,
     pub until: u32,

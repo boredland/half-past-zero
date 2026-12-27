@@ -637,6 +637,10 @@ pub enum AbilityKind {
     /// `count` rockets, one every `every_ticks`, at spots within `spread` of a point no further
     /// than `range` away.
     Salvo { range: Fx, count: u32, every_ticks: u32, spread: Fx, speed: Fx, blast: Blast },
+    /// A wall of fire: the unit fires `weapon` at the ground about a point until it gets another
+    /// order, its turret swinging `sweep` to either side of it. What each shot leaves there moves on
+    /// the way it was fired by `creeps` a tick (`World::spray`).
+    Wall { weapon: &'static Weapon, sweep: Angle, creeps: Fx },
 }
 
 /// What a building can be given, each its own (`AbilityKind::Fit`).
@@ -745,6 +749,7 @@ impl AbilityKind {
             | AbilityKind::Plan(_) => AbilityAim::Here,
             AbilityKind::Scan { .. } | AbilityKind::Clear { .. } => AbilityAim::At(None),
             AbilityKind::Salvo { range, .. } | AbilityKind::Lay { range, .. } => AbilityAim::At(Some(range)),
+            AbilityKind::Wall { weapon, .. } => AbilityAim::At(Some(weapon.range)),
             AbilityKind::Act { range, act, .. } => AbilityAim::Do(range, act),
         }
     }

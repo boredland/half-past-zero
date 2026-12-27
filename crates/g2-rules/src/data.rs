@@ -880,6 +880,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             ("spy", 11),
             ("fit", 12),
             ("lay", 13),
+            ("wall", 14),
         ])
     })?;
     let kind = match kind {
@@ -920,6 +921,14 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             spread: t.need("spread", Val::dist)?,
             trip: t.need("trip", Val::dist)?,
             blast: t.need("blast", blast)?,
+        },
+        14 => AbilityKind::Wall {
+            weapon: Box::leak(Box::new(t.need("weapon", |v| weapon(v, ids))?)),
+            sweep: t.need("sweep", |v| {
+                let d: i64 = v.int()?;
+                if (1..=90).contains(&d) { Ok(Angle::degrees(d)) } else { Err(v.err("expected 1-90 degrees")) }
+            })?,
+            creeps: t.or("creeps", Fx::ZERO, Val::speed)?,
         },
         11 => AbilityKind::Spy { ticks: t.need("lasts", Val::time)? },
         12 => AbilityKind::Fit {
