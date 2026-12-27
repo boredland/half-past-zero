@@ -2763,14 +2763,17 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
     for (k, c) in clouds(sim).enumerate() {
         let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame.wrapping_mul(0x85eb_ca6b) ^ 0xf1a3 ^ (k as u32) << 8);
         let (r, storm, flames) = (c.reach(tick).to_f32(), c.swells > 0, c.kind == DamageKind::Flame);
+        // Of a wall of fire (`AbilityKind::Wall`): sixty of them side by side, each a few great balls of flame.
+        let wall_of = c.drift != g2_sim::Vec2::ZERO;
         // How many a second, and how long each lives.
         let (rate, life) = match (flames, storm) {
             (true, true) => (90.0 + r * 14.0, 0.9),
+            (true, false) if wall_of => (5.0, 0.9),
             (true, false) => (r * 9.0, 0.9),
             _ => ((r * 0.8).min(40.0), 2.2),
         };
         let light = Color::srgb(1.0, 0.5, 0.15);
-        if flames && (prime || rng.next() < dt * 9.0) {
+        if flames && (prime || rng.next() < dt * 9.0) && (!wall_of || rng.next() < 0.12) {
             s.flare(sim.to_world(c.at) + Vec3::Y * (2.0 + r * 0.3), light, 1.5e6 * r.min(14.0) / 7.0, r * 3.5, 0.25);
         }
         let n = if prime { rate * life } else { rate * dt + rng.next() } as usize;
@@ -2785,17 +2788,23 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             let at = at.with_y(sim.ground_y(at.x, at.z) + 0.5);
             let big = match (flames, storm) {
                 (true, true) => rng.range(3.5, 6.5),
+                (true, false) if wall_of => rng.range(5.5, 8.5),
                 (true, false) => rng.range(1.4, 2.6),
                 _ => rng.range(1.2, 2.0),
+            };
+            let end = match (flames, wall_of) {
+                (_, true) => 0.8,
+                (true, _) => 0.4,
+                _ => 2.0,
             };
             let round = Vec3::new(-a.sin(), 0.0, a.cos()) * if storm { 9.0 } else { 0.0 };
             let puff = Particle {
                 age: 0.0,
                 life,
-                vel: round + Vec3::Y * if flames { big * 1.6 } else { 0.7 },
+                vel: round + Vec3::Y * if flames { big.min(6.5) * 1.6 } else { 0.7 },
                 drag: 1.0,
-                gravity: if flames { -big } else { 0.0 },
-                size: (Vec3::splat(big), Vec3::splat(big * if flames { 0.4 } else { 2.0 })),
+                gravity: if flames { -big.min(6.5) } else { 0.0 },
+                size: (Vec3::splat(big), Vec3::splat(big * end)),
                 fade: match c.kind {
                     DamageKind::Flame => Fade::Flame,
                     DamageKind::Radiation => Fade::Sand,
@@ -2807,7 +2816,7 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             let age = if prime { rng.next() * life } else { 0.0 };
             s.card(at, puff, age).insert(Ambient);
             *budget -= 1;
-            if flames && rng.next() < 0.1 {
+            if flames && rng.next() < if wall_of { 0.04 } else { 0.1 } {
                 let soot = Particle {
                     life: life * 2.0,
                     size: (Vec3::splat(big * 0.6), Vec3::splat(big * 1.8)),

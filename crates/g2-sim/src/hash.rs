@@ -399,6 +399,10 @@ impl World {
             h.i64(c.damage as i64);
             h.u64(((c.from as u64) << 32) | c.until as u64);
             h.u64(c.kind as u64 | (c.every as u64) << 8 | (c.swells as u64) << 32);
+            if c.drift != crate::fixed::Vec2::ZERO {
+                h.i64(c.drift.x.0);
+                h.i64(c.drift.y.0);
+            }
         }
         // Only once shells have fallen that make a storm together.
         for e in &self.embers {

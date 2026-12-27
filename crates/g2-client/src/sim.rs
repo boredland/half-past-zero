@@ -365,6 +365,7 @@ impl Fire {
             match *e {
                 Event::Hit { shooter, at, splash: false, .. }
                 | Event::Fired { shooter, at, .. }
+                | Event::Sprayed { shooter, at, .. }
                 | Event::Loosed { shooter, at, .. } => {
                     let gun = world.entity(shooter).map(|s| world.rules.def(s.def));
                     let top = matches!(e, Event::Hit { .. }) && gun.is_some_and(crate::fx::hits_from_top);
@@ -665,6 +666,15 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                 gun: crate::fx::gun_of(source),
                 stand: stand(world, shooter),
             }),
+            g2_sim::world::Event::Sprayed { shooter, from, at } => {
+                if let Some(s) = world.entity(shooter) {
+                    let mut line = Shot::line(from, at, crate::fx::Look::of_unit(world, s), Some(s.def));
+                    if let Shot::Hit { hull, .. } = &mut line {
+                        *hull = facing(s);
+                    }
+                    hits.0.push(line);
+                }
+            }
             g2_sim::world::Event::Struck { def, target, at } => hits.0.push(Shot::Struck { gun: def, at, target }),
             g2_sim::world::Event::Landed { at, radius, source } => {
                 hits.0.push(Shot::Blast { at, radius, look: crate::fx::Look::of_shell(world, source) })

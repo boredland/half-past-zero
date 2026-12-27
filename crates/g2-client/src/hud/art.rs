@@ -74,6 +74,7 @@ pub(crate) enum Icon {
     Upgrade,
     Duck,
     Star,
+    Fire,
     // The generals' emblems, in their order (`of_general`).
     Zenith,
     Prism,
@@ -101,7 +102,7 @@ pub(crate) enum Icon {
     Unlinked,
 }
 
-const ICONS: [Icon; 43] = [
+const ICONS: [Icon; 44] = [
     Icon::Infantry,
     Icon::Vehicle,
     Icon::Aircraft,
@@ -123,6 +124,7 @@ const ICONS: [Icon; 43] = [
     Icon::Upgrade,
     Icon::Duck,
     Icon::Star,
+    Icon::Fire,
     Icon::Zenith,
     Icon::Prism,
     Icon::Skyhammer,
@@ -313,6 +315,18 @@ fn shape(icon: Icon, p: Vec2) -> f32 {
                 v(32.0 + s * r, 33.0 - c * r)
             };
             poly(p, &std::array::from_fn::<_, 10, _>(tip))
+        }
+        // Three tongues of flame over a burning line.
+        Icon::Fire => {
+            let tongue = |x: f32, top: f32, r: f32| {
+                let y = 50.0 - r;
+                union(&[circle(p, v(x, y), r), poly(p, &[v(x - r, y), v(x - r * 0.1, top), v(x + r, y)])])
+            };
+            minus(
+                union(&[tongue(14.0, 22.0, 8.5), tongue(32.0, 5.0, 12.0), tongue(50.0, 22.0, 8.5)]),
+                union(&[circle(p, v(32.0, 43.0), 5.0), poly(p, &[v(27.0, 43.0), v(31.5, 29.0), v(37.0, 43.0)])]),
+            )
+            .min(rect(p, v(32.0, 56.0), v(27.0, 2.5), 1.0))
         }
         // A ring in orbit and the beam below it.
         Icon::Zenith => union(&[

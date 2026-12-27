@@ -42,7 +42,7 @@ id = "black_napalm"
 name = "Black Napalm"
 cost = 2000
 research_time = 45
-effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_fighter", effect = "damage", percent = 125 }, { units = ["apa_thunderfist", "apa_fighter"], effect = "clouds", percent = 150 }]
+effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_fighter", effect = "damage", percent = 125 }, { units = ["apa_thunderfist", "apa_fighter"], effect = "clouds", percent = 150 }, { unit = "apa_dragon", effect = "clouds", percent = 125 }]
 
 # The Air Transport's bomb. Ours: once for all of them; in Zero Hour each one's own, for 800.
 [[upgrade]]

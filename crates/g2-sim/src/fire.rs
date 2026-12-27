@@ -7,10 +7,10 @@
 //! for the houses. There nobody gets anything for whom poison or fire kills later on; that is an
 //! oversight TheSuperHackers have since mended, and here it is the kill of whoever it came from.
 
-use crate::defs::{Armour, BuildingRole, DamageKind, HP_SCALE, Residue, Storm, resisted};
-use crate::entity::{Entity, EntityId, PlayerId};
-use crate::fixed::{Fx, Vec2};
-use crate::world::{Cloud, POWER_SOURCE, TICKS_PER_SECOND, World};
+use crate::defs::{Armour, BuildingRole, DamageKind, HP_SCALE, Residue, Storm, Weapon, resisted};
+use crate::entity::{Entity, EntityId, PlayerId, Route};
+use crate::fixed::{Angle, Fx, Vec2};
+use crate::world::{Cloud, Event, POWER_SOURCE, SLACK, TICKS_PER_SECOND, World};
 
 /// How often poison takes its toll, and how long after the last touch.
 const SICK_EVERY: u32 = TICKS_PER_SECOND / 10;
@@ -22,6 +22,8 @@ const COOLS: u32 = 2 * TICKS_PER_SECOND;
 /// How often it burns off some more (`Def::burns`), and how long.
 const BURNS_EVERY: u32 = TICKS_PER_SECOND / 2;
 const BURNS_FOR: u32 = 5 * TICKS_PER_SECOND;
+/// How many times as fast as it otherwise turns a turret swings while it lays a wall of fire.
+const SWINGS: i64 = 2;
 /// A house with no more of its hit points than this, in percent, holds nobody.
 const UNSAFE: i64 = 35;
 
@@ -97,6 +99,7 @@ impl Cloud {
             kind: r.kind,
             every: r.every,
             swells: r.swells,
+            drift: Vec2::ZERO,
             from: tick + r.delay,
             until: tick + r.ticks,
         }
@@ -135,6 +138,9 @@ impl World {
     pub(crate) fn step_clouds(&mut self) {
         let tick = self.tick();
         self.clouds.retain(|c| c.until > tick);
+        for c in self.clouds.iter_mut().filter(|c| c.from < tick) {
+            c.at = c.at + c.drift;
+        }
         for c in self.clouds.iter().filter(|c| c.from <= tick && (tick - c.from).is_multiple_of(c.every)) {
             let reach = c.reach(tick);
             for e in self.entities.iter() {
@@ -151,6 +157,70 @@ impl World {
                 }
             }
         }
+    }
+
+    /// One tick of unit `id` laying a wall of fire about `aim` (`AbilityKind::Wall`): it drives to
+    /// within reach, brings its turret round and then fires `w` without end, swinging by `sweep` steps of
+    /// `Angle` to either side. The flames land as far off as `aim` is and creep on outward by `creeps`.
+    ///
+    /// src: Zero Hour's `DragonTankFireWallWeapon` and `FireWallSegment`.
+    pub(crate) fn spray(
+        &mut self,
+        id: EntityId,
+        slot: u8,
+        aim: Vec2,
+        w: Weapon,
+        [sweep, creeps]: [i64; 2],
+        speed: Fx,
+    ) -> Vec2 {
+        let tick = self.tick();
+        let e = self.entities.get(id).unwrap();
+        let (pos, owner, def, since) = (e.pos, e.owner.unwrap(), e.def, e.busy_until);
+        let w = self.unit_weapon(e, w);
+        let d = self.rules.def(def);
+        let reach = w.range + d.radius;
+        if aim.distance(pos) > reach {
+            self.entities.get_mut(id).unwrap().busy_until = 0;
+            // Just inside reach, so separation can't push it back out.
+            return self.approach(id, aim, reach - SLACK, speed).0;
+        }
+        self.entities.get_mut(id).unwrap().route = Route::default();
+        if since == 0 {
+            if self.lay(id, aim) {
+                self.entities.get_mut(id).unwrap().busy_until = tick;
+                self.events.push(Event::AbilityUsed { player: owner, unit: id, def, slot, at: aim });
+            }
+            return pos;
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        if let Some(t) = d.turret {
+            // Out to one side, back through the middle to the other, and round again.
+            let swing = t.rate.0 as i64 * SWINGS;
+            let gone = (tick - since) as i64 * swing % (4 * sweep).max(1);
+            let off = if gone <= sweep {
+                gone
+            } else if gone <= 3 * sweep {
+                2 * sweep - gone
+            } else {
+                gone - 4 * sweep
+            };
+            let want = (aim - pos).bearing().minus(e.hull).plus(Angle(off as i16 as u16));
+            e.turret = e.turret.toward(want, Angle(swing as u16));
+            e.laid = tick;
+        }
+        if e.cooldown > 0 {
+            return pos;
+        }
+        e.cooldown = e.shot(w, tick);
+        let ahead = e.hull.plus(e.turret).ahead();
+        // Not under its own tracks.
+        let far = aim.distance(pos).max(d.radius + Fx::ONE);
+        let at = self.map.clamp(pos + ahead.scale(far));
+        self.events.push(Event::Sprayed { shooter: id, from: pos, at });
+        self.strike(id, owner, def, None, Weapon { residue: None, ..w }, at, None, false);
+        let drift = ahead.scale(Fx(creeps));
+        self.clouds.extend(w.residue.map(|r| Cloud { drift, ..Cloud::of(r, owner, at, tick) }));
+        pos
     }
 
     /// The poisoned and what burns lose some more.
