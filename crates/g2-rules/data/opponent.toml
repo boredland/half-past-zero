@@ -381,25 +381,26 @@ teams = [
     { wave = 4, task = "guard", units = { aoc_doorstop = 2 } },
 ]
 
-# He has no Hand-Me-Downs: Doorstops.
+# He has no Hand-Me-Downs: Gamers and Can Openers, and a Doorstop to look for them. With Doorstops in
+# their place he won two matches in five: their guns do little to tanks and buildings.
 [[normal]]
 faction = "aoc"
 generals = ["hive_mind"]
 every = [90, 90, 60, 60]
 expansion = 3500
 teams = [
-    { wave = 1, task = "attack", way = "center", wait = 33, units = { aoc_doorstop = 2, aoc_can_opener = 2 } },
+    { wave = 1, task = "attack", way = "center", wait = 33, units = { aoc_gamer = 1, aoc_can_opener = [1, 3], aoc_doorstop = 1 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 1 } },
-    { wave = 2, task = "attack", way = "center", wait = 33, units = { aoc_doorstop = 6 } },
-    { wave = 2, task = "attack", way = "center", units = { aoc_doorstop = 6 } },
-    { wave = 2, task = "attack", way = "center", units = { aoc_doorstop = 7 } },
+    { wave = 2, task = "attack", way = "center", wait = 33, units = { aoc_gamer = [1, 3], aoc_can_opener = [1, 3], aoc_doorstop = 1 } },
+    { wave = 2, task = "attack", way = "center", units = { aoc_gamer = [1, 3], aoc_can_opener = [1, 3], aoc_doorstop = 1 } },
+    { wave = 2, task = "attack", way = "center", units = { aoc_gamer = [1, 4], aoc_can_opener = [1, 4], aoc_doorstop = 1 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 2 } },
-    { wave = 3, task = "attack", way = "flank", wait = 166, units = { aoc_doorstop = 7 } },
-    { wave = 3, task = "attack", way = "flank", wait = 166, units = { aoc_doorstop = 6 } },
+    { wave = 3, task = "attack", way = "flank", wait = 166, units = { aoc_gamer = [1, 4], aoc_can_opener = [1, 4], aoc_doorstop = 1 } },
+    { wave = 3, task = "attack", way = "flank", wait = 166, units = { aoc_gamer = [1, 3], aoc_can_opener = [1, 3], aoc_doorstop = 1 } },
     { wave = 3, task = "attack", way = "flank", units = { aoc_budget_cruise = 2 } },
     { wave = 3, task = "guard", units = { aoc_doorstop = 2 } },
-    { wave = 4, task = "attack", way = "center", units = { aoc_doorstop = 8 } },
-    { wave = 4, task = "attack", way = "center", units = { aoc_doorstop = [4, 10] } },
+    { wave = 4, task = "attack", way = "center", units = { aoc_gamer = [1, 4], aoc_can_opener = [1, 4], aoc_doorstop = 1 } },
+    { wave = 4, task = "attack", way = "center", units = { aoc_gamer = [1, 5], aoc_can_opener = [1, 5], aoc_doorstop = 1 } },
     { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = 3 } },
     { wave = 4, task = "guard", units = { aoc_doorstop = 2 } },
 ]
@@ -912,7 +913,8 @@ teams = [
     { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_gamer = [0, 2] } },
 ]
 
-# He has no Hand-Me-Downs: Doorstops.
+# He has no Hand-Me-Downs: Gamers and Can Openers, and a Doorstop to look for them. With Doorstops in
+# their place he won two matches in five: their guns do little to tanks and buildings.
 [[hard]]
 faction = "aoc"
 generals = ["hive_mind"]
@@ -921,25 +923,25 @@ expansion = 3500
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { aoc_tech_lab = [3000], aoc_crowdfunder = [3000, 3000, 3000, 3000] }
 teams = [
-    { wave = 1, task = "rush", way = "back", units = { aoc_doorstop = 4 } },
-    { wave = 1, task = "rush", way = "back", units = { aoc_doorstop = 2 } },
+    { wave = 1, task = "rush", way = "back", units = { aoc_gamer = [1, 2], aoc_can_opener = [1, 2], aoc_doorstop = 1 } },
+    { wave = 1, task = "rush", way = "back", units = { aoc_gamer = 1, aoc_can_opener = 1, aoc_doorstop = 1 } },
     { wave = 1, task = "guard", units = { aoc_doorstop = 2 } },
-    { wave = 2, task = "attack", way = "center", wait = 33, units = { aoc_doorstop = 5, aoc_can_opener = 5 } },
-    { wave = 2, task = "attack", way = "center", wait = 33, units = { aoc_doorstop = [0, 8] } },
+    { wave = 2, task = "attack", way = "center", wait = 33, units = { aoc_gamer = [1, 3], aoc_can_opener = [1, 8], aoc_doorstop = 1 } },
+    { wave = 2, task = "attack", way = "center", wait = 33, units = { aoc_gamer = [0, 4], aoc_can_opener = [0, 4], aoc_doorstop = [0, 1] } },
     { wave = 2, task = "guard", wait = 33, units = { aoc_doorstop = 2 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 2 } },
-    { wave = 3, task = "attack", way = "flank", units = { aoc_doorstop = [0, 8] } },
-    { wave = 3, task = "attack", way = "center", units = { aoc_doorstop = [0, 8] } },
+    { wave = 3, task = "attack", way = "flank", units = { aoc_gamer = [0, 4], aoc_can_opener = [0, 4], aoc_doorstop = [0, 1] } },
+    { wave = 3, task = "attack", way = "center", units = { aoc_gamer = [0, 4], aoc_can_opener = [0, 4], aoc_doorstop = [0, 1] } },
     { wave = 3, task = "guard", wait = 33, units = { aoc_doorstop = [0, 2] } },
     { wave = 3, task = "guard", units = { aoc_doorstop = [0, 1], aoc_can_opener = [0, 8] } },
-    { wave = 4, task = "attack", way = "flank", units = { aoc_doorstop = [0, 4] } },
-    { wave = 4, task = "attack", way = "back", units = { aoc_doorstop = [0, 4] } },
+    { wave = 4, task = "attack", way = "flank", units = { aoc_gamer = [0, 2], aoc_can_opener = [0, 2], aoc_doorstop = [0, 1] } },
+    { wave = 4, task = "attack", way = "back", units = { aoc_gamer = [0, 2], aoc_can_opener = [0, 2], aoc_doorstop = [0, 1] } },
     { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = [0, 2] } },
     { wave = 4, task = "attack", way = "back", units = { aoc_budget_cruise = [0, 2] } },
     { wave = 4, task = "guard", wait = 66, units = { aoc_doorstop = [0, 2] } },
     { wave = 4, task = "guard", units = { aoc_doorstop = [0, 2] } },
-    { wave = 5, task = "attack", way = "flank", units = { aoc_doorstop = [2, 4] } },
-    { wave = 5, task = "attack", way = "center", units = { aoc_doorstop = [1, 8] } },
+    { wave = 5, task = "attack", way = "flank", units = { aoc_gamer = [1, 2], aoc_can_opener = [1, 2], aoc_doorstop = 1 } },
+    { wave = 5, task = "attack", way = "center", units = { aoc_gamer = [1, 4], aoc_can_opener = [1, 4], aoc_doorstop = 1 } },
     { wave = 5, task = "attack", way = "back", units = { aoc_doorstop = 1, aoc_can_opener = 8 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { aoc_budget_cruise = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { aoc_budget_cruise = [0, 2] } },

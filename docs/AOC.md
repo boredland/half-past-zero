@@ -217,6 +217,11 @@ waiting artillery at 116-111, 114-108 and 129-97. Eight maps are too few to tell
 35-22, 27-27, 31-26 to 35-24, 28-23, 38-19 as `main`'s houses and building ground came in. Without
 the Budget Cruise as well, Open Secret once won 15 of those and lost 40.
 
+Hive Mind's waves first had Doorstops wherever the side's have Hand-Me-Downs, 30,600 credits' worth a match (Hard), for half the
+damage a credit of a Hand-Me-Down and a fifth of a Pro Gamer's. Now they are Gamers and Can Openers with one Doorstop a squad to look for them.
+Both starts of all 33 maps, 264 matches each: 142-103 (Hard, before 94-137) and 122-123 (Normal, before 95-137). Mostly Can Openers did as well on Hard,
+Babushkas from the third wave on nearly so. On Normal he does worse against the APA for it (29-36, before 38-20), and nothing helps against the GLA (5-57).
+
 ## 5. What was missing
 
 Found by holding the approved list against what the other three sides can do.
