@@ -74,6 +74,11 @@ fn bad_input_is_refused_with_where_it_is() {
     assert_eq!(e.field, "easy[0].teams[0].units.eu_rangr", "{e}");
     let e = err(with("opponent.toml", |t| t.replacen("eu_ranger = 3", "gla_rebel = 3", 1)));
     assert!(e.message.contains("isn't of this side"), "{e}");
+    // Normal's and Hard's waves: a signal too few, a wave there isn't, a building in a squad, more at least than at most.
+    let e = err(with("opponent.toml", |t| t.replacen("leaves = [140, ", "leaves = [", 1)));
+    assert!(e.message.contains("a time for each wave"), "{e}");
+    let e = err(with("opponent.toml", |t| t.replacen("{ wave = 1,", "{ wave = 9,", 1)));
+    assert_eq!((e.field.as_str(), &e.message[..]), ("normal[0].teams[0].wave", "no such wave"), "{e}");
     // An id the code uses, gone.
     let e = err(with("units.toml", |t| t.replacen("id = \"eu_dozer\"", "id = \"eu_bulldozer\"", 1)));
     assert_eq!((e.field.as_str(), e.line), ("eu_dozer", 0), "{e}");

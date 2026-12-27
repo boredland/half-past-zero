@@ -100,6 +100,8 @@ pub struct Player {
 pub struct Stats {
     /// Credits from collector deliveries and buildings that earn.
     pub earned: i64,
+    /// What a computer opponent was given (`Waves::gifts`).
+    pub given: i64,
     /// Credits paid for buildings and units, less refunds from cancels.
     pub spent: i64,
     /// What others took from it, by hand or by a power.
@@ -1418,6 +1420,9 @@ impl World {
             let Some(mut ai) = self.ai[slot].take() else { continue };
             if !self.players[slot].defeated {
                 ai.think(self, &mut issued);
+                let grant = ai.grant();
+                self.players[slot].credits += grant;
+                self.stats[slot].given += grant;
             }
             self.ai[slot] = Some(ai);
             for kind in issued.drain(..) {

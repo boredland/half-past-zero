@@ -143,5 +143,5 @@ fn easy_has_no_handicap() {
         }
         panic!("{level:?} never got there");
     };
-    assert_eq!(hit(AiLevel::Easy), hit(AiLevel::Hard));
+    assert_eq!(hit(AiLevel::Easy), hit(AiLevel::Normal));
 }

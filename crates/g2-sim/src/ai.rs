@@ -13,21 +13,25 @@ use crate::command::CommandKind;
 use crate::defs::{BuildingRole, Class, DefId};
 use crate::entity::{DeployState, Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Angle, Fx, Vec2};
-use crate::map::{AiLevel, Pace};
+use crate::map::AiLevel;
 use crate::world::{TICKS_PER_SECOND, World};
 
 mod base;
 mod navy;
 mod roles;
+mod squads;
 
 /// Decisions every second, not every tick: cheaper and closer to a human's pace.
 const THINK_INTERVAL: u32 = TICKS_PER_SECOND;
 /// Idle combat units gather at the factory until there are this many, then attack together.
 const WAVE: usize = 5;
-/// Normal's first waves are bigger: a wave of five met defenders it couldn't beat.
-const NORMAL_WAVE: usize = 7;
+/// `Hard`'s first waves in a mission are bigger: a wave of five met defenders it couldn't beat.
+const HARD_WAVE: usize = 7;
+/// When a mission's `Hard` sends its first wave: the few units it had sent ahead before were lost for
+/// nothing, to an enemy whose army comes later but whose turrets stand.
+const FIRST_WAVE: u32 = 240 * TICKS_PER_SECOND;
 /// Each time this long has passed without an attack, an army insists on less of an edge: first on
-/// being as strong as the enemy, then half as strong, then on nothing. Zero Hour's never ask.
+/// being as strong as the enemy, then half as strong, then on nothing.
 const PATIENCE: u32 = 3 * 60 * TICKS_PER_SECOND;
 /// Enemy units this close to the edge of one of our buildings trigger the whole army's
 /// defence; the zone grows with the buildings themselves.
@@ -39,18 +43,22 @@ const SEEN: i64 = 64;
 /// Constructors move home when an armed enemy comes this close.
 const DANGER_RADIUS: Fx = Fx::from_int(45);
 
-/// How many units it attacks with. The enemy has turrets and an economy that keeps growing, so
+/// How many units it attacks with in a mission. The enemy has turrets and an economy that keeps growing, so
 /// waves grow too, by one a minute up to twice the size.
 fn wave(world: &World) -> usize {
-    NORMAL_WAVE + 1 + (world.tick() / (60 * TICKS_PER_SECOND)).min(8) as usize
+    HARD_WAVE + 1 + (world.tick() / (60 * TICKS_PER_SECOND)).min(8) as usize
 }
 
 pub struct Ai {
     player: PlayerId,
     level: AiLevel,
-    pace: Pace,
+    /// Nothing attacks before this tick.
+    first: u32,
     /// A skirmish Easy, which goes by `Rules::easy`.
     teams: bool,
+    /// A skirmish `Normal` or `Hard`, which goes by `Rules::waves_of`.
+    waves: bool,
+    campaign: squads::Campaign,
     /// Those of its teams' units that are on their way to the enemy: they fight on until they fall.
     sent: Vec<EntityId>,
     /// Combat strength of the largest enemy army seen lately (see `strength`), fading by a
@@ -84,18 +92,20 @@ pub fn strength(world: &World, e: &Entity) -> i64 {
 }
 
 impl Ai {
-    /// An AI for `player`. In a mission, whose difficulty sets its own pace, every level plays
-    /// at full pace, `Easy` without its teams, and `Normal` plays as `Hard`: the missions were measured
+    /// An AI for `player`. In a mission, which has difficulties of its own, every level may attack
+    /// from the start, `Easy` plays without its teams, and `Normal` plays as `Hard`: the missions were measured
     /// that way.
     pub fn new(player: PlayerId, level: AiLevel, mission: bool) -> Ai {
         let level = if mission && level == AiLevel::Normal { AiLevel::Hard } else { level };
-        let pace = if mission { AiLevel::Hard.pace() } else { level.pace() };
+        let first = if mission { 0 } else { level.first_attack() };
         let teams = !mission && level == AiLevel::Easy;
         Ai {
             player,
             level,
-            pace,
+            first,
             teams,
+            waves: !mission && level.judges(),
+            campaign: Default::default(),
             sent: Vec::new(),
             enemy_seen: 0,
             known: Vec::new(),
@@ -118,9 +128,17 @@ impl Ai {
             put(self.regroup_until as u64);
             put(self.last_wave as u64);
         }
+        if self.waves {
+            self.campaign.hash_into(&mut put);
+        }
         for e in &self.sent {
             put((e.index as u64) << 32 | e.generation as u64);
         }
+    }
+
+    /// The money it is given this second (`squads`).
+    pub(crate) fn grant(&mut self) -> i64 {
+        std::mem::take(&mut self.campaign.grant)
     }
 
     /// Where an area power for our own side (`defs::Field`) does most: over our combat units in a
@@ -244,6 +262,8 @@ impl Ai {
         self.give_the_word(world, &waiting, out);
         if self.teams {
             self.send_teams(world, mine, &army, home, out);
+        } else if self.orders(world).is_some() {
+            self.lead(world, mine, &army, home, out);
         } else if self.level == AiLevel::Easy {
             self.waves(world, mine, &army, home, out);
         } else {
@@ -464,7 +484,7 @@ impl Ai {
     ) {
         self.sent.retain(|&e| world.entity(e).is_some_and(|e| e.owner == Some(self.player)));
         let Some(home) = home else { return };
-        let broke = world.tick() >= self.pace.first_attack && !base::earning(world, self.player, mine);
+        let broke = world.tick() >= self.first && !base::earning(world, self.player, mine);
         let signal = self.signal(world) || broke;
         let idle = |e: &&&Entity| e.order == Order::Idle;
         let (gone, guards): (Vec<&Entity>, Vec<&Entity>) =
@@ -489,7 +509,7 @@ impl Ai {
     /// Whether its teams leave this second.
     fn signal(&self, world: &World) -> bool {
         let p = world.player(self.player);
-        world.tick() >= self.pace.first_attack
+        world.tick() >= self.first
             && world.rules.easy_teams(p.faction, p.general).is_some_and(|t| world.tick() % t.every < THINK_INTERVAL)
     }
 
@@ -533,7 +553,7 @@ impl Ai {
             return;
         }
         let idle: Vec<EntityId> = army.iter().filter(|e| e.order == Order::Idle).map(|e| e.id).collect();
-        if world.tick() >= self.pace.first_attack
+        if world.tick() >= self.first
             && (idle.len() >= WAVE || (!base::earning(world, me, mine) && !idle.is_empty()))
             && let Some(home) = home
             && let Some(target) = self.enemy_base(world, home)
@@ -601,18 +621,7 @@ impl Ai {
         }
     }
 
-    /// When its first wave may leave. `Hard` waits as long as `Normal` does, in a mission too: the
-    /// few units it had sent ahead before were lost for nothing, to an enemy whose army comes later
-    /// but whose turrets stand.
-    fn first_attack(&self) -> u32 {
-        if self.level == AiLevel::Hard {
-            self.pace.first_attack.max(AiLevel::Normal.pace().first_attack)
-        } else {
-            self.pace.first_attack
-        }
-    }
-
-    /// `Normal`: weigh the fight before every move. Strength is `strength` summed; the army
+    /// A mission's `Hard`: weigh the fight before every move. Strength is `strength` summed; the army
     /// attacks once it is half again as strong as the enemy army seen lately (and at least a
     /// wave), a unit whose own fight goes worse than one to two falls back with the units
     /// near it to regroup, and a base attacked by more than its guards can hold calls the
@@ -627,7 +636,6 @@ impl Ai {
     ) {
         let (me, rules) = (self.player, world.rules);
         let Some(home) = home else { return };
-        let vision = world.vision(me);
         let enemies: Vec<&Entity> =
             world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e)).collect();
         let sum = |units: &mut dyn Iterator<Item = &&Entity>| units.map(|e| strength(world, e)).sum::<i64>();
@@ -709,41 +717,18 @@ impl Ai {
         // attack, or two such sides would sit there for good.
         let broke = !base::earning(world, me, mine);
         if broke && army.is_empty() {
-            let holds = |d: &crate::defs::Def| d.role() == Some(BuildingRole::Civilian) || base::takes_men(d);
-            let houses = mine.iter().filter(|e| holds(rules.def(e.def)));
-            out.extend(houses.map(|e| CommandKind::Evacuate { container: e.id }));
+            self.leave_houses(world, mine, out);
             return;
         }
 
-        // Garrisons: idle infantry at home take an empty civilian building near the base, one
-        // building at a time, so the base's approaches have a strongpoint.
-        if let Some(house) = world
-            .entities()
-            .filter(|e| {
-                !broke
-                    && e.owner.is_none()
-                    && rules.def(e.def).role() == Some(BuildingRole::Civilian)
-                    && near_base(e.pos)
-                    && vision.is_visible(e.pos)
-            })
-            .min_by_key(|e| (e.pos.distance(home), e.id))
-            && let Some(room) = world.garrison_room(me, house.id)
-        {
-            let squads: Vec<EntityId> = army
-                .iter()
-                .filter(|e| e.order == Order::Idle && at_home(e) && rules.def(e.def).can_garrison())
-                .take(room as usize)
-                .map(|e| e.id)
-                .collect();
-            if !squads.is_empty() {
-                out.push(CommandKind::Garrison { units: squads, container: house.id });
-            }
+        if !broke {
+            self.occupy(world, mine, army, home, out);
         }
 
         // New wave: every idle armed unit, at home or left in the field by an earlier wave,
         // once it outweighs the enemy army seen lately by half, the army isn't regrouping and
-        // its pace lets it attack; or, with no income left, whatever is idle (`base::earning`).
-        if world.tick() < self.regroup_until.max(self.first_attack()) {
+        // it may attack; or, with no income left, whatever is idle (`base::earning`).
+        if world.tick() < self.regroup_until.max(FIRST_WAVE) {
             return;
         }
         let idle: Vec<&&Entity> = army.iter().filter(|e| e.order == Order::Idle).collect();
@@ -753,9 +738,9 @@ impl Ai {
             mine.iter().flat_map(|e| &e.queue).filter_map(|p| p.unit()).any(|u| rules.def(u).weapon().is_some());
         // Nor does one that has waited this long: two sides who each want an edge over the other
         // would sit at home for good once the money has run out.
-        let waited = world.tick() - self.last_wave.max(self.first_attack()).min(world.tick());
+        let waited = world.tick() - self.last_wave.max(FIRST_WAVE).min(world.tick());
         let restless = waited / PATIENCE;
-        let size = if growing && restless < 2 { wave(world) } else { NORMAL_WAVE };
+        let size = if growing && restless < 2 { wave(world) } else { HARD_WAVE };
         // Four heavy tanks are as good as a dozen riflemen.
         let price = idle.iter().map(|e| rules.def(e.def)).map(|d| d.cost.credits / d.batch.max(1) as i64).sum::<i64>();
         let heads = idle.len().max((price / base::FIGHTER) as usize);
@@ -776,6 +761,40 @@ impl Ai {
         {
             self.last_wave = world.tick();
             out.push(CommandKind::AttackMove { units: idle.iter().map(|e| e.id).collect(), target });
+        }
+    }
+
+    /// Whoever sits in a house or a turret comes out.
+    fn leave_houses(&self, world: &World, mine: &[&Entity], out: &mut Vec<CommandKind>) {
+        let holds = |d: &crate::defs::Def| d.role() == Some(BuildingRole::Civilian) || base::takes_men(d);
+        let houses = mine.iter().filter(|e| holds(world.rules.def(e.def)));
+        out.extend(houses.map(|e| CommandKind::Evacuate { container: e.id }));
+    }
+
+    /// Idle infantry at home take an empty civilian building near the base, one building at a time, so the
+    /// base's approaches have a strongpoint.
+    fn occupy(&self, world: &World, mine: &[&Entity], army: &[&Entity], home: Vec2, out: &mut Vec<CommandKind>) {
+        let (me, rules, vision) = (self.player, world.rules, world.vision(self.player));
+        if let Some(house) = world
+            .entities()
+            .filter(|e| {
+                e.owner.is_none()
+                    && rules.def(e.def).role() == Some(BuildingRole::Civilian)
+                    && near_base(world, mine, e.pos)
+                    && vision.is_visible(e.pos)
+            })
+            .min_by_key(|e| (e.pos.distance(home), e.id))
+            && let Some(room) = world.garrison_room(me, house.id)
+        {
+            let squads: Vec<EntityId> = army
+                .iter()
+                .filter(|e| e.order == Order::Idle && near_base(world, mine, e.pos) && rules.def(e.def).can_garrison())
+                .take(room as usize)
+                .map(|e| e.id)
+                .collect();
+            if !squads.is_empty() {
+                out.push(CommandKind::Garrison { units: squads, container: house.id });
+            }
         }
     }
 
