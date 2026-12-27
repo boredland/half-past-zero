@@ -316,6 +316,7 @@ Each step ends with all tests green and something to play.
    Since poison and fire work as in Zero Hour: AOC-EU 33-21, AOC-APA 31-33, AOC-GLA 24-40 (Hard, 48%) and 26-37, 34-26, 6-59 (Normal, 35%).
    Since buildings block shots: AOC-EU 40-16, AOC-APA 39-20, AOC-GLA 27-37 (Hard, 59%) and 26-30, 35-28, 3-57 (Normal, 35%).
    Since empty houses can be shot down: 38-17, 39-19, 27-36 (Hard, 59%) and 28-30, 33-28, 5-56 (Normal, 36%).
+   Since the fog takes five seconds to close: 37-18, 36-22, 27-34 (Hard, 57%) and 31-24, 37-24, 6-55 (Normal, 41%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

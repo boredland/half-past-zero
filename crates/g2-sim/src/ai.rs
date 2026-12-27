@@ -637,8 +637,11 @@ impl Ai {
     ) {
         let (me, rules) = (self.player, world.rules);
         let Some(home) = home else { return };
+        // Only who is in view at this moment: with all that the fog hasn't closed over yet it takes every
+        // fight for a worse one than it is, turns back halfway and never breaks a camp (Cold Front).
+        let watched = |e: &Entity| world.sees(me, e) && world.vision(me).is_watched(e.pos);
         let enemies: Vec<&Entity> =
-            world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e)).collect();
+            world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && watched(e)).collect();
         let sum = |units: &mut dyn Iterator<Item = &&Entity>| units.map(|e| strength(world, e)).sum::<i64>();
         // Boats are no army to outweigh: none comes ashore.
         let seen_now = sum(&mut enemies.iter().filter(|e| !rules.def(e.def).floats));

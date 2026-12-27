@@ -36,7 +36,7 @@ what does another job than in Zero Hour, unit by unit.
   up, minimum ranges, and veterans with more health, damage and rate of fire.
 - **Generals' points and powers**: kills raise a player's rank within a match, a rank brings points, and
   points buy units, training, airstrikes, drops, artillery and the like.
-- **Fog of war**: each player sees what their units see and remembers the buildings they saw. The AI too.
+- **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too.
 - **AI** in three levels. It builds and expands, picks units against what it has seen of the enemy's
   army, spends its points, uses its general's units, powers and superweapons, and retreats from a fight it is losing.
 - **Training** walks through a first match step by step. The **campaign** opens a mission with each one

@@ -277,7 +277,7 @@ fn hard_plays_the_drones_side() {
     use g2_rules::ids::*;
     let others = [Faction::Eu, Faction::Apa, Faction::Gla];
     let more = ["zh:Bitter Winter", "zh:Leipzig Lowlands", "gen:Final Crusade"];
-    let more = more.into_iter().chain(["gen:Heartland Shield", "gen:Desert Fury", "gen:Winter Wolf"]);
+    let more = more.into_iter().chain(["gen:Heartland Shield", "zh:Sand Serpent", "zh:Silent River"]);
     let maps: Vec<&str> = MAPS.into_iter().chain(more).collect();
     let of = |maps: &[&'static str], extra: i64| -> Vec<_> {
         others.iter().flat_map(|&f| maps.iter().map(move |&m| (f, m, extra))).collect()

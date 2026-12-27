@@ -962,41 +962,39 @@ mod tests {
     /// in a fight between two hidden units is heard; with the fog off, every one is.
     #[test]
     fn fights_in_the_fog_are_silent() {
-        // Few pairings fire a shot out of sight of both ends within ten minutes: two Easy ones never do.
-        let players = Sim::players([Faction::Apa, Faction::Apa], true)
-            .map(|p| g2_sim::PlayerSetup { ai: Some(g2_sim::AiLevel::Normal), ..p });
-        let mut sim = Sim::new(crater_ridge(), None, 3, players);
-        let (mut hidden, mut heard_hidden, mut heard_with_fog_off) = (0, 0, 0);
+        // Two others fight while the local player stays at home: in a match of two, one of them has only just
+        // been wherever there is a fight, and the fog hasn't closed yet.
+        let seat = |faction, ai| g2_sim::PlayerSetup { ai, ..Sim::players([faction, faction], false)[0].clone() };
+        let hard = Some(g2_sim::AiLevel::Hard);
+        let players = vec![seat(Faction::Eu, None), seat(Faction::Apa, hard), seat(Faction::Gla, hard)];
+        let map = g2_maps::resolve("gen:Tournament Tundra").unwrap();
+        let mut sim = Sim::new(map, None, 3, players);
+        let (mut hidden, mut hits) = (0, 0);
         for _ in 0..30 * 600 {
             sim.world.step();
             let vision = sim.world.vision(sim.local);
-            let unseen_hits = sim
-                .world
-                .events()
-                .iter()
-                .filter(|e| match **e {
-                    Event::Hit { shooter, at, splash: false, .. } => {
-                        let from = sim.world.entity(shooter).map_or(at, |s| s.pos);
-                        !vision.is_visible(at) && !vision.is_visible(from)
-                    }
-                    _ => false,
-                })
-                .count();
-            if unseen_hits == 0 {
-                continue;
-            }
-            hidden += unseen_hits;
+            let dark = |p| !vision.is_visible(p);
+            // All that sounds like a shot, at neither end of which the player sees anything.
+            let unseen = |e: &&Event| match **e {
+                Event::Hit { shooter, at, splash: false, .. } => {
+                    dark(at) && dark(sim.world.entity(shooter).map_or(at, |s| s.pos))
+                }
+                Event::Loosed { from, at, .. } | Event::Sprayed { from, at, .. } => dark(from) && dark(at),
+                Event::Washed { at, .. } => dark(at),
+                _ => false,
+            };
+            let out_of_sight: Vec<_> = sim.world.events().iter().filter(unseen).collect();
+            let silent = out_of_sight.len();
+            hits += out_of_sight.iter().filter(|e| matches!(e, Event::Hit { .. })).count();
             let shots = |sim: &Sim| sim_cues(sim).iter().filter(|(c, _)| matches!(c, Cue::Shot { .. })).count();
-            let all_hits = sim.world.events().iter().filter(|e| matches!(e, Event::Hit { splash: false, .. })).count();
-            heard_hidden += all_hits - shots(&sim);
+            let heard = shots(&sim);
             sim.fog = false;
-            heard_with_fog_off += usize::from(shots(&sim) == all_hits);
+            let all = shots(&sim);
             sim.fog = true;
+            assert_eq!(all - heard, silent, "at tick {}", sim.world.tick());
+            hidden += silent;
         }
-        assert!(hidden > 0, "no fight happened out of the local player's sight");
-        // Every unseen hit is exactly the part not heard.
-        assert_eq!(heard_hidden, hidden);
-        assert!(heard_with_fog_off > 0);
+        assert!(hits > 100 && hidden >= hits, "no fight happened out of the local player's sight");
     }
 
     /// Left and right are the screen's: a point the in-game camera draws right of the screen's
