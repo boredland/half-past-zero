@@ -102,6 +102,11 @@ impl Ai {
         self.waves.then(|| world.rules.waves_of(self.level == AiLevel::Hard, p.faction, p.general)).flatten()
     }
 
+    /// How much of what its collectors bring it is paid, in percent.
+    pub(crate) fn income(&self, world: &World) -> i64 {
+        self.orders(world).map_or(100, |(_, waves)| waves.income)
+    }
+
     fn now(&self, world: &World, timing: &Timing) -> Now {
         let c = &self.campaign;
         let clock = world.tick() + if c.tech { timing.tech } else { 0 } + if c.weapon { timing.weapon } else { 0 };
@@ -128,7 +133,7 @@ impl Ai {
             world.entities().filter(theirs).any(|e| rules.def(e.def).role() == Some(BuildingRole::Superweapon));
         let now = self.now(world, &timing);
         while let Some(gift) = waves.gifts.get(self.campaign.gifts as usize).filter(|g| g.0 <= now.clock) {
-            self.campaign.grant += gift.1;
+            self.campaign.grant += gift.1 * waves.income / 100;
             self.campaign.gifts += 1;
         }
         self.come_due(look, now.clock);

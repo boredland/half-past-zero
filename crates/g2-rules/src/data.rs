@@ -1832,6 +1832,10 @@ fn waves(
         })?,
         expansion: t.need("expansion", Val::int)?,
         expands: t.need("expands", Val::time)?,
+        income: t.or("income", 100, |v| match v.int()? {
+            n if (1..=100).contains(&n) => Ok(n),
+            _ => Err(v.err("a share from 1 to 100")),
+        })?,
         gifts: t.or("gifts", &[][..], |v| {
             let gift = |v: &Val| match &v.array()?[..] {
                 [at, credits] => Ok((at.time()?, credits.int()?)),

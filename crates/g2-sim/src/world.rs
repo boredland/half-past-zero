@@ -5323,6 +5323,8 @@ impl World {
                 let u = self.entities.get_mut(id).unwrap();
                 let cargo = core::mem::take(&mut u.cargo);
                 let cargo = if cargo > 0 { cargo + bonus } else { 0 };
+                let share = self.ai[owner.0 as usize].as_ref().map_or(100, |a| a.income(self));
+                let cargo = cargo * share / 100;
                 self.players[owner.0 as usize].credits += cargo;
                 self.stats[owner.0 as usize].earned += cargo;
                 self.events.push(Event::Delivered { player: owner, depot, credits: cargo });

@@ -76,7 +76,8 @@ fn normal_comes_at_the_signal_and_finishes_it() {
     std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || finish(f))).map(|t| t.join().unwrap()));
 }
 
-/// Hard is given its money at Zero Hour's times, the GLA half of it at first; Normal none.
+/// Hard is given its money at Zero Hour's times, the GLA half of it at first and of all that only its share
+/// (`income`); Normal none.
 #[test]
 fn hard_is_given_money() {
     let gifts = |f, level| {
@@ -86,15 +87,51 @@ fn hard_is_given_money() {
             let before = w.player(FOE).credits;
             w.step();
             let more = w.player(FOE).credits - before;
-            if more > 3_000 {
+            if more > 2_500 {
                 seen.push((w.tick() / S, more / 1_000));
             }
         }
         seen
     };
     assert_eq!(gifts(Faction::Eu, AiLevel::Hard), [(40, 10), (190, 10)]);
-    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 5), (190, 10)]);
+    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 2), (190, 5)]);
     assert_eq!(gifts(Faction::Eu, AiLevel::Normal), []);
+}
+
+/// The computer's GLA is paid only part of what a Worker brings (`income`, ours), with any other side
+/// all of it. A person has no waves, and so no such share.
+#[test]
+fn only_the_computers_gla_earns_less() {
+    let first = |faction, level| {
+        let mut w = World::new(&setup(faction, None, level), rules());
+        while w.tick() < 180 * S {
+            w.step();
+            for e in w.events() {
+                if let Event::Delivered { player: FOE, credits, .. } = e {
+                    return *credits;
+                }
+            }
+        }
+        panic!("{faction:?} brought nothing home");
+    };
+    for level in [AiLevel::Normal, AiLevel::Hard] {
+        for f in Faction::ALL {
+            let hard = level == AiLevel::Hard;
+            let share = rules().waves_of(hard, f, None).unwrap().1.income;
+            assert_eq!(share < 100, f == Faction::Gla, "{f:?} {level:?}");
+            let load = first(f, level);
+            let whole = rules().defs.iter().filter(|d| d.faction == Some(f)).filter_map(|d| d.collector());
+            assert!(whole.map(|c| c.capacity * share / 100).any(|l| l == load), "{f:?} {level:?}: {load}");
+        }
+    }
+    // Every general of the GLA too.
+    let gla = rules().generals.iter().enumerate().filter(|(_, g)| g.faction == Faction::Gla);
+    for (i, g) in gla {
+        for hard in [false, true] {
+            let share = rules().waves_of(hard, Faction::Gla, Some(GeneralId(i as u16))).unwrap().1.income;
+            assert_eq!(share, rules().waves_of(hard, Faction::Gla, None).unwrap().1.income, "{} {hard}", g.name);
+        }
+    }
 }
 
 /// A squad goes the way the map has for it, not straight.

@@ -1313,6 +1313,8 @@ pub struct Waves {
     /// Money for each new supply center, and how long after one the next may come.
     pub expansion: i64,
     pub expands: u32,
+    /// How much it is paid of what its collectors bring and of `gifts`, in percent.
+    pub income: i64,
     /// Money it is given, and when.
     pub gifts: &'static [(u32, i64)],
     /// Money towards its first, second, ... of a building, as it comes to build it.
