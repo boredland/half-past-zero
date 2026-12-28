@@ -125,12 +125,13 @@ fn easy_uses_no_generals_powers() {
 #[test]
 fn easy_has_no_handicap() {
     let r = rules();
-    // What a green unit's shot takes from what, by who shot at what.
+    // What a green unit's shot takes, by who shot and what armour it hit.
     let hits = |level: AiLevel| {
-        let mut s = setup((Faction::Gla, None), Some(AiLevel::Normal));
+        // Nobody in Easy's way, or its few men don't get to the buildings.
+        let mut s = setup((Faction::Gla, None), (level != AiLevel::Easy).then_some(AiLevel::Normal));
         s.players[1].ai = Some(level);
         let mut w = World::new(&s, r);
-        let mut hits: BTreeMap<(DefId, DefId), i32> = BTreeMap::new();
+        let mut hits: BTreeMap<(DefId, String), i32> = BTreeMap::new();
         while w.winner().is_none() && w.tick() < 20 * 60 * S {
             w.step();
             for e in w.events() {
@@ -139,7 +140,7 @@ fn easy_has_no_handicap() {
                 } = *e
                     && let Some(by) = w.entity(shooter).filter(|s| s.experience == 0)
                 {
-                    let most = hits.entry((by.def, target_def)).or_default();
+                    let most = hits.entry((by.def, format!("{:?}", r.def(target_def).armour))).or_default();
                     *most = damage.max(*most);
                 }
             }

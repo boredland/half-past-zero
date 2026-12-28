@@ -525,12 +525,13 @@ impl Ai {
         let front = other_starts(world, me, look.home).into_iter().min_by_key(|&s| (s.distance(look.home), s.x, s.y));
         let safe = |p: Vec2| self.safe(look, p, d.radius);
         let pos = match (plan.pile, d.role()) {
-            (Some(pile), Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, def, pile, look.home, safe),
+            (Some(pile), Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, me, def, pile, look.home, safe),
             // A gun there stands on the enemy's side.
-            (Some(pile), _) => find_spot_toward(world, def, pile, front.unwrap_or(look.home)),
-            (None, Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, def, look.home, look.home, safe),
+            (Some(pile), _) => find_spot_toward(world, me, def, pile, front.unwrap_or(look.home)),
+            (None, Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, me, def, look.home, look.home, safe),
             (None, Some(BuildingRole::Defense)) => find_spot_toward(
                 world,
+                me,
                 def,
                 look.home,
                 front.map_or(look.home, |f| look.home.step_toward(f, Fx::from_int(40))),
@@ -539,7 +540,7 @@ impl Ai {
                 let hand = builder(look.home, &busy).and_then(|b| world.entity(b));
                 hand.and_then(|b| self.harbour(look, def, b.pos))
             }
-            _ => find_spot(world, def, look.home),
+            _ => find_spot(world, me, def, look.home),
         };
         if let Some(pos) = pos
             && let Some(b) = builder(pos, &busy)
@@ -1134,6 +1135,8 @@ impl Ai {
                     let spare = match () {
                         _ if roles::rams(d) || d.weapon().is_some_and(|w| w.kind.subdues()) => 0,
                         _ if roles::points(d) => RESERVE / 2,
+                        // Nothing else gets at a ship, and that may be all there is left.
+                        _ if d.floats && self.none_left(world) => 0,
                         _ => RESERVE,
                     };
                     return have < want && credits >= world.cost_of(u).credits + spare;

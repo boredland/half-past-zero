@@ -1333,6 +1333,15 @@ mod tests {
         };
         assert!(explored_out_of_sight(&sim), "the spot is explored, then left");
         let barracks = sim.world.rules.find("GLA Barracks").unwrap();
+        // Whoever builds has to see the spot.
+        let enemy = g2_sim::PlayerId(1);
+        sim.world.submit(enemy, g2_sim::CommandKind::Move { units: vec![theirs], target: spot });
+        for _ in 0..30 * 120 {
+            if sim.world.vision(enemy).is_visible(spot) {
+                break;
+            }
+            sim.world.step();
+        }
         sim.world.submit(
             g2_sim::PlayerId(1),
             g2_sim::CommandKind::Build { builder: theirs, def: barracks, pos: spot, facing: g2_sim::Angle(0) },

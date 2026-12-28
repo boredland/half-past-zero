@@ -1137,7 +1137,7 @@ fn an_airfield_leads_to_the_tech_lab() {
         let mut w = scene(&[(0, first, 100, 200), (0, "EU Bulldozer", 150, 250), (0, "EU Power Plant", 60, 260)]);
         let builder = the(&w, P0, "EU Bulldozer");
         let lab =
-            CommandKind::Build { builder, def: def("EU Tech Lab"), pos: Vec2::from_int(200, 300), facing: Angle(0) };
+            CommandKind::Build { builder, def: def("EU Tech Lab"), pos: Vec2::from_int(180, 280), facing: Angle(0) };
         assert_eq!(order(&mut w, lab), (!open).then_some(Reject::NeedsBuilding));
     }
 }
