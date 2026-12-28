@@ -37,6 +37,13 @@ impl RtsCamera {
         (dir.y < -1e-4).then(|| tf.translation + dir * ((self.pivot.y - tf.translation.y) / dir.y))
     }
 
+    /// The ground a window of `size` shows: its corners clockwise from the top left, on the
+    /// pivot's level. None while a corner looks over the horizon.
+    pub fn footprint(&self, size: Vec2) -> Option<[Vec3; 4]> {
+        let corner = |x, y| self.on_pivot_plane(size * Vec2::new(x, y), size);
+        Some([corner(0.0, 0.0)?, corner(1.0, 0.0)?, corner(1.0, 1.0)?, corner(0.0, 1.0)?])
+    }
+
     /// World units per logical pixel at the pivot, in a window `height` pixels tall.
     fn units_per_pixel(&self, height: f32) -> f32 {
         2.0 * self.distance * (crate::look::FOV_DEGREES.to_radians() / 2.0).tan() / height
@@ -380,6 +387,16 @@ mod tests {
         let after = c.on_pivot_plane(at, size).unwrap();
         assert!(before.distance(after) < 0.01, "{before} moved to {after}");
         assert!(c.pivot.distance(cam().pivot) > 1.0, "the pivot moved toward the cursor");
+    }
+
+    /// The outline of the view holds the pivot, and is wider at the far edge than at the near one.
+    #[test]
+    fn the_footprint_is_a_trapezoid_around_the_pivot() {
+        let c = RtsCamera { yaw: 0.0, ..cam() };
+        let [tl, tr, br, bl] = c.footprint(Vec2::new(1280.0, 720.0)).unwrap();
+        assert!(tr.x - tl.x > br.x - bl.x && br.x > bl.x, "{tl} {tr} {br} {bl}");
+        assert!(tl.z < c.pivot.z && c.pivot.z < bl.z, "{tl} {} {bl}", c.pivot);
+        assert!(((tl.x + tr.x) / 2.0 - c.pivot.x).abs() < 0.01);
     }
 
     /// A blast shakes the view less the further off it is, and beyond a point not at all.

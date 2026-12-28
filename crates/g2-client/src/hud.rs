@@ -4,7 +4,7 @@
 //!
 //! - Top centre: the match pill, every side's tag around the clock.
 //! - Top left: the menu and the game speed.
-//! - Bottom left: the minimap, with team and resource dots.
+//! - Bottom left: the minimap, with team and resource dots and the outline of the ground in view.
 //! - Bottom centre: the build tray, two rows of six, each button filled by its picture, with its
 //!   name, price and the progress of what it is training; money and power on top of it.
 //! - Bottom right: the selection's card (a picture of the model, name, health, status, training
@@ -41,6 +41,8 @@ pub(crate) use art::{HudArt, Icon, trim};
 
 pub(crate) const TEAL: Color = Color::srgb(0.18, 0.78, 0.86);
 const MINIMAP: f32 = 196.0;
+/// Thickness of the outline of the ground in view on the minimap.
+const VIEW_LINE: f32 = 1.5;
 /// The keys that arm each power slot (`input::POWER_KEYS`), as the tiles label them.
 const POWER_LABELS: [&str; crate::input::POWER_KEYS.len()] = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"];
 
@@ -2183,14 +2185,35 @@ fn show_fog(
     kept.insert(images.add(fog_picture(size.x, size.y, pixels))).clone()
 }
 
+/// The part of the line from `a` to `b` inside the square from `lo` to `hi`, if any.
+fn clip_line(a: Vec2, b: Vec2, lo: f32, hi: f32) -> Option<(Vec2, Vec2)> {
+    let d = b - a;
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for (start, step) in [(a.x, d.x), (a.y, d.y)] {
+        if step.abs() < 1e-6 {
+            if start < lo || start > hi {
+                return None;
+            }
+            continue;
+        }
+        let (t, u) = ((lo - start) / step, (hi - start) / step);
+        from = from.max(t.min(u));
+        to = to.min(t.max(u));
+    }
+    (from < to).then(|| (a + d * from, a + d * to))
+}
+
 /// Minimap: a fog layer (the local player's cells: black unexplored, dimmed out of sight),
-/// then one dot per shown entity, team-coloured; resources neutral; refreshed every frame.
+/// then one dot per shown entity, team-coloured; resources neutral; the outline of the ground in
+/// view on top; refreshed every frame.
 #[allow(clippy::too_many_arguments)]
 fn minimap(
     mut commands: Commands,
     sim: Res<Sim>,
     view: Query<(Entity, &ComputedNode, &Node), With<MinimapView>>,
     dots: Query<Entity, With<MinimapDot>>,
+    cam: Query<(&Camera, &RtsCamera)>,
+    scale: Res<HudScale>,
     mut fog_image: Local<Option<Handle<Image>>>,
     mut states: Local<Vec<u8>>,
     mut images: ResMut<Assets<Image>>,
@@ -2256,6 +2279,35 @@ fn minimap(
                     ..default()
                 },
                 BackgroundColor(color),
+                MinimapDot,
+            ));
+        }
+        // The ground in view. Cut to the map here: the panel's own clip doesn't work on turned nodes.
+        let outline = cam
+            .single()
+            .ok()
+            .and_then(|(camera, view)| view.footprint(camera.logical_viewport_size()?))
+            .map(|corners| corners.map(|c| Vec2::new(c.x / w, c.z / h) * side));
+        let Some(corners) = outline else { return };
+        // Whole pixels, or rounding draws one side thicker than another.
+        let thick = (VIEW_LINE * scale.over()).round();
+        for i in 0..4 {
+            let ends = clip_line(corners[i], corners[(i + 1) % 4], thick / 2.0, side - thick / 2.0);
+            let Some((a, b)) = ends else { continue };
+            let (middle, along) = ((a + b) / 2.0, b - a);
+            // Longer by its thickness, so the corners close.
+            let length = along.length() + thick;
+            m.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(middle.x - length / 2.0),
+                    top: px(middle.y - thick / 2.0),
+                    width: px(length),
+                    height: px(thick),
+                    ..default()
+                },
+                UiTransform::from_rotation(Rot2::radians(along.to_angle())),
+                BackgroundColor(TEXT),
                 MinimapDot,
             ));
         }
@@ -2540,6 +2592,19 @@ mod tests {
             assert_eq!((image.size(), image.data.as_ref().unwrap().len()), (size, (w * h * 4) as usize));
         }
         assert_eq!(images.len(), 1);
+    }
+
+    /// The view's outline stops at the minimap's edge, and a side off the map isn't drawn.
+    #[test]
+    fn the_view_outline_is_cut_to_the_minimap() {
+        use bevy::prelude::Vec2;
+        let clip = |a: (f32, f32), b: (f32, f32)| super::clip_line(a.into(), b.into(), 0.0, 100.0);
+        let v = Vec2::new;
+        assert_eq!(clip((10.0, 20.0), (90.0, 80.0)), Some((v(10.0, 20.0), v(90.0, 80.0))));
+        assert_eq!(clip((-50.0, 50.0), (150.0, 50.0)), Some((v(0.0, 50.0), v(100.0, 50.0))));
+        assert_eq!(clip((50.0, 50.0), (150.0, 150.0)), Some((v(50.0, 50.0), v(100.0, 100.0))));
+        assert_eq!(clip((-10.0, -5.0), (110.0, -5.0)), None);
+        assert_eq!(clip((-60.0, 50.0), (50.0, -60.0)), None);
     }
 
     #[test]

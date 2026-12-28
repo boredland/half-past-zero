@@ -324,6 +324,7 @@ Each step ends with all tests green and something to play.
    Since bases want level ground: 35-23, 33-28, 32-34 (Hard, 54%) and 22-33, 44-17, 6-51 (Normal, 41%).
    Since supplies are loaded box by box: 33-22, 32-24, 33-33 (Hard, 55%) and 22-34, 41-19, 8-50 (Normal, 40%).
    Since strikes show their target: 36-22, 31-26, 29-33 (Hard, 54%) and 24-33, 42-16, 8-48 (Normal, 43%).
+   Since the computer's GLA is paid only part of its money (`docs/ZERO_HOUR.md`, "Balance") and Babushkas may go with the last wave: 41-12, 44-17, 64-2 (Hard, 82%) and 7-46, 37-19, 18-26 (Normal, 40%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

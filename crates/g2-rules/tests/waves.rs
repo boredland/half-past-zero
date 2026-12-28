@@ -1,8 +1,8 @@
 //! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
 
-use g2_rules::ids::{APA_BUNKER, EU_CANNON_TURRET};
+use g2_rules::ids::{APA_BUNKER, APA_FIGHTER, APA_TANK_HUNTER, APA_TROOP_CARRIER, EU_CANNON_TURRET};
 use g2_rules::{crater_ridge, rules};
-use g2_sim::defs::{GeneralId, Task};
+use g2_sim::defs::{Cause, GeneralId, Task};
 use g2_sim::map::{Side, Way};
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Vec2, World};
@@ -34,7 +34,7 @@ fn every_side_can_train_its_squads() {
             let (timing, waves) = r.waves_of(hard, f, g).unwrap();
             // Zenith's first two on Hard only guard.
             for w in if g.is_some() { 2 } else { 0 }..timing.leaves.len() {
-                let of = |s: &&g2_sim::defs::Squad| s.wave as usize == w && s.task != Task::Guard;
+                let of = |s: &&g2_sim::defs::Squad| s.cause == Cause::Wave(w as u8) && s.task != Task::Guard;
                 assert!(waves.squads.iter().filter(of).count() > 0, "{f:?} {g:?} hard {hard}: none in wave {}", w + 1);
             }
             for &(def, least, _) in waves.squads.iter().flat_map(|s| s.units) {
@@ -76,7 +76,8 @@ fn normal_comes_at_the_signal_and_finishes_it() {
     std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || finish(f))).map(|t| t.join().unwrap()));
 }
 
-/// Hard is given its money at Zero Hour's times, the GLA half of it at first; Normal none.
+/// Hard is given its money at Zero Hour's times, the GLA half of it at first and of all that only its share
+/// (`income`); Normal none.
 #[test]
 fn hard_is_given_money() {
     let gifts = |f, level| {
@@ -86,15 +87,67 @@ fn hard_is_given_money() {
             let before = w.player(FOE).credits;
             w.step();
             let more = w.player(FOE).credits - before;
-            if more > 3_000 {
+            if more > 2_500 {
                 seen.push((w.tick() / S, more / 1_000));
             }
         }
         seen
     };
     assert_eq!(gifts(Faction::Eu, AiLevel::Hard), [(40, 10), (190, 10)]);
-    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 5), (190, 10)]);
+    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 2), (190, 5)]);
     assert_eq!(gifts(Faction::Eu, AiLevel::Normal), []);
+}
+
+/// The computer's GLA is paid only part of what a Worker brings (`income`, ours), with any other side
+/// all of it. A person has no waves, and so no such share.
+#[test]
+fn only_the_computers_gla_earns_less() {
+    let first = |faction, level| {
+        let mut w = World::new(&setup(faction, None, level), rules());
+        while w.tick() < 180 * S {
+            w.step();
+            for e in w.events() {
+                if let Event::Delivered { player: FOE, credits, .. } = e {
+                    return *credits;
+                }
+            }
+        }
+        panic!("{faction:?} brought nothing home");
+    };
+    for level in [AiLevel::Normal, AiLevel::Hard] {
+        for f in Faction::ALL {
+            let hard = level == AiLevel::Hard;
+            let share = rules().waves_of(hard, f, None).unwrap().1.income;
+            assert_eq!(share < 100, f == Faction::Gla, "{f:?} {level:?}");
+            let load = first(f, level);
+            let whole = rules().defs.iter().filter(|d| d.faction == Some(f)).filter_map(|d| d.collector());
+            assert!(whole.map(|c| c.capacity * share / 100).any(|l| l == load), "{f:?} {level:?}: {load}");
+        }
+    }
+    // Against its own kind it needs no evening out.
+    let mut s = setup(Faction::Gla, None, AiLevel::Normal);
+    s.players[0].faction = Faction::Gla;
+    let mut w = World::new(&s, rules());
+    let paid = loop {
+        w.step();
+        let load = w.events().iter().find_map(|e| match e {
+            Event::Delivered { player: FOE, credits, .. } => Some(*credits),
+            _ => None,
+        });
+        if let Some(l) = load {
+            break l;
+        }
+        assert!(w.tick() < 180 * S);
+    };
+    assert_eq!(paid, 75);
+    // Every general of the GLA too.
+    let gla = rules().generals.iter().enumerate().filter(|(_, g)| g.faction == Faction::Gla);
+    for (i, g) in gla {
+        for hard in [false, true] {
+            let share = rules().waves_of(hard, Faction::Gla, Some(GeneralId(i as u16))).unwrap().1.income;
+            assert_eq!(share, rules().waves_of(hard, Faction::Gla, None).unwrap().1.income, "{} {hard}", g.name);
+        }
+    }
 }
 
 /// A squad goes the way the map has for it, not straight.
@@ -118,6 +171,44 @@ fn squads_go_the_maps_ways() {
     assert!(passes(&s) >= 3, "{}", passes(&s));
     s.map.ways.clear();
     assert_eq!(passes(&s), 0);
+}
+
+/// A squad that guards stays: the carrier storms nobody across the map, and no fighter flies there. Its men
+/// don't go along with those who attack.
+#[test]
+fn guards_stay_at_home() {
+    let s = setup(Faction::Apa, None, AiLevel::Normal);
+    let (us, them) = (s.map.spawns[0], s.map.spawns[1]);
+    let mut w = World::new(&s, rules());
+    let (mut carriers, mut fighters) = (0, 0);
+    while w.winner().is_none() && w.tick() < 10 * 60 * S {
+        w.step();
+        for e in w.entities().filter(|e| e.owner == Some(FOE) && [APA_TROOP_CARRIER, APA_FIGHTER].contains(&e.def)) {
+            *if e.def == APA_FIGHTER { &mut fighters } else { &mut carriers } += 1;
+            let at = format!("{} at {} s", rules().def(e.def).name, w.tick() / S);
+            assert!(e.pos.distance(them) < e.pos.distance(us), "{at}");
+        }
+    }
+    assert!(carriers > 0 && fighters > 0, "{carriers} {fighters}");
+}
+
+/// Tank Hunters are trained when there are tanks in the base, and for nothing else.
+#[test]
+fn an_alarm_is_answered() {
+    let hunters = |foe: Option<AiLevel>| {
+        let mut s = setup(Faction::Apa, None, AiLevel::Normal);
+        (s.players[0].faction, s.players[0].ai) = (Faction::Gla, foe);
+        let mut w = World::new(&s, rules());
+        while w.winner().is_none() && w.tick() < 15 * 60 * S {
+            w.step();
+            if w.entities().any(|e| e.owner == Some(FOE) && e.def == APA_TANK_HUNTER) {
+                return Some(w.tick() / S);
+            }
+        }
+        None
+    };
+    assert_eq!(hunters(None), None);
+    assert!(hunters(Some(AiLevel::Hard)).is_some());
 }
 
 /// In a skirmish Hard has its bunkers early and its cannon turrets after the money at 6:30, and
