@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Half Past Zero — an open-source RTS engine</title>
-<meta name="description" content="Half Past Zero: a deterministic real-time strategy engine written in Rust, in the spirit of the cancelled Generals 2. Skirmish against three AI levels on 85 original maps, or play a friend online. Free and open source.">
+<meta name="description" content="Half Past Zero: a deterministic real-time strategy engine written in Rust, in the spirit of the cancelled Generals 2. Skirmish against three AI levels on 85 original maps, or play online with up to eight. Free and open source.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23121417'/%3E%3Cg fill='none' stroke='%23c8f356' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.6'/%3E%3Cpath d='M8 11.4V8l.9-2.3'/%3E%3C/g%3E%3C/svg%3E">
 <style>
   :root {
@@ -156,8 +156,8 @@
 
   <h2 id="features">What it is</h2>
   <p class="lede">An original engine — no code from EA's release is ported into it — with its own
-    art made in code, a strict determinism story, and a skirmish mode where the AI sees only what its
-    own units see.</p>
+    art made in code, a strict determinism story, and computer players that attack in waves as
+    <em>Zero Hour</em>'s do.</p>
   <div class="grid">
     <div class="card">
       <h3>Deterministic to the tick</h3>
@@ -167,8 +167,8 @@
     <div class="card">
       <h3>Skirmish, your way</h3>
       <p>Up to <b>8 players</b> (human or AI, in teams if you like) on <b>85 original Generals and
-        Zero Hour maps</b> plus a built-in one, with bridges you can blow up and rebuild. Pick factions,
-        generals, teams, starting credits, fog and seed, or play a nine-mission <b>campaign</b> at
+        Zero Hour maps</b> plus a built-in one, with bridges you can blow up and rebuild. Pick sides,
+        generals, teams, start positions, money, fog and speed, or play a nine-mission <b>campaign</b> at
         three difficulties.</p>
     </div>
     <div class="card">
@@ -180,22 +180,23 @@
     <div class="card">
       <h3>Together or against each other</h3>
       <p>Host a game and send a friend the <b>link</b>: it opens in their browser, in your lobby, on a
-        phone as well. Or join one from the list of open games. Play head to head, or side by side in <b>co-op Onslaught</b>. Allies share vision and win together.</p>
+        phone as well. Or join one from the list of open games. Up to <b>eight</b> play against each other, in teams, or side by side
+        in <b>co-op Onslaught</b>. Allies share vision and win together, and whoever loses the connection can come back.</p>
     </div>
     <div class="card">
       <h3>Three AI levels</h3>
-      <p><b>Easy</b> sends small waves, and not before 6:00. <b>Normal</b> weighs every fight, keeps
-        its artillery behind the line and retreats units that are losing, but sends nothing before
-        4:00 and builds its army slowly. <b>Hard</b> does all that at full speed, from the first
-        minute. Each level beats the one below about nine times in ten.</p>
+      <p><b>Easy</b> sends a few small teams, the first at 7:00. <b>Normal</b> attacks in <em>Zero Hour</em>'s
+        waves from about 3:00 on: teams of tanks, infantry and artillery, through the middle, round the flank or
+        from behind, and others that answer what you build. <b>Hard</b> starts in the first minutes and is given
+        extra money on top, as in the original. Each level nearly always beats the one below.</p>
     </div>
     <div class="card">
       <h3>Four factions</h3>
       <p>EU, APA and GLA, each with every unit and building of its Zero Hour counterpart: tech trees,
         a power grid, planes that live on an airfield, garrisons, tunnels, stealth, agents, and a
         superweapon a side. The fourth, the AntiOrcCoalition, is ours: cheap drones, spies, pink missiles
-        and a navy of bathtubs. The figures are Zero Hour's, with a few of our own where measured
-        matches came out lopsided. The rules are plain data files you can edit.</p>
+        and a navy of bathtubs. Units and prices are Zero Hour's; where matches between
+        computer players came out lopsided, the computer gets less money instead. The rules are plain data files you can edit.</p>
     </div>
     <div class="card">
       <h3>Twelve generals</h3>
@@ -206,12 +207,12 @@
     <div class="card">
       <h3>Fog of war</h3>
       <p>Per-player visibility and memory of enemy buildings, in the simulation and in the hash.
-        The AI sees exactly what you see — it scouts instead of cheating.</p>
+        The computer scouts too, but its attack teams know where to find you, like the original's.</p>
     </div>
     <div class="card">
       <h3>Guns that sound like guns</h3>
       <p>Rifles, howitzers, tank engines, rotors and jets are real recordings, all public domain, cut to fit
-        and panned to where they happen on screen. The music is composed in code and follows the fighting. A fight you can't see stays silent, so the fog gives nothing away.</p>
+        and panned to where they happen on screen. The original soundtrack plays from YouTube in a small player; close it, and music of our own follows the fighting. A fight you can't see stays silent, so the fog gives nothing away.</p>
     </div>
     <div class="card">
       <h3>The field remembers</h3>
@@ -315,7 +316,7 @@ npm run dev
 
 <span class="c"># tests: unit, economy, determinism, golden replay</span>
 cargo test --workspace</pre>
-  <p>The game downloads about 11 MB, and each map as you pick it. Saves stay in your browser. The server is a
+  <p>The game downloads about 14 MB, and each map as you pick it. Saves stay in your browser. The server is a
     Cloudflare Worker; <code>npm run deploy</code> puts your own online.</p>
 
   <h2 id="legal">Status and licensing</h2>
@@ -325,7 +326,7 @@ cargo test --workspace</pre>
     <div class="card">
       <h3>What is in</h3>
       <p>Skirmish vs AI in teams, up to eight players over the internet, co-op and solo
-        Onslaught modes of scheduled waves, a nine-mission campaign with three difficulties, on 86
+        Onslaught modes of scheduled waves, a Challenge of one general against the eleven others, a nine-mission campaign with three difficulties, on 86
         maps (85 original, one built in) with destructible bridges and hills that block fire, four
         factions with twelve generals between them, fog, stealth, tunnels, artillery, aircraft, garrisons,
         superweapons, generals' powers, upgrades, veterancy, agents, units and announcers that speak, music that follows the fighting, a training match, saved games, replays, moddable rules and a
@@ -333,8 +334,8 @@ cargo test --workspace</pre>
     </div>
     <div class="card">
       <h3>What is not</h3>
-      <p>The balance is measured, not designed: placeholders are tuned
-        until the AIs' matches come out even. It has seen
+      <p>The sides aren't even yet: between computer players the GLA still wins about two of three matches
+        against the EU and the APA. The game has seen
         little play on real phones so far.</p>
     </div>
     <div class="card">
