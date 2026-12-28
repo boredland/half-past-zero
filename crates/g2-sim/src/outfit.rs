@@ -109,7 +109,7 @@ impl World {
     }
 
     /// How far `e` is with what it is busy with, as ticks left of how many: an act that takes
-    /// time, being fitted out, or a plan taking hold.
+    /// time, being fitted out, a plan taking hold, or waiting for its next supplies.
     pub fn progress(&self, e: &Entity) -> Option<(u32, u32)> {
         let kinds = || self.rules.def(e.def).abilities.iter().map(|a| a.kind);
         let (until, whole) = if let Some((what, until)) = e.fitting {
@@ -123,6 +123,8 @@ impl World {
             (until, kinds().find_map(of)?)
         } else if let Some((_, until)) = e.plan.filter(|p| p.1 > self.tick) {
             (until, crate::defs::PLAN_TICKS)
+        } else if let Some(left) = self.next_supplies(e) {
+            (self.tick + left, self.rules.def(e.def).income?.1)
         } else {
             let Order::Cast { slot, .. } = e.order else { return None };
             let whole = match kinds().nth(slot as usize)? {
@@ -132,6 +134,13 @@ impl World {
             (e.busy_until, whole)
         };
         (until > self.tick && whole > 0).then(|| ((until - self.tick).min(whole), whole))
+    }
+
+    /// Ticks until the plane with the next supplies for `e` sets out (`Def::supplied_by`).
+    pub fn next_supplies(&self, e: &Entity) -> Option<u32> {
+        let d = self.rules.def(e.def);
+        let (_, every) = d.income.filter(|_| d.supplied_by.is_some() && e.is_complete())?;
+        Some(every.saturating_sub(e.income_ticks))
     }
 
     /// Whether unit `id` has something to attack with.

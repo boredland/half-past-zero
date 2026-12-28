@@ -1379,6 +1379,9 @@ pub enum Task {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Power {
     pub name: &'static str,
+    /// How far around its point it is shown to reach while it is aimed (Zero Hour's `RadiusCursorRadius`).
+    /// Only drawn: what it does is its `kind`'s.
+    pub circle: Fx,
     pub kind: PowerKind,
     pub first_ticks: u32,
     pub cooldown_ticks: u32,

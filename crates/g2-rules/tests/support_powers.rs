@@ -359,6 +359,13 @@ fn the_orbital_cannon_burns_a_path() {
     let mut w = scene(Faction::Eu, ALL, &grid);
     assert_eq!(wait(&w, "Orbital Cannon"), Some(240 * S), "charges from when it stands");
     run(&mut w, 240);
+    // What is shown while aiming: from one end of its way to the other.
+    let slot = slot(&w, "Orbital Cannon");
+    let shown = w.beam_path(P0, slot, Vec2::from_int(SPOT.0, SPOT.1));
+    assert!(w.may_aim(P0, slot, Vec2::from_int(SPOT.0, SPOT.1)));
+    assert!(!w.may_aim(P0, slot, Vec2::from_int(-5, 200)), "off the map");
+    let whole = shown.first().unwrap().distance(*shown.last().unwrap()).to_f32();
+    assert!((whole - 50.0).abs() < 0.3, "{whole}");
     assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), None);
     run(&mut w, 2);
     assert_eq!(w.beams().len(), 1);
@@ -369,6 +376,8 @@ fn the_orbital_cannon_burns_a_path() {
         w.step();
         if let Some(b) = w.beams().first() {
             let off = b.foot.distance(Vec2::from_int(200, 200));
+            let beside = shown.iter().map(|p| p.distance(b.foot)).min().unwrap();
+            assert!(beside < Fx::ONE, "it burns where it was shown to: {beside:?}");
             (min, max) = (min.min(off), max.max(off));
         }
     }
@@ -762,4 +771,16 @@ fn a_cobweb_goes_for_what_is_there() {
     }
     assert!(most >= 3, "{most} at once");
     assert_eq!(all(&w, P1, "GLA Technical").count(), 0);
+}
+
+/// What the target shows: a power that isn't blind only where its player has been, men only on open ground.
+#[test]
+fn a_power_can_only_be_aimed_where_it_works() {
+    let w = scene(Faction::Gla, ALL, &[(0, "GLA Scud Storm", 60, 300)]);
+    let may = |w: &World, name: &str, x, y| w.may_aim(P0, slot(w, name), Vec2::from_int(x, y));
+    assert!(may(&w, "Scud Storm", 200, 200), "blind");
+    assert!(!may(&w, "Rebel Ambush", 60, 330), "not bought");
+    let mut w = w;
+    assert_eq!(buy(&mut w, "Rebel Ambush 1"), None);
+    assert!(may(&w, "Rebel Ambush", 60, 335) && !may(&w, "Rebel Ambush", 200, 200), "only where they have been");
 }
