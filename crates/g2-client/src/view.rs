@@ -1174,8 +1174,9 @@ fn interpolate(
                 let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
                 at.y = ground + was + (want - was).clamp(-14.0 * dt, 14.0 * dt);
             }
-            tf.translation = at;
-            tf.rotation = Quat::from_rotation_y(prev.bearings(e, alpha)[0]);
+            let hull = prev.bearings(e, alpha)[0];
+            (tf.translation, tf.rotation) =
+                crate::leave::on_the_way(&sim, e, alpha, hull).unwrap_or_else(|| (at, Quat::from_rotation_y(hull)));
             continue;
         };
         // A plane climbs from its stand and comes down to it, leans into its turns, and is
@@ -1288,7 +1289,10 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
     let def = sim.world.rules.def(e.def);
     // The collector's model hovers of itself.
     let hovers = if def.flies() && def.collector().is_some() { cruise(def, e.id) } else { 0.0 };
-    sim.to_world(e.pos) + crate::haul::berth(sim, e, 1.0) + Vec3::Y * (flight_height(sim, e) + hovers)
+    sim.to_world(e.pos)
+        + crate::haul::berth(sim, e, 1.0)
+        + crate::leave::behind(sim, e)
+        + Vec3::Y * (flight_height(sim, e) + hovers)
 }
 
 /// How high `e` is above the ground: `FLIGHT_HEIGHT` for aircraft, 0 for ground units, and for a
@@ -1593,7 +1597,10 @@ pub fn overlay_anchor(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
         }
         _ => 4.0,
     };
-    sim.to_world(e.pos) + crate::haul::berth(sim, e, 1.0) + Vec3::Y * (height + flight_height(sim, e))
+    sim.to_world(e.pos)
+        + crate::haul::berth(sim, e, 1.0)
+        + crate::leave::behind(sim, e)
+        + Vec3::Y * (height + flight_height(sim, e))
 }
 
 /// How many collectors bring their loads to `e`, for the label over the local player's supply

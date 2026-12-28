@@ -107,25 +107,25 @@ pub(super) fn dugout(c: &mut Clay) -> Finish {
     }
     // The front: log walls, a deep door, slits with lamplight.
     let (z, y1) = (4.1, 3.3);
-    for (x0, x1) in [(-6.0, -2.3), (0.1, 3.9)] {
+    for (x0, x1) in [(-6.0, -2.85), (0.65, 3.9)] {
         logs(c, v((x0 + x1) / 2.0, G, z), v((x0 + x1) / 2.0, y1, z), Vec3::X, x1 - x0, 0.2, 3);
         c.matte(rgb(0.05, 0.05, 0.04)).cuboid(v((x0 + x1) / 2.0, 2.05, z + 0.16), v(2.1, 0.55, 0.22));
         c.glow().cuboid(v((x0 + x1) / 2.0, 2.05, z + 0.21), v(1.8, 0.3, 0.18));
     }
-    for x in [-2.3, 0.1] {
+    for x in [-2.85, 0.65] {
         logs(c, v(x, G, 3.6), v(x, G, 5.0), Vec3::Y, 5.9, 0.23, 17);
     }
-    logs(c, v(-1.1, 3.35, 2.4), v(-1.1, 3.35, 5.4), Vec3::X, 3.4, 0.2, 29);
-    c.matte(rgb(0.05, 0.05, 0.04)).cuboid(v(-1.1, 1.6, 3.5), v(2.2, 2.7, 0.3));
+    logs(c, v(-1.1, 3.35, 2.4), v(-1.1, 3.35, 5.4), Vec3::X, 4.5, 0.2, 29);
+    c.matte(rgb(0.05, 0.05, 0.04)).cuboid(v(-1.1, 1.6, 3.5), v(3.3, 2.7, 0.3));
     c.glow().cuboid(v(-1.1, 2.5, 3.62), v(0.9, 0.14, 0.1));
     // Two leaves that slide apart behind the log walls.
     for s in [-1.0f32, 1.0] {
-        c.sliding(0, Vec3::X * s * 1.1, 1.0, |c| {
+        c.sliding(0, Vec3::X * s * 1.65, 1.0, |c| {
             for k in 0..3 {
                 c.matte(sunflower() * if k == 1 { 0.9 } else { 1.0 });
-                c.cuboid(v(-1.1 + s * (0.2 + 0.37 * k as f32), 1.72, 3.75), v(0.35, 2.76, 0.1));
+                c.cuboid(v(-1.1 + s * (0.28 + 0.55 * k as f32), 1.72, 3.75), v(0.53, 2.76, 0.1));
             }
-            c.matte(loam()).cuboid(v(-1.1 + s * 0.56, 1.2, 3.82), v(1.04, 0.16, 0.06));
+            c.matte(loam()).cuboid(v(-1.1 + s * 0.83, 1.2, 3.82), v(1.56, 0.16, 0.06));
             c.cuboid(v(-1.1 + s * 0.16, 1.7, 3.84), v(0.08, 0.5, 0.08));
         });
     }

@@ -671,21 +671,21 @@ pub(super) fn war_factory(c: &mut Clay) -> Finish {
         }
         c.team().cuboid(v(0.0, 0.0, 0.16), v(3.4, 0.6, 0.06));
     });
-    // Inside: a tank's hull up on blocks, its turret on a chain, lamps, a bench.
-    c.paint(sand()).slab(-2.3, 0.3, &[(-2.4, 1.1), (2.0, 1.1), (2.6, 1.5), (1.4, 1.95), (-2.4, 1.9)]);
+    // Beside the way out: a tank's hull up on blocks, its turret on a chain, lamps, a bench.
+    c.paint(sand()).slab(1.35, 3.95, &[(-2.4, 1.1), (2.0, 1.1), (2.6, 1.5), (1.4, 1.95), (-2.4, 1.9)]);
     c.matte(wood());
     for z in [-1.6, 1.2] {
-        c.cuboid(v(-1.0, G + 0.35, z), v(2.9, 0.75, 0.35));
+        c.cuboid(v(2.65, G + 0.35, z), v(2.9, 0.75, 0.35));
     }
     c.paint(rust());
-    for x in [-2.6, 0.6] {
+    for x in [1.05, 4.25] {
         for k in 0..5 {
             c.turned(v(x - 0.15, 1.15, -1.9 + k as f32 * 0.95), Vec3::X, &[(0.0, 0.4), (0.3, 0.4)], 12);
         }
     }
-    c.metal(rgb(0.13, 0.12, 0.11)).rod(v(-1.0, 5.3, -0.3), v(-1.0, 3.7, -0.3), 0.04, 4);
-    c.paint(green()).turned(v(-1.0, 3.0, -0.3), Vec3::Y, &[(0.0, 0.9), (0.5, 0.7), (0.7, 0.3)], 12);
-    gunmetal(c).rod(v(-1.0, 3.3, 0.4), v(-1.0, 3.4, 2.7), 0.1, 8);
+    c.metal(rgb(0.13, 0.12, 0.11)).rod(v(2.65, 5.3, -0.3), v(2.65, 3.7, -0.3), 0.04, 4);
+    c.paint(green()).turned(v(2.65, 3.0, -0.3), Vec3::Y, &[(0.0, 0.9), (0.5, 0.7), (0.7, 0.3)], 12);
+    gunmetal(c).rod(v(2.65, 3.3, 0.4), v(2.65, 3.4, 2.7), 0.1, 8);
     c.glow();
     for x in [-5.0, 2.6] {
         c.cuboid(v(x, 4.3, 1.8), v(0.9, 0.1, 0.24));
