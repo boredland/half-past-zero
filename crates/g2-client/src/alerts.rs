@@ -35,12 +35,14 @@ pub enum Kind {
     Unit,
     Power,
     Money,
+    /// A pile is used up and no other lies close by.
+    Depleted,
     Rank,
 }
 
 impl Kind {
     /// The more urgent first.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Launch,
         Kind::Outage,
         Kind::Restored,
@@ -51,6 +53,7 @@ impl Kind {
         Kind::Unit,
         Kind::Power,
         Kind::Money,
+        Kind::Depleted,
         Kind::Rank,
     ];
 
@@ -65,7 +68,7 @@ impl Kind {
     pub fn interval(self) -> u32 {
         let secs = match self {
             Kind::Base | Kind::Collector => 30,
-            Kind::Unit | Kind::Money => 10,
+            Kind::Unit | Kind::Money | Kind::Depleted => 10,
             Kind::Power => 60,
             Kind::Launch | Kind::Outage | Kind::Restored | Kind::Threat | Kind::Armed | Kind::Rank => 1,
         };
@@ -85,6 +88,7 @@ impl Kind {
             Kind::Unit => "unit",
             Kind::Power => "power",
             Kind::Money => "money",
+            Kind::Depleted => "depleted",
             Kind::Rank => "rank",
         }
     }
@@ -101,6 +105,7 @@ impl Kind {
             Kind::Unit => "Our unit is under attack",
             Kind::Power => "Power is low: building slows down",
             Kind::Money => "Not enough money",
+            Kind::Depleted => "A supply pile is used up",
             Kind::Rank => "New rank: a general's point to spend",
         }
     }
@@ -112,6 +117,11 @@ impl Kind {
     /// News of the drones' link, which everybody reads and only its own side hears.
     pub fn of_the_link(self) -> bool {
         matches!(self, Kind::Outage | Kind::Restored)
+    }
+
+    /// Nobody has recorded it yet: it is read, with a tone.
+    pub fn unvoiced(self) -> bool {
+        self == Kind::Depleted
     }
 
     /// The order was already refused with a buzz of its own.
@@ -210,6 +220,7 @@ impl Alerts {
                 Event::Rejected { player, reason: g2_sim::Reject::InsufficientFunds } if player == me => {
                     self.notice(Kind::Money, None, tick);
                 }
+                Event::Depleted { player, at } if player == me => self.notice(Kind::Depleted, Some(at), tick),
                 Event::Ranked { player, .. } if player == me => self.notice(Kind::Rank, None, tick),
                 Event::Link(Signal::Warning) => self.notice(Kind::Outage, None, tick),
                 Event::Link(Signal::Restored) => self.notice(Kind::Restored, None, tick),
@@ -323,7 +334,7 @@ fn show(
     }
     // A tone where there is no voice to say it.
     let ours = sim.world.player(sim.local).faction == g2_sim::Faction::Aoc;
-    let silent = |k: &Kind| voices.is_none() || k.of_the_link() && !ours;
+    let silent = |k: &Kind| voices.is_none() || k.unvoiced() || k.of_the_link() && !ours;
     let tone = new.filter(silent).and_then(Kind::cue);
     if let (Some(mut heard), Some(cue)) = (heard, tone) {
         heard.0.push((cue, None));

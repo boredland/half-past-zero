@@ -634,6 +634,7 @@ fn hash_order(h: &mut Fnv, o: Order) {
                     id(h, depot);
                     h.u64(ticks_left as u64);
                 }
+                GatherPhase::Waiting => h.u64(4),
             }
         }
         Order::Construct { site } => {

@@ -6,7 +6,7 @@ use common::*;
 use g2_rules::ids::*;
 use g2_sim::mission::Force;
 use g2_sim::world::Event;
-use g2_sim::{CommandKind, DefId, Faction, Vec2, World};
+use g2_sim::{AiLevel, CommandKind, DefId, Faction, Fx, GatherPhase, Order, Vec2, World};
 
 /// A supply center, a pile `far` of Zero Hour's units away and a collector.
 fn field(faction: Faction, depot: DefId, collector: DefId, far: i64) -> World {
@@ -98,4 +98,105 @@ fn a_building_shot_while_it_is_sold_pays_nothing() {
     until(&mut w, 5 * S, "its end", |w| w.entity(plant).is_none());
     run(&mut w, 8 * S);
     assert_eq!(w.player(P0).credits, credits);
+}
+
+/// A field with piles `at` from its supply center, each of one load, and a collector on its way to the first.
+fn piles(at: &[i64]) -> World {
+    let all =
+        vec![Force::new(1, EU_CC, 370, 370), Force::new(0, EU_SUPPLY, 40, 200), Force::new(0, EU_HARVESTER, 60, 170)];
+    let mut map = g2_rules::crater_ridge();
+    map.supply_piles = at.iter().map(|&x| (Vec2::from_int(40 + x / 4, 200), 600)).collect();
+    let mut w = stage_on(map, &[Faction::Eu; 2], &[], all).w;
+    let (units, pile) = (all_of(&w), w.nearest_pile(Vec2::from_int(40, 200)).unwrap());
+    assert_eq!(order(&mut w, P0, CommandKind::Gather { units, pile }), vec![]);
+    w
+}
+
+fn all_of(w: &World) -> Vec<g2_sim::EntityId> {
+    all(w, P0, EU_HARVESTER)
+}
+
+/// What the collectors bring in `secs`, and the last thing the first of them does.
+fn brings(w: &mut World, secs: u32) -> (i64, Order) {
+    let mut sum = 0;
+    for _ in 0..secs * S {
+        w.step();
+        sum +=
+            w.events().iter().map(|e| if let Event::Delivered { credits, .. } = e { *credits } else { 0 }).sum::<i64>();
+    }
+    (sum, w.entity(all_of(w)[0]).unwrap().order)
+}
+
+const WAITS: fn(Order) -> bool = |o| matches!(o, Order::Gather { phase: GatherPhase::Waiting, .. });
+
+/// Its pile used up, a collector goes on to the next within 700 and waits at home if there is none:
+/// one farther off it takes only when sent.
+#[test]
+fn a_collector_looks_for_the_next_pile_nearby_only() {
+    let mut w = piles(&[300, 1_000]);
+    // Seen or not, it is too far.
+    let (sum, order) = brings(&mut w, 60);
+    assert_eq!((sum, WAITS(order)), (600, true), "{order:?}");
+    let truck = all_of(&w)[0];
+    let depot = first(&w, P0, EU_SUPPLY);
+    assert!(w.entity(truck).unwrap().pos.distance(w.entity(depot).unwrap().pos) < Fx::from_int(30));
+    // Sent there it goes, and comes back to wait.
+    let pile = w.nearest_pile(Vec2::from_int(40, 200)).unwrap();
+    assert_eq!(common::order(&mut w, P0, CommandKind::Gather { units: vec![truck], pile }), vec![]);
+    let (sum, order) = brings(&mut w, 90);
+    assert_eq!((sum, WAITS(order)), (600, true), "{order:?}");
+}
+
+/// Within 700 it needs no order, once somebody of ours has seen the pile.
+#[test]
+fn a_collector_goes_on_to_a_pile_we_have_seen() {
+    let mut w = piles(&[300, 600]);
+    assert_eq!(brings(&mut w, 100).0, 1_200);
+}
+
+/// The computer's looks twice as far, and needn't have seen it.
+#[test]
+fn the_computers_collectors_look_farther() {
+    let goes = |far: i64| {
+        let all = vec![
+            Force::new(0, EU_CC, 370, 370),
+            Force::new(1, EU_SUPPLY, 30, 200),
+            Force::new(1, EU_HARVESTER, 40, 170),
+        ];
+        let mut map = g2_rules::crater_ridge();
+        map.supply_piles = vec![(Vec2::from_int(30 + far / 4, 200), 600)];
+        let mut w = seated(map, &[(Faction::Eu, None), (Faction::Eu, Some(AiLevel::Normal))], all).w;
+        run(&mut w, 5 * S);
+        let truck = first(&w, P1, EU_HARVESTER);
+        matches!(w.entity(truck).unwrap().order, Order::Gather { phase: GatherPhase::ToPile, .. })
+    };
+    assert_eq!([1_000, 1_350, 1_500].map(goes), [true, true, false]);
+}
+
+/// With no supply center left it waits with its load, and takes it to the next one that is built.
+#[test]
+fn a_loaded_collector_waits_for_a_supply_center() {
+    let all = vec![
+        Force::new(1, EU_CC, 370, 370),
+        Force::new(0, EU_CC, 60, 330),
+        Force::new(0, EU_POWER, 100, 340),
+        Force::new(0, EU_SUPPLY, 40, 200),
+        Force::new(0, EU_DOZER, 60, 260),
+        Force::new(0, EU_HARVESTER, 60, 170),
+    ];
+    let mut map = g2_rules::crater_ridge();
+    map.supply_piles = vec![(Vec2::from_int(115, 200), 6_000)];
+    let mut w = stage_on(map, &[Faction::Eu; 2], &[], all).w;
+    let (truck, depot) = (all_of(&w)[0], first(&w, P0, EU_SUPPLY));
+    let pile = w.nearest_pile(Vec2::from_int(40, 200)).unwrap();
+    assert_eq!(common::order(&mut w, P0, CommandKind::Gather { units: vec![truck], pile }), vec![]);
+    until(&mut w, 60 * S, "a load", |w| w.entity(truck).unwrap().cargo > 0);
+    assert_eq!(common::order(&mut w, P0, CommandKind::Sell { building: depot }), vec![]);
+    let (sum, order) = brings(&mut w, 30);
+    assert_eq!((sum, WAITS(order)), (0, true), "{order:?}");
+    let builder = first(&w, P0, EU_DOZER);
+    let pos = Vec2::from_int(70, 270);
+    let build = CommandKind::Build { builder, def: EU_SUPPLY, pos, facing: g2_sim::Angle(0) };
+    assert_eq!(common::order(&mut w, P0, build), vec![]);
+    assert!(brings(&mut w, 90).0 > 0);
 }

@@ -2842,6 +2842,9 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
     if e.formation.is_some() {
         out += "  ·  in formation";
     }
+    if matches!(e.order, g2_sim::Order::Gather { phase: g2_sim::GatherPhase::Waiting, .. }) {
+        out += "  ·  waiting for supplies";
+    }
     if e.sick.is_some() {
         out += "  ·  poisoned";
     }

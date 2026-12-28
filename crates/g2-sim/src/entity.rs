@@ -177,9 +177,18 @@ impl Order {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GatherPhase {
     ToPile,
-    Loading { ticks_left: u32 },
-    ToDepot { depot: EntityId },
-    Unloading { depot: EntityId, ticks_left: u32 },
+    Loading {
+        ticks_left: u32,
+    },
+    ToDepot {
+        depot: EntityId,
+    },
+    Unloading {
+        depot: EntityId,
+        ticks_left: u32,
+    },
+    /// Nothing left within its reach, or nowhere to take its load: by the supply center until there is.
+    Waiting,
 }
 
 /// What a production queue makes: a unit, or the research of an upgrade.

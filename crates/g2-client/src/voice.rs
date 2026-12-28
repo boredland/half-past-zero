@@ -182,7 +182,7 @@ mod tests {
         }
         for side in Faction::ALL {
             // Who flies nothing over the link has no line for it: the others read of it.
-            for kind in Kind::ALL.into_iter().filter(|k| side == Faction::Aoc || !k.of_the_link()) {
+            for kind in Kind::ALL.into_iter().filter(|k| !k.unvoiced() && (side == Faction::Aoc || !k.of_the_link())) {
                 spoken.push((format!("{side:?} {kind:?}"), lines.announcer(side, kind)));
             }
         }
