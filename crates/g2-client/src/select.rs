@@ -181,7 +181,7 @@ pub(crate) fn on_screen(
         .filter(|&id| {
             let e = sim.world.entity(id).unwrap();
             cam.0
-                .world_to_viewport(cam.1, sim.to_world(e.pos))
+                .world_to_viewport(cam.1, crate::view::drawn_at(sim, e))
                 .is_ok_and(|p| p.cmpge(Vec2::ZERO).all() && p.cmple(view).all())
         })
         .collect()

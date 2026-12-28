@@ -421,15 +421,15 @@ fn ability_ready(sim: &Sim, sel: &[EntityId], slot: u8) -> (Vec<EntityId>, bool)
 
 /// The command an armed ability (`ABILITY` + `slot`) gives for a left click at `here`: at the
 /// spot, or at who stands there and it can be done to; `None` with nobody there.
-fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: g2_sim::Vec2) -> Option<CommandKind> {
+fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<CommandKind> {
     use g2_sim::command::Aim;
     use g2_sim::defs::AbilityAim;
     let me = sim.local;
     let world = &sim.world;
     let kinds = sel.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).abilities.get(slot as usize));
     let aim = match kinds.map(|a| a.kind.aim()).find(|k| *k != AbilityAim::Here)? {
-        AbilityAim::At(_) => Aim::Point(here),
-        AbilityAim::Down => pick(sim, here, |e| world.drops_into(e)).map_or(Aim::Point(here), Aim::Unit),
+        AbilityAim::At(_) => Aim::Point(here.ground),
+        AbilityAim::Down => pick(sim, here, |e| world.drops_into(e)).map_or(Aim::Point(here.ground), Aim::Unit),
         AbilityAim::Do(_, act) if act.any_side() => {
             Aim::Unit(pick(sim, here, |e| !sel.contains(&e.id) && act.takes(world.rules.def(e.def)))?)
         }
@@ -629,6 +629,8 @@ fn mouse(
     let cam = (camera, cam_tf);
     let Some(ground) = cursor_ground(&sim, window, cam) else { return };
     let here = to_sim(ground);
+    let Ok(ray) = camera.viewport_to_world(cam_tf, cursor) else { return };
+    let under = Spot { ground: here, ray };
     // A right click is complete on release, unless the right button was dragging the camera.
     if buttons.just_pressed(MouseButton::Right) {
         drag.right = true;
@@ -646,7 +648,7 @@ fn mouse(
                 let units = guards(&sim, &sel.0);
                 let ours =
                     |e: &g2_sim::Entity| e.owner.is_some_and(|o| o == sim.local || sim.world.allied(o, sim.local));
-                let ward = pick(&sim, here, |e| ours(e) && !units.contains(&e.id));
+                let ward = pick(&sim, under, |e| ours(e) && !units.contains(&e.id));
                 if !units.is_empty() {
                     let what = ward.map_or(g2_sim::command::Aim::Point(here), g2_sim::command::Aim::Unit);
                     let kind = CommandKind::Guard { units, what };
@@ -654,7 +656,7 @@ fn mouse(
                     sim.order(in_line(kind, queue));
                 }
             } else if slot >= ABILITY {
-                if let Some(order) = aimed_ability(&sim, &sel.0, slot - ABILITY, here) {
+                if let Some(order) = aimed_ability(&sim, &sel.0, slot - ABILITY, under) {
                     sim.order(order);
                 }
             } else {
@@ -716,8 +718,8 @@ fn mouse(
         drag.last_click = click.then_some((end, now));
         // Classic: a click that would order the selection orders it instead of selecting,
         // unless it is the second of a double click (OpenRA's `!multiClick`).
-        if classic && click && !double && overrides_selection(&sim, &sel, here) {
-            give_orders(&mut sim, &sel, here, attack_move, queue, &mut marks);
+        if classic && click && !double && overrides_selection(&sim, &sel, under) {
+            give_orders(&mut sim, &sel, under, attack_move, queue, &mut marks);
             if let Some(t) = &mut touch {
                 t.attack = false;
             }
@@ -730,7 +732,7 @@ fn mouse(
         };
         // A double click on one of ours adds every one of its kind on screen (OpenRA's
         // `SelectActorsOnScreen` with its selection class).
-        if double && let Some(def) = pick(&sim, here, selectable).and_then(|id| sim.world.entity(id)).map(|e| e.def) {
+        if double && let Some(def) = pick(&sim, under, selectable).and_then(|id| sim.world.entity(id)).map(|e| e.def) {
             for id in crate::select::on_screen(&sim, cam, |e| e.def == def) {
                 if !sel.0.contains(&id) {
                     sel.0.push(id);
@@ -743,14 +745,14 @@ fn mouse(
             sel.0.clear();
         }
         if click {
-            if let Some(id) = pick(&sim, here, selectable) {
+            if let Some(id) = pick(&sim, under, selectable) {
                 sel.0.push(id);
             }
         } else {
             let (lo, hi) = (start.min(end), start.max(end));
             let mut boxed = Vec::new();
             for e in sim.world.entities().filter(|e| selectable(e) && sim.world.rules.def(e.def).is_unit()) {
-                if let Ok(p) = cam.0.world_to_viewport(cam.1, sim.to_world(e.pos))
+                if let Ok(p) = cam.0.world_to_viewport(cam.1, crate::view::drawn_at(&sim, e))
                     && p.cmpge(lo).all()
                     && p.cmple(hi).all()
                 {
@@ -779,7 +781,7 @@ fn mouse(
         if classic {
             sel.0.clear();
         } else {
-            give_orders(&mut sim, &sel, here, attack_move, queue, &mut marks);
+            give_orders(&mut sim, &sel, under, attack_move, queue, &mut marks);
         }
     }
 }
@@ -818,11 +820,13 @@ pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
 fn give_orders(
     sim: &mut Sim,
     sel: &Selection,
-    here: g2_sim::Vec2,
+    at: impl Into<Spot>,
     attack_move: bool,
     queue: bool,
     marks: &mut crate::feedback::Marks,
 ) {
+    let at = at.into();
+    let here = at.ground;
     let me = sim.local;
     let units: Vec<EntityId> = sel
         .0
@@ -832,8 +836,8 @@ fn give_orders(
         .collect();
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
-    let enemy = pick(sim, here, |e| e.owner.is_some_and(|o| o != me));
-    let target = enemy.or_else(|| pick(sim, here, |e| e.owner.is_none() || e.owner == Some(me)));
+    let enemy = pick(sim, at, |e| e.owner.is_some_and(|o| o != me));
+    let target = enemy.or_else(|| pick(sim, at, |e| e.owner.is_none() || e.owner == Some(me)));
     if target.is_none() {
         for producer in selected_producers(sim, sel) {
             let kind = CommandKind::SetRally { producer, at: here };
@@ -937,7 +941,8 @@ fn give_orders(
 /// building the selection repairs (at) or its infantry has room in, which the order uses; with production
 /// buildings selected, on open ground, where it sets their rally point; with turrets or bunkers, on an enemy in
 /// their reach.
-fn overrides_selection(sim: &Sim, sel: &Selection, here: g2_sim::Vec2) -> bool {
+fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool {
+    let here = at.into();
     let me = sim.local;
     let rules = sim.world.rules;
     let has_units = sel.0.iter().any(|&id| sim.world.entity(id).is_some_and(|e| rules.def(e.def).is_unit()));
@@ -956,20 +961,40 @@ fn overrides_selection(sim: &Sim, sel: &Selection, here: g2_sim::Vec2) -> bool {
         || (infantry && sim.world.garrison_room(me, own.id).is_some_and(|room| room > 0))
 }
 
-/// Topmost shown entity under the cursor: the one whose footprint contains `at`, smallest
-/// first, so a unit standing next to a building is still clickable. Enemies hidden by the fog
-/// can't be picked, nor those in disguise, which a click would give away.
-fn pick(sim: &Sim, at: g2_sim::Vec2, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option<EntityId> {
+/// What the cursor points at: the ground there, and the line of sight to it, which meets what flies first.
+#[derive(Clone, Copy)]
+struct Spot {
+    ground: g2_sim::Vec2,
+    ray: Ray3d,
+}
+
+/// A spot on the ground, looked at from straight above.
+impl From<g2_sim::Vec2> for Spot {
+    fn from(ground: g2_sim::Vec2) -> Spot {
+        Spot { ground, ray: Ray3d::new(crate::sim::to_world(ground).with_y(1_000.0), Dir3::NEG_Y) }
+    }
+}
+
+/// Topmost shown entity under the cursor: whoever flies there, as it is drawn, up in the air; else the one whose
+/// footprint contains the spot on the ground. Of several the smallest, so a unit standing next to a building
+/// is still clickable. Enemies hidden by the fog can't be picked, nor those in disguise, which a click would
+/// give away.
+fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option<EntityId> {
+    let def = |e: &g2_sim::Entity| sim.world.rules.def(e.def);
     sim.world
         .entities()
         .filter(|e| sim.shows(e) && !sim.fooled_by(e) && e.inside.is_none() && filter(e))
         .filter(|e| {
-            // Where it is drawn, for a lifter over its dock.
-            let off = crate::sim::to_world(at) - crate::sim::to_world(e.pos) - crate::haul::berth(sim, e, 1.0);
-            off.length() <= sim.world.rules.def(e.def).radius.to_f32() + 1.0
-                || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
+            let near = def(e).radius.to_f32() + 1.0;
+            if def(e).flies() {
+                let to = crate::view::drawn_at(sim, e) - at.ray.origin;
+                let along = to.dot(*at.ray.direction);
+                return along > 0.0 && (to - *at.ray.direction * along).length() <= near;
+            }
+            let off = crate::sim::to_world(at.ground) - crate::sim::to_world(e.pos);
+            off.length() <= near || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
         })
-        .min_by_key(|e| sim.world.rules.def(e.def).radius)
+        .min_by_key(|e| (!def(e).flies(), def(e).radius))
         .map(|e| e.id)
 }
 
@@ -1005,12 +1030,12 @@ fn draw_overlays(mut gizmos: Gizmos, sim: Res<Sim>, sel: Res<Selection>) {
     for &id in &sel.0 {
         let Some(e) = sim.world.entity(id) else { continue };
         let def = sim.world.rules.def(e.def);
-        let at = sim.to_world(e.pos) + crate::haul::berth(&sim, e, 1.0);
+        let at = crate::view::drawn_at(&sim, e);
         let ring = crate::view::house(&sim, e).map_or(def.radius.to_f32(), |h| h.half().max_element());
         gizmos.circle(flat(at), ring + 1.0, Color::srgb(0.3, 1.0, 0.4));
         // What is still in line for it: a line through each place, in its order's colour.
         if e.owner == Some(sim.local) && (!e.steps.is_empty() || matches!(e.order, g2_sim::Order::Guard { .. })) {
-            let mut from = sim.to_world(e.pos) + Vec3::Y * 0.5;
+            let mut from = at + Vec3::Y * 0.5;
             for &step in std::iter::once(&e.order).chain(&e.steps) {
                 let Some((at, kind)) = goal(&sim, step) else { continue };
                 let (to, c) = (sim.to_world(at) + Vec3::Y * 0.5, crate::feedback::color(kind));
@@ -1546,6 +1571,108 @@ mod tests {
             give_orders(&mut sim, &sel, spot, ctrl, false, &mut marks);
             (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
             assert!(squads.iter().all(|&s| sim.world.entity(s).unwrap().order == want), "{want:?}");
+        }
+    }
+
+    /// Two helicopters of ours over open ground and something that shoots at aircraft, and an enemy helicopter.
+    fn helicopters() -> (Sim, Vec<EntityId>, EntityId) {
+        use g2_sim::mission::{Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
+        let base = g2_rules::rules();
+        let longbow = base.find("EU Longbow").unwrap();
+        let side = |faction| Side { faction, credits: 0, ai: None, general: None, builds: None };
+        let mission = Mission {
+            key: "test",
+            name: "Test",
+            map: "Crater Ridge",
+            briefing: "",
+            sides: Box::leak(Box::new([side(g2_sim::Faction::Eu), side(g2_sim::Faction::Eu)])),
+            forces: Box::leak(Box::new([
+                Force::new(0, g2_rules::ids::EU_CC, 30, 370),
+                Force::new(1, g2_rules::ids::EU_CC, 370, 30),
+                Force::new(0, longbow, 200, 200),
+                Force::new(0, longbow, 214, 200),
+                Force::new(1, longbow, 200, 216),
+                Force::new(0, base.find("EU Assault APC").unwrap(), 170, 230),
+            ])),
+            objectives: Box::leak(Box::new([Objective { text: "", goal: Goal::Survive { ticks: 100_000 } }])),
+            triggers: &[],
+        };
+        let rules: &'static g2_sim::Rules =
+            Box::leak(Box::new(g2_sim::Rules { missions: Box::leak(Box::new([mission])), ..*base }));
+        let setup = rules.missions[0].setup(g2_rules::crater_ridge(), 1, None);
+        let mut sim = Sim::new(setup.map.clone(), None, 1, setup.players.clone());
+        sim.world = g2_sim::World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
+        let of = |mine| {
+            let all = sim.world.entities().filter(|e| e.def == longbow);
+            all.filter(|e| (e.owner == Some(sim.local)) == mine).map(|e| e.id).collect::<Vec<_>>()
+        };
+        let (ours, theirs) = (of(true), of(false)[0]);
+        (sim, ours, theirs)
+    }
+
+    /// An aircraft is clicked where it is seen, up in the air: the ground below it is only ground.
+    #[test]
+    fn aircraft_are_clicked_and_boxed_where_they_fly() {
+        let (sim, ours, _) = helicopters();
+        let at = |id| crate::view::drawn_at(&sim, sim.world.entity(id).unwrap());
+        let seen = at(ours[0]);
+        let below = sim.to_world(sim.world.entity(ours[0]).unwrap().pos);
+        assert!(seen.y > below.y + 10.0, "it flies");
+        let mut c = Clicks::new(sim, Vec::new(), below);
+        let chosen = |c: &Clicks| c.app.world().resource::<Selection>().0.clone();
+        let (body, shadow) = (c.screen(seen), c.screen(below));
+        c.click(MouseButton::Left, body);
+        assert_eq!(chosen(&c), vec![ours[0]]);
+        for _ in 0..40 {
+            c.app.update();
+        }
+        c.click(MouseButton::Left, shadow);
+        assert_eq!(chosen(&c), vec![], "the ground below it");
+        // A box round the one in the air, clear of its spot on the ground.
+        let mut drag = |from: Vec2, to: Vec2| {
+            for (at, press) in [(from, true), (to, false)] {
+                let w = c.app.world_mut();
+                w.query::<&mut Window>().single_mut(w).unwrap().set_cursor_position(Some(at));
+                let mut b = w.resource_mut::<ButtonInput<MouseButton>>();
+                b.clear();
+                if press {
+                    b.press(MouseButton::Left)
+                } else {
+                    b.release(MouseButton::Left)
+                }
+                c.app.update();
+            }
+            chosen(&c)
+        };
+        let r = Vec2::splat(16.0);
+        assert_eq!(drag(body - r, body + r), vec![ours[0]]);
+        assert_eq!(drag(shadow - r, shadow + r), vec![], "a box on the ground below");
+    }
+
+    /// An order on an enemy aircraft goes by where it is seen too; a click on the ground below it moves there.
+    #[test]
+    fn an_order_meets_an_aircraft_in_the_air() {
+        for on_it in [true, false] {
+            let (mut sim, _, enemy) = helicopters();
+            let flak = sim.world.rules.find("EU Assault APC").unwrap();
+            let flak = sim.world.entities().find(|e| e.def == flak).unwrap().id;
+            let e = sim.world.entity(enemy).unwrap();
+            let (at, ground) = (crate::view::drawn_at(&sim, e), sim.to_world(e.pos));
+            // Slanting down, as the camera looks.
+            let ray = |to: Vec3| {
+                let from = to + Vec3::new(0.0, 60.0, 60.0);
+                Ray3d::new(from, Dir3::new(to - from).unwrap())
+            };
+            let spot = if on_it {
+                let past = at - Vec3::new(0.0, 1.0, 1.0) * (at.y - ground.y);
+                Spot { ground: to_sim(past), ray: ray(at) }
+            } else {
+                Spot { ground: to_sim(ground), ray: ray(ground) }
+            };
+            give_orders(&mut sim, &Selection(vec![flak]), spot, false, false, &mut default());
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+            let order = sim.world.entity(flak).unwrap().order;
+            assert_eq!(order == g2_sim::Order::Attack { target: enemy }, on_it, "{order:?}");
         }
     }
 
