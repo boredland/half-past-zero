@@ -147,7 +147,8 @@ teams = [
 # building; `expansion`: and a new supply center, `expands`: how long until the next one (Hard's GLA takes 45 to 90
 # seconds, this is the middle).
 # `income`: how much it is paid of what its collectors bring and of `gifts`, in percent. Ours: the computer's GLA won 94 to 96% of
-# its matches against the EU's and the APA's (Zero Hour's own 86 and 87). A person's GLA is paid in full.
+# its matches against the EU's and the APA's (Zero Hour's own 86 and 87). A person's GLA is paid in full, and so is one
+# that has only other GLA against it.
 
 [[normal]]
 faction = "eu"

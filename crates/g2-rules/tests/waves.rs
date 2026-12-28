@@ -124,6 +124,22 @@ fn only_the_computers_gla_earns_less() {
             assert!(whole.map(|c| c.capacity * share / 100).any(|l| l == load), "{f:?} {level:?}: {load}");
         }
     }
+    // Against its own kind it needs no evening out.
+    let mut s = setup(Faction::Gla, None, AiLevel::Normal);
+    s.players[0].faction = Faction::Gla;
+    let mut w = World::new(&s, rules());
+    let paid = loop {
+        w.step();
+        let load = w.events().iter().find_map(|e| match e {
+            Event::Delivered { player: FOE, credits, .. } => Some(*credits),
+            _ => None,
+        });
+        if let Some(l) = load {
+            break l;
+        }
+        assert!(w.tick() < 180 * S);
+    };
+    assert_eq!(paid, 75);
     // Every general of the GLA too.
     let gla = rules().generals.iter().enumerate().filter(|(_, g)| g.faction == Faction::Gla);
     for (i, g) in gla {

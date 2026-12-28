@@ -102,9 +102,15 @@ impl Ai {
         self.waves.then(|| world.rules.waves_of(self.level == AiLevel::Hard, p.faction, p.general)).flatten()
     }
 
-    /// How much of what its collectors bring it is paid, in percent.
+    /// How much of its money it is paid, in percent (`Waves::income`): all of it if there are only its own kind
+    /// to fight, where nothing has to be evened out.
     pub(crate) fn income(&self, world: &World) -> i64 {
-        self.orders(world).map_or(100, |(_, waves)| waves.income)
+        let me = world.player(self.player).faction;
+        let other = |i: usize| world.hostile(self.player, Some(PlayerId(i as u8))) && world.players()[i].faction != me;
+        match self.orders(world) {
+            Some((_, waves)) if (0..world.players().len()).any(other) => waves.income,
+            _ => 100,
+        }
     }
 
     fn now(&self, world: &World, timing: &Timing) -> Now {
@@ -133,7 +139,7 @@ impl Ai {
             world.entities().filter(theirs).any(|e| rules.def(e.def).role() == Some(BuildingRole::Superweapon));
         let now = self.now(world, &timing);
         while let Some(gift) = waves.gifts.get(self.campaign.gifts as usize).filter(|g| g.0 <= now.clock) {
-            self.campaign.grant += gift.1 * waves.income / 100;
+            self.campaign.grant += gift.1 * self.income(world) / 100;
             self.campaign.gifts += 1;
         }
         self.come_due(look, now.clock);
