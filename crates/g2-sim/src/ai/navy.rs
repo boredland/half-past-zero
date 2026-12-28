@@ -77,7 +77,7 @@ impl Ai {
         shores.dedup();
         let good = |p: Vec2| {
             world.check_placement(def, p, crate::fixed::Angle(0)).is_ok()
-                && super::base::safe(world, self.player, p, world.rules.def(def).radius)
+                && super::lasts(world, self.player, def, p)
                 && !world.held_up(self.player, true, def, p, crate::fixed::Angle(0))
                 && world.nav.same_area(p, builder)
                 && !narrows(world, def, p)

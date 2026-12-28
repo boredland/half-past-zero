@@ -1041,6 +1041,19 @@ fn narrows(world: &World, def: crate::defs::DefId, pos: Vec2) -> bool {
 /// How many times finer it looks between a spiral's cells where those won't do.
 const FINER: i64 = 4;
 
+/// Whether it is worth beginning a building of `def` at `pos`: a supply center only where it is safe, and so
+/// anything outside the base. Zero Hour asks before every building, but its sites all lie in the base; ours, once that
+/// is full, don't. In the base it builds up again whoever is there, or a side that is attacked never recovers (ours:
+/// asking there as well, Hard lost all of 128 matches to the GLA, else 114 of 125).
+fn lasts(world: &World, me: PlayerId, def: DefId, pos: Vec2) -> bool {
+    let d = world.rules.def(def);
+    let home = |e: &Entity| {
+        let b = world.rules.def(e.def);
+        e.owner == Some(me) && b.is_base() && e.pos.distance(pos) <= DEFEND_RADIUS + b.radius + d.radius
+    };
+    (!base::is_supply(d) && world.entities().any(home)) || base::safe(world, me, pos, d.radius)
+}
+
 /// Whether the computer `me` puts a building of `def` at `pos`; on ground too uneven for a person's only if
 /// `anyhow`.
 fn suits(world: &World, me: PlayerId, def: crate::defs::DefId, pos: Vec2, anyhow: bool) -> bool {
@@ -1050,7 +1063,7 @@ fn suits(world: &World, me: PlayerId, def: crate::defs::DefId, pos: Vec2, anyhow
         && !world.on_railway(def, pos)
         && !blocks_exit(world, def, pos)
         && !narrows(world, def, pos)
-        && base::safe(world, me, pos, world.rules.def(def).radius)
+        && lasts(world, me, def, pos)
 }
 
 /// Spiral search outward from `around` for the first valid foundation spot: level ground as far as Zero Hour's
