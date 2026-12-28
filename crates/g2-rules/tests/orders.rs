@@ -445,3 +445,29 @@ fn razing_every_base_building_defeats_a_player() {
     assert!(alive && w.player(P1).defeated && w.winner() == Some(P0));
     Stage { w, setup, rules: rules() }.replays();
 }
+
+/// Tanks that come one behind the other draw up side by side round what they attack: none waits behind
+/// those already firing.
+#[test]
+fn a_column_draws_up_round_its_target() {
+    let mut all_there = vec![
+        Force::new(1, EU_CC, 320, 200),
+        // They see it all the way.
+        Force::new(0, EU_POWER, 320, 165),
+        Force::new(0, EU_POWER, 320, 235),
+    ];
+    all_there.extend((0..10).map(|i| Force::new(0, EU_AEGIS, 150 - 11 * i, 200)));
+    let mut w = stage(&[Faction::Eu; 2], all_there).w;
+    let tanks = all(&w, P0, EU_AEGIS);
+    let target = first(&w, P1, EU_CC);
+    assert_eq!(order(&mut w, P0, CommandKind::Attack { units: tanks.clone(), target }), vec![]);
+    let mut fired = std::collections::BTreeSet::new();
+    for _ in 0..34 * S {
+        w.step();
+        fired.extend(w.events().iter().filter_map(|e| match e {
+            &Event::Hit { shooter, .. } if tanks.contains(&shooter) => Some(shooter),
+            _ => None,
+        }));
+    }
+    assert!(fired.len() >= 8, "{} of 10 have fired", fired.len());
+}

@@ -319,6 +319,7 @@ Each step ends with all tests green and something to play.
    Since the fog takes five seconds to close: 37-18, 36-22, 27-34 (Hard, 57%) and 31-24, 37-24, 6-55 (Normal, 41%).
    Since everyone goes at their own pace: 40-16, 39-20, 30-32 (Hard, 61%) and 29-26, 36-19, 5-57 (Normal, 40%).
    Since collectors keep near home: 39-16, 42-18, 27-33 (Hard, 61%) and 30-27, 38-19, 4-56 (Normal, 41%).
+   Since columns draw up round their target: 43-10, 44-18, 25-37 (Hard, 63%) and 27-29, 46-15, 5-52 (Normal, 44%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

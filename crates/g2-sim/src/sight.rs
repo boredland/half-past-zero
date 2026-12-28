@@ -29,6 +29,11 @@ const HALF_CELL: Fx = Fx::from_ratio(5, 4);
 /// How long a unit that found no spot to see its target from waits before it looks again.
 const LOOK_AGAIN: u32 = 30;
 
+/// How far out of range of its target a unit chooses the spot it is going to fire from.
+const DRAWS_UP: Fx = Fx::from_int(45);
+/// How many cells it looks at for one: Zero Hour's `ATTACK_CELL_LIMIT`.
+const PLACES: u32 = 2_500;
+
 /// Zero Hour's `LOS_FUDGE`, 0.5 SAGE units, in world units (6 SAGE units each).
 const LOS_FUDGE: Fx = Fx::from_ratio(1, 12);
 /// Geometry heights in world units, from GeneralsGamePatch2's INI: infantry stand 12 SAGE units
@@ -223,6 +228,82 @@ impl World {
         }
         let near = if spot == tpos { tr } else { Fx::ZERO };
         self.approach(id, spot, near, speed).0
+    }
+
+    /// Unit `id`, not yet in range of `target`, on its way to a spot of its own to fire from: straight
+    /// ahead if there is room, else the nearest in range where nobody of its side stands or is
+    /// going to, so that a column draws up round what it attacks and doesn't queue behind its first. None
+    /// while it is far off, or if there is no such spot.
+    ///
+    /// src: Zero Hour's `Pathfinder::findAttackPath`, whose `checkDestination` leaves out cells that are
+    /// another unit's goal.
+    pub(crate) fn fan_out(&mut self, id: EntityId, target: EntityId, w: Weapon, tr: Fx, speed: Fx) -> Option<Vec2> {
+        let (e, t) = (self.entities.get(id).unwrap(), self.entities.get(target).unwrap());
+        let (sd, td, tpos) = (self.rules.def(e.def), self.rules.def(t.def), t.pos);
+        let far = tr + w.range_vs(self.aloft(t))? - SLACK;
+        let gap = e.pos.distance(tpos);
+        if !sd.is_unit() || sd.flies() || sd.floats || w.suicidal || far <= sd.radius || gap > far + DRAWS_UP {
+            return None;
+        }
+        let known = e.spot.filter(|s| s.0 == target);
+        // Whoever found none looks less often.
+        let every = known.map_or(0, |s| if s.1 == tpos { LOOK_AGAIN * 2 } else { LOOK_AGAIN / 2 });
+        let fresh = known.is_some_and(|s| self.tick < s.2 + every);
+        let within = t.inside;
+        let over = w.shell.is_some() || w.sends.is_some() || self.aloft(t);
+        let good = |p: Vec2| {
+            let gap = p.distance(tpos);
+            gap <= far
+                && gap - tr >= w.min_range
+                && (over
+                    || !self.terrain_blocks(sd, p, td, tpos)
+                        && !self.cover_between(p, tpos, [Some(id), Some(target), within]))
+        };
+        let spot = match known {
+            Some((_, at, _)) if fresh && (at == tpos || good(at)) => at,
+            _ => {
+                let taken: Vec<(Vec2, Fx)> = self
+                    .entities
+                    .iter()
+                    .filter(|o| o.id != id && o.owner == e.owner && o.inside.is_none() && o.hp > 0)
+                    .map(|o| (o, self.rules.def(o.def)))
+                    .filter(|(_, d)| d.is_unit() && !d.flies())
+                    .filter_map(|(o, d)| {
+                        let goes = o.spot.filter(|s| s.1 != tpos && self.tick < s.2 + LOOK_AGAIN).map(|s| s.1);
+                        let at = if o.vel == Vec2::ZERO { Some(o.pos) } else { goes };
+                        at.map(|at| (at, d.radius + sd.radius))
+                    })
+                    .filter(|(at, r)| at.distance(tpos) <= far + *r)
+                    .collect();
+                let free = |p: Vec2| taken.iter().all(|t| t.0.distance(p) >= t.1);
+                let ahead = tpos + (e.pos - tpos).scale(far / gap);
+                let stays = known.map(|k| k.1).filter(|&at| at != tpos && good(at) && free(at));
+                if let Some(at) = stays {
+                    at
+                } else if free(ahead) {
+                    ahead
+                } else {
+                    // It looks at so many places at most: with all taken it would search the whole map.
+                    let (found, seen) = (core::cell::Cell::new(None), core::cell::Cell::new(0));
+                    let goal = |p: Vec2| {
+                        seen.set(seen.get() + 1);
+                        let fits = good(p) && free(p);
+                        if fits {
+                            found.set(Some(p));
+                        }
+                        fits || seen.get() >= PLACES
+                    };
+                    let grid = self.grid_of(sd).0;
+                    let (wide, toll) = (grid.w, self.tolls(id, tpos));
+                    grid.search(e.pos, tpos, goal, |c| toll[(c.1 * wide + c.0) as usize]);
+                    found.get().unwrap_or(tpos)
+                }
+            }
+        };
+        if !fresh || known.is_none_or(|k| k.1 != spot) {
+            self.entities.get_mut(id).unwrap().spot = Some((target, spot, self.tick));
+        }
+        (spot != tpos).then(|| self.approach(id, spot, Fx::ZERO, speed).0)
     }
 
     /// The same for a shot from `from` at the ground at `to`.
