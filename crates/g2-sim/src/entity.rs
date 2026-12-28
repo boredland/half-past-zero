@@ -280,6 +280,8 @@ pub struct Entity {
     pub deploy: DeployState,
     /// Tick this entity last took damage; repairs wait for a quiet spell after it.
     pub last_hit: Option<u32>,
+    /// A constructor's: for how many ticks it has had nothing to do (`World::look_for_work`).
+    pub idle: u32,
     /// Experience from kills; sets its rank (`World::rank`).
     pub experience: u32,
     /// The building or vehicle this unit is inside, if any. Inside it neither moves nor can be
@@ -649,6 +651,7 @@ mod tests {
             deploy: DeployState::Packed,
             aim: None,
             last_hit: None,
+            idle: 0,
             experience: 0,
             inside: None,
             revealed_until: None,
