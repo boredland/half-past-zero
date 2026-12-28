@@ -161,12 +161,12 @@ starts of the 33 two-player maps (66 matches a pairing and level; won-lost, the 
 
 | | APA-EU | APA-GLA | EU-GLA |
 |---|---|---|---|
-| Hard | 36-14, 72% | 8-54, 13% | 2-59, 3% |
-| Normal | 43-19, 69% | 0-61, 0% | 0-60, 0% |
+| Hard | 36-22, 62% | 9-51, 15% | 1-60, 2% |
+| Normal | 44-18, 71% | 0-61, 0% | 2-59, 3% |
 
-That is with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target, bulldozers that find work of their own and building sites on level ground (December 2026). Over its three pairings, the
-AntiOrcCoalition included, the APA wins 41% (Hard) and 32% (Normal), the EU 23 and 29%, the GLA 77 and 96%, the AntiOrcCoalition
-54 and 41%. While they built on any slope it was 34, 25, 77 and 59% on Hard and 36, 24, 96 and 41% on Normal. While idle bulldozers waited for an order it was 36, 17, 79 and 63% on Hard and 35, 23, 95 and 44% on Normal. While columns queued behind their first it was 30, 28, 77 and 61% on Hard and 39, 20, 97 and 41% on Normal. While every group kept to its slowest's pace it was 38, 25, 77 and 57% on Hard and 40, 21, 95 and 41% on Normal. Before buildings blocked shots it was 44, 29, 75 and 48% on Hard and 41, 26, 94 and 35% on Normal. Before poison and fire it was 29, 32, 80 and 58% on Hard and 28, 30, 95 and 44% on Normal: the APA,
+That is with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target, bulldozers that find work of their own, building sites on level ground and supplies that are loaded box by box (December 2026). Over its three pairings, the
+AntiOrcCoalition included, the APA wins 39% (Hard) and 34% (Normal), the EU 25 and 30%, the GLA 77 and 94%, the AntiOrcCoalition
+55 and 40%. While collectors took their whole load at the end it was 41, 23, 77 and 54% on Hard and 32, 29, 96 and 41% on Normal. While they built on any slope it was 34, 25, 77 and 59% on Hard and 36, 24, 96 and 41% on Normal. While idle bulldozers waited for an order it was 36, 17, 79 and 63% on Hard and 35, 23, 95 and 44% on Normal. While columns queued behind their first it was 30, 28, 77 and 61% on Hard and 39, 20, 97 and 41% on Normal. While every group kept to its slowest's pace it was 38, 25, 77 and 57% on Hard and 40, 21, 95 and 41% on Normal. Before buildings blocked shots it was 44, 29, 75 and 48% on Hard and 41, 26, 94 and 35% on Normal. Before poison and fire it was 29, 32, 80 and 58% on Hard and 28, 30, 95 and 44% on Normal: the APA,
 whose shells and missiles burn, gained most. Before holes and salvage it was 36, 34, 63 and 66% on Hard and 29, 32, 89 and 48% on Normal: a GLA
 building has to be destroyed twice, and whoever loses tanks to the GLA arms it. With an army that weighed its chances, before the scripts, it was 36, 33, 83 and 44% on Hard and 28,
 38, 78 and 54% on Normal. The money Hard is given evens the sides out, as the GLA gets less of it; Normal has none.

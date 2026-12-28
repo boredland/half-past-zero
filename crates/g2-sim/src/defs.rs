@@ -56,10 +56,30 @@ pub struct Door {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CollectorSpec {
     pub capacity: i64,
-    /// How long it takes at the pile and at the supply center, lining up there included: one at a
-    /// time.
+    /// How long it takes at the pile for a whole load, and at the supply center, lining up there included: one
+    /// at a time.
     pub load_ticks: u32,
     pub unload_ticks: u32,
+}
+
+/// What a box of supplies is worth; src: Zero Hour's `ValuePerSupplyBox`.
+pub const BOX: i64 = 75;
+
+impl CollectorSpec {
+    /// How long it takes for one box. As in Zero Hour a collector that has its last one stands there for as long
+    /// again before it leaves.
+    pub fn box_ticks(&self) -> u32 {
+        (self.load_ticks / (self.capacity / BOX + 1) as u32).max(1)
+    }
+
+    /// How long it loads when there is only `credits` for it: it leaves with the last box of a pile at once.
+    pub fn ticks_for(&self, credits: i64) -> u32 {
+        if credits > self.capacity {
+            self.load_ticks
+        } else {
+            (credits + BOX - 1) as u32 / BOX as u32 * self.box_ticks()
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

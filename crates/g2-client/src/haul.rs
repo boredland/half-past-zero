@@ -70,13 +70,18 @@ struct Turn {
 fn turn(sim: &Sim, e: &Entity, alpha: f32) -> Option<Turn> {
     let spec = sim.world.rules.def(e.def).collector()?;
     let Order::Gather { pile, phase } = e.order else { return None };
-    let (at, loads, left, of) = match phase {
-        GatherPhase::Loading { ticks_left } => (pile, true, ticks_left, spec.load_ticks),
-        GatherPhase::Unloading { depot, ticks_left } => (depot, false, ticks_left, spec.unload_ticks),
+    let (at, loads, left, of, full) = match phase {
+        GatherPhase::Loading { ticks_left } => {
+            let there = sim.world.entity(pile).map_or(0, |p| p.resource);
+            (pile, true, ticks_left, spec.ticks_for(e.cargo + there), spec.load_ticks)
+        }
+        GatherPhase::Unloading { depot, ticks_left } => {
+            (depot, false, ticks_left, spec.unload_ticks, spec.unload_ticks)
+        }
         _ => return None,
     };
     // One that still has all of it to go waits for whoever is before it.
-    let gone = of.checked_sub(left).filter(|&g| g > 0)?;
+    let gone = full.checked_sub(left).filter(|&g| g > 0)?;
     let secs = |t: f32| t / g2_sim::TICKS_PER_SECOND as f32;
     Some(Turn { at, loads, t: secs(gone as f32 - 1.0 + alpha), of: secs(of as f32) })
 }
