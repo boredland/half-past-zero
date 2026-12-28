@@ -40,6 +40,7 @@ mod birds;
 mod camera;
 mod challenge;
 mod crew;
+mod curtain;
 mod dossier;
 mod feedback;
 mod front;
@@ -244,6 +245,7 @@ fn parse_args() -> Result<Args, String> {
                     Some("main") => menu::Screen::Main,
                     Some("controls") => menu::Screen::Controls,
                     Some("setup") => menu::Screen::Setup,
+                    Some("starting") => menu::Screen::Starting,
                     Some("pause") => {
                         a.paused = true;
                         menu::Screen::Match
@@ -434,6 +436,7 @@ fn main() -> AppExit {
             if args.mission.is_none() {
                 ui.config = menu::SkirmishConfig::of(&sim);
                 ui.config.slots[0].ai = None;
+                ui.starting = menu::starting_title(&ui, menu::Act::Start);
             }
             // The lobby pages show a live session: the lobby looking for games, the game
             // options a game hosted here with its seat open.

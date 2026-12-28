@@ -141,9 +141,9 @@ pub fn rehome(
     sim: Res<Sim>,
     settings: Option<Res<Settings>>,
     window: Query<&Window, With<PrimaryWindow>>,
-    mut cam: Query<&mut RtsCamera>,
+    mut cam: Query<(&mut RtsCamera, &mut Transform)>,
 ) {
-    let Ok(mut cam) = cam.single_mut() else { return };
+    let Ok((mut cam, mut tf)) = cam.single_mut() else { return };
     let home = sim.world.entities().find(|e| e.owner == Some(sim.local)).map_or(Vec3::ZERO, |e| sim.to_world(e.pos));
     cam.pivot = home;
     cam.distance = settings.map_or(DEFAULT_DISTANCE, |s| s.camera.distance());
@@ -153,6 +153,8 @@ pub fn rehome(
         let middle = if size.y < crate::hud::COMPACT { 0.33 } else { 0.36 };
         cam.drag_ground(size / 2.0, Vec2::new(size.x * 0.5, size.y * middle), size);
     }
+    // `control` waits for the loading page to go; what is drawn behind it is what will be seen.
+    *tf = cam.transform();
 }
 
 #[allow(clippy::too_many_arguments)]

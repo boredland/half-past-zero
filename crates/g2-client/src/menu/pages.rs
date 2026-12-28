@@ -252,7 +252,12 @@ pub(super) fn rebuild(
         ])));
     } else {
         let paused = ui.screen == Screen::Match;
-        root.insert(BackgroundColor(if paused { SCRIM.with_alpha(0.55) } else { SCRIM }));
+        root.insert(BackgroundColor(match ui.screen {
+            _ if paused => SCRIM.with_alpha(0.55),
+            // The battlefield behind it is still coming together.
+            Screen::Starting => SCRIM.with_alpha(1.0),
+            _ => SCRIM,
+        }));
     }
     root.with_children(|root| {
         root.spawn(Node { width: kit.u(1280.0), height: kit.u(720.0), flex_shrink: 0.0, ..default() }).with_children(
@@ -266,6 +271,7 @@ pub(super) fn rebuild(
                     crate::lobby::Net::Returning(r) => loading(c, &kit, r.stage(), r.percent()),
                     _ => loading(c, &kit, "Loading the saved game", ui.loading),
                 },
+                Screen::Starting => starting(c, &kit, &ui.starting),
                 Screen::End => end_screen(c, &kit, &sim, &ui),
                 Screen::Generals => generals(c, &kit, &ui),
                 Screen::Options => options(c, &kit, &ui, &settings),
@@ -1165,6 +1171,26 @@ fn loading(c: &mut ChildSpawnerCommands, kit: &Kit, what: &str, percent: u32) {
         BackgroundColor(ACCENT),
     ));
     button(c, kit, "Cancel", Act::BackToMain, Look::Button, rect(560.0, 372.0, 720.0, 420.0), 18.0);
+}
+
+/// A match being set up: what it is, over a bar that has something running along it, since nobody
+/// can say how far along it is. The web page's own (`#wait`) looks the same.
+fn starting(c: &mut ChildSpawnerCommands, kit: &Kit, what: &str) {
+    label(c, kit, what, rect(140.0, 288.0, 1140.0, 344.0), 36.0, TEXT, true);
+    label(c, kit, "Preparing the battlefield", rect(340.0, 346.0, 940.0, 376.0), 16.0, MUTED, true);
+    let track = Node { border_radius: kit.round(3.0), overflow: Overflow::clip(), ..rect(480.0, 398.0, 800.0, 404.0) };
+    c.spawn((track, BackgroundColor(TRACK))).with_child((
+        Node {
+            position_type: PositionType::Absolute,
+            left: percent(-crate::curtain::RUNNER),
+            width: percent(crate::curtain::RUNNER),
+            height: percent(100),
+            border_radius: kit.round(3.0),
+            ..default()
+        },
+        BackgroundColor(ACCENT),
+        crate::curtain::Runner,
+    ));
 }
 
 /// The settings, each a field with its choices, and beside them what the mouse (or a finger) does

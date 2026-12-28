@@ -157,7 +157,8 @@ In the order they were built.
 
 Every price and figure of a unit is Zero Hour's. One of our own evens out the computer's games: in a skirmish the
 computer's GLA is paid 65% of what its Workers bring on Normal, and on Hard 55% of that and of the money Hard is given
-(`income` in `opponent.toml`). A person's GLA is paid in full, and so is the computer's with only other GLA against it.
+(`income` in `opponent.toml`); its AntiOrcCoalition is paid 80% of both on Hard. A person's side is paid in full, and so
+is the computer's with only its own kind against it.
 Each side against each other from both starts of the 33 two-player maps (66 matches a pairing and level, at most 30
 minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 points):
 
@@ -168,11 +169,12 @@ minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 po
 
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
-| Hard | 46-12 | 41-18 | 66-0 |
+| Hard | 26-27 | 27-36 | 56-8 |
 | Normal | 6-46 | 40-19 | 12-26 |
 
 With all its money the GLA won 96% on Hard (123 of 128) and 94% on Normal (109 of 116), and still lost most to the
-AntiOrcCoalition on Hard (23-42), which gains most from the cut. The original's GLA has 86% on Normal (below) and 87%
+AntiOrcCoalition on Hard (23-42), which gained most from the cut: with all its own money it won 84% of its matches there
+(46-12, 41-18 and 66-0), now 60%. The original's GLA has 86% on Normal (below) and 87%
 on Hard. The rest of this section was measured before the cut.
 
 Earlier tables were made with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target, bulldozers that find work of their own, building sites on level ground and supplies that are loaded box by box (December 2026). Over its three pairings, the
@@ -255,7 +257,7 @@ edge, as the missions were measured with that. Hard builds and fills two bunkers
 Turrets there once its army is big enough to spare the men: manned from the first minute they cost it a mission.
 
 What is ours:
-- The computer's GLA is paid only part of its money (`income`, above).
+- The computer's GLA, and on Hard its AntiOrcCoalition, is paid only part of its money (`income`, above).
 - A new supply center goes where three collectors can be on their way at once.
   Nothing else is built beside a pile that has no center yet.
 - Without a supply center or the money for one, it sells what it can do without to build another. The original sells all it

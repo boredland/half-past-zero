@@ -123,6 +123,7 @@ Every element shows live sim data, and there are no EA trademarks in the UI. The
 - **Score**: the outcome large (accent for a win, red for a loss), a row of totals a player, and the mission's objectives or the experience earned.
 - **Missions**: the campaign down the left, a mission a row with its state (its side, what it was won on, or locked), and the picked one's briefing, objectives, map, forces and difficulty.
 - **Challenge**: laid out as Missions: the eleven opponents down the left in the order the player's general meets them, and the picked one's emblem, a word from them, what is theirs, map, money, the player's general and difficulty.
+- **Before a match** (`curtain.rs`): the map's or mission's name over a bar with a piece running along it, on plain near-black, until the battlefield is there and runs smoothly; the clock waits for it. Setting up holds the main thread, so in a browser the web page draws the same page itself (`#wait` in `web/index.html`), where the bar never stops; on a desktop it stands still while the game is busy.
 - **Generals**: the twelve in a list, each with an emblem in their side's colour (`hud/art.rs`), and beside it the picked one's picture (the emblem), pictures of what only they have, and what they do otherwise than their side, worked out from the rules (`dossier.rs`). **Controls**: a line a gesture or key.
 
 ## Combat effects (`fx.rs`)
