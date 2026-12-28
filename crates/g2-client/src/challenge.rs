@@ -92,6 +92,8 @@ impl Battle {
             ai,
             general: Some(general),
             team: 0,
+            start: None,
+            colour: None,
         };
         sides.into_iter().zip(self.credits()).map(side).collect()
     }

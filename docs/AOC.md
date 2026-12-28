@@ -60,7 +60,7 @@ An agreed exception to Zero Hour's figures. All of it is ours.
 - One timetable for the match, the same for every AOC player. Without one nothing is drawn, so matches
   between the other sides stay as they are, tick for tick.
 - On a def: `linked = true`. In the world: when the next one starts and ends, in the state hash.
-- Setting **Outages: on/off** in the skirmish and network lobby, on by default. It goes into `MatchSetup`,
+- Setting **Outages: on/off** in the skirmish and network lobby, on by default. It goes into `MatchOptions`,
   so into replays and the network's handshake.
 - The AI is told no more than a player: from the warning on it starts no attack that leans on drones, and an
   enemy AI may attack early.

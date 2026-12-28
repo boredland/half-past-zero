@@ -102,14 +102,22 @@ fn ai_setup(args: &[String]) -> Result<MatchSetup, String> {
                     Some(id)
                 }
             };
-            Ok(PlayerSetup { faction, starting_credits: START_CREDITS, ai: Some(ai), general, team: 0 })
+            Ok(PlayerSetup {
+                faction,
+                starting_credits: START_CREDITS,
+                ai: Some(ai),
+                general,
+                team: 0,
+                start: None,
+                colour: None,
+            })
         })
         .collect::<Result<Vec<_>, String>>()?;
     let map = resolve(&flag(args, "--map", "Crater Ridge".to_owned())?)?;
     if map.spawns.len() < players.len() {
         return Err(format!("{} has {} player starts, need {}", map.name, map.spawns.len(), players.len()));
     }
-    Ok(MatchSetup { map, seed: flag(args, "--seed", 1u64)?, players, outages: true, limit_superweapons: false })
+    Ok(MatchSetup { map, seed: flag(args, "--seed", 1u64)?, players, options: Default::default() })
 }
 
 /// Level `a` against level `b` on one map: all nine faction pairings, each from both starts,
@@ -152,10 +160,11 @@ fn survey(args: &[String]) -> Result<(), String> {
                             ai: Some(l),
                             general: None,
                             team: 0,
+                            start: None,
+                            colour: None,
                         })
                         .to_vec();
-                    let setup =
-                        MatchSetup { map: map.clone(), seed, players, outages: true, limit_superweapons: false };
+                    let setup = MatchSetup { map: map.clone(), seed, players, options: Default::default() };
                     let mut w = World::new(&setup, rules());
                     while w.winner().is_none() && w.tick() < cap {
                         w.step();
@@ -224,6 +233,8 @@ fn generals(args: &[String]) -> Result<(), String> {
                         ai: Some(AiLevel::Hard),
                         general,
                         team: 0,
+                        start: None,
+                        colour: None,
                     };
                     let mut players =
                         vec![player(g.faction, Some(g2_sim::defs::GeneralId(i as u16))), player(enemy, None)];
@@ -231,7 +242,7 @@ fn generals(args: &[String]) -> Result<(), String> {
                         players.swap(0, 1);
                     }
                     let mut w = World::new(
-                        &MatchSetup { map: map.clone(), seed: 1, players, outages: true, limit_superweapons: false },
+                        &MatchSetup { map: map.clone(), seed: 1, players, options: Default::default() },
                         rules(),
                     );
                     while w.winner().is_none() && w.tick() < 30 * 60 * TICKS_PER_SECOND {
@@ -514,6 +525,8 @@ fn artillery(args: &[String]) -> Result<(), String> {
                         ai: Some(probed),
                         general: None,
                         team: 0,
+                        start: None,
+                        colour: None,
                     },
                     PlayerSetup {
                         faction: fb,
@@ -521,12 +534,14 @@ fn artillery(args: &[String]) -> Result<(), String> {
                         ai: Some(AiLevel::Easy),
                         general: None,
                         team: 0,
+                        start: None,
+                        colour: None,
                     },
                 ];
                 if seat == 1 {
                     players.swap(0, 1);
                 }
-                let setup = MatchSetup { map: map.clone(), seed: 1, players, outages: true, limit_superweapons: false };
+                let setup = MatchSetup { map: map.clone(), seed: 1, players, options: Default::default() };
                 let mut w = World::new(&setup, r);
                 let (mut guns, mut out) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
                 while w.winner().is_none() && w.tick() < 20 * 60 * TICKS_PER_SECOND {
@@ -608,13 +623,7 @@ fn summary(args: &[String]) -> Result<(), String> {
     let replay = load(args.first())?;
     let map = resolve(&replay.map)?;
     replay.check(&map, rules())?;
-    let setup = MatchSetup {
-        map,
-        seed: replay.seed,
-        players: replay.players.clone(),
-        outages: replay.outages,
-        limit_superweapons: replay.limit_superweapons,
-    };
+    let setup = MatchSetup { map, seed: replay.seed, players: replay.players.clone(), options: replay.options };
     let mut world = World::begin(&setup, rules(), replay.mission);
     for c in &replay.commands {
         world.schedule(c.clone());
@@ -962,15 +971,15 @@ fn movement_play_map(map: &g2_sim::MapDef) -> [u64; 6] {
                     ai: Some(AiLevel::Hard),
                     general: None,
                     team: 0,
+                    start: None,
+                    colour: None,
                 };
                 let mut players = vec![player(fa), player(fb)];
                 if swap {
                     players.swap(0, 1);
                 }
-                let mut w = World::new(
-                    &MatchSetup { map: map.clone(), seed: 1, players, outages: true, limit_superweapons: false },
-                    r,
-                );
+                let mut w =
+                    World::new(&MatchSetup { map: map.clone(), seed: 1, players, options: Default::default() }, r);
                 // Per unit: its last six one-second samples and whether it is in a stuck spell
                 // (on a move, on an attack-move).
                 let mut seen: std::collections::BTreeMap<g2_sim::EntityId, (Vec<Sample>, bool, bool)> =

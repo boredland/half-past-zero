@@ -539,8 +539,7 @@ mod tests {
             map: g2_rules::crater_ridge(),
             seed: 1,
             players: players.to_vec(),
-            outages: true,
-            limit_superweapons: false,
+            options: Default::default(),
         };
         let w = g2_sim::World::new(&setup, r);
         let me = g2_sim::PlayerId(0);

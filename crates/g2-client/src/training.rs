@@ -8,20 +8,19 @@ use g2_sim::{BuildingRole, Entity as Unit, Faction, Fx, Order, TICKS_PER_SECOND}
 
 use crate::hud::{abs, text};
 use crate::input::Selection;
+use crate::lobby::Pick;
 use crate::menu::{SkirmishConfig, Slot};
 use crate::sim::Sim;
 use crate::theme::{ACCENT, SURFACE, TEXT};
 
 /// The match: the EU with money to spare on the built-in map, against an Easy GLA.
 pub fn config() -> SkirmishConfig {
-    let slot = |faction, ai| Slot { faction, general: None, ai, team: 0 };
+    let slot = |faction, ai, start| Slot { start: Some(start), ..Slot::new(Pick::plain(faction), ai) };
     SkirmishConfig {
         map: "Crater Ridge".to_owned(),
-        slots: vec![slot(Faction::Eu, None), slot(Faction::Gla, Some(g2_sim::AiLevel::Easy))],
+        slots: vec![slot(Faction::Eu, None, 0), slot(Faction::Gla, Some(g2_sim::AiLevel::Easy), 1)],
         credits: 10_000,
-        fog: true,
-        outages: true,
-        limit_superweapons: false,
+        options: Default::default(),
         seed: 1,
     }
 }

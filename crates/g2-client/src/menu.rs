@@ -22,11 +22,13 @@ use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use g2_sim::mission::Difficulty;
-use g2_sim::{AiLevel, CommandKind, Faction, GeneralId, PlayerId, PlayerSetup};
+use g2_sim::{AiLevel, CommandKind, Faction, GeneralId, MatchOptions, PlayerId, PlayerSetup};
 
 use crate::hud::clock;
 use crate::keys::Action;
+use crate::lobby::Pick;
 use crate::profile::Profile;
+use crate::remember::Memory;
 use crate::saves;
 use crate::settings::Settings;
 use crate::sim::Sim;
@@ -66,10 +68,15 @@ pub enum Act {
     MapPage(i32),
     MapPick(usize),
     /// A skirmish row's Player cell: the seat's AI level, or `None` to close the last seat
-    /// (two players always stay); on an Open row, adds an AI player at that level.
+    /// (two players always stay); on an Open row, adds an AI player at that level. On the first row
+    /// a level has the computer play and the player watch, `None` has them play.
     SetPlayer(usize, Option<AiLevel>),
     /// A skirmish row's Faction cell: a faction, or one of its generals.
-    SetSide(usize, Faction, Option<GeneralId>),
+    SetSide(usize, Pick),
+    /// Its Start cell or a start on the map: which it has; `None` leaves it to the draw.
+    SetStart(usize, Option<u8>),
+    /// Its colour; `None` is the side's own.
+    SetColour(usize, Option<u8>),
     /// A skirmish row's Team cell: 0 for no team, else teams 1 to 4.
     SetTeam(usize, u8),
     /// Opens the map selection over the skirmish page, or closes it keeping the pick (Use this map).
@@ -79,9 +86,11 @@ pub enum Act {
     /// The main menu's Onslaught: the skirmish page with every AI playing Onslaught.
     OpenOnslaught,
     SetCredits(i64),
-    SetFog(bool),
-    SetOutages(bool),
-    SetLimit(bool),
+    SetOptions(MatchOptions),
+    /// Seats or teams for everyone at once.
+    Quick(Quick),
+    /// The skirmish page's settings back to their defaults, on the same map.
+    ResetSetup,
     SetSeed(u64),
     /// Opens a combo cell's list of choices, or closes the open one (`None`). Any other act
     /// closes it too.
@@ -149,16 +158,23 @@ pub enum Act {
     LeaveGame,
     /// Host: versus (`false`) or co-op Onslaught (`true`).
     NetMode(bool),
-    NetOutages(bool),
-    NetLimit(bool),
+    NetCredits(i64),
+    NetOptions(MatchOptions),
+    /// Host: the money and the options back to their defaults.
+    NetDefaults,
+    NetQuick(Quick),
+    /// A row's start and colour, as `SetStart` and `SetColour`: the host's for their own and the
+    /// computers', a joiner's for their own.
+    NetPlace(usize, Option<u8>),
+    NetColour(usize, Option<u8>),
     /// Host: the map picked from the map list (its place in `MapList`); the list closes.
     NetMap(usize),
     /// The local player's side: a faction, or one of its generals.
-    NetSide(Faction, Option<GeneralId>),
+    NetSide(Pick),
     /// Host: what a seat is for (its row); past the last row it is a new seat.
     NetSeat(usize, crate::lobby::Fill),
     /// Host: a computer player's side.
-    NetRowSide(usize, Faction, Option<GeneralId>),
+    NetRowSide(usize, Pick),
     /// Host: a row's team.
     NetTeam(usize, u8),
     /// Joiner: accept the game as it stands, or take the accept back.
@@ -181,15 +197,56 @@ pub enum Act {
     DeletePicked,
 }
 
+/// What the setup pages do for all seats at once.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Quick {
+    /// A computer player on every free seat, playing a random side: at this level, or each at any.
+    Add(Option<AiLevel>),
+    /// The computers go; a skirmish keeps the one it can't do without.
+    Clear,
+    Teams(Teams),
+}
+
+/// Who is with whom.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Teams {
+    /// So many teams, as even as they get, in the order of the rows.
+    Split(u8),
+    Computers,
+    Alone,
+}
+
+impl Teams {
+    /// The team of the `nth` of `all` players.
+    pub fn team(self, nth: usize, all: usize, computer: bool) -> u8 {
+        match self {
+            Teams::Split(n) => (nth * n as usize / all) as u8 + 1,
+            Teams::Computers => 1 + computer as u8,
+            Teams::Alone => 0,
+        }
+    }
+}
+
+/// A level for a computer player nobody picked one for.
+pub fn any_level(dice: &mut g2_sim::rng::Pcg32) -> AiLevel {
+    [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard][dice.below(3) as usize]
+}
+
 /// A combo cell whose list of choices is open (`Ui::combo`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Combo {
     Player(usize),
     Side(usize),
     Team(usize),
+    /// A row's, and the rules', on either setup page.
+    Start(usize),
+    Colour(usize),
     Credits,
     Fog,
+    Superweapons,
+    Speed,
     Seed,
+    Quick,
     Option(Opt),
     Difficulty,
     Challenger,
@@ -247,14 +304,24 @@ pub enum Screen {
     Loading,
 }
 
-/// One skirmish player: slot 0 is the human at the keyboard, the rest are AI.
+/// One skirmish player: slot 0 is the human at the keyboard, or the side they watch through; the
+/// rest are AI.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Slot {
-    pub faction: Faction,
-    pub general: Option<GeneralId>,
+    pub side: Pick,
     pub ai: Option<AiLevel>,
     /// `PlayerSetup::team`: 0 alone, else allied with every slot of the same team.
     pub team: u8,
+    /// `PlayerSetup::start`; `None` is drawn as the match starts.
+    pub start: Option<u8>,
+    /// `PlayerSetup::colour`.
+    pub colour: Option<u8>,
+}
+
+impl Slot {
+    pub fn new(side: Pick, ai: Option<AiLevel>) -> Slot {
+        Slot { side, ai, team: 0, start: None, colour: None }
+    }
 }
 
 /// Everything the setup screen edits, and everything a match needs to start.
@@ -263,11 +330,7 @@ pub struct SkirmishConfig {
     pub map: String,
     pub slots: Vec<Slot>,
     pub credits: i64,
-    pub fog: bool,
-    /// `MatchSetup::outages`.
-    pub outages: bool,
-    /// `MatchSetup::limit_superweapons`.
-    pub limit_superweapons: bool,
+    pub options: MatchOptions,
     pub seed: u64,
 }
 
@@ -276,13 +339,11 @@ impl Default for SkirmishConfig {
         SkirmishConfig {
             map: "Crater Ridge".to_owned(),
             slots: vec![
-                Slot { faction: Faction::Eu, general: None, ai: None, team: 0 },
-                Slot { faction: Faction::Gla, general: None, ai: Some(AiLevel::Normal), team: 0 },
+                Slot::new(Pick::plain(Faction::Eu), None),
+                Slot::new(Pick::plain(Faction::Gla), Some(AiLevel::Normal)),
             ],
             credits: g2_sim::defs::START_CREDITS,
-            fog: true,
-            outages: true,
-            limit_superweapons: false,
+            options: Default::default(),
             seed: 1,
         }
     }
@@ -307,41 +368,80 @@ impl SkirmishConfig {
         if map.spawns.len() < self.slots.len() {
             return Err(format!("{} has {} starts for {} players", self.map, map.spawns.len(), self.slots.len()));
         }
-        let players: Vec<PlayerSetup> = self
+        let mut players: Vec<PlayerSetup> = self
             .slots
             .iter()
             .map(|s| PlayerSetup {
-                faction: s.faction,
+                faction: s.side.faction,
                 starting_credits: self.credits,
                 ai: s.ai,
-                general: s.general,
+                general: s.side.general,
                 team: s.team,
+                start: s.start,
+                colour: s.colour,
             })
             .collect();
-        let setup = g2_sim::MatchSetup {
-            map,
-            seed: self.seed,
-            players,
-            outages: self.outages,
-            limit_superweapons: self.limit_superweapons,
-        };
+        let random: Vec<bool> = self.slots.iter().map(|s| s.side.random).collect();
+        let mut dice = crate::lots::dice();
+        crate::lots::draw_sides(&mut players, &random, &mut dice);
+        crate::lots::draw_starts(&mut players, &map, &mut dice);
+        let setup = g2_sim::MatchSetup { map, seed: self.seed, players, options: self.options };
         let mut sim = Sim::start(setup, source, None);
-        sim.fog = self.fog;
+        // Whoever only watches sees it all.
+        sim.fog &= !sim.spectating();
         Ok(sim)
     }
 
     /// The skirmish page's settings for a match like `sim` (a saved one brought back).
-    fn of(sim: &Sim) -> SkirmishConfig {
+    pub fn of(sim: &Sim) -> SkirmishConfig {
+        let slot = |p: &PlayerSetup| Slot {
+            side: Pick { faction: p.faction, general: p.general, random: false },
+            ai: p.ai,
+            team: p.team,
+            start: p.start,
+            colour: p.colour,
+        };
         SkirmishConfig {
             map: sim.setup.map.name.to_owned(),
-            slots: (sim.setup.players.iter())
-                .map(|p| Slot { faction: p.faction, general: p.general, ai: p.ai, team: p.team })
-                .collect(),
+            slots: sim.setup.players.iter().map(slot).collect(),
             credits: sim.setup.players[0].starting_credits,
-            fog: sim.fog,
-            outages: sim.setup.outages,
-            limit_superweapons: sim.setup.limit_superweapons,
+            options: sim.setup.options,
             seed: sim.setup.seed,
+        }
+    }
+
+    /// Whether anyone on it plays Onslaught.
+    pub fn onslaught(&self) -> bool {
+        self.slots.iter().any(|s| s.ai == Some(AiLevel::Onslaught))
+    }
+
+    /// The same match with (or without) every AI playing Onslaught.
+    fn as_onslaught(&self, on: bool) -> SkirmishConfig {
+        let mut c = self.clone();
+        for s in c.slots.iter_mut().skip(1).filter(|s| on || s.ai == Some(AiLevel::Onslaught)) {
+            s.ai = Some(if on { AiLevel::Onslaught } else { AiLevel::Normal });
+        }
+        c
+    }
+
+    /// Seats or teams for everyone at once, on a map with `starts`.
+    fn quick(&mut self, quick: Quick, starts: usize) {
+        match quick {
+            Quick::Add(level) => {
+                let mut dice = crate::lots::dice();
+                let waves = self.onslaught().then_some(AiLevel::Onslaught);
+                for _ in self.slots.len()..starts.min(MAX_PLAYERS) {
+                    let level = level.or(waves).unwrap_or_else(|| any_level(&mut dice));
+                    self.slots.push(Slot::new(Pick::random(), Some(level)));
+                }
+            }
+            Quick::Clear => self.slots.truncate(2),
+            Quick::Teams(plan) => {
+                let all = self.slots.len();
+                for (i, s) in self.slots.iter_mut().enumerate() {
+                    s.team = plan.team(i, all, i > 0);
+                }
+            }
         }
     }
 
@@ -352,11 +452,12 @@ impl SkirmishConfig {
         while self.slots.len() < 2.min(starts) {
             self.add_slot();
         }
+        crate::lots::untangle(self.slots.iter_mut().map(|s| &mut s.start), starts);
     }
 
     fn add_slot(&mut self) {
         let faction = Faction::ALL[self.slots.len() % Faction::ALL.len()];
-        self.slots.push(Slot { faction, general: None, ai: Some(AiLevel::Normal), team: 0 });
+        self.slots.push(Slot::new(Pick::plain(faction), Some(AiLevel::Normal)));
     }
 }
 
@@ -365,6 +466,8 @@ pub struct Ui {
     pub screen: Screen,
     pub paused: bool,
     pub config: SkirmishConfig,
+    /// The setup of the page not open: Onslaught's while `config` is a skirmish's, or the reverse.
+    pub other: Option<SkirmishConfig>,
     pub map_page: usize,
     /// The map selection is open over the skirmish page; it holds the map (and its slots)
     /// from before, which going back restores.
@@ -422,6 +525,7 @@ impl Default for Ui {
             screen: Screen::Main,
             paused: false,
             config: SkirmishConfig::default(),
+            other: None,
             map_page: 0,
             map_select: None,
             shown_general: GeneralId(0),
@@ -446,6 +550,16 @@ impl Default for Ui {
 }
 
 impl Ui {
+    /// Turns the setup page to Onslaught or back, each as it was left.
+    fn turn_to(&mut self, onslaught: bool) {
+        if self.config.onslaught() != onslaught {
+            let there = self.other.take().filter(|c| c.onslaught() == onslaught);
+            let next = there.unwrap_or_else(|| self.config.as_onslaught(onslaught));
+            self.other = Some(std::mem::replace(&mut self.config, next));
+        }
+        self.screen = Screen::Setup;
+    }
+
     /// The battle the challenge page shows.
     pub fn battle(&self) -> crate::challenge::Battle {
         crate::challenge::Battle { me: self.challenger, rung: self.rung, difficulty: self.difficulty }
@@ -512,6 +626,10 @@ impl Plugin for MenuPlugin {
         if !app.world().contains_resource::<Settings>() {
             app.insert_resource(Settings::load(Settings::default_path()));
         }
+        // Screenshots and tests start from the defaults.
+        if !app.world().contains_resource::<Memory>() {
+            app.insert_resource(if self.blocking { Memory::default() } else { Memory::at(Memory::default_path()) });
+        }
         app.init_resource::<Ui>()
             .init_resource::<Pending>()
             .init_resource::<MatchEpoch>()
@@ -520,6 +638,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<crate::training::Training>()
             .add_message::<bevy::input::keyboard::KeyboardInput>()
             .insert_resource(MapListChannel(std::sync::Mutex::new(rx)))
+            .add_systems(Startup, |memory: Res<Memory>, mut ui: ResMut<Ui>| memory.recall(&mut ui))
             .add_systems(Startup, crate::theme::load_fonts)
             .add_systems(
                 Update,
@@ -535,6 +654,7 @@ impl Plugin for MenuPlugin {
                     save_win,
                     pages::rebuild,
                     pages::hover,
+                    pages::tips,
                     pages::pictures,
                     hide_hud,
                 )
@@ -545,11 +665,23 @@ impl Plugin for MenuPlugin {
     }
 }
 
-fn poll_maps(mut commands: Commands, rx: Option<Res<MapListChannel>>, done: Option<Res<MapList>>) {
+fn poll_maps(mut commands: Commands, rx: Option<Res<MapListChannel>>, done: Option<Res<MapList>>, mut ui: ResMut<Ui>) {
     if done.is_some() {
         return;
     }
     if let Ok(maps) = rx.expect("map channel").0.lock().unwrap().try_recv() {
+        // A remembered setup may be of a map that is no longer there.
+        let starts = |map: &str| maps.iter().find(|m| m.name == map).map(|m| m.starts);
+        let Ui { config, other, lobby, .. } = &mut *ui;
+        for c in std::iter::once(config).chain(other) {
+            if starts(&c.map).is_none() {
+                c.map = SkirmishConfig::default().map;
+            }
+            c.clamp_slots(starts(&c.map).unwrap_or(2));
+        }
+        if starts(&lobby.map).is_none() {
+            lobby.map = SkirmishConfig::default().map;
+        }
         commands.insert_resource(MapList(maps));
     }
 }
@@ -672,6 +804,9 @@ fn apply(world: &mut World) {
     let acts = core::mem::take(&mut world.resource_mut::<Pending>().0);
     for act in acts {
         apply_one(world, act);
+        if matches!(world.resource::<Ui>().screen, Screen::Setup | Screen::NetGame) {
+            world.resource_scope(|world, mut memory: Mut<Memory>| memory.keep(world.resource::<Ui>()));
+        }
     }
 }
 
@@ -771,20 +906,8 @@ fn apply_one(world: &mut World, act: Act) {
         // mutably, so arms touch them one at a time.
         _ => match act {
             Act::ShowControls => world.resource_mut::<Ui>().screen = Screen::Controls,
-            Act::OpenSetup => {
-                let mut ui = world.resource_mut::<Ui>();
-                ui.screen = Screen::Setup;
-                for s in ui.config.slots.iter_mut().filter(|s| s.ai == Some(AiLevel::Onslaught)) {
-                    s.ai = Some(AiLevel::Normal);
-                }
-            }
-            Act::OpenOnslaught => {
-                let mut ui = world.resource_mut::<Ui>();
-                ui.screen = Screen::Setup;
-                for s in ui.config.slots.iter_mut().skip(1) {
-                    s.ai = Some(AiLevel::Onslaught);
-                }
-            }
+            Act::OpenSetup => world.resource_mut::<Ui>().turn_to(false),
+            Act::OpenOnslaught => world.resource_mut::<Ui>().turn_to(true),
             Act::PickFile(i) => {
                 let mut ui = world.resource_mut::<Ui>();
                 (ui.files.picked, ui.files.deleting, ui.files.refused) = (Some(i), false, None);
@@ -856,6 +979,10 @@ fn apply_one(world: &mut World, act: Act) {
             Act::MapPick(i) => {
                 if let Some(m) = map_list(world).and_then(|m| m.get(i).cloned()) {
                     let mut ui = world.resource_mut::<Ui>();
+                    if ui.config.map != m.name {
+                        // They were places on the other map.
+                        ui.config.slots.iter_mut().for_each(|s| s.start = None);
+                    }
                     ui.config.map = m.name;
                     ui.config.clamp_slots(m.starts);
                     ui.map_page = i / MAPS_PER_PAGE;
@@ -872,17 +999,41 @@ fn apply_one(world: &mut World, act: Act) {
                             ui.config.slots[n].ai = Some(level);
                         }
                     }
-                    Some(level) if i > 0 => ui.config.slots[i].ai = Some(level),
+                    // The waves are nobody's to look through.
+                    Some(AiLevel::Onslaught) if i == 0 => {}
+                    None if i == 0 => ui.config.slots[0].ai = None,
+                    Some(level) => ui.config.slots[i].ai = Some(level),
                     None if i > 1 && i == n - 1 => {
                         ui.config.slots.pop();
                     }
                     _ => {}
                 }
             }
-            Act::SetSide(i, faction, general) => {
+            Act::SetSide(i, side) => {
                 if let Some(s) = world.resource_mut::<Ui>().config.slots.get_mut(i) {
-                    (s.faction, s.general) = (faction, general);
+                    s.side = side;
                 }
+            }
+            Act::SetStart(i, start) => {
+                let slots = &mut world.resource_mut::<Ui>().config.slots;
+                if i < slots.len() && (start.is_none() || slots.iter().all(|s| s.start != start)) {
+                    slots[i].start = start;
+                }
+            }
+            Act::SetColour(i, colour) => {
+                let slots = &mut world.resource_mut::<Ui>().config.slots;
+                if i < slots.len() && (colour.is_none() || slots.iter().all(|s| s.colour != colour)) {
+                    slots[i].colour = colour;
+                }
+            }
+            Act::Quick(quick) => {
+                let starts = map_starts(world, &world.resource::<Ui>().config.map).unwrap_or(2);
+                world.resource_mut::<Ui>().config.quick(quick, starts);
+            }
+            Act::ResetSetup => {
+                let config = &mut world.resource_mut::<Ui>().config;
+                let new = SkirmishConfig { map: config.map.clone(), ..default() };
+                *config = if config.onslaught() { new.as_onslaught(true) } else { new };
             }
             Act::SetTeam(i, team) => {
                 if let Some(s) = world.resource_mut::<Ui>().config.slots.get_mut(i) {
@@ -904,9 +1055,7 @@ fn apply_one(world: &mut World, act: Act) {
                 }
             }
             Act::SetCredits(c) => world.resource_mut::<Ui>().config.credits = c,
-            Act::SetFog(f) => world.resource_mut::<Ui>().config.fog = f,
-            Act::SetOutages(o) => world.resource_mut::<Ui>().config.outages = o,
-            Act::SetLimit(l) => world.resource_mut::<Ui>().config.limit_superweapons = l,
+            Act::SetOptions(o) => world.resource_mut::<Ui>().config.options = o,
             Act::SetSeed(s) => world.resource_mut::<Ui>().config.seed = s,
             Act::Combo(d) => {
                 let mut ui = world.resource_mut::<Ui>();
@@ -917,7 +1066,7 @@ fn apply_one(world: &mut World, act: Act) {
             Act::OpenGenerals => {
                 let mut ui = world.resource_mut::<Ui>();
                 ui.screen = Screen::Generals;
-                if let Some(g) = ui.config.slots[0].general {
+                if let Some(g) = ui.config.slots[0].side.general {
                     ui.shown_general = g;
                 }
             }
@@ -1012,8 +1161,12 @@ fn apply_one(world: &mut World, act: Act) {
             | Act::InviteFriend
             | Act::LeaveGame
             | Act::NetMode(_)
-            | Act::NetOutages(_)
-            | Act::NetLimit(_)
+            | Act::NetCredits(_)
+            | Act::NetOptions(_)
+            | Act::NetDefaults
+            | Act::NetQuick(_)
+            | Act::NetPlace(..)
+            | Act::NetColour(..)
             | Act::NetMap(_)
             | Act::NetSide(..)
             | Act::NetSeat(..)
@@ -1157,7 +1310,7 @@ const MAPS_PER_PAGE: usize = 24;
 const FILES_PER_PAGE: usize = 11;
 
 /// The skirmish page has eight player rows.
-const MAX_PLAYERS: usize = 8;
+pub(crate) const MAX_PLAYERS: usize = 8;
 
 /// The Team list holds no team and teams 1 to 4.
 pub(crate) const MAX_TEAMS: u8 = 4;
@@ -1171,21 +1324,22 @@ fn map_starts(world: &World, map: &str) -> Option<usize> {
 }
 
 /// The skirmish page's starting credits.
-const CREDITS: [i64; 4] = [2_500, 5_000, 10_000, 20_000];
+pub(crate) const CREDITS: [i64; 4] = [2_500, 5_000, 10_000, 20_000];
 
 /// Seeds the Seed cell lists (a match started from the command line may use any other).
-const SEEDS: u64 = 10;
+pub(crate) const SEEDS: u64 = 10;
 
-/// A side cell's list: each faction, then its generals; `now` is
-/// lit, and `act` is what picking a side does.
-fn side_choices(now: (Faction, Option<GeneralId>), act: impl Fn(Faction, Option<GeneralId>) -> Act) -> Vec<Choice> {
+/// A side cell's list: a random one, then each faction and its generals; `now` is lit, and `act`
+/// is what picking a side does.
+fn side_choices(now: Pick, act: impl Fn(Pick) -> Act) -> Vec<Choice> {
     let rules = g2_rules::rules();
-    let mut out = Vec::new();
+    let mut out = vec![("Random".to_owned(), act(Pick::random()), now.random)];
+    let mut add = |name: String, side: Pick| out.push((name, act(side), now == side));
     for f in Faction::ALL {
-        out.push((faction_name(f).to_owned(), act(f, None), now == (f, None)));
+        add(faction_name(f).to_owned(), Pick::plain(f));
         for (i, g) in rules.generals.iter().enumerate().filter(|(_, g)| g.faction == f) {
-            let id = GeneralId(i as u16);
-            out.push((format!("   {} {}", faction_tag(f), g.name), act(f, Some(id)), now == (f, Some(id))));
+            let general = Some(GeneralId(i as u16));
+            add(format!("   {} {}", faction_tag(f), g.name), Pick { general, ..Pick::plain(f) });
         }
     }
     out
@@ -1283,7 +1437,11 @@ fn team_name(team: u8) -> String {
 }
 
 /// A side as the menus name it: the faction, or the general with its faction's tag.
-fn side_name(faction: Faction, general: Option<GeneralId>) -> String {
+fn side_name(side: Pick) -> String {
+    let Pick { faction, general, random } = side;
+    if random {
+        return "Random".to_owned();
+    }
     match general {
         Some(g) => format!("{} {}", faction_tag(faction), g2_rules::rules().general(g).name),
         None => faction_name(faction).to_owned(),
@@ -1328,7 +1486,7 @@ fn faction_name(f: Faction) -> &'static str {
     }
 }
 
-fn faction_tag(f: Faction) -> &'static str {
+pub(crate) fn faction_tag(f: Faction) -> &'static str {
     match f {
         Faction::Eu => "EU",
         Faction::Apa => "APA",
@@ -1392,10 +1550,18 @@ mod tests {
         assert_eq!(screen(&app), Screen::Setup);
         let first_gla =
             g2_rules::rules().generals.iter().position(|g| g.faction == Faction::Gla).map(|i| GeneralId(i as u16));
-        act(&mut app, Act::SetSide(1, Faction::Gla, first_gla));
+        act(&mut app, Act::SetSide(1, Pick { general: first_gla, ..Pick::plain(Faction::Gla) }));
         act(&mut app, Act::SetCredits(10_000));
-        act(&mut app, Act::SetOutages(false));
-        act(&mut app, Act::SetLimit(true));
+        let options = MatchOptions {
+            outages: false,
+            superweapons: g2_sim::Superweapons::None,
+            fog: g2_sim::Fog::Explored,
+            speed: 125,
+        };
+        act(&mut app, Act::SetOptions(options));
+        act(&mut app, Act::SetStart(0, Some(1)));
+        act(&mut app, Act::SetStart(1, Some(1)));
+        act(&mut app, Act::SetColour(0, Some(6)));
         act(&mut app, Act::Start);
         assert_eq!(screen(&app), Screen::Match);
         let w = app.world();
@@ -1405,7 +1571,11 @@ mod tests {
         assert_eq!((sim.world.players()[1].faction, sim.world.players()[1].general), (Faction::Gla, first_gla));
         assert_eq!(sim.world.player(PlayerId(0)).credits, 10_000, "credits from the setup screen");
         assert_eq!(sim.world.tick(), 0, "a fresh world");
-        assert!(!sim.setup.outages && sim.setup.limit_superweapons, "as set");
+        assert_eq!(sim.setup.options, options, "as set");
+        let starts: Vec<_> = sim.setup.players.iter().map(|p| p.start).collect();
+        assert_eq!(starts, [Some(1), Some(0)], "the one picked, and the one left");
+        assert_eq!(sim.teams, [6, Faction::Gla as usize]);
+        assert!(sim.fog && sim.explored_at(150.0, 20.0) && !sim.sees_spot(g2_sim::Vec2::from_int(150, 20)));
         assert_eq!(sim.speed, 1);
         assert_eq!(w.resource::<MatchEpoch>().0, 1);
     }
@@ -1458,17 +1628,21 @@ mod tests {
         act(&mut app, Act::OpenSetup);
         act(&mut app, Act::SetPlayer(2, Some(AiLevel::Easy)));
         assert_eq!(slots(&app).len(), 2, "Crater Ridge has two starts");
+        act(&mut app, Act::SetPlayer(0, Some(AiLevel::Onslaught)));
+        assert_eq!(slots(&app)[0].ai, None, "nobody watches as the waves");
         act(&mut app, Act::SetPlayer(0, Some(AiLevel::Hard)));
-        assert_eq!(slots(&app)[0].ai, None, "the human has no level");
+        assert_eq!(slots(&app)[0].ai, Some(AiLevel::Hard), "the player watches");
+        act(&mut app, Act::SetPlayer(0, None));
+        assert_eq!(slots(&app)[0].ai, None, "and plays again");
         for level in [AiLevel::Easy, AiLevel::Hard, AiLevel::Onslaught, AiLevel::Normal] {
             act(&mut app, Act::SetPlayer(1, Some(level)));
             assert_eq!(slots(&app)[1].ai, Some(level));
         }
         act(&mut app, Act::SetPlayer(1, None));
         assert_eq!(slots(&app).len(), 2, "two players stay");
-        let bulldog = GeneralId(0);
-        act(&mut app, Act::SetSide(0, Faction::Eu, Some(bulldog)));
-        assert_eq!((slots(&app)[0].faction, slots(&app)[0].general), (Faction::Eu, Some(bulldog)));
+        let bulldog = Pick { general: Some(GeneralId(0)), ..Pick::plain(Faction::Eu) };
+        act(&mut app, Act::SetSide(0, bulldog));
+        assert_eq!(slots(&app)[0].side, bulldog);
         act(&mut app, Act::SetTeam(1, 3));
         assert_eq!(slots(&app)[1].team, 3);
         act(&mut app, Act::SetTeam(1, 9));
@@ -1480,10 +1654,12 @@ mod tests {
     #[test]
     fn the_side_list_groups_generals_under_their_faction() {
         let rules = g2_rules::rules();
-        let list = side_choices((Faction::Apa, None), |f, g| Act::SetSide(0, f, g));
+        let list = side_choices(Pick::plain(Faction::Apa), |p| Act::SetSide(0, p));
+        assert_eq!(list[0], ("Random".to_owned(), Act::SetSide(0, Pick::random()), false));
+        let list = &list[1..];
         let mut faction = None;
-        for (label, act, on) in &list {
-            let Act::SetSide(_, f, g) = *act else { panic!("{label}: {act:?}") };
+        for (label, act, on) in list {
+            let Act::SetSide(_, Pick { faction: f, general: g, .. }) = *act else { panic!("{label}: {act:?}") };
             match g {
                 None => faction = Some(f),
                 Some(g) => assert_eq!((Some(rules.general(g).faction), Some(f)), (faction, faction), "{label}"),
@@ -1522,6 +1698,51 @@ mod tests {
         assert_eq!(config(&app).slots.len(), 3, "the last seat closed");
         act(&mut app, Act::Start);
         assert_eq!(app.world().resource::<Sim>().world.players().len(), 3);
+    }
+
+    /// Add fills every free seat with a computer of a random side, the teams go by the plan, and
+    /// Reset brings the defaults back but for the map. The Onslaught page keeps its own setup.
+    #[test]
+    fn many_seats_are_set_up_at_once() {
+        let (mut app, _) = app();
+        let maps = g2_maps::skirmish_maps(&g2_maps::vendored_root());
+        let i = maps.iter().position(|m| m.starts == 8).expect("a map for eight");
+        let config = |app: &App| app.world().resource::<Ui>().config.clone();
+        act(&mut app, Act::OpenSetup);
+        act(&mut app, Act::MapPick(i));
+        act(&mut app, Act::Quick(Quick::Add(None)));
+        let c = config(&app);
+        assert_eq!(c.slots.len(), 8);
+        assert!(c.slots[2..].iter().all(|s| s.side.random && s.ai.is_some_and(|l| l != AiLevel::Onslaught)));
+        let teams = |app: &App| config(app).slots.iter().map(|s| s.team).collect::<Vec<_>>();
+        for (plan, want) in [
+            (Teams::Split(2), [1, 1, 1, 1, 2, 2, 2, 2]),
+            (Teams::Split(3), [1, 1, 1, 2, 2, 2, 3, 3]),
+            (Teams::Computers, [1, 2, 2, 2, 2, 2, 2, 2]),
+            (Teams::Alone, [0; 8]),
+        ] {
+            act(&mut app, Act::Quick(Quick::Teams(plan)));
+            assert_eq!(teams(&app), want, "{plan:?}");
+        }
+        let left = config(&app);
+        act(&mut app, Act::OpenOnslaught);
+        assert!(config(&app).slots[1..].iter().all(|s| s.ai == Some(AiLevel::Onslaught)));
+        act(&mut app, Act::OpenSetup);
+        assert_eq!(config(&app), left, "the skirmish is as it was");
+        act(&mut app, Act::Start);
+        let sim = app.world().resource::<Sim>();
+        let starts: std::collections::BTreeSet<_> = sim.setup.players.iter().map(|p| p.start).collect();
+        assert_eq!((starts.len(), starts.contains(&None)), (8, false), "a start each");
+        act(&mut app, Act::ChangeSetup);
+        act(&mut app, Act::Quick(Quick::Clear));
+        assert_eq!(config(&app).slots.len(), 2);
+        act(&mut app, Act::ResetSetup);
+        assert_eq!(config(&app), SkirmishConfig { map: maps[i].name.clone(), ..default() });
+        // Watching: a computer plays the first side, and nothing is hidden.
+        act(&mut app, Act::SetPlayer(0, Some(AiLevel::Easy)));
+        act(&mut app, Act::Start);
+        let sim = app.world().resource::<Sim>();
+        assert!(sim.spectating() && !sim.fog);
     }
 
     /// Teams set on the skirmish page play as set: a 2v2 starts with them, and a match with
@@ -1691,7 +1912,7 @@ mod tests {
         both_until(&mut apps, "seated", |a| {
             joined(a) && a[1].world().resource::<crate::lobby::Net>().game().is_some_and(|g| g.rows.len() == 3)
         });
-        act(&mut apps[1], Act::NetSide(Faction::Apa, None));
+        act(&mut apps[1], Act::NetSide(Pick::plain(Faction::Apa)));
         act(&mut apps[1], Act::NetAccept);
         both_until(&mut apps, "accepted", |a| match a[0].world().resource::<crate::lobby::Net>() {
             crate::lobby::Net::Hosting(h) => h.guests().iter().any(|g| g.1),
@@ -1703,7 +1924,7 @@ mod tests {
         let (h, j) = (h.world().resource::<Sim>(), j.world().resource::<Sim>());
         assert_eq!(h.setup.players, j.setup.players);
         assert_eq!(h.setup.players.len(), 3, "co-op: the waves are the third player");
-        assert_eq!(j.setup.players[1].faction, lobby(&apps[1]).faction, "the joiner's pick");
+        assert_eq!(j.setup.players[1].faction, lobby(&apps[1]).side.faction, "the joiner's pick");
         assert_eq!((h.local, j.local), (PlayerId(0), PlayerId(1)));
         assert!(h.world.allied(PlayerId(0), PlayerId(1)));
         assert!(h.online.is_some() && j.online.is_some());
@@ -1939,6 +2160,42 @@ mod tests {
         core::mem::take(&mut app.world_mut().resource_mut::<Clicked>().0)
     }
 
+    /// Resting the cursor on a field explains it, and only it; moving away, or opening its list,
+    /// takes the explanation away.
+    #[test]
+    fn a_resting_cursor_brings_up_an_explanation() {
+        let mut app = laid_out();
+        // Acts are only recorded here, not carried out.
+        app.world_mut().resource_mut::<Ui>().turn_to(false);
+        let rest = |app: &mut App, at: Vec2| {
+            let w = app.world_mut();
+            let mut win = w.query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>().single_mut(w).unwrap();
+            win.set_physical_cursor_position(Some(at.as_dvec2()));
+            // A fresh page is laid out in one frame and found under the cursor in the next.
+            app.update();
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            app.update();
+            app.update();
+        };
+        let shown = |app: &mut App| -> Vec<String> {
+            let w = app.world_mut();
+            let mut zones = w.query::<&pages::TipZone>();
+            let boxes: Vec<Entity> = zones.iter(w).map(|z| z.0).collect();
+            let open = boxes.into_iter().filter(|&b| w.get::<Visibility>(b) == Some(&Visibility::Inherited));
+            open.map(|b| w.get::<Text>(w.get::<Children>(b).unwrap()[0]).unwrap().0.clone()).collect()
+        };
+        assert!(shown(&mut app).is_empty());
+        rest(&mut app, Vec2::new(200.0, 525.0));
+        assert_eq!(shown(&mut app), ["What everyone has to spend when the match begins."]);
+        app.world_mut().resource_mut::<Ui>().combo = Some(Combo::Credits);
+        rest(&mut app, Vec2::new(200.0, 526.0));
+        assert!(shown(&mut app).is_empty(), "the list is open");
+        app.world_mut().resource_mut::<Ui>().combo = None;
+        rest(&mut app, Vec2::new(4.0, 4.0));
+        assert!(shown(&mut app).is_empty());
+    }
+
     /// Through the real layout and the cursor, every button and cell on every page takes a
     /// click at its centre and queues its own act, and only that one; every combo cell's list
     /// opens, each row picks its own choice alone (never a cell under the list), and a click
@@ -1963,13 +2220,20 @@ mod tests {
         ];
         // A hosted game: a computer's seat, free ones, and the last one closed.
         let own = crate::lobby::Pick::plain(Faction::Eu);
-        let offer = crate::lobby::Offer { map: crate::lobby::tests::wide_map(), coop: false, seed: 1, own };
+        let offer = crate::lobby::Offer {
+            map: crate::lobby::tests::wide_map(),
+            coop: false,
+            seed: 1,
+            own,
+            credits: 5_000,
+            options: default(),
+        };
         let mut host = crate::lobby::Host::open("Host".into(), offer).unwrap();
         host.fill(1, crate::lobby::Fill::Computer(AiLevel::Easy)).unwrap();
         host.fill(7, crate::lobby::Fill::Closed).unwrap();
         // The AntiOrcCoalition's, in both: what goes for it alone shows.
         host.fill(3, crate::lobby::Fill::Computer(AiLevel::Easy)).unwrap();
-        app.world_mut().resource_mut::<Ui>().config.slots[1].faction = Faction::Aoc;
+        app.world_mut().resource_mut::<Ui>().config.slots[1].side = Pick::plain(Faction::Aoc);
         app.world_mut().insert_resource(crate::lobby::Net::Hosting(Box::new(host)));
         let mut lists = 0;
         for (screen, paused, map_list) in pages {

@@ -19,7 +19,7 @@ const P1: PlayerId = PlayerId(1);
 const P2: PlayerId = PlayerId(2);
 
 fn player(faction: Faction, ai: Option<AiLevel>, team: u8) -> PlayerSetup {
-    PlayerSetup { faction, starting_credits: 100_000, ai, general: None, team }
+    PlayerSetup { faction, starting_credits: 100_000, ai, general: None, team, start: None, colour: None }
 }
 
 /// Crater Ridge with a third start in its free north-west corner, for two allies and an enemy.
@@ -32,7 +32,7 @@ fn three_starts() -> MapDef {
 /// GLA and EU allied on team 1 against an APA player of no team.
 fn allies() -> MatchSetup {
     let players = vec![player(Faction::Gla, None, 1), player(Faction::Eu, None, 1), player(Faction::Apa, None, 0)];
-    MatchSetup { map: three_starts(), seed: 1, players, outages: true, limit_superweapons: false }
+    MatchSetup { map: three_starts(), seed: 1, players, options: Default::default() }
 }
 
 fn first(w: &World, owner: PlayerId, def: g2_sim::DefId) -> Option<EntityId> {
@@ -176,7 +176,7 @@ fn coop_waves_split_between_both_defenders() {
         player(Faction::Gla, None, 1),
         PlayerSetup { ai: Some(AiLevel::Onslaught), ..player(Faction::Apa, None, 0) },
     ];
-    let s = MatchSetup { map: crater_ridge(), seed: 1, players, outages: true, limit_superweapons: false };
+    let s = MatchSetup { map: crater_ridge(), seed: 1, players, options: Default::default() };
     let mut w = World::new(&s, rules());
     assert!(w.start(P2).is_none());
     let origin = w.onslaught_origin();
@@ -211,7 +211,7 @@ fn coop_onslaught_ends_and_replays() {
         player(Faction::Eu, None, 1),
         PlayerSetup { ai: Some(AiLevel::Onslaught), ..player(Faction::Apa, None, 0) },
     ];
-    let s = MatchSetup { map: crater_ridge(), seed: 1, players, outages: true, limit_superweapons: false };
+    let s = MatchSetup { map: crater_ridge(), seed: 1, players, options: Default::default() };
     let mut w = World::new(&s, rules());
     while w.winner().is_none() && w.tick() < wave_tick(WAVES) + 30 * 300 {
         w.step();

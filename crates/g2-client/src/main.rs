@@ -52,6 +52,7 @@ mod keys;
 mod leave;
 mod lobby;
 mod look;
+mod lots;
 mod menu;
 mod mission_hud;
 mod models;
@@ -62,6 +63,7 @@ mod platform;
 mod procanim;
 mod profile;
 mod rejoin;
+mod remember;
 mod rig;
 mod ropes;
 mod saves;
@@ -430,16 +432,8 @@ fn main() -> AppExit {
             }
             // The skirmish page shows the match the flags set up, the local seat as the player's.
             if args.mission.is_none() {
-                ui.config.map = args.map.clone();
-                ui.config.seed = args.seed;
-                ui.config.slots = (sim.setup.players.iter().enumerate())
-                    .map(|(i, p)| menu::Slot {
-                        faction: p.faction,
-                        general: p.general,
-                        ai: p.ai.filter(|_| i != 0),
-                        team: p.team,
-                    })
-                    .collect();
+                ui.config = menu::SkirmishConfig::of(&sim);
+                ui.config.slots[0].ai = None;
             }
             // The lobby pages show a live session: the lobby looking for games, the game
             // options a game hosted here with its seat open.
@@ -451,6 +445,8 @@ fn main() -> AppExit {
                         coop: args.coop,
                         seed: args.seed,
                         own: lobby::Pick::plain(args.factions[0]),
+                        credits: g2_sim::defs::START_CREDITS,
+                        options: default(),
                     };
                     match lobby::Host::open(ui.lobby.name.clone(), offer) {
                         Ok(h) => lobby::Net::Hosting(Box::new(h)),
@@ -516,6 +512,8 @@ fn load_sim(args: &Args) -> Result<Sim, String> {
             ai,
             general,
             team: 0,
+            start: None,
+            colour: None,
         })
     };
     // `--ai onslaught` makes the enemy the waves; a spectated player 0 is then `Normal`.
@@ -536,6 +534,8 @@ fn load_sim(args: &Args) -> Result<Sim, String> {
                 ai: Some(args.ai),
                 general: None,
                 team: 0,
+                start: None,
+                colour: None,
             });
         }
         for (p, &team) in players.iter_mut().zip(teams) {

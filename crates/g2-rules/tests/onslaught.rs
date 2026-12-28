@@ -11,10 +11,26 @@ const WAVES_PLAYER: PlayerId = PlayerId(1);
 
 fn setup(human: Option<AiLevel>, f: [Faction; 2]) -> MatchSetup {
     let players = vec![
-        PlayerSetup { faction: f[0], starting_credits: 10_000, ai: human, general: None, team: 0 },
-        PlayerSetup { faction: f[1], starting_credits: 10_000, ai: Some(AiLevel::Onslaught), general: None, team: 0 },
+        PlayerSetup {
+            faction: f[0],
+            starting_credits: 10_000,
+            ai: human,
+            general: None,
+            team: 0,
+            start: None,
+            colour: None,
+        },
+        PlayerSetup {
+            faction: f[1],
+            starting_credits: 10_000,
+            ai: Some(AiLevel::Onslaught),
+            general: None,
+            team: 0,
+            start: None,
+            colour: None,
+        },
     ];
-    MatchSetup { map: crater_ridge(), seed: 1, players, outages: true, limit_superweapons: false }
+    MatchSetup { map: crater_ridge(), seed: 1, players, options: Default::default() }
 }
 
 /// Each wave appears on its tick with its size, all of the onslaught's faction, on open ground,

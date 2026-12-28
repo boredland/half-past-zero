@@ -184,7 +184,7 @@ fn only_its_own_matches_have_outages() {
         ([Faction::Aoc, Faction::Eu], true, true),
     ] {
         let mut setup = skirmish(sides, 10_000);
-        setup.outages = wanted;
+        setup.options.outages = wanted;
         let mut w = World::new(&setup, rules());
         let mut seen = false;
         for _ in 0..FIRST + GAP[1] {

@@ -40,6 +40,8 @@ pub struct Vision {
     now: u32,
     /// Per cell, the tick at which the fog closes over it; 0 if nobody ever looked there.
     closes: Vec<u32>,
+    /// The player knew the map from the start (`map::Fog::Explored`): every cell counts as explored.
+    pub known: bool,
     /// Enemy buildings last seen on explored cells, keyed by entity. A building seen destroyed
     /// (its cell visible, the building gone) is forgotten.
     pub memory: BTreeMap<EntityId, Seen>,
@@ -53,7 +55,7 @@ impl Vision {
         let w = (width.floor_int() / CELL + 1) as i32;
         let h = (height.floor_int() / CELL + 1) as i32;
         let n = (w * h) as usize;
-        Vision { w, h, now: 0, closes: vec![0; n], memory: BTreeMap::new(), detected: Default::default() }
+        Vision { w, h, now: 0, closes: vec![0; n], known: false, memory: BTreeMap::new(), detected: Default::default() }
     }
 
     fn cell(&self, p: Vec2) -> Option<usize> {
@@ -74,16 +76,21 @@ impl Vision {
     }
 
     pub fn is_explored(&self, p: Vec2) -> bool {
+        self.cell(p).is_some_and(|i| self.known || self.closes[i] > 0)
+    }
+
+    /// Whether anybody looked there yet: knowing the map is no news of who is where.
+    pub(crate) fn was_seen(&self, p: Vec2) -> bool {
         self.cell(p).is_some_and(|i| self.closes[i] > 0)
     }
 
     /// Cell `(x, y)` state for drawing: `(explored, visible)`.
     pub fn cell_state(&self, x: i32, y: i32) -> (bool, bool) {
         let i = (y * self.w + x) as usize;
-        (self.closes[i] > 0, self.open(i))
+        (self.known || self.closes[i] > 0, self.open(i))
     }
 
-    /// Centres of the cells never explored, in row order.
+    /// Centres of the cells nobody ever looked at, in row order.
     pub fn unexplored_centres(&self) -> impl Iterator<Item = Vec2> + '_ {
         let w = self.w;
         self.closes.iter().enumerate().filter(|&(_, &c)| c == 0).map(move |(i, _)| centre(i as i32 % w, i as i32 / w))
