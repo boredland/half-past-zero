@@ -47,6 +47,8 @@ mod imp {
 
     pub fn invite(_code: &str) {}
 
+    pub fn curtain(_what: &str) {}
+
     pub fn page_music(_side: &str, _volume: f32) -> bool {
         false
     }
@@ -124,6 +126,12 @@ mod imp {
     /// the way the device does.
     pub fn invite(code: &str) {
         page("invite", code);
+    }
+
+    /// Has the page show its loading page for `what`, or take it away for "": the page can move
+    /// while the game keeps the thread busy.
+    pub fn curtain(what: &str) {
+        page("curtain", what);
     }
 
     /// Has the page play the soundtrack from YouTube at `volume` (0: silence), the pieces of
