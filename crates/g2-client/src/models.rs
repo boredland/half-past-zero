@@ -160,6 +160,22 @@ pub enum Motion {
     },
     /// A collector's load and what it is lifted with, or part of a supply pile (`haul.rs`).
     Haul(Gear),
+    /// Part of the door of bay `bay` of a building, shut at rest (`Pose::doors`).
+    Door {
+        bay: u8,
+        leaf: Leaf,
+    },
+}
+
+/// How part of a door opens.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Leaf {
+    /// It slides `by`, and is there when the door is `full` of the way open: the slats of a
+    /// roller one after the other, the upper first.
+    Slide { by: Vec3, full: f32 },
+    /// Half of a door that folds up and out over its mouth about a level hinge through `hinge`
+    /// along its top, each half `half` high. The `lower` one hangs from the upper's foot.
+    Fold { hinge: Vec3, half: f32, lower: bool },
 }
 
 /// What of a load, or of the gear that lifts it, a part is.
@@ -236,6 +252,13 @@ impl Motion {
                     Gear::Slide(r) => Gear::Slide(of(r)),
                 })
             }
+            Motion::Door { bay, leaf } => {
+                let leaf = match leaf {
+                    Leaf::Slide { by, full } => Leaf::Slide { by: by * s, full },
+                    Leaf::Fold { hinge, half, lower } => Leaf::Fold { hinge: hinge * s, half: half * s, lower },
+                };
+                Motion::Door { bay, leaf }
+            }
             m => m,
         }
     }
@@ -246,6 +269,7 @@ impl Motion {
             self,
             Motion::Haul(Gear::Load { .. } | Gear::Slung { .. } | Gear::Held(_))
                 | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                | Motion::Door { .. }
         )
     }
 

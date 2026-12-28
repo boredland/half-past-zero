@@ -132,6 +132,47 @@ pub(super) fn gate(c: &mut Clay, x: f32, w: f32, h: f32, frame: Vec3, leaf: Vec3
     c.cuboid(v(x, G + h + 0.02, 0.32), v(w * 0.6, 0.06, 0.16));
 }
 
+/// A roller door in the wall of the current frame, from `x0` to `x1` and up to `y1`: `n` sections of
+/// two slats that run up behind the lintel, where their middles come to lie at `top`. The lowest has
+/// its edge in `edge`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn roller(c: &mut Clay, [x0, x1]: [f32; 2], y1: f32, top: f32, z: f32, n: usize, leaf: Vec3, edge: Vec3) {
+    let h = (y1 - G) / n as f32;
+    let at = |k: usize| G + (k as f32 + 0.5) * h;
+    for k in 0..n {
+        let (y, up) = (at(k), top - at(k));
+        c.sliding(0, Vec3::Y * up, up / (top - at(0)), |c| {
+            for (j, shade) in [1.0, 0.86].into_iter().enumerate() {
+                c.paint(if k == 0 && j == 0 { edge } else { leaf * shade });
+                c.cuboid(v((x0 + x1) / 2.0, y + (j as f32 - 0.5) * h / 2.0, z), v(x1 - x0, h / 2.0 - 0.03, 0.12));
+            }
+        });
+    }
+}
+
+/// A gate as `gate`, but one that opens on a dark bay with its lights on.
+pub(super) fn bay_gate(c: &mut Clay, x: f32, w: f32, h: f32, frame: Vec3, leaf: Vec3, edge: Vec3) {
+    c.paint(frame);
+    for s in [-1.0, 1.0] {
+        let x = x + s * (w / 2.0 + 0.2);
+        c.tapered(G, [x - 0.25, x + 0.25, -0.1, 0.55], G + h + 0.1, [x - 0.22, x + 0.22, -0.1, 0.38]);
+    }
+    c.cuboid(v(x, G + h + 0.4, 0.2), v(w + 1.1, 0.8, 0.62));
+    dark_bay(c, [x - w / 2.0, x + w / 2.0], G + h, 0.06);
+    roller(c, [x - w / 2.0, x + w / 2.0], G + h, G + h + 0.4, 0.34, 4, leaf, edge);
+    c.glow().cuboid(v(x, G + h - 0.02, 0.46), v(w * 0.6, 0.06, 0.08));
+}
+
+/// What shows of the inside through an open door: darkness, and lamps along the back.
+pub(super) fn dark_bay(c: &mut Clay, [x0, x1]: [f32; 2], y1: f32, z: f32) {
+    c.matte(rgb(0.045, 0.045, 0.045)).cuboid(v((x0 + x1) / 2.0, (G + y1) / 2.0, z), v(x1 - x0, y1 - G, 0.1));
+    c.glow();
+    for k in 0..3 {
+        let x = x0 + (x1 - x0) * (k as f32 + 0.5) / 3.0;
+        c.cuboid(v(x, G + (y1 - G) * 0.62, z + 0.05), v((x1 - x0) * 0.2, 0.14, 0.04));
+    }
+}
+
 /// A door for people, with a step.
 pub(super) fn door(c: &mut Clay, x: f32, frame: Vec3) {
     c.paint(frame).cuboid(v(x, G + 1.0, 0.03), v(1.15, 2.0, 0.16));

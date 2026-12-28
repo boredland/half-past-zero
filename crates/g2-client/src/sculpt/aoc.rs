@@ -595,7 +595,7 @@ pub(super) fn small(c: &mut Clay, at: Vec3, yaw: f32, tint: Vec3) {
     });
 }
 
-/// The Garage, where the side's vehicles and drones are put together: a barn with its doors open, a
+/// The Garage, where the side's vehicles and drones are put together: a barn with sliding doors, a
 /// lean-to of printers, sunflowers along the wall and a net over the yard.
 pub(super) fn garage(c: &mut Clay) -> Finish {
     ground(c, 8.8);
@@ -633,16 +633,30 @@ pub(super) fn garage(c: &mut Clay) -> Finish {
     boards(c, v(x0, 0.0, z0), v(x1, 0.0, z0), &gable, G);
     boards(c, v(x0, 0.0, z1), v(x1, 0.0, z1), &gable, 3.75);
     c.bevel = 0.03;
-    // Door posts, a lintel, and the doors slid back.
+    // Door posts, a lintel, and the doors, two leaves a side that slide out past each other.
     c.paint(sunflower());
     for x in [x0 + 0.95, x1 - 0.95] {
         c.cuboid(v(x, 2.05, z1 + 0.1), v(0.22, 3.5, 0.26));
     }
     c.cuboid(v(mid, 3.82, z1 + 0.12), v(half * 2.0 - 1.4, 0.26, 0.3));
     c.paint(loam());
-    for x in [x0 + 0.42, x1 - 0.42] {
-        c.cuboid(v(x, 2.0, z1 + 0.02), v(0.95, 3.4, 0.14));
+    for s in [-1.0f32, 1.0] {
+        for (k, z) in [(0, 0.34), (1, 0.48)] {
+            let (w, x) = (1.6, mid + s * (0.8 + 1.6 * k as f32));
+            c.sliding(0, Vec3::X * s * (3.05 - 1.35 * k as f32), 1.0, |c| {
+                c.paint(loam() * 1.5).cuboid(v(x, 2.02, z1 + z), v(w, 3.4, 0.08));
+                c.paint(sunflower() * 0.9);
+                for y in [0.45, 2.02, 3.6] {
+                    c.cuboid(v(x, y, z1 + z + 0.05), v(w - 0.04, 0.14, 0.04));
+                }
+                for e in [-1.0, 1.0] {
+                    c.cuboid(v(x + e * (w / 2.0 - 0.09), 2.02, z1 + z + 0.05), v(0.14, 3.3, 0.04));
+                }
+            });
+        }
     }
+    // Their rail.
+    c.metal(rgb(0.2, 0.2, 0.2)).cuboid(v(mid, 3.84, z1 + 0.42), v(half * 2.0 + 0.8, 0.12, 0.26));
     // The roof in four slopes, one sheet replaced and one gone to a blue tarpaulin.
     let slope = |s: f32, t: f32| {
         let k = 0.62f32;

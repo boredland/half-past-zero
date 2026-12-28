@@ -44,7 +44,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use g2_sim::Faction;
 
-use crate::models::{Limb, Motion, Part, Prim, Slot};
+use crate::models::{Leaf, Limb, Motion, Part, Prim, Slot};
 use crate::surface::{TILE, TREAD_PHASES};
 pub(crate) use eu_buildings::CANNON_WALKWAY;
 
@@ -814,6 +814,27 @@ impl Clay {
     fn rotary(&mut self, hub: Vec3, mount: Option<(Vec3, Vec3)>, f: impl FnOnce(&mut Clay)) {
         let was = self.group;
         self.moving(Motion::Rotary { hub: self.frame.transform_point3(hub), mount });
+        f(self);
+        self.group = was;
+    }
+
+    /// `f`'s shapes are part of the door of bay `bay` that slides `by`, in the current frame, and is
+    /// there when the door is `full` of the way open.
+    fn sliding(&mut self, bay: usize, by: Vec3, full: f32, f: impl FnOnce(&mut Clay)) {
+        let by = self.frame.transform_vector3(by);
+        self.leaf(bay, Leaf::Slide { by, full }, f);
+    }
+
+    /// `f`'s shapes are the upper or the `lower` half, each `half` high, of a door that folds up and
+    /// out about its top edge through `hinge`, a point of the current frame.
+    fn folding(&mut self, bay: usize, hinge: Vec3, half: f32, lower: bool, f: impl FnOnce(&mut Clay)) {
+        let hinge = self.frame.transform_point3(hinge);
+        self.leaf(bay, Leaf::Fold { hinge, half, lower }, f);
+    }
+
+    fn leaf(&mut self, bay: usize, leaf: Leaf, f: impl FnOnce(&mut Clay)) {
+        let was = self.group;
+        self.moving(Motion::Door { bay: bay as u8, leaf });
         f(self);
         self.group = was;
     }
