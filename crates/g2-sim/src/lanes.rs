@@ -151,6 +151,15 @@ fn beside(d: &Def) -> Fx {
     footprint(d)[0] + turning(d) / Fx::from_int(2) + VERGE
 }
 
+/// The middle line of a road, a point a unit of length.
+struct Middle {
+    mid: Vec<Vec2>,
+    /// Which way is right at each.
+    right: Vec<Vec2>,
+    /// Where there is room for one lane only.
+    single: Vec<bool>,
+}
+
 impl World {
     /// Lays out the roads that are missing, and forgets those no longer driven.
     pub(crate) fn refresh_roads(&mut self) {
@@ -313,28 +322,22 @@ impl World {
         spots
     }
 
-    /// The road between them with a lane each way.
-    fn lanes(&self, id: RoadId) -> Road {
-        let empty = Road { key: self.nav_key, ..Road::default() };
-        let (Some(depot), Some(pile)) = (self.entities.get(id.depot), self.entities.get(id.pile)) else {
-            return empty;
-        };
-        let d = self.rules.def(id.def);
+    /// The middle line of the road from a depot to a pile, both given as where they stand and how near to that a
+    /// `def` comes.
+    fn middle(&self, def: crate::defs::DefId, depot: (Vec2, Fx), pile: (Vec2, Fx)) -> Option<Middle> {
+        let d = self.rules.def(def);
         let half = footprint(d)[0] + VERGE / Fx::from_int(2);
-        let ahead = unit(pile.pos - depot.pos);
-        // As far as it drives up to either.
-        let near = self.touch_at(id.def, depot.pos, pile.pos, id.depot);
-        let far = self.touch_at(id.def, pile.pos, depot.pos, id.pile);
-        let (from, to) = (depot.pos + ahead.scale(near), pile.pos - ahead.scale(far));
-        if ahead == Vec2::ZERO || depot.pos.distance(pile.pos) <= near + far {
-            return empty;
+        let ((depot, near), (pile, far)) = (depot, pile);
+        let ahead = unit(pile - depot);
+        let (from, to) = (depot + ahead.scale(near), pile - ahead.scale(far));
+        if ahead == Vec2::ZERO || depot.distance(pile) <= near + far {
+            return None;
         }
         let corners = if d.flies() {
             vec![from, to]
         } else {
-            let Some(way) = self.nav.road(from, to, half) else { return empty };
             // The last cells before the pile's edge count as blocked.
-            [vec![from], way, vec![to]].concat()
+            [vec![from], self.nav.road(from, to, half)?, vec![to]].concat()
         };
         let mut mid = vec![from];
         for &next in &corners[1..] {
@@ -346,7 +349,7 @@ impl World {
         }
         let n = mid.len();
         if n < 2 {
-            return empty;
+            return None;
         }
         let right: Vec<Vec2> = (0..n)
             .map(|i| {
@@ -357,7 +360,7 @@ impl World {
         // Right up to pile and depot the cells are theirs, not in the way.
         let by = Fx::from_int(4);
         let open = |p: Vec2| {
-            d.flies() || !self.nav_blocked_at(p) || p.distance(pile.pos) < far + by || p.distance(depot.pos) < near + by
+            d.flies() || !self.nav_blocked_at(p) || p.distance(pile) < far + by || p.distance(depot) < near + by
         };
         let mut single: Vec<bool> =
             (0..n).map(|i| !open(mid[i] + right[i].scale(half)) || !open(mid[i] - right[i].scale(half))).collect();
@@ -367,6 +370,24 @@ impl World {
         for pair in narrow.windows(2).filter(|p| p[1] - p[0] <= between) {
             single[pair[0]..pair[1]].fill(true);
         }
+        Some(Middle { mid, right, single })
+    }
+
+    /// The road between them with a lane each way.
+    fn lanes(&self, id: RoadId) -> Road {
+        let empty = Road { key: self.nav_key, ..Road::default() };
+        let (Some(depot), Some(pile)) = (self.entities.get(id.depot), self.entities.get(id.pile)) else {
+            return empty;
+        };
+        let d = self.rules.def(id.def);
+        let half = footprint(d)[0] + VERGE / Fx::from_int(2);
+        // As far as it drives up to either.
+        let near = self.touch_at(id.def, depot.pos, pile.pos, id.depot);
+        let far = self.touch_at(id.def, pile.pos, depot.pos, id.pile);
+        let Some(Middle { mid, right, single }) = self.middle(id.def, (depot.pos, near), (pile.pos, far)) else {
+            return empty;
+        };
+        let n = mid.len();
         // The lanes draw together on the way to a tight place.
         let offset = |i: usize| {
             let reach = 2 * (half.floor_int() as usize + 1);
@@ -624,6 +645,28 @@ impl World {
                 inside || there != home && o.id < id && at < theirs.0 && at + long >= theirs.0
             })
         })
+    }
+
+    /// Whether three `def`s would find room on the road between a pile and a `depot` at `at`, with a lane each way.
+    pub(crate) fn leaves_room(
+        &self,
+        def: crate::defs::DefId,
+        depot: crate::defs::DefId,
+        at: Vec2,
+        pile: EntityId,
+    ) -> bool {
+        let (d, Some(p)) = (self.rules.def(def), self.entities.get(pile)) else { return true };
+        if d.body.is_none() {
+            return true;
+        }
+        let walls = (at, crate::fixed::Angle(0), footprint(self.rules.def(depot)));
+        let (near, far) = (self.touch_wall(def, p.pos, depot, walls), self.touch_at(def, p.pos, at, pile));
+        let long = p.pos.distance(at) - near - far;
+        // There and back, and across at either end.
+        let round = (long + footprint(d)[0] * Fx::from_int(2) + VERGE) * Fx::from_int(2);
+        // Beside the middle line a slanting wall cuts the lanes a little shorter.
+        round >= spacing(d) * Fx::from_int(3) + Fx::from_int(4)
+            && self.middle(def, (at, near), (p.pos, far)).is_some_and(|m| !m.single.contains(&true))
     }
 
     /// How many collectors find room on the roads to `depot`; `None` while nobody drives there.

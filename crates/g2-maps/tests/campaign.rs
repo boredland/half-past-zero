@@ -3,7 +3,7 @@
 
 use g2_rules::rules;
 use g2_sim::mission::{Action, Difficulty, Goal};
-use g2_sim::{AiLevel, World};
+use g2_sim::{AiLevel, PlayerId, World};
 
 const S: u32 = g2_sim::TICKS_PER_SECOND;
 
@@ -62,4 +62,28 @@ fn the_normal_ai_wins_every_mission() {
         }
     }
     assert!(lost.is_empty(), "not won: {}", lost.join(", "));
+}
+
+/// No supply center is begun where an enemy stands, seen or not: in Burnt Orchards the AI once spent the villagers'
+/// 8,000 credits on five stashes at the enemy's door, each shot within a second.
+#[test]
+fn no_supply_center_goes_up_at_the_enemys_door() {
+    let r = rules();
+    let id = r.find_mission("burnt-orchards").unwrap();
+    let m = r.mission(id);
+    let s = m.setup(g2_maps::resolve(m.map).unwrap(), 1, Some(AiLevel::Normal));
+    let mut w = World::with_mission(&s, r, id, Difficulty::Normal);
+    let mut sites = std::collections::BTreeSet::new();
+    let mut lost = 0;
+    while w.winner().is_none() && w.tick() < 10 * 60 * S {
+        w.step();
+        let standing = |id| w.entity(id).is_some_and(|e| e.hp > 0);
+        lost += sites.iter().filter(|&&id| !standing(id)).count();
+        sites = w
+            .entities()
+            .filter(|e| e.owner == Some(PlayerId(0)) && !e.is_complete() && r.def(e.def).name == "GLA Supply Stash")
+            .map(|e| e.id)
+            .collect();
+    }
+    assert!(lost <= 1, "{lost} stashes shot before they stood");
 }
