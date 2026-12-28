@@ -326,6 +326,7 @@ Each step ends with all tests green and something to play.
    Since strikes show their target: 36-22, 31-26, 29-33 (Hard, 54%) and 24-33, 42-16, 8-48 (Normal, 43%).
    Since the computer's GLA is paid only part of its money (`docs/ZERO_HOUR.md`, "Balance") and Babushkas may go with the last wave: 41-12, 44-17, 64-2 (Hard, 82%) and 7-46, 37-19, 18-26 (Normal, 40%).
    Since units come out of the front of every building: 46-12, 41-18, 66-0 (Hard, 83%) and 6-46, 40-19, 12-26 (Normal, 38%).
+   Since units leave by the front of buildings and Hard's AntiOrcCoalition is paid 80% of its money: 26-27, 27-36, 56-8 (Hard, 60%; 84% without the cut) and 6-46, 40-19, 12-26 (Normal, 39%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.
