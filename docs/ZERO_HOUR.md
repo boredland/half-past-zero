@@ -163,13 +163,13 @@ minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 po
 
 | | APA-EU | APA-GLA | EU-GLA | GLA's share |
 |---|---|---|---|---|
-| Hard | 32-24 | 10-40 | 25-33 | 68% |
-| Normal | 24-30 | 8-31 | 21-34 | 69% |
+| Hard | 32-24 | 7-45 | 30-31 | 67% |
+| Normal | 24-35 | 4-32 | 22-36 | 72% |
 
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
-| Hard | 41-12 | 44-17 | 64-2 |
-| Normal | 7-46 | 37-19 | 18-26 |
+| Hard | 46-12 | 41-18 | 66-0 |
+| Normal | 6-46 | 40-19 | 12-26 |
 
 With all its money the GLA won 96% on Hard (123 of 128) and 94% on Normal (109 of 116), and still lost most to the
 AntiOrcCoalition on Hard (23-42), which gains most from the cut. The original's GLA has 86% on Normal (below) and 87%
