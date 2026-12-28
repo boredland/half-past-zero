@@ -546,9 +546,15 @@ fn markets_and_drop_zones_pay() {
     assert_eq!(w.player(P0).credits, 50_100);
 
     let mut w = scene(&[(0, "EU Supply Drop Zone", 200, 200)]);
-    for _ in 0..120 * S {
-        w.step();
-    }
+    let left = |w: &World| {
+        let zone = w.entity(the(w, P0, "EU Supply Drop Zone")).unwrap();
+        assert_eq!(w.progress(zone).map(|p| p.0), w.next_supplies(zone).filter(|&l| l > 0));
+        w.next_supplies(zone).unwrap()
+    };
+    assert_eq!(left(&w), 120 * S);
+    run(&mut w, 60);
+    assert_eq!(left(&w), 60 * S, "counted down");
+    run(&mut w, 60);
     let plane = |w: &World| w.entities().find(|e| e.def == def("EU Cargo Plane") && e.owner == Some(P0)).map(|e| e.id);
     assert!(plane(&w).is_some() && w.player(P0).credits == 50_000);
     for _ in 0..30 * S {

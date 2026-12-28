@@ -3,7 +3,7 @@
 //!   g2-client [--map NAME] [--faction eu|apa|gla|aoc] [--enemy eu|apa|gla|aoc] [--general NAME]
 //!             [--enemy-general NAME] [--seed N] [--spectate] [--reveal] [--record FILE]
 //!   g2-client [match flags] --teams 1122                    a team game: a team digit (0-4) per player
-//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF[@DEGREES]] [--movie-frame N] [--frames N] [--no-hud] [--points] [...]
+//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [...]
 //!             headless: simulate N ticks, render one frame (or, with --frames, a clip of frames
 //!             to a path holding {}, e.g. clip/{}.png); `--hover-slot N` shows the tooltip of
 //!             build-grid button N (from 0) as if hovered, for the `--select`ed building;
@@ -73,6 +73,7 @@ mod sky;
 mod skyfall;
 mod studio;
 mod surface;
+mod target;
 mod terrain;
 mod theme;
 mod thumbs;
@@ -111,6 +112,8 @@ struct Args {
     /// Headless only: show the tooltip of this build-grid button, as if hovered.
     hover_slot: Option<usize>,
     place: Option<(String, u16)>,
+    /// Headless only: the power or ability being aimed at the middle of the view (`PowerAim`).
+    aim: Option<u8>,
     /// Headless only: show the imported intro movie, held at this frame.
     movie_frame: Option<usize>,
     /// Headless only: a clip of this many frames, one sim tick each, instead of one shot.
@@ -166,6 +169,7 @@ fn parse_args() -> Result<Args, String> {
         select: None,
         hover_slot: None,
         place: None,
+        aim: None,
         movie_frame: None,
         frames: None,
         no_hud: false,
@@ -278,6 +282,7 @@ fn parse_args() -> Result<Args, String> {
                 let degrees = degrees.parse::<u16>().map_err(|_| format!("--place DEF@DEGREES, got {v:?}"))?;
                 a.place = Some((name.to_owned(), degrees % 360));
             }
+            "--aim" => a.aim = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--aim needs a power's number")?),
             "--hover-slot" => {
                 a.hover_slot =
                     Some(it.next().and_then(|v| v.parse().ok()).ok_or("--hover-slot needs a grid button number")?)
@@ -454,6 +459,7 @@ fn main() -> AppExit {
                 select: args.select,
                 hover_slot: args.hover_slot,
                 place: args.place,
+                aim: args.aim,
                 movie_frame: args.movie_frame,
                 frames: args.frames,
                 no_hud: args.no_hud,
@@ -576,7 +582,7 @@ fn windowed(
             skyfall::SkyfallPlugin,
             camera::CameraPlugin,
             input::InputPlugin,
-            (hud::HudPlugin, thumbs::ThumbsPlugin, ghost::GhostPlugin),
+            (hud::HudPlugin, thumbs::ThumbsPlugin, ghost::GhostPlugin, target::TargetPlugin),
             (tooltip::TooltipPlugin, alerts::AlertsPlugin, mission_hud::MissionHudPlugin, training::TrainingPlugin),
             audio::SoundPlugin,
             movie::MoviePlugin,
@@ -642,6 +648,8 @@ mod headless {
         pub hover_slot: Option<usize>,
         /// A building held over the middle of the view, as if about to be placed.
         pub place: Option<(String, u16)>,
+        /// A power aimed there (`PowerAim`).
+        pub aim: Option<u8>,
         pub movie_frame: Option<usize>,
         pub frames: Option<u32>,
         pub no_hud: bool,
@@ -658,6 +666,7 @@ mod headless {
             select,
             hover_slot,
             place,
+            aim,
             movie_frame,
             frames,
             no_hud,
@@ -770,6 +779,7 @@ mod headless {
             (crate::mission_hud::MissionHudPlugin, crate::training::TrainingPlugin),
             crate::rig::RigPlugin,
             crate::ghost::GhostPlugin,
+            crate::target::TargetPlugin,
         ))
         .insert_resource(hits)
         .insert_resource(fire)
@@ -803,6 +813,7 @@ mod headless {
             None => None,
         };
         app.insert_resource(crate::input::Placement(held));
+        app.insert_resource(crate::input::PowerAim(aim));
         let degrees = place.as_ref().map_or(0, |p| p.1);
         app.insert_resource(crate::input::Turning::held(g2_sim::Angle::degrees(i64::from(degrees))));
         if let Some(n) = hover_slot {
@@ -873,7 +884,7 @@ mod headless {
                 }
             }
         };
-        if held.is_some() {
+        if held.is_some() || aim.is_some() {
             world.insert_resource(crate::ghost::HeldAt(cam.pivot));
         }
         // An image-target camera is not picked as the UI camera automatically; the HUD must be in
