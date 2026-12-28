@@ -1050,6 +1050,7 @@ fn suits(world: &World, me: PlayerId, def: crate::defs::DefId, pos: Vec2, anyhow
         && !world.on_railway(def, pos)
         && !blocks_exit(world, def, pos)
         && !narrows(world, def, pos)
+        && base::safe(world, me, pos, world.rules.def(def).radius)
 }
 
 /// Spiral search outward from `around` for the first valid foundation spot: level ground as far as Zero Hour's
@@ -1071,14 +1072,13 @@ pub(crate) fn find_spot(world: &World, me: PlayerId, def: crate::defs::DefId, ar
 
 /// The spot closest to the supply pile nearest `near` where supply center `def` fits and three of its collectors
 /// can be on their way at once, on the side of `home` if it can be. Zero Hour's computer looks for the closest as
-/// well: the shorter the trips, the more they bring. Nowhere that isn't `safe`.
+/// well: the shorter the trips, the more they bring.
 pub(crate) fn find_spot_beside(
     world: &World,
     me: PlayerId,
     def: crate::defs::DefId,
     near: Vec2,
     home: Vec2,
-    safe: impl Fn(Vec2) -> bool,
 ) -> Option<Vec2> {
     let Some(pile) = world.nearest_pile(near).and_then(|p| world.entity(p)) else {
         return find_spot(world, me, def, near);
@@ -1088,7 +1088,7 @@ pub(crate) fn find_spot_beside(
     let nearest = |anyhow: bool, roomy: bool| {
         (3..25i64).find_map(|ring| {
             let cells = (0..8 * ring).map(|k| spiral_cell(world, pile.pos, step, ring, k));
-            let mut free: Vec<Vec2> = cells.filter(|&pos| suits(world, me, def, pos, anyhow) && safe(pos)).collect();
+            let mut free: Vec<Vec2> = cells.filter(|&pos| suits(world, me, def, pos, anyhow)).collect();
             free.sort_by_key(|p| p.distance(home));
             free.into_iter().find(|&p| !roomy || collector.is_none_or(|c| world.leaves_room(c, def, p, pile.id)))
         })

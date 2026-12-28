@@ -25,6 +25,7 @@ fn setup((faction, general): (Faction, Option<GeneralId>), ai: Option<AiLevel>) 
         seed: 1,
         players: vec![seat(Faction::Eu, ai, None), seat(faction, Some(AiLevel::Easy), general)],
         outages: true,
+        limit_superweapons: false,
     }
 }
 

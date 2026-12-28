@@ -9,7 +9,7 @@ use crate::defs::{
     AbilityKind, Act, Blast, BuildingRole, Cargo, Class, Def, DefId, Fitting, Origin, Power, PowerKind, Rules,
     ScienceId, UpgradeId, Weapon,
 };
-use crate::entity::{Entity, EntityId, FlightPhase, GatherPhase, Order};
+use crate::entity::{Entity, EntityId, FlightPhase, GatherPhase, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
 use crate::map::AiLevel;
 use crate::world::{TICKS_PER_SECOND, World};
@@ -112,7 +112,7 @@ pub(super) const FIGHTER: i64 = 700;
 /// How far a constructor goes for a vehicle nobody is in.
 const TOW: Fx = Fx::from_int(150);
 
-/// No supply center goes up with an enemy this close. src: `SupplyCenterSafeRadius` (300) in AIData.ini.
+/// Nothing is built with an enemy this close. src: `SupplyCenterSafeRadius` (300) in AIData.ini.
 const SAFE: Fx = Fx::from_int(75);
 /// No collector is trained at a supply center with an armed enemy this close.
 const RAIDED: Fx = Fx::from_int(40);
@@ -338,6 +338,19 @@ fn builders(d: &Def, easy: bool) -> usize {
     }
 }
 
+/// Whether a building `radius` wide lasts at `p`: nothing of an enemy's is near but who builds or gathers, or
+/// hides. It needn't see them. A foundation falls to the first shot, and its price is gone.
+/// src: Zero Hour's `AIPlayer::isLocationSafe`, which it asks before every building.
+pub(super) fn safe(world: &World, me: PlayerId, p: Vec2, radius: Fx) -> bool {
+    let threat = |e: &Entity| {
+        let d = world.rules.def(e.def);
+        let works = d.is_constructor() || d.collector().is_some();
+        let hides = world.hidden(e) && !world.vision(me).detected.contains(&e.id);
+        e.hp > 0 && (d.is_unit() || d.is_building()) && !works && !hides
+    };
+    !world.entities().any(|e| world.hostile(me, e.owner) && e.pos.distance(p) - radius <= SAFE && threat(e))
+}
+
 impl Ai {
     /// Its base, economy, training, points and powers for this second. `fleeing` constructors
     /// are left alone. Returns the fighters who have something better to do than march.
@@ -523,12 +536,11 @@ impl Ai {
         }
         let d = rules.def(def);
         let front = other_starts(world, me, look.home).into_iter().min_by_key(|&s| (s.distance(look.home), s.x, s.y));
-        let safe = |p: Vec2| self.safe(look, p, d.radius);
         let pos = match (plan.pile, d.role()) {
-            (Some(pile), Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, me, def, pile, look.home, safe),
+            (Some(pile), Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, me, def, pile, look.home),
             // A gun there stands on the enemy's side.
             (Some(pile), _) => find_spot_toward(world, me, def, pile, front.unwrap_or(look.home)),
-            (None, Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, me, def, look.home, look.home, safe),
+            (None, Some(BuildingRole::SupplyCenter)) => find_spot_beside(world, me, def, look.home, look.home),
             (None, Some(BuildingRole::Defense)) => find_spot_toward(
                 world,
                 me,
@@ -761,7 +773,7 @@ impl Ai {
         // Who faces the stronger army has other things to buy than a superweapon.
         let outgunned = !waves && self.enemy_seen > look.mine.iter().map(|e| strength(world, e)).sum::<i64>();
         for (i, &(goal, n, army)) in goals.iter().enumerate() {
-            let Some(goal) = goal.filter(|&g| have(g) < n && !(rules.def(g).unique && have(g) > 0)) else { continue };
+            let Some(goal) = goal.filter(|&g| have(g) < n && !world.limit_reached(me, g)) else { continue };
             if outgunned && rules.def(goal).role() == Some(BuildingRole::Superweapon) {
                 continue;
             }
@@ -850,23 +862,9 @@ impl Ai {
                         && near(c, p.pos)
                 })
             })
-            .filter(|p| self.safe(look, p.pos, Fx::ZERO))
+            .filter(|p| safe(world, self.player, p.pos, Fx::ZERO))
             .min_by_key(|p| (p.pos.distance(look.home), p.id))
             .map(|p| p.pos)
-    }
-
-    /// Whether a supply center `radius` wide lasts at `p`: nothing of an enemy's is near but who builds or gathers,
-    /// or hides. It needn't see them. A foundation falls to the first shot, and its price is gone.
-    /// src: Zero Hour's `AIPlayer::isLocationSafe`.
-    fn safe(&self, look: &Look, p: Vec2, radius: Fx) -> bool {
-        let (world, me, rules) = (look.world, self.player, look.world.rules);
-        let threat = |e: &Entity| {
-            let d = rules.def(e.def);
-            let works = d.is_constructor() || d.collector().is_some();
-            let hides = world.hidden(e) && !world.vision(me).detected.contains(&e.id);
-            e.hp > 0 && (d.is_unit() || d.is_building()) && !works && !hides
-        };
-        !world.entities().any(|e| world.hostile(me, e.owner) && e.pos.distance(p) - radius <= SAFE && threat(e))
     }
 
     /// Constructors and collectors.

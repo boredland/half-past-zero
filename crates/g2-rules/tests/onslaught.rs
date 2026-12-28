@@ -14,7 +14,7 @@ fn setup(human: Option<AiLevel>, f: [Faction; 2]) -> MatchSetup {
         PlayerSetup { faction: f[0], starting_credits: 10_000, ai: human, general: None, team: 0 },
         PlayerSetup { faction: f[1], starting_credits: 10_000, ai: Some(AiLevel::Onslaught), general: None, team: 0 },
     ];
-    MatchSetup { map: crater_ridge(), seed: 1, players, outages: true }
+    MatchSetup { map: crater_ridge(), seed: 1, players, outages: true, limit_superweapons: false }
 }
 
 /// Each wave appears on its tick with its size, all of the onslaught's faction, on open ground,

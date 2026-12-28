@@ -388,7 +388,7 @@ teams = [
     { wave = 3, task = "guard", units = { aoc_doorstop = 2 } },
     { wave = 4, task = "attack", way = "center", units = { aoc_doorstop = 2, aoc_hand_me_down = 6 } },
     { wave = 4, task = "attack", way = "center", units = { aoc_hand_me_down = [2, 8], aoc_doorstop = 2 } },
-    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = 3 } },
+    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = 3, aoc_babushka = [0, 1] } },
     { wave = 4, task = "guard", units = { aoc_doorstop = 2 } },
 ]
 
@@ -413,7 +413,7 @@ teams = [
     { wave = 3, task = "guard", units = { aoc_doorstop = 2 } },
     { wave = 4, task = "attack", way = "center", units = { aoc_gamer = [1, 4], aoc_can_opener = [1, 4], aoc_doorstop = 1 } },
     { wave = 4, task = "attack", way = "center", units = { aoc_gamer = [1, 5], aoc_can_opener = [1, 5], aoc_doorstop = 1 } },
-    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = 3 } },
+    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = 3, aoc_babushka = [0, 1] } },
     { wave = 4, task = "guard", units = { aoc_doorstop = 2 } },
 ]
 
@@ -920,7 +920,7 @@ teams = [
     { wave = 3, task = "guard", units = { aoc_hand_me_down = [0, 1], aoc_can_opener = [0, 8] } },
     { wave = 4, task = "attack", way = "flank", units = { aoc_hand_me_down = [0, 4] } },
     { wave = 4, task = "attack", way = "back", units = { aoc_hand_me_down = [0, 4] } },
-    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = [0, 2] } },
+    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = [0, 2], aoc_babushka = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { aoc_budget_cruise = [0, 2] } },
     { wave = 4, task = "guard", wait = 66, units = { aoc_doorstop = [0, 2] } },
     { wave = 4, task = "guard", units = { aoc_doorstop = [0, 2] } },
@@ -962,7 +962,7 @@ teams = [
     { wave = 3, task = "guard", units = { aoc_doorstop = [0, 1], aoc_can_opener = [0, 8] } },
     { wave = 4, task = "attack", way = "flank", units = { aoc_gamer = [0, 2], aoc_can_opener = [0, 2], aoc_doorstop = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { aoc_gamer = [0, 2], aoc_can_opener = [0, 2], aoc_doorstop = [0, 1] } },
-    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = [0, 2] } },
+    { wave = 4, task = "attack", way = "flank", units = { aoc_budget_cruise = [0, 2], aoc_babushka = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { aoc_budget_cruise = [0, 2] } },
     { wave = 4, task = "guard", wait = 66, units = { aoc_doorstop = [0, 2] } },
     { wave = 4, task = "guard", units = { aoc_doorstop = [0, 2] } },

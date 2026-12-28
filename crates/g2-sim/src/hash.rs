@@ -138,6 +138,7 @@ impl World {
                 h.u64(0x7363_0000 | s.0 as u64);
             }
         }
+        h.u64(self.limit_superweapons as u64);
         // Only with someone in the match who feels it.
         if let Some(o) = self.outage {
             h.u64(0x6c69_6e6b);

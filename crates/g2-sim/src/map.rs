@@ -263,4 +263,7 @@ pub struct MatchSetup {
     /// Whether the satellite link goes now and then (`crate::link`), which only the
     /// AntiOrcCoalition feels; without one of them in the match it makes no difference.
     pub outages: bool,
+    /// Whether each player may have only one superweapon at a time, whatever kind (Zero Hour's "Limit
+    /// Superweapons").
+    pub limit_superweapons: bool,
 }

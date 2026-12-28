@@ -19,6 +19,7 @@ fn setup(faction: Faction, general: Option<GeneralId>, level: AiLevel) -> MatchS
         seed: 1,
         players: vec![seat(Faction::Eu, None, None), seat(faction, Some(level), general)],
         outages: true,
+        limit_superweapons: false,
     }
 }
 

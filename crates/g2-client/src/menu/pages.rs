@@ -453,6 +453,37 @@ fn combo(
     });
 }
 
+/// A setting that is on or off, with its box; without an act it only shows which.
+fn checkbox(c: &mut ChildSpawnerCommands, kit: &Kit, s: &str, on: bool, act: Option<Act>, r: Node) {
+    let node = Node { padding: UiRect::horizontal(kit.u(10.0)), column_gap: kit.u(10.0), ..r };
+    let mut cell = match act {
+        Some(act) => c.spawn(clickable(kit, act, Look::Cell, node)),
+        None => c.spawn(Node { align_items: AlignItems::Center, ..node }),
+    };
+    cell.with_children(|b| {
+        let tick = Node {
+            width: kit.u(18.0),
+            height: kit.u(18.0),
+            flex_shrink: 0.0,
+            border: UiRect::all(px(1)),
+            border_radius: kit.round(4.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        };
+        let edge = if on { ACCENT } else { veil(0.4) };
+        b.spawn((tick, BorderColor::all(edge))).with_children(|t| {
+            if on {
+                kit.sign(t, Icon::Check, 12.0, ACCENT);
+            }
+        });
+        b.spawn((kit.text(s, 15.0, TEXT, false), TextLayout::default().with_no_wrap()));
+    });
+}
+
+const LIMIT: &str = "Limit superweapons";
+const OUTAGES: &str = "Skylink outages";
+
 /// A value that can't change here: the human's own row, a free seat.
 fn fixed(c: &mut ChildSpawnerCommands, kit: &Kit, s: &str, r: Node, color: Color) {
     let node = Node {
@@ -870,9 +901,6 @@ fn options(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, s: &Settings) {
 /// The skirmish page: a row a side (who plays it, colour, faction or general, team), the map
 /// beside them, the match's rules and the player's general under them, and what kind of match it
 /// is. With the map list open, that replaces it.
-/// What the setting is about, on the skirmish page.
-const OUTAGES: &str = "The AntiOrcCoalition's drones hang for 12 s now and then.";
-
 fn setup(
     c: &mut ChildSpawnerCommands,
     kit: &Kit,
@@ -902,13 +930,18 @@ fn setup(
     combo(c, kit, ui, &on(ui.config.fog), Combo::Fog, fog, (334.0, 510.0, 564.0, 548.0));
     let seeds = (1..=SEEDS).map(|s| (s.to_string(), Act::SetSeed(s), s == ui.config.seed)).collect();
     combo(c, kit, ui, &ui.config.seed.to_string(), Combo::Seed, seeds, (580.0, 510.0, 812.0, 548.0));
+    let limit = ui.config.limit_superweapons;
+    let act = Some(Act::SetLimit(!limit));
+    checkbox(c, kit, LIMIT, limit, act, rect(88.0, 566.0, 318.0, 604.0));
     // Only who flies over the link feels them.
-    if ui.config.slots.iter().any(|s| s.faction == Faction::Aoc) {
-        strong(c, kit, "Skylink outages", rect(88.0, 566.0, 230.0, 604.0), 16.0, TEXT);
-        label(c, kit, OUTAGES, rect(230.0, 566.0, 564.0, 604.0), 14.0, MUTED, false);
-        let outages = [true, false].map(|o| (on(o), Act::SetOutages(o), o == ui.config.outages)).into();
-        combo(c, kit, ui, &on(ui.config.outages), Combo::Outages, outages, (580.0, 566.0, 812.0, 604.0));
-    }
+    let about = if ui.config.slots.iter().any(|s| s.faction == Faction::Aoc) {
+        let on = ui.config.outages;
+        checkbox(c, kit, OUTAGES, on, Some(Act::SetOutages(!on)), rect(334.0, 566.0, 564.0, 604.0));
+        ("The AntiOrcCoalition's drones hang for 12 s now and then.", 580.0)
+    } else {
+        ("Each player may have only one at a time, whichever it is.", 334.0)
+    };
+    label(c, kit, about.0, rect(about.1, 566.0, 812.0, 604.0), 14.0, MUTED, false);
     for (s, x) in [("Player", 88.0), ("Side", 378.0), ("Team", 666.0)] {
         heading(c, kit, s, rect(x, 108.0, x + 140.0, 134.0));
     }
@@ -1180,9 +1213,9 @@ fn net_game(
         let modes = [(false, "Versus"), (true, "Onslaught together")]
             .map(|(m, s)| (s.to_owned(), Act::NetMode(m), m == game.coop))
             .into();
-        combo(c, kit, ui, mode, Combo::NetMode, modes, (876.0, 486.0, 1192.0, 522.0));
+        combo(c, kit, ui, mode, Combo::NetMode, modes, (876.0, 482.0, 1192.0, 514.0));
     } else {
-        strong(c, kit, mode, rect(876.0, 486.0, 1192.0, 522.0), 16.0, TEXT);
+        strong(c, kit, mode, rect(876.0, 482.0, 1192.0, 514.0), 16.0, TEXT);
     }
     let about = if game.coop {
         "Everyone on one team against ten waves from the far side of the map: the first at 2:30, then one every 75 \
@@ -1190,16 +1223,12 @@ fn net_game(
     } else {
         "Destroy every enemy base building; defences don't count. Players on one team win together."
     };
-    prose(c, kit, rect(876.0, 526.0, 1192.0, 588.0), &[(about, 15.0, MUTED, false)]);
+    prose(c, kit, rect(876.0, 517.0, 1192.0, 562.0), &[(about, 12.5, MUTED, false)]);
+    let limit = game.limit_superweapons;
+    checkbox(c, kit, LIMIT, limit, host.then_some(Act::NetLimit(!limit)), rect(876.0, 594.0, 1192.0, 622.0));
     if game.rows.iter().any(|r| r.kind != Kind::Open && r.side.faction == Faction::Aoc) {
-        let name = |on: bool| format!("Skylink outages: {}", if on { "on" } else { "off" });
-        if host {
-            let outages = [true, false].map(|o| (name(o), Act::NetOutages(o), o == game.outages)).into();
-            let now = name(game.outages);
-            combo(c, kit, ui, &now, Combo::NetOutages, outages, (876.0, 590.0, 1192.0, 622.0));
-        } else {
-            strong(c, kit, &name(game.outages), rect(876.0, 590.0, 1192.0, 622.0), 15.0, TEXT);
-        }
+        let on = game.outages;
+        checkbox(c, kit, OUTAGES, on, host.then_some(Act::NetOutages(!on)), rect(876.0, 562.0, 1192.0, 590.0));
     }
 
     for (s, x) in [("Ready", 82.0), ("Player", 136.0), ("Side", 394.0), ("Team", 676.0)] {

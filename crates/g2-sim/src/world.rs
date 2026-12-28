@@ -579,6 +579,8 @@ pub struct World {
     body_reach: Fx,
     /// The satellite link's next outage, or the one that is on (`crate::link`).
     pub(crate) outage: Option<crate::link::Outage>,
+    /// `MatchSetup::limit_superweapons`.
+    pub(crate) limit_superweapons: bool,
     /// Vehicles that stand and aren't about to drive off, as the tick's unit updates began, sorted
     /// like `bodies`, the longest half of any, and a key of them all: others drive round them.
     parked: Vec<Parked>,
@@ -739,6 +741,7 @@ impl World {
             asked: Vec::new(),
             body_reach: Fx::ZERO,
             outage: None,
+            limit_superweapons: setup.limit_superweapons,
         };
         for &(pos, amount) in &setup.map.supply_piles {
             world.spawn_neutral(rules.supply_pile(), pos, amount);
@@ -987,6 +990,7 @@ impl World {
             seed: setup.seed,
             players: setup.players.clone(),
             outages: setup.outages,
+            limit_superweapons: setup.limit_superweapons,
             length_ticks: self.tick,
             commands: self.log.clone(),
             hashes: self.checkpoints.clone(),
@@ -1881,7 +1885,7 @@ impl World {
                 if !self.has_needs(player, *def) {
                     return Err(Reject::NeedsBuilding);
                 }
-                if self.rules.def(*def).unique && self.has_or_trains(player, *def) {
+                if self.limit_reached(player, *def) {
                     return Err(Reject::LimitReached);
                 }
                 let pos = *pos;
@@ -1920,7 +1924,7 @@ impl World {
                 if p.queue.len() >= crate::defs::QUEUE {
                     return Err(Reject::QueueFull);
                 }
-                if self.rules.def(*def).unique && self.has_or_trains(player, *def) {
+                if self.limit_reached(player, *def) {
                     return Err(Reject::LimitReached);
                 }
                 if self.rules.def(*def).jet.is_some() && !self.stand_to_spare(*producer) {
@@ -5264,7 +5268,8 @@ impl World {
                 let there = self.entities.get(pile).map_or(0, |p| p.resource);
                 let mut gone = there <= 0 || left == 0;
                 if !gone {
-                    if left % spec.box_ticks() != 0 {
+                    // From when it began: its time needn't come out even.
+                    if !(spec.load_ticks - left).is_multiple_of(spec.box_ticks()) {
                         return (pos, on);
                     }
                     let take = crate::defs::BOX.min(there).min(spec.capacity - cargo).max(0);

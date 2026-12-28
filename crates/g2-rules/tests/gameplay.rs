@@ -319,7 +319,13 @@ fn the_rules_are_whole() {
 fn skirmish(f: Faction) -> World {
     let seat = |faction| PlayerSetup { faction, starting_credits: 10_000, ai: None, general: None, team: 0 };
     World::new(
-        &MatchSetup { map: crater_ridge(), seed: 1, players: vec![seat(f), seat(Faction::Gla)], outages: true },
+        &MatchSetup {
+            map: crater_ridge(),
+            seed: 1,
+            players: vec![seat(f), seat(Faction::Gla)],
+            outages: true,
+            limit_superweapons: false,
+        },
         rules(),
     )
 }

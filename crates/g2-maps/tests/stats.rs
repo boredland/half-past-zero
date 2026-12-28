@@ -28,6 +28,7 @@ fn stats_agree_with_the_match() {
                 })
                 .collect(),
             outages: true,
+            limit_superweapons: false,
         };
         let name = setup.map.name.clone();
         let mut w = World::new(&setup, rules());
