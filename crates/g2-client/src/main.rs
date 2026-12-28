@@ -49,6 +49,7 @@ mod haul;
 mod hud;
 mod input;
 mod keys;
+mod leave;
 mod lobby;
 mod look;
 mod menu;
@@ -709,7 +710,7 @@ mod headless {
         let mut aftermath = crate::fx::Aftermath::default();
         let reach = (crate::fx::AFTERMATH_SECS * g2_sim::TICKS_PER_SECOND as f32) as u32;
         for t in 0..ticks {
-            sim.world.step();
+            sim.step();
             alerts.observe(&sim.world, sim.local);
             fire.observe(&sim.world);
             if t + 4 >= ticks {
@@ -987,7 +988,9 @@ mod headless {
             .entities()
             .filter(|e| {
                 let gun = crate::crew::stands_in(sim, e).map_or(0.0, |c| crate::sim::radians(c.hull.plus(c.turret)));
-                let want = crate::sim::to_world(e.pos) + crate::crew::place(sim, e, gun).unwrap_or(Vec3::ZERO);
+                let want = crate::sim::to_world(e.pos)
+                    + crate::crew::place(sim, e, gun).unwrap_or(Vec3::ZERO)
+                    + crate::leave::behind(client, e);
                 let hits: Vec<_> = mirrored.iter().filter(|(id, _)| *id == e.id).collect();
                 hits.len() != 1 || Vec2::new(hits[0].1.x - want.x, hits[0].1.z - want.z).length() > 0.01
             })

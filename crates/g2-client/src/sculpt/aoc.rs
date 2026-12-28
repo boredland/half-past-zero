@@ -701,13 +701,13 @@ pub(super) fn garage(c: &mut Clay) -> Finish {
     for z in [-0.4, 1.4] {
         c.cuboid(v(mid, 3.55, z), v(2.6, 0.1, 0.16));
     }
-    c.paint(tape()).cuboid(v(mid, g + 0.75, 0.2), v(2.4, 0.14, 1.2));
+    c.paint(tape()).cuboid(v(mid, g + 0.75, -5.2), v(2.4, 0.14, 1.2));
     c.metal(rgb(0.25, 0.25, 0.25));
     for (x, z) in [(-1.1, -0.45), (1.1, -0.45), (-1.1, 0.45), (1.1, 0.45)] {
-        c.rod(v(mid + x, g, 0.2 + z), v(mid + x, g + 0.72, 0.2 + z), 0.05, 5);
+        c.rod(v(mid + x, g, -5.2 + z), v(mid + x, g + 0.72, -5.2 + z), 0.05, 5);
     }
-    small(c, v(mid - 0.6, g + 0.82, 0.2), 0.3, sunflower());
-    small(c, v(mid + 0.65, g + 0.82, 0.25), -0.5, chalk());
+    small(c, v(mid - 0.6, g + 0.82, -5.2), 0.3, sunflower());
+    small(c, v(mid + 0.65, g + 0.82, -5.15), -0.5, chalk());
 
     // The lean-to: printers glowing on their shelves.
     let shed = [3.3, 7.3, -5.4, -0.9];
