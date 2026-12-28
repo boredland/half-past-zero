@@ -53,10 +53,10 @@ use crate::replay::{DecodeError, HASH_INTERVAL, Reader, Replay, Writer};
 use crate::world::World;
 
 /// Bumped on any change to `Message` or to how turns are scheduled.
-pub const PROTOCOL: u16 = 12;
+pub const PROTOCOL: u16 = 13;
 /// Bumped on any change to simulation logic that the rules tables don't show (AI, combat,
 /// movement): two machines must run the same sim, or they drift apart within a second.
-pub const SIM_VERSION: u32 = 68;
+pub const SIM_VERSION: u32 = 69;
 
 /// What both machines must agree on before a match: `SIM_VERSION` and the rules tables
 /// (every unit, building, weapon, general, upgrade, support power and science, Easy's teams). Two different
@@ -124,6 +124,9 @@ pub enum Message {
         setup: Replay,
         /// Who sits where, a chair a player of `setup`.
         chairs: Vec<Chair>,
+        /// The players, a bit each, whose side is drawn when the match starts; the one in `setup`
+        /// means nothing until then.
+        random: u8,
         /// The chair of the joiner this is for.
         you: u8,
         /// Counts the host's changes: a joiner's ready counts only for the revision it saw, so
@@ -208,6 +211,11 @@ pub struct Seat {
     pub name: String,
     pub faction: Faction,
     pub general: Option<GeneralId>,
+    /// The side is drawn when the match starts, whatever the two above say.
+    pub random: bool,
+    /// As in `PlayerSetup`; one somebody else has is not granted.
+    pub start: Option<u8>,
+    pub colour: Option<u8>,
     /// Ready for the host's offer of this `revision`; `None` while not ready.
     pub ready: Option<u32>,
 }
@@ -409,7 +417,7 @@ impl Message {
                 w.u8(2);
                 t.write(&mut w);
             }
-            Message::Lobby { protocol, build, setup, chairs, you, revision } => {
+            Message::Lobby { protocol, build, setup, chairs, random, you, revision } => {
                 w.u8(3);
                 w.u16(*protocol);
                 w.u64(*build);
@@ -425,6 +433,7 @@ impl Message {
                         }
                     }
                 }
+                w.u8(*random);
                 w.u8(*you);
                 w.u32(*revision);
             }
@@ -433,6 +442,9 @@ impl Message {
                 w.bytes(s.name.as_bytes());
                 w.u8(s.faction as u8);
                 w.u16(s.general.map_or(u16::MAX, |g| g.0));
+                w.u8(s.random as u8);
+                w.u8(s.start.unwrap_or(u8::MAX));
+                w.u8(s.colour.unwrap_or(u8::MAX));
                 match s.ready {
                     Some(rev) => {
                         w.u8(1);
@@ -517,18 +529,21 @@ impl Message {
                         t => Err(DecodeError::BadTag(t)),
                     })
                     .collect::<Result<_, _>>()?;
-                Message::Lobby { protocol, build, setup, chairs, you: r.u8()?, revision: r.u32()? }
+                Message::Lobby { protocol, build, setup, chairs, random: r.u8()?, you: r.u8()?, revision: r.u32()? }
             }
             4 => {
                 let name = r.text()?;
                 let faction = r.faction()?;
                 let general = Some(r.u16()?).filter(|&g| g != u16::MAX).map(GeneralId);
+                let random = r.u8()? != 0;
+                let start = Some(r.u8()?).filter(|&v| v != u8::MAX);
+                let colour = Some(r.u8()?).filter(|&v| v != u8::MAX);
                 let ready = match r.u8()? {
                     0 => None,
                     1 => Some(r.u32()?),
                     t => return Err(DecodeError::BadTag(t)),
                 };
-                Message::Seat(Seat { name, faction, general, ready })
+                Message::Seat(Seat { name, faction, general, random, start, colour, ready })
             }
             5 => Message::Ping { stamp: r.u64()? },
             6 => Message::Pong { stamp: r.u64()? },

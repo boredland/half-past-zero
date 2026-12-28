@@ -23,6 +23,8 @@ fn setup(n: usize) -> MatchSetup {
             ai: None,
             general: None,
             team: 0,
+            start: None,
+            colour: None,
         })
         .collect();
     let mut map = crater_ridge();
@@ -34,7 +36,7 @@ fn setup(n: usize) -> MatchSetup {
         Vec2::new(a.x, (a.y + b.y) / g2_sim::Fx::from_int(2)),
     ]);
     map.spawns.truncate(n.max(2));
-    MatchSetup { map, seed: 7, players, outages: true, limit_superweapons: false }
+    MatchSetup { map, seed: 7, players, options: Default::default() }
 }
 
 fn new_world(n: usize) -> World {
@@ -583,16 +585,23 @@ fn messages_round_trip_and_garbage_is_refused() {
             build: 7,
             setup,
             chairs: vec![seat("Hôte", true), Chair::Open, Chair::Ai, seat("", false)],
+            random: 0b10,
             you: 3,
             revision: 4,
         },
         Message::Seat(g2_sim::net::Seat {
+            random: false,
+            start: None,
+            colour: Some(3),
             name: "Joiner".into(),
             faction: g2_sim::Faction::Gla,
             general: Some(g2_sim::GeneralId(2)),
             ready: Some(4),
         }),
         Message::Seat(g2_sim::net::Seat {
+            random: true,
+            start: Some(1),
+            colour: None,
             name: String::new(),
             faction: g2_sim::Faction::Eu,
             general: None,

@@ -22,9 +22,11 @@ fn normal_ais_play_a_two_on_two_to_the_end() {
                 ai: Some(AiLevel::Hard),
                 general: None,
                 team: [1, 1, 2, 2][i],
+                start: None,
+                colour: None,
             })
             .collect();
-        let s = MatchSetup { map: map.clone(), seed: 2, players, outages: true, limit_superweapons: false };
+        let s = MatchSetup { map: map.clone(), seed: 2, players, options: Default::default() };
         // To the end and no further: the winners go on building, and that takes long to play.
         let mut w = World::new(&s, rules());
         while w.winner().is_none() && w.tick() < 30 * 60 * 40 {

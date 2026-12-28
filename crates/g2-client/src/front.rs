@@ -58,6 +58,13 @@ pub fn map_preview(name: &str) -> Option<Image> {
     Some(sketch(&map))
 }
 
+/// Where on that preview the map's starts are, from its top left corner, both sides 1 long.
+pub fn map_starts(name: &str) -> Vec<bevy::math::Vec2> {
+    let Ok(map) = g2_maps::resolve(name) else { return Vec::new() };
+    let (w, h) = (map.width.to_f32(), map.height.to_f32());
+    map.spawns.iter().map(|p| bevy::math::Vec2::new(p.x.to_f32() / w, p.y.to_f32() / h)).collect()
+}
+
 /// Uncompressed or run-length 24/32-bit true-colour TGA (what the official map previews are),
 /// as an sRGB image, top row first. Anything else is `None`.
 fn decode_tga(b: &[u8]) -> Option<Image> {

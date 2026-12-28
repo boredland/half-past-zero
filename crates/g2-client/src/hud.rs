@@ -1815,8 +1815,12 @@ pub(crate) fn locked(world: &g2_sim::World, player: g2_sim::PlayerId, def: g2_si
         let names: Vec<String> = group.iter().map(|&b| a(short(b))).collect();
         return Some((short(group[0]).into(), format!("Needs {} first", names.join(" or "))));
     }
-    let why = if d.unique { "Only one of it at a time" } else { "Only one superweapon at a time in this match" };
-    world.limit_reached(player, def).then(|| ("Only one".into(), why.into()))
+    let (what, why) = match world.superweapons {
+        _ if d.unique => ("Only one", "Only one of it at a time"),
+        g2_sim::Superweapons::None => ("Not here", "This match has no superweapons"),
+        _ => ("Only one", "Only one superweapon at a time in this match"),
+    };
+    world.limit_reached(player, def).then(|| (what.into(), why.into()))
 }
 
 /// Whether `upgrade` is in `building`'s own production queue.

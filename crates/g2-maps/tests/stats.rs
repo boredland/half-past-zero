@@ -25,10 +25,11 @@ fn stats_agree_with_the_match() {
                     ai: Some(if i == 0 { AiLevel::Hard } else { AiLevel::Easy }),
                     general: None,
                     team: 0,
+                    start: None,
+                    colour: None,
                 })
                 .collect(),
-            outages: true,
-            limit_superweapons: false,
+            options: Default::default(),
         };
         let name = setup.map.name.clone();
         let mut w = World::new(&setup, rules());

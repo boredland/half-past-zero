@@ -10,6 +10,7 @@ use crate::command::{Aim, CommandKind, Reject};
 use crate::defs::{AbilityAim, AbilityKind, Act, Blast, DefId};
 use crate::entity::{EntityId, Order, PlayerId, Product};
 use crate::fixed::{Fx, Vec2};
+use crate::map::Superweapons;
 use crate::world::{Event, POWER_SOURCE, PendingBlast, SLACK, ShellSource, World};
 
 /// A mine a support plane (`Cargo::Mines`) or a unit (`AbilityKind::Lay`) has strewn: hidden from every other player, it lies at
@@ -46,12 +47,17 @@ impl World {
     }
 
     /// Whether `player` has as many of `def` as they may: of a unique one, and of superweapons where the match
-    /// limits them. There all kinds count as one, those going up and holes of theirs too.
+    /// limits them. Where it allows one, all kinds count as one, those going up and holes of theirs too.
     pub fn limit_reached(&self, player: PlayerId, def: DefId) -> bool {
         let superweapon = |d: DefId| self.rules.def(d).role() == Some(crate::defs::BuildingRole::Superweapon);
         let has_one = || self.entities.iter().any(|e| e.owner == Some(player) && superweapon(e.def));
         (self.rules.def(def).unique && self.has_or_trains(player, def))
-            || (self.limit_superweapons && superweapon(def) && has_one())
+            || superweapon(def)
+                && match self.superweapons {
+                    Superweapons::Any => false,
+                    Superweapons::One => has_one(),
+                    Superweapons::None => true,
+                }
     }
 
     /// `CommandKind::Ability`: the units with ability `slot` ready use it at once, or, for one

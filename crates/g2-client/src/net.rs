@@ -299,7 +299,15 @@ pub fn wave_faction(defenders: impl IntoIterator<Item = Faction>) -> Faction {
 /// `World::onslaught_origin`; they split between the bases.
 pub fn waves(faction: Faction) -> PlayerSetup {
     let level = g2_sim::AiLevel::Onslaught;
-    PlayerSetup { faction, starting_credits: g2_sim::defs::START_CREDITS, ai: Some(level), general: None, team: 0 }
+    PlayerSetup {
+        faction,
+        starting_credits: g2_sim::defs::START_CREDITS,
+        ai: Some(level),
+        general: None,
+        team: 0,
+        start: None,
+        colour: None,
+    }
 }
 
 /// The original map files or the built-in map by name, as a match on it needs: the sim's map
@@ -337,15 +345,16 @@ pub fn match_sim(setup: &Replay, me: PlayerId) -> Result<crate::sim::Sim, String
     setup.check(&map, g2_rules::rules())?;
     check_shape(setup)?;
     let (seed, players) = (setup.seed, setup.players.clone());
-    let (outages, limit_superweapons) = (setup.outages, setup.limit_superweapons);
     let mut sim =
-        crate::sim::Sim::start(g2_sim::MatchSetup { map, seed, players, outages, limit_superweapons }, source, None);
+        crate::sim::Sim::start(g2_sim::MatchSetup { map, seed, players, options: setup.options }, source, None);
     sim.local = me;
     Ok(sim)
 }
 
-/// How long a turn lasts, against which round trips are measured.
-const TURN: Duration = Duration::from_millis(1000 * TURN_TICKS as u64 / g2_sim::TICKS_PER_SECOND as u64);
+/// How long a turn lasts in this match, against which round trips are measured.
+fn turn_time(setup: &MatchSetup) -> Duration {
+    crate::sim::tick_time(setup.options.speed) * TURN_TICKS
+}
 /// Added to half the round trip when choosing a delay. A round trip as timed already holds the
 /// frame each side takes to look at a message and the jitter of the last ten seconds; this is
 /// one more fixed step (a thirtieth of a second) and a little for jitter not seen yet.
@@ -579,7 +588,7 @@ impl Online {
         }
         if first && self.adaptive {
             let turn = world.tick() / TURN_TICKS;
-            let wish = self.wish(self.lockstep.delay_at(turn));
+            let wish = self.wish(self.lockstep.delay_at(turn), turn_time(setup));
             self.lockstep.set_wish(wish);
         }
         let go = self.lockstep.before_step(world);
@@ -590,14 +599,14 @@ impl Online {
     /// The delay this side asks for: enough turns for a turn to cross half the slowest recent
     /// round trip, and a turn more (up to `STALL_EXTRA`) for a while after frequent stalls,
     /// which jitter causes without the round trip showing it.
-    fn wish(&mut self, current: u32) -> u32 {
+    fn wish(&mut self, current: u32, turn: Duration) -> u32 {
         let from_rtt = self.link.rtt().map_or(DELAY_TURNS, |rtt| {
             let need = rtt / 2 + MARGIN;
-            need.as_micros().div_ceil(TURN.as_micros()) as u32
+            need.as_micros().div_ceil(turn.as_micros()) as u32
         });
         let now = Instant::now();
         let stalled = self.recent.iter().filter(|&&s| s).count() >= STALLS_TOO_MANY;
-        if stalled && self.raised.is_none_or(|(at, _)| now - at > STALL_WINDOW as u32 * TURN / TURN_TICKS) {
+        if stalled && self.raised.is_none_or(|(at, _)| now - at > STALL_WINDOW as u32 * turn / TURN_TICKS) {
             self.raised = Some((now, (current + 1).min(from_rtt + STALL_EXTRA)));
             self.recent.clear();
         }
@@ -706,7 +715,15 @@ pub(crate) mod tests {
     #[test]
     fn host_and_joiner_play_the_same_match_through_a_room() {
         let players: Vec<PlayerSetup> = [Faction::Apa, Faction::Eu]
-            .map(|faction| PlayerSetup { faction, starting_credits: 5_000, ai: None, general: None, team: 0 })
+            .map(|faction| PlayerSetup {
+                faction,
+                starting_credits: 5_000,
+                ai: None,
+                general: None,
+                team: 0,
+                start: None,
+                colour: None,
+            })
             .to_vec();
         let host_sim = Sim::new(g2_rules::crater_ridge(), None, 5, players);
         let mut sims = pair(host_sim, Duration::ZERO, Duration::ZERO);
@@ -747,7 +764,15 @@ pub(crate) mod tests {
     #[test]
     fn coop_onslaught_runs_to_the_end_in_sync_through_a_room() {
         let mut players: Vec<PlayerSetup> = [Faction::Eu, Faction::Gla]
-            .map(|faction| PlayerSetup { faction, starting_credits: 5_000, ai: None, general: None, team: COOP_TEAM })
+            .map(|faction| PlayerSetup {
+                faction,
+                starting_credits: 5_000,
+                ai: None,
+                general: None,
+                team: COOP_TEAM,
+                start: None,
+                colour: None,
+            })
             .to_vec();
         players.push(waves(wave_faction([Faction::Eu, Faction::Gla])));
         let host_sim = Sim::new(g2_rules::crater_ridge(), None, 7, players);
@@ -808,7 +833,15 @@ pub(crate) mod tests {
         use bevy::prelude::*;
         use bevy::time::TimeUpdateStrategy;
         let players: Vec<PlayerSetup> = [Faction::Gla, Faction::Apa]
-            .map(|faction| PlayerSetup { faction, starting_credits: 5_000, ai: None, general: None, team: 0 })
+            .map(|faction| PlayerSetup {
+                faction,
+                starting_credits: 5_000,
+                ai: None,
+                general: None,
+                team: 0,
+                start: None,
+                colour: None,
+            })
             .to_vec();
         let host_sim = Sim::new(g2_rules::crater_ridge(), None, 2, players.clone());
         let [host_sim, joiner] = pair(host_sim, Duration::ZERO, Duration::ZERO);
@@ -870,7 +903,15 @@ pub(crate) mod tests {
         use bevy::prelude::*;
         use bevy::time::TimeUpdateStrategy;
         let players: Vec<PlayerSetup> = [Faction::Eu, Faction::Gla]
-            .map(|faction| PlayerSetup { faction, starting_credits: 5_000, ai: None, general: None, team: 0 })
+            .map(|faction| PlayerSetup {
+                faction,
+                starting_credits: 5_000,
+                ai: None,
+                general: None,
+                team: 0,
+                start: None,
+                colour: None,
+            })
             .to_vec();
         let host_sim = Sim::new(g2_rules::crater_ridge(), None, 3, players);
         let [host_sim, joiner] = pair(host_sim, Duration::ZERO, Duration::ZERO);
@@ -1018,7 +1059,15 @@ pub(crate) mod tests {
     /// Then the one behind catches up to the other, and both must hold the same state.
     fn play_over(rtt: Duration, jitter: Duration, adaptive: bool, secs: u32, settle: u32) -> Played {
         let players: Vec<PlayerSetup> = [Faction::Apa, Faction::Gla]
-            .map(|faction| PlayerSetup { faction, starting_credits: 5_000, ai: None, general: None, team: 0 })
+            .map(|faction| PlayerSetup {
+                faction,
+                starting_credits: 5_000,
+                ai: None,
+                general: None,
+                team: 0,
+                start: None,
+                colour: None,
+            })
             .to_vec();
         let host_sim = Sim::new(g2_rules::crater_ridge(), None, 11, players);
         let [host_sim, joiner] = pair(host_sim, rtt / 2, jitter);
