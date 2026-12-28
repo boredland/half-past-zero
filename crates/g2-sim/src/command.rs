@@ -21,8 +21,8 @@ pub enum CommandKind {
         units: Vec<EntityId>,
         pile: EntityId,
     },
-    /// Place a foundation that faces `facing` and send `builder` to construct it. 0 is a building
-    /// nobody turned, whose units come out on the side toward the map's centre (`World::exit_way`).
+    /// Place a foundation that faces `facing` and send `builder` to construct it. Its units
+    /// come out of its front (`world::exit_way`).
     Build {
         builder: EntityId,
         def: DefId,

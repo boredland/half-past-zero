@@ -50,8 +50,7 @@ fn foundations_cost_up_front_and_need_a_constructor_on_site() {
     assert_eq!(w.entity(dozer).unwrap().order, Order::Idle);
 }
 
-/// What a building trains comes out of its front, whichever way that was turned; out of one nobody
-/// turned, toward the map's centre. Either way it all replays.
+/// What a building trains comes out of its front, whichever way that was turned, and it all replays.
 #[test]
 fn units_come_out_where_a_turned_building_faces() {
     for (facing, out) in [(0, Vec2::from_int(0, 1)), (90, Vec2::from_int(1, 0)), (225, Vec2::from_int(-1, -1))] {
@@ -79,6 +78,20 @@ fn units_come_out_where_a_turned_building_faces() {
     }
 }
 
+/// A building nobody turned has the same front wherever on the map it stands.
+#[test]
+fn units_come_out_of_the_front_on_either_half_of_the_map() {
+    for y in [100, 300] {
+        let forces = vec![Force::new(0, EU_FACTORY, 200, y), Force::new(1, EU_CC, 60, 60)];
+        let mut w = stage(&[Faction::Eu; 2], forces).w;
+        let factory = first(&w, P0, EU_FACTORY);
+        order(&mut w, P0, CommandKind::Train { producer: factory, def: EU_AEGIS });
+        until(&mut w, 90 * S, "training", |w| !all(w, P0, EU_AEGIS).is_empty());
+        let off = w.entity(first(&w, P0, EU_AEGIS)).unwrap().pos - w.entity(factory).unwrap().pos;
+        assert!(off.y > Fx::from_int(14) && off.x == Fx::ZERO, "{y}: {off:?}");
+    }
+}
+
 /// Buildings take the box they stand on, turned as they are: two may stand wall to wall, a narrow
 /// gap takes a long one only end on, and the ground in front of what trains units stays free.
 #[test]
@@ -100,7 +113,7 @@ fn buildings_are_kept_apart_by_their_boxes() {
     assert!(!ok(EU_ORBITAL_CANNON, beside, 90) && !ok(EU_ORBITAL_CANNON, beside, 45));
     assert!(!ok(EU_ORBITAL_CANNON, at(wide * Fx::from_int(2) - hair, Fx::ZERO), 0));
     assert!(ok(EU_ORBITAL_CANNON, at(wide + long + hair, Fx::ZERO), 90));
-    // The barracks trains toward the middle of the map (+y here): nothing right there, but behind it.
+    // The barracks' front is toward +y: nothing right there, but behind it.
     let (b, plant) = (Vec2::from_int(300, 180), half(EU_POWER));
     let near = half(EU_BARRACKS)[1] + plant[1] + hair;
     let exit = rules().def(EU_BARRACKS).exit;

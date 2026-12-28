@@ -184,7 +184,7 @@ fn outlines(mut gizmos: Gizmos, sim: Res<Sim>, turning: Option<Res<Turning>>, gh
     }
     // Planes leave an airfield by its runway.
     if d.hangar.is_none() && (!d.produces.is_empty() || d.comes_with.is_some()) {
-        let way = world.exit_way(spot, facing);
+        let way = g2_sim::world::exit_way(facing);
         let way = if d.shore { sim.quay(d, spot) * Vec3::Z } else { Vec3::new(way.x.to_f32(), 0.0, way.y.to_f32()) };
         let edge = d.body.map_or(d.radius.to_f32(), |b| b[1].to_f32());
         let on = |far: f32| {

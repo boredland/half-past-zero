@@ -961,8 +961,8 @@ fn other_starts(world: &World, me: PlayerId, home: Vec2) -> Vec<Vec2> {
 const EXIT_ROOM: Fx = Fx::from_int(6);
 
 /// Where units trained at a `d` at `pos` that faces `facing` appear, as `World` places them.
-fn exit_of(world: &World, pos: Vec2, facing: Angle, d: &crate::defs::Def) -> Vec2 {
-    pos + world.exit_way(pos, facing).scale(crate::world::front_edge(d) + EXIT_ROOM)
+fn exit_of(pos: Vec2, facing: Angle, d: &crate::defs::Def) -> Vec2 {
+    pos + crate::world::exit_way(facing).scale(crate::world::front_edge(d) + EXIT_ROOM)
 }
 
 /// A building of `def` at `pos` would wall in a unit's way out: its own exit lies against
@@ -976,11 +976,11 @@ fn blocks_exit(world: &World, def: crate::defs::DefId, pos: Vec2) -> bool {
     let trains = |d: &crate::defs::Def| d.produces.iter().any(|&u| rules.def(u).is_unit());
     let statics = || world.entities().filter(|e| !rules.def(e.def).is_unit());
     // The AI turns none of its own.
-    let exit = exit_of(world, pos, Angle(0), d);
+    let exit = exit_of(pos, Angle(0), d);
     (trains(d) && statics().any(|e| e.pos.distance(exit) < rules.def(e.def).radius + EXIT_ROOM))
         || statics().any(|e| {
             let od = rules.def(e.def);
-            od.is_building() && trains(od) && exit_of(world, e.pos, e.hull, od).distance(pos) < d.radius + EXIT_ROOM
+            od.is_building() && trains(od) && exit_of(e.pos, e.hull, od).distance(pos) < d.radius + EXIT_ROOM
         })
 }
 
