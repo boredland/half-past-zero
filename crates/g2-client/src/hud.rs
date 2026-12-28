@@ -1806,10 +1806,11 @@ pub(crate) fn locked(world: &g2_sim::World, player: g2_sim::PlayerId, def: g2_si
         let name = rules.def(b).name;
         name.split_once(' ').map_or(name, |(_, rest)| rest)
     };
-    let standing = |b: &g2_sim::DefId| {
-        world.entities().any(|e| e.owner == Some(player) && e.def == *b && e.is_complete() && e.hp > 0)
+    // A general's own version of a building counts as it, as in `World::has_needs`.
+    let standing = |g: &[g2_sim::DefId]| {
+        world.entities().any(|e| e.owner == Some(player) && rules.names(g, e.def) && e.is_complete() && e.hp > 0)
     };
-    let group = d.needs.iter().find(|g| !g.iter().any(standing));
+    let group = d.needs.iter().find(|g| !standing(g));
     if let Some(group) = group {
         let a = |n: &str| format!("{} {n}", if n.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" });
         let names: Vec<String> = group.iter().map(|&b| a(short(b))).collect();

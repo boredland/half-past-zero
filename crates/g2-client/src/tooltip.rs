@@ -552,4 +552,40 @@ mod tests {
         let Line::Info(gun) = &weapon_lines("Weapon", tank.weapon().unwrap())[0] else { panic!() };
         assert!(gun.starts_with("Weapon 60, range 38"), "{gun}");
     }
+
+    /// A general's own power plant opens what needs a power plant, once it is finished.
+    #[test]
+    fn a_generals_own_building_unlocks_what_needs_it() {
+        use g2_rules::ids::{EU_CC, EU_DOZER, EU_POWER, EU_SUPPLY};
+        let r = g2_rules::rules();
+        let mut players = Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Apa], false);
+        let general = r.find_general("Prism");
+        players[0].general = general;
+        let mut sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
+        let me = sim.local;
+        let plant = r.own(general, EU_POWER);
+        assert_ne!(plant, EU_POWER, "the general has their own");
+        let find = |sim: &Sim, kind| {
+            sim.world.entities().find(|e| e.owner == Some(me) && r.kind(e.def) == kind).map(|e| (e.id, e.pos)).unwrap()
+        };
+        let ((builder, _), (_, cc)) = (find(&sim, EU_DOZER), find(&sim, EU_CC));
+        let facing = g2_sim::Angle(0);
+        let pos = (-6..=6)
+            .flat_map(|x| (-6..=6).map(move |y| cc + g2_sim::Vec2::from_int(x * 10, y * 10)))
+            .find(|&at| sim.world.may_build(me, Some(builder), plant, at, facing).is_ok())
+            .expect("room for a plant");
+        let supply = r.own(general, EU_SUPPLY);
+        let locked = |sim: &Sim| crate::hud::locked(&sim.world, me, supply).is_some();
+        sim.order(g2_sim::CommandKind::Build { builder, def: plant, pos, facing });
+        let done = |sim: &Sim| sim.world.entities().any(|e| e.def == plant && e.is_complete());
+        for _ in 0..120 * g2_sim::TICKS_PER_SECOND {
+            assert_eq!(locked(&sim), !sim.world.has_needs(me, supply), "the button says what the match does");
+            if done(&sim) {
+                break;
+            }
+            sim.world.step();
+        }
+        assert!(done(&sim), "the plant was never finished");
+        assert!(!locked(&sim));
+    }
 }
