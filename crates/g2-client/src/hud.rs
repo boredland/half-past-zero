@@ -1921,6 +1921,7 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
         AbilityAim::At(_) => "the ground",
         AbilityAim::Down => "the ground or a house",
         AbilityAim::Do(_, act) if act.any_side() => "a vehicle",
+        AbilityAim::Do(_, g2_sim::defs::Act::Capture) => "an enemy building or an oil derrick",
         _ => "an enemy",
     };
     Some(format!("{}: click {at}", a.name))
@@ -2265,7 +2266,7 @@ fn minimap(
             let (color, size) = match (def.class, owner) {
                 // Resources in neutral greys, so they never read as a faction.
                 (Class::SupplyPile, _) => (Color::srgb(0.80, 0.80, 0.78), 4.0),
-                (Class::OilWell, _) => (Color::srgb(0.35, 0.35, 0.35), 4.0),
+                (_, None) if def.role() == Some(g2_sim::BuildingRole::Derrick) => (Color::srgb(0.35, 0.35, 0.35), 4.0),
                 (_, Some(o)) => {
                     // Same team colours as the match bar and the models.
                     (sim.team_color(o), if def.is_building() { 6.0 } else { 3.0 })

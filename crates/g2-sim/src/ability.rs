@@ -92,7 +92,7 @@ impl World {
             let kind = w.rules.def(w.entities.get(u).unwrap().def).abilities[slot as usize].kind;
             match (kind.aim(), aim) {
                 (AbilityAim::Here, Aim::Here) => true,
-                (AbilityAim::Do(_, act), Aim::Unit(t)) if act.any_side() => {
+                (AbilityAim::Do(_, act), Aim::Unit(t)) if w.unowned_too(act, t) => {
                     let seen = w.entity(t).is_some_and(|t| t.id != u && w.sees(player, t));
                     seen && w.can_do(act, t) && w.open_to(act, player, t)
                 }
@@ -154,7 +154,7 @@ impl World {
         }
         let (at, reach, edge) = match (a.kind.aim(), aim) {
             (AbilityAim::At(Some(range)), Aim::Point(p)) => (p, range, Fx::ZERO),
-            (AbilityAim::Do(range, act), Aim::Unit(t)) if act.any_side() => {
+            (AbilityAim::Do(range, act), Aim::Unit(t)) if self.unowned_too(act, t) => {
                 let Some(t) = self.entity(t).filter(|t| t.hp > 0 && self.open_to(act, owner, t.id)) else {
                     return (pos, Order::Idle);
                 };

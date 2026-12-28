@@ -181,10 +181,10 @@ impl Icon {
                 BuildingRole::Lab => Icon::Lab,
                 BuildingRole::Defense => Icon::Defense,
                 BuildingRole::Superweapon => Icon::Missile,
+                BuildingRole::Derrick => Icon::Derrick,
                 BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel => Icon::Building,
             },
             Class::SupplyPile => Icon::Supply,
-            Class::OilWell => Icon::Derrick,
         }
     }
 

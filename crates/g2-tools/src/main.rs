@@ -298,7 +298,7 @@ fn maps() -> Result<(), String> {
                 m.width.to_f32(),
                 m.height.to_f32(),
                 m.supply_piles.len(),
-                m.oil_wells.len(),
+                m.derricks.len(),
                 if g2_maps::BRIDGE_ONLY.contains(&e.name.as_str()) { "  starts joined by bridges" } else { "" }
             ),
             Ok(_) => {} // campaign and test maps: no skirmish starts

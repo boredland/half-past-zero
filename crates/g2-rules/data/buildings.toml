@@ -24,13 +24,17 @@ radius = 16
 experience = 0
 
 [[building]]
-id = "oil_well"
-name = "Oil Well"
-role = "oil_well"
-hp = 1
+id = "derrick"
+name = "Oil Derrick"
+role = "derrick"
+hp = 2000
 resists = "structure"
 radius = 20
+sight = 100
 body = [42, 46]
+income = { credits = 200, every = 12 }
+bonus = 1000
+burns = 25
 experience = 0
 
 # ---- EU ---------------------------------------------------------------------------------

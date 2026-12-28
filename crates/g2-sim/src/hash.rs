@@ -25,7 +25,11 @@ impl crate::map::MapDef {
         let mut h = Fnv(0xcbf2_9ce4_8422_2325);
         h.i64(self.width.0);
         h.i64(self.height.0);
-        for list in [&self.spawns.iter().map(|&p| (p, 0)).collect::<Vec<_>>(), &self.supply_piles, &self.oil_wells] {
+        for list in [
+            &self.spawns.iter().map(|&p| (p, 0)).collect::<Vec<_>>(),
+            &self.supply_piles,
+            &self.derricks.iter().map(|&(p, facing)| (p, facing.0 as i64)).collect(),
+        ] {
             h.u64(list.len() as u64);
             for &(p, amount) in list {
                 h.i64(p.x.0);

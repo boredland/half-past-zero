@@ -136,6 +136,12 @@ pub enum Event {
         player: PlayerId,
         reason: Reject,
     },
+    /// A derrick paid `credits`: its regular sum, or what there is for capturing it.
+    Pumped {
+        player: PlayerId,
+        derrick: EntityId,
+        credits: i64,
+    },
     /// A collector unloaded `credits` at `depot`. Output only: events never feed back into the
     /// simulation, so they are not part of the state hash.
     Delivered {
@@ -755,8 +761,9 @@ impl World {
         for &(pos, amount) in &setup.map.supply_piles {
             world.spawn_neutral(rules.supply_pile(), pos, amount);
         }
-        for &(pos, reserve) in &setup.map.oil_wells {
-            world.spawn_neutral(rules.oil_well(), pos, reserve);
+        for &(pos, facing) in &setup.map.derricks {
+            let id = world.spawn_neutral(rules.derrick(), pos, rules.def(rules.derrick()).bonus);
+            world.entities.get_mut(id).unwrap().hull = facing;
         }
         for house in &setup.map.civilians {
             if let Some(def) = rules.civilian_for(house.radius) {
@@ -2410,7 +2417,7 @@ impl World {
     pub fn sale_price(&self, building: EntityId) -> Option<i64> {
         let b = self.entities.get(building).filter(|b| b.is_complete() && b.hp > 0)?;
         let d = self.rules.def(b.def);
-        let built = d.is_building() && !matches!(d.role(), Some(BuildingRole::Civilian | BuildingRole::Bunker));
+        let built = d.is_base();
         b.owner.filter(|_| built)?;
         Some(self.price_of(b.def))
     }
@@ -4103,7 +4110,7 @@ impl World {
     /// `WeaponSet::getAbleToAttackSpecificObject`.
     pub fn unclaimed(&self, e: &Entity) -> bool {
         let d = self.rules.def(e.def);
-        e.owner.is_none() && e.hp > 0 && (d.is_unit() || d.role() == Some(BuildingRole::Civilian))
+        e.owner.is_none() && e.hp > 0 && (d.is_unit() || d.is_local())
     }
 
     /// Whether what goes off beside `e` can hurt it: anyone's, or `unclaimed`.
@@ -5747,8 +5754,8 @@ impl World {
     fn update_income(&mut self) {
         for id in self.entities.ids() {
             let e = self.entities.get(id).unwrap();
-            let (Some((credits, every)), Some(owner), true) =
-                (self.rules.def(e.def).income, e.owner, e.is_complete() && !e.stunned())
+            let d = self.rules.def(e.def);
+            let (Some((credits, every)), Some(owner), true) = (d.income, e.owner, e.is_complete() && !e.stunned())
             else {
                 continue;
             };
@@ -5756,13 +5763,43 @@ impl World {
             e.income_ticks += 1;
             if e.income_ticks >= every {
                 e.income_ticks = 0;
-                if let Some(plane) = self.rules.def(e.def).supplied_by {
+                if let Some(plane) = d.supplied_by {
                     self.send_supplies(id, owner, plane);
+                    continue;
+                }
+                if d.role() == Some(BuildingRole::Derrick) {
+                    let bonus = self.bonus_load(self.entities.get(id).unwrap());
+                    self.pump(id, owner, credits + bonus);
                     continue;
                 }
                 self.players[owner.0 as usize].credits += credits;
                 self.stats[owner.0 as usize].earned += credits;
             }
+        }
+    }
+
+    /// Derrick `id` pays `owner`: the computer its share, as of what its collectors bring.
+    fn pump(&mut self, id: EntityId, owner: PlayerId, credits: i64) {
+        let share = self.ai[owner.0 as usize].as_ref().map_or(100, |a| a.income(self));
+        let credits = credits * share / 100;
+        self.players[owner.0 as usize].credits += credits;
+        self.stats[owner.0 as usize].earned += credits;
+        self.events.push(Event::Pumped { player: owner, derrick: id, credits });
+    }
+
+    /// `owner` has just captured building `id`: a derrick pays the first who does for it, and from now
+    /// on starts over.
+    ///
+    /// src: Zero Hour's `AutoDepositUpdate::awardInitialCaptureBonus`.
+    pub(crate) fn took(&mut self, id: EntityId, owner: PlayerId) {
+        let e = self.entities.get_mut(id).unwrap();
+        if self.rules.def(e.def).role() != Some(BuildingRole::Derrick) {
+            return;
+        }
+        e.income_ticks = 0;
+        let bonus = core::mem::take(&mut e.resource);
+        if bonus > 0 {
+            self.pump(id, owner, bonus);
         }
     }
 
@@ -5814,8 +5851,8 @@ impl World {
             let d = self.rules.def(e.def);
             let depleted = matches!(d.class, Class::SupplyPile) && e.resource <= 0;
             let owner_out = e.owner.is_some_and(|o| self.players[o.0 as usize].defeated);
-            // A civilian building outlives whoever held it: it is neutral again.
-            if owner_out && e.hp > 0 && d.role() == Some(BuildingRole::Civilian) {
+            // What is the map's own outlives whoever held it: it is neutral again.
+            if owner_out && e.hp > 0 && d.is_local() {
                 self.abandon(id);
                 continue;
             }
@@ -6243,8 +6280,8 @@ impl Rules {
         self.single(|d| matches!(d.class, Class::SupplyPile), "supply pile")
     }
 
-    pub fn oil_well(&self) -> DefId {
-        self.single(|d| matches!(d.class, Class::OilWell), "oil well")
+    pub fn derrick(&self) -> DefId {
+        self.single(|d| d.role() == Some(BuildingRole::Derrick), "oil derrick")
     }
 
     pub fn command_center(&self, faction: Faction) -> DefId {

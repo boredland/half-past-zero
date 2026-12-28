@@ -1265,16 +1265,14 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 ("superweapon", Some(BuildingRole::Superweapon)),
                 ("bunker", Some(BuildingRole::Bunker)),
                 ("tunnel", Some(BuildingRole::Tunnel)),
-                // Map features: placed by the map, never built or owned.
+                ("derrick", Some(BuildingRole::Derrick)),
+                // Placed by the map, never built or owned.
                 ("supply_pile", None),
-                ("oil_well", None),
             ])
-            .map(|role| (role, v.str().ok() == Some("supply_pile")))
         })?;
         match role {
-            (None, true) => Class::SupplyPile,
-            (None, false) => Class::OilWell,
-            (Some(role), _) => Class::Building {
+            None => Class::SupplyPile,
+            Some(role) => Class::Building {
                 power: t.or("power", 0, Val::int)?,
                 role,
                 weapon: t.get("weapon", |v| weapon(v, ids))?,
@@ -1300,8 +1298,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
     };
     let damaged = t.or("damaged_speed", cruise, Val::speed)?;
     // What the map places sees nothing by itself.
-    let placed =
-        matches!(class, Class::SupplyPile | Class::OilWell | Class::Building { role: BuildingRole::Civilian, .. });
+    let placed = matches!(class, Class::SupplyPile | Class::Building { role: BuildingRole::Civilian, .. });
     let armour = if unit { t.need("armour", Val::armour)? } else { t.or("armour", Armour::Structure, Val::armour)? };
     let vehicle = matches!(class, Class::Unit { flies: false, .. }) && armour != Armour::Infantry;
     // src: CrusherLevel and CrushableLevel, both 2 for nearly every vehicle and 0 for nearly every man.
@@ -1358,6 +1355,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         comes_with: t.get("comes_with", |v| v.def(ids))?,
         regen: t.or("regen", 0, Val::int)?,
         income: t.get("income", income)?,
+        bonus: t.or("bonus", 0, Val::int)?,
         second: t.get("second_weapon", |v| weapon(v, ids))?,
         still: t.or("still", false, Val::bool)?,
         quiet: t.or("quiet", false, Val::bool)?,

@@ -24,7 +24,7 @@ pub mod ids {
     use g2_sim::DefId;
     keyed_ids!(DefId {
         SUPPLY_PILE = 0,
-        OIL_WELL = 1,
+        DERRICK = 1,
         EU_CC = 2,
         EU_POWER = 3,
         EU_SUPPLY = 4,
@@ -220,7 +220,7 @@ fn rules_dir() -> Option<std::path::PathBuf> {
     std::env::var_os("G2_RULES_DIR").map(Into::into)
 }
 
-/// Original two-player test map: mirrored bases, four supply piles, four oil wells.
+/// Original two-player test map: mirrored bases, four supply piles, four derricks.
 pub fn crater_ridge() -> MapDef {
     let v = Vec2::from_int;
     let (near, middle) = (30_000, 45_000);
@@ -230,7 +230,7 @@ pub fn crater_ridge() -> MapDef {
         height: Fx::from_int(400),
         spawns: vec![v(80, 80), v(320, 320)],
         supply_piles: vec![(v(130, 60), near), (v(270, 340), near), (v(200, 140), middle), (v(200, 260), middle)],
-        oil_wells: vec![(v(60, 150), 3000), (v(340, 250), 3000), (v(120, 280), 5000), (v(280, 120), 5000)],
+        derricks: [v(60, 150), v(340, 250), v(120, 280), v(280, 120)].map(|p| (p, g2_sim::Angle(0))).to_vec(),
         terrain: Vec::new(),
         water: Vec::new(),
         decks: Vec::new(),

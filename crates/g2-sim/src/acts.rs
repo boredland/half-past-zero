@@ -30,8 +30,20 @@ impl World {
             Act::Trap { .. } => {
                 self.entities.get(target).is_some_and(|t| !self.hostile(player, t.owner) && t.trap.is_none())
             }
+            Act::Capture => self.up_for_grabs(target),
             _ => self.crewless(target),
         }
+    }
+
+    /// Whether `building` is a derrick nobody holds, for whoever comes first.
+    pub fn up_for_grabs(&self, building: EntityId) -> bool {
+        let derrick = |b: &crate::Entity| self.rules.def(b.def).role() == Some(BuildingRole::Derrick);
+        self.entities.get(building).is_some_and(|b| b.owner.is_none() && b.hp > 0 && derrick(b))
+    }
+
+    /// Whether `act` may be done to `target` though it is no enemy's (`open_to` says for whom).
+    pub(crate) fn unowned_too(&self, act: Act, target: EntityId) -> bool {
+        act.any_side() || act == Act::Capture && self.up_for_grabs(target)
     }
 
     /// Another tick of unit `id` being at something that takes `ticks`: whether it is done. A
@@ -97,8 +109,8 @@ impl World {
                 continue;
             };
             let victim = owner(self, target);
-            let free =
-                act == Act::Hijack && self.crewless(target) || act.any_side() && self.open_to(act, player, target);
+            let free = act == Act::Hijack && self.crewless(target)
+                || self.unowned_too(act, target) && self.open_to(act, player, target);
             if !free && !self.hostile(player, victim) || !self.can_do(act, target) {
                 continue;
             }
@@ -117,6 +129,7 @@ impl World {
             Act::Capture if self.spring_trap(target, Some(unit)) => return,
             Act::Capture => {
                 self.hand_over(target, Some(player));
+                self.took(target, player);
                 self.gain_experience(unit, EXPERIENCE);
             }
             Act::Hijack => {

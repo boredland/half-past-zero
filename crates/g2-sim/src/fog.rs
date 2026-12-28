@@ -231,10 +231,9 @@ pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: 
         v.memory.retain(|_, s| !cell_index(w, h, s.pos).is_some_and(|i| closes[i] > now));
         for e in entities.iter() {
             let Some(owner) = e.owner else { continue };
-            // Bases only: a civilian building changes hands, so its holder isn't remembered.
+            // Bases only: one of the map's own changes hands, so its holder isn't remembered.
             let d = rules.def(e.def);
-            if allied(owner.0 as usize, p) || e.hp <= 0 || !d.is_building() || d.role() == Some(BuildingRole::Civilian)
-            {
+            if allied(owner.0 as usize, p) || e.hp <= 0 || !d.is_building() || d.is_local() {
                 continue;
             }
             // One that is hidden isn't seen, so not remembered either.

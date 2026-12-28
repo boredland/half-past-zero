@@ -186,9 +186,9 @@ impl Grid {
         self.blocked(x, y)
     }
 
-    /// Whether `a` and `b` lie in free cells of one area.
+    /// Whether `a` and `b` lie in free cells of one area. No, before the first step has laid the grid.
     pub(crate) fn same_area(&self, a: Vec2, b: Vec2) -> bool {
-        self.area_at(a) != 0 && self.area_at(a) == self.area_at(b)
+        !self.area.is_empty() && self.area_at(a) != 0 && self.area_at(a) == self.area_at(b)
     }
 
     /// The centres of the free cells of the area `p` lies in.

@@ -165,6 +165,24 @@ pub enum Motion {
         bay: u8,
         leaf: Leaf,
     },
+    /// Part of a pump jack: its crank turns about `axle` and by a link, whose pin is `throw` from
+    /// there, rocks the beam on `beam` by its end, `tail` behind.
+    Pump {
+        beam: Vec3,
+        axle: Vec3,
+        tail: f32,
+        throw: f32,
+        limb: Jack,
+    },
+}
+
+/// Which part of a pump jack a part is: the rod hangs from the beam's head.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Jack {
+    Crank,
+    Link,
+    Beam,
+    Rod,
 }
 
 /// How part of a door opens.
@@ -258,6 +276,9 @@ impl Motion {
                     Leaf::Fold { hinge, half, lower } => Leaf::Fold { hinge: hinge * s, half: half * s, lower },
                 };
                 Motion::Door { bay, leaf }
+            }
+            Motion::Pump { beam, axle, tail, throw, limb } => {
+                Motion::Pump { beam: beam * s, axle: axle * s, tail: tail * s, throw: throw * s, limb }
             }
             m => m,
         }
@@ -366,6 +387,9 @@ pub const TEAM_PALETTE: [Color; 8] = [
     Color::srgb(0.88, 0.88, 0.86),
     Color::srgb(0.16, 0.28, 0.80),
 ];
+
+/// The palette entry after the players': what is nobody's.
+pub const NOBODYS: usize = TEAM_PALETTE.len();
 
 /// Each player's index into `TEAM_PALETTE`, by their faction and the colour they picked: that one,
 /// unless an earlier player picked it too; else their faction's own if nobody holds it, else the

@@ -9,7 +9,8 @@ pub struct MapDef {
     pub height: Fx,
     pub spawns: Vec<Vec2>,
     pub supply_piles: Vec<(Vec2, i64)>,
-    pub oil_wells: Vec<(Vec2, i64)>,
+    /// Oil derricks, nobody's until somebody captures them, and the way each faces.
+    pub derricks: Vec<(Vec2, Angle)>,
     /// Cells ground units can't enter (cliffs, water), laid out like `nav::Grid`. Empty means
     /// open ground everywhere.
     pub terrain: Vec<bool>,
@@ -134,6 +135,11 @@ impl BridgeDef {
 }
 
 impl MapDef {
+    /// Where there is money to be had: its supply piles, then its derricks.
+    pub fn resources(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.supply_piles.iter().map(|p| p.0).chain(self.derricks.iter().map(|d| d.0))
+    }
+
     pub fn contains(&self, p: Vec2) -> bool {
         p.x >= Fx::ZERO && p.y >= Fx::ZERO && p.x <= self.width && p.y <= self.height
     }

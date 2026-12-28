@@ -20,7 +20,7 @@ use g2_sim::{EntityId, Order};
 
 use crate::alpha::Action;
 use crate::haul::Haul;
-use crate::models::{Gear, Leaf, Limb, Motion, Rig, SOLDIER_HIP};
+use crate::models::{Gear, Jack, Leaf, Limb, Motion, Rig, SOLDIER_HIP};
 use crate::sim::{Sim, to_world};
 use crate::surface::{TREAD_PHASES, TREAD_PITCH};
 use crate::view::SimRef;
@@ -179,8 +179,7 @@ pub struct Pose {
     pub travel: f32,
     /// A unit, whose rotors and fans always turn.
     pub unit: bool,
-    /// A building at work: complete and powered; a derrick, complete on a well with oil left,
-    /// since it pays with power or without (`World::update_derricks`).
+    /// A building at work: complete and powered; a derrick, once somebody holds it.
     pub working: bool,
     /// Bearing the wind blows toward, from the model's +X toward its -Z (`fx::WIND`).
     pub wind: f32,
@@ -257,6 +256,8 @@ const ELEVATE_SPEED: f32 = 0.9;
 pub const MAX_ELEVATION: f32 = 1.2;
 /// Metres a soldier covers per stride cycle (a step with each foot).
 const STRIDE: f32 = 1.6;
+/// Radians a second the crank of a derrick's pump turns.
+const PUMP_SPEED: f32 = 1.3;
 /// Radians a leg swings either way from the hip at a walk.
 const LEG_SWING: f32 = 0.5;
 /// Radians a sculpted soldier's gun points down while he isn't firing.
@@ -526,6 +527,27 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         Motion::Spin { .. } => *rest,
         Motion::Prop { pivot, rate } => turn(rest, pivot, Quat::from_rotation_z((p.t * rate).rem_euclid(TAU))),
         Motion::Slew { pivot, swing, rate } => turn(rest, pivot, Quat::from_rotation_y(swing * (p.t * rate).sin())),
+        Motion::Pump { .. } if !p.working => *rest,
+        Motion::Pump { beam, axle, tail, throw, limb } => {
+            let at = (p.t * PUMP_SPEED).rem_euclid(TAU);
+            let rock = (throw * at.sin() / tail).asin();
+            match limb {
+                Jack::Crank => turn(rest, axle, Quat::from_rotation_x(at)),
+                Jack::Beam => turn(rest, beam, Quat::from_rotation_x(rock)),
+                Jack::Rod => {
+                    let head = rest.translation.z - beam.z;
+                    Transform { translation: rest.translation - Vec3::Y * head * rock.sin(), ..*rest }
+                }
+                Jack::Link => {
+                    let pin = |at: f32| axle + throw * Vec3::new(0.0, at.sin(), -at.cos());
+                    let end = |rock: f32| beam + tail * Vec3::new(0.0, rock.sin(), -rock.cos());
+                    let (was, is) = (end(0.0) - pin(0.0), end(rock) - pin(at));
+                    let tilt = Quat::from_rotation_arc(was.normalize(), is.normalize());
+                    let laid = turn(rest, pin(0.0), tilt);
+                    Transform { translation: laid.translation + pin(at) - pin(0.0), ..laid }
+                }
+            }
+        }
         Motion::Turret(pivot) => turn(rest, pivot, Quat::from_rotation_y(p.turret)),
         Motion::Barrel { pivot, trunnion } => {
             // Back along the bore, then laid about the trunnion, then turned with the turret.

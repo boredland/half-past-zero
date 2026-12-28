@@ -102,8 +102,6 @@ pub enum Class {
         weapon: Option<Weapon>,
     },
     SupplyPile,
-    /// Scenery: nothing is built on it.
-    OilWell,
 }
 
 /// The broad sort of thing it is: what mends it, what may enter it, what a power touches. How
@@ -848,6 +846,9 @@ pub enum BuildingRole {
     /// A neutral building on the map (houses, shops): no production and no power. Infantry may
     /// garrison it; while they do, it belongs to their player.
     Civilian,
+    /// An oil derrick of the map's: nobody's until it is captured, then it pays whoever holds it
+    /// (`Def::income`, `Def::bonus`).
+    Derrick,
     /// A base defence: fires its weapon from where it stands, while powered.
     /// Without one of its own, those inside do the firing, or it does something else for them.
     Defense,
@@ -916,6 +917,8 @@ pub struct Def {
     pub regen: i32,
     /// Credits a finished building pays, and how many ticks apart.
     pub income: Option<(i64, u32)>,
+    /// What the first to capture it gets for it.
+    pub bonus: i64,
     /// A second weapon, used where the first can't be: the Assault APC's designator against
     /// what is on the ground.
     pub second: Option<Weapon>,
@@ -1165,11 +1168,17 @@ impl Def {
         matches!(self.class, Class::Building { .. })
     }
 
-    /// A building of a player's base: not a civilian building held, nor a bunker a unit
+    /// A building the map came with, which can change hands and is nobody's again once its holder is
+    /// defeated: a house or a derrick.
+    pub fn is_local(&self) -> bool {
+        matches!(self.role(), Some(BuildingRole::Civilian | BuildingRole::Derrick))
+    }
+
+    /// A building of a player's base: not one of the map's own held, nor a bunker a unit
     /// turned into. Only these are defended; `counts_for_victory` narrows them to those that
     /// keep a player in the game.
     pub fn is_base(&self) -> bool {
-        self.is_building() && !matches!(self.role(), Some(BuildingRole::Civilian | BuildingRole::Bunker))
+        self.is_building() && !self.is_local() && self.role() != Some(BuildingRole::Bunker)
     }
 
     /// A building that keeps its player in a skirmish, Zero Hour's `MP_COUNT_FOR_VICTORY`: a
@@ -1572,7 +1581,7 @@ pub enum Effect {
     Evade { percent: i32 },
     /// Hit points regained a second.
     Mend { hp: i32 },
-    /// Credits on top of what a collector brings home at a time.
+    /// Credits on top of what a collector brings home at a time, or a building pays (`Def::income`).
     Load { credits: i64 },
     /// Another weapon in place of the first.
     Weapon(&'static Weapon),

@@ -393,6 +393,9 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
             Event::Delivered { player, depot, .. } if player == me => {
                 out.push((Cue::Cash, world.entity(depot).map(|d| d.pos)));
             }
+            Event::Pumped { player, derrick, .. } if player == me => {
+                out.push((Cue::Cash, world.entity(derrick).map(|d| d.pos)));
+            }
             Event::Sold { player, at, .. } if player == me => out.push((Cue::Cash, Some(at))),
             Event::Rejected { player, .. } if player == me => out.push((Cue::Refused, None)),
             Event::Promoted { player, at, .. } if player == me => out.push((Cue::Promoted, Some(at))),

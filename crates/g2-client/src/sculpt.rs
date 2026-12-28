@@ -187,7 +187,7 @@ static MODELS: [Model; 235] = [
     model("APA Fighter", 2.5, aircraft::apa_fighter),
     model("APA Air Transport", 6.0, aircraft::apa_transport),
     model("Supply Pile", 4.0, neutral::supply_pile),
-    model("Oil Well", 5.0, neutral::oil_well),
+    model("Oil Derrick", 5.0, neutral::derrick),
     boxed("Shanty", 2.0, [2.05, 1.8, 2.9], neutral::shanty),
     boxed("Town House", 3.0, [2.6, 2.25, 7.1], neutral::town_house),
     boxed("Urban Block", 5.0, [3.9, 3.5, 9.9], neutral::urban_block),
