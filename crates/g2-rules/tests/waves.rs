@@ -105,10 +105,10 @@ fn hard_is_given_money() {
     assert_eq!(gifts(Faction::Eu, AiLevel::Normal), []);
 }
 
-/// The computer's GLA is paid only part of what a Worker brings (`income`, ours), with any other side
-/// all of it. A person has no waves, and so no such share.
+/// The computer's GLA is paid only part of what a Worker brings (`income`, ours), and so is the AntiOrcCoalition
+/// on Hard; the EU and the APA all of it. A person has no waves, and so no such share.
 #[test]
-fn only_the_computers_gla_earns_less() {
+fn the_computers_gla_and_hards_aoc_earn_less() {
     let first = |faction, level| {
         let mut w = World::new(&setup(faction, None, level), rules());
         while w.tick() < 180 * S {
@@ -125,7 +125,7 @@ fn only_the_computers_gla_earns_less() {
         for f in Faction::ALL {
             let hard = level == AiLevel::Hard;
             let share = rules().waves_of(hard, f, None).unwrap().1.income;
-            assert_eq!(share < 100, f == Faction::Gla, "{f:?} {level:?}");
+            assert_eq!(share < 100, f == Faction::Gla || hard && f == Faction::Aoc, "{f:?} {level:?}");
             let load = first(f, level);
             let whole = rules().defs.iter().filter(|d| d.faction == Some(f)).filter_map(|d| d.collector());
             assert!(whole.map(|c| c.capacity * share / 100).any(|l| l == load), "{f:?} {level:?}: {load}");
@@ -147,12 +147,11 @@ fn only_the_computers_gla_earns_less() {
         assert!(w.tick() < 180 * S);
     };
     assert_eq!(paid, 75);
-    // Every general of the GLA too.
-    let gla = rules().generals.iter().enumerate().filter(|(_, g)| g.faction == Faction::Gla);
-    for (i, g) in gla {
+    // Every general like their side.
+    for (i, g) in rules().generals.iter().enumerate() {
         for hard in [false, true] {
-            let share = rules().waves_of(hard, Faction::Gla, Some(GeneralId(i as u16))).unwrap().1.income;
-            assert_eq!(share, rules().waves_of(hard, Faction::Gla, None).unwrap().1.income, "{} {hard}", g.name);
+            let share = rules().waves_of(hard, g.faction, Some(GeneralId(i as u16))).unwrap().1.income;
+            assert_eq!(share, rules().waves_of(hard, g.faction, None).unwrap().1.income, "{} {hard}", g.name);
         }
     }
 }
