@@ -329,6 +329,7 @@ Each step ends with all tests green and something to play.
    Since units leave by the front of buildings and Hard's AntiOrcCoalition is paid 80% of its money: 26-27, 27-36, 56-8 (Hard, 60%; 84% without the cut) and 6-46, 40-19, 12-26 (Normal, 39%).
    Since there are oil derricks: 22-36, 20-38, 57-8 (Hard, 54%) and 7-53, 24-31, 11-31 (Normal, 26%).
    Since the computer captures those out of sight too: 22-35, 22-36, 55-10 (Hard, 55%) and 6-53, 31-26, 13-32 (Normal, 31%).
+   Since Normal's keeps eight units beside its teams, picked against the enemy: 15-36, 25-25, 26-22 (Normal, 44%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

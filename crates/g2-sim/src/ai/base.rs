@@ -1223,7 +1223,11 @@ impl Ai {
             };
             let crew = special.is_none().then(crew).flatten();
             let pick = special.or(crew).or_else(|| {
-                let room = !waves && (!airfield(rules, f.def) || planes * 3 <= army);
+                let extra = || {
+                    let coming = chosen.iter().filter(|&&c| rules.def(c).weapon().is_some()).count();
+                    self.loose(look) + coming < self.extra(world)
+                };
+                let room = (!waves || extra()) && (!airfield(rules, f.def) || planes * 3 <= army);
                 room.then(fights).flatten()
             });
             let Some(unit) = pick else { continue };

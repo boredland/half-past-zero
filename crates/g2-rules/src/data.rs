@@ -1848,6 +1848,10 @@ fn waves(
             n if (1..=100).contains(&n) => Ok(n),
             _ => Err(v.err("a share from 1 to 100")),
         })?,
+        extra: t.or("extra", 0, |v| match v.int::<i64>()? {
+            n if (0..=100).contains(&n) => Ok(n as usize),
+            _ => Err(v.err("a number of units from 0 to 100")),
+        })?,
         gifts: t.or("gifts", &[][..], |v| {
             let gift = |v: &Val| match &v.array()?[..] {
                 [at, credits] => Ok((at.time()?, credits.int()?)),

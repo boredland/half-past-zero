@@ -149,6 +149,9 @@ teams = [
 # `income`: how much it is paid of what its collectors bring and of `gifts`, in percent. Ours: the computer's GLA won 94 to 96% of
 # its matches against the EU's and the APA's (Zero Hour's own 86 and 87), and on Hard the AntiOrcCoalition then won
 # 84% of all of its own. A person's side is paid in full, and so is one that has only its own kind against it.
+# `extra`: how many units it keeps that belong to no team, picked against what the enemy has; they leave with the next that
+# attacks. Ours, and only for the AntiOrcCoalition on Normal: Zero Hour has no such units, but no script for this side either,
+# and with teams after the GLA's alone it won 6 of 66 matches against the EU's. None against only its own kind.
 
 [[normal]]
 faction = "eu"
@@ -381,6 +384,7 @@ faction = "aoc"
 every = [90, 90, 60, 60]
 expansion = 3500
 expands = 500
+extra = 8
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { aoc_hand_me_down = 2, aoc_can_opener = 2 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 1 } },
@@ -406,6 +410,7 @@ generals = ["hive_mind"]
 every = [90, 90, 60, 60]
 expansion = 3500
 expands = 500
+extra = 8
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { aoc_gamer = 1, aoc_can_opener = [1, 3], aoc_doorstop = 1 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 1 } },

@@ -79,9 +79,9 @@ Whatever names the side's unit counts for theirs as well: a building that needs 
 **Normal's and Hard's waves** (`[[normal]]`, `[[hard]]`, with `faction` and `generals` as above):
 - `every`: for each wave, the time between two signals at which its teams leave.
 - `teams`: a list of `{ wave, task, way, wait, units = { <id> = count or [fewest, most] } }`. The `task` is `attack` (leaves at the signal), `rush` (as soon as it is complete), `raid` (at the signal, for collectors and supply centers) or `guard` (stays). The `way` is `center`, `flank` or `back`, one of those the map has to the enemy; without one the team goes straight. A team goes once it has the most of each unit, or `wait` (100 s) after it has the fewest. It is trained again only once all of it is dead.
-- `expansion`: money for each new supply center. `gifts`: a list of `[time, credits]`. `pays`: by building, credits towards its first, second and so on.
+- `expansion`: money for each new supply center. `gifts`: a list of `[time, credits]`. `pays`: by building, credits towards its first, second and so on. `expands`: how long after one new supply center the next may come. `income` (100): the share of what its collectors bring and of `gifts` it is paid, in percent. `extra` (0): how many units it keeps beside its teams, picked against what the enemy has; they leave with the next that attacks.
 
-`[timing]` has a line for each of the two levels: from when each wave's teams are trained (`trains`), when it begins (`leaves`), whether none are trained ahead (`strict`), how far an enemy's first technology building and first superweapon put that clock forward (`tech`, `weapon`), and how long after one new supply center the next may come (`expands`).
+`[timing]` has a line for each of the two levels: from when each wave's teams are trained (`trains`), when it begins (`leaves`), whether none are trained ahead (`strict`), how far an enemy's first technology building and first superweapon put that clock forward (`tech`, `weapon`).
 
 ## Modding
 
