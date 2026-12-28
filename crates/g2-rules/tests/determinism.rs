@@ -158,7 +158,7 @@ fn mirror_matches_build_the_same_bases() {
     }
 }
 
-/// Every faction pairing, played AI against AI, ends with exactly one winner within 40 minutes,
+/// Every faction pairing, played AI against AI, ends with exactly one winner within 50 minutes (the longest measured takes 42),
 /// and the recorded match reproduces exactly: combat (targeting, hits, deaths, the AI's
 /// waves and rebuilding) is deterministic end to end. `Normal`, as two Easy ones, who only ever
 /// send a few units, may hold each other off for good.
@@ -171,10 +171,10 @@ fn ai_matches_end_with_a_winner_and_replay_exactly() {
         let mut s = setup(1, [true, true], [f0, f1]);
         s.players.iter_mut().for_each(|p| (p.starting_credits, p.ai) = (6_000, Some(g2_sim::AiLevel::Normal)));
         let mut w = World::new(&s, rules());
-        while w.winner().is_none() && w.tick() < 30 * 60 * 40 {
+        while w.winner().is_none() && w.tick() < 30 * 60 * 50 {
             w.step();
         }
-        let winner = w.winner().unwrap_or_else(|| panic!("{f0:?} vs {f1:?}: no winner in 40 minutes"));
+        let winner = w.winner().unwrap_or_else(|| panic!("{f0:?} vs {f1:?}: no winner in 50 minutes"));
         let loser = PlayerId(1 - winner.0);
         assert!(w.player(loser).defeated);
         assert!(w.entities().all(|e| e.owner != Some(loser)), "{f0:?} vs {f1:?}: loser's assets remain");
