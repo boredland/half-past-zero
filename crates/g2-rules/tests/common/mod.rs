@@ -72,7 +72,13 @@ pub fn stage(sides: &[Faction], forces: Vec<Force>) -> Stage {
 /// A skirmish's real start on Crater Ridge, nobody a computer's.
 pub fn skirmish(factions: [Faction; 2], credits: i64) -> MatchSetup {
     let player = |faction| PlayerSetup { faction, starting_credits: credits, ai: None, general: None, team: 0 };
-    MatchSetup { map: crater_ridge(), seed: 1, players: factions.map(player).to_vec(), outages: true }
+    MatchSetup {
+        map: crater_ridge(),
+        seed: 1,
+        players: factions.map(player).to_vec(),
+        outages: true,
+        limit_superweapons: false,
+    }
 }
 
 pub fn run(w: &mut World, ticks: u32) {

@@ -81,6 +81,7 @@ pub enum Act {
     SetCredits(i64),
     SetFog(bool),
     SetOutages(bool),
+    SetLimit(bool),
     SetSeed(u64),
     /// Opens a combo cell's list of choices, or closes the open one (`None`). Any other act
     /// closes it too.
@@ -149,6 +150,7 @@ pub enum Act {
     /// Host: versus (`false`) or co-op Onslaught (`true`).
     NetMode(bool),
     NetOutages(bool),
+    NetLimit(bool),
     /// Host: the map picked from the map list (its place in `MapList`); the list closes.
     NetMap(usize),
     /// The local player's side: a faction, or one of its generals.
@@ -187,7 +189,6 @@ pub enum Combo {
     Team(usize),
     Credits,
     Fog,
-    Outages,
     Seed,
     Option(Opt),
     Difficulty,
@@ -195,7 +196,6 @@ pub enum Combo {
     /// The lobby's and the game options' own side.
     NetSide,
     NetMode,
-    NetOutages,
     /// The host's cells, a row each.
     NetSeat(usize),
     NetRowSide(usize),
@@ -266,6 +266,8 @@ pub struct SkirmishConfig {
     pub fog: bool,
     /// `MatchSetup::outages`.
     pub outages: bool,
+    /// `MatchSetup::limit_superweapons`.
+    pub limit_superweapons: bool,
     pub seed: u64,
 }
 
@@ -280,6 +282,7 @@ impl Default for SkirmishConfig {
             credits: g2_sim::defs::START_CREDITS,
             fog: true,
             outages: true,
+            limit_superweapons: false,
             seed: 1,
         }
     }
@@ -315,7 +318,13 @@ impl SkirmishConfig {
                 team: s.team,
             })
             .collect();
-        let setup = g2_sim::MatchSetup { map, seed: self.seed, players, outages: self.outages };
+        let setup = g2_sim::MatchSetup {
+            map,
+            seed: self.seed,
+            players,
+            outages: self.outages,
+            limit_superweapons: self.limit_superweapons,
+        };
         let mut sim = Sim::start(setup, source, None);
         sim.fog = self.fog;
         Ok(sim)
@@ -331,6 +340,7 @@ impl SkirmishConfig {
             credits: sim.setup.players[0].starting_credits,
             fog: sim.fog,
             outages: sim.setup.outages,
+            limit_superweapons: sim.setup.limit_superweapons,
             seed: sim.setup.seed,
         }
     }
@@ -896,6 +906,7 @@ fn apply_one(world: &mut World, act: Act) {
             Act::SetCredits(c) => world.resource_mut::<Ui>().config.credits = c,
             Act::SetFog(f) => world.resource_mut::<Ui>().config.fog = f,
             Act::SetOutages(o) => world.resource_mut::<Ui>().config.outages = o,
+            Act::SetLimit(l) => world.resource_mut::<Ui>().config.limit_superweapons = l,
             Act::SetSeed(s) => world.resource_mut::<Ui>().config.seed = s,
             Act::Combo(d) => {
                 let mut ui = world.resource_mut::<Ui>();
@@ -1002,6 +1013,7 @@ fn apply_one(world: &mut World, act: Act) {
             | Act::LeaveGame
             | Act::NetMode(_)
             | Act::NetOutages(_)
+            | Act::NetLimit(_)
             | Act::NetMap(_)
             | Act::NetSide(..)
             | Act::NetSeat(..)
@@ -1383,6 +1395,7 @@ mod tests {
         act(&mut app, Act::SetSide(1, Faction::Gla, first_gla));
         act(&mut app, Act::SetCredits(10_000));
         act(&mut app, Act::SetOutages(false));
+        act(&mut app, Act::SetLimit(true));
         act(&mut app, Act::Start);
         assert_eq!(screen(&app), Screen::Match);
         let w = app.world();
@@ -1392,7 +1405,7 @@ mod tests {
         assert_eq!((sim.world.players()[1].faction, sim.world.players()[1].general), (Faction::Gla, first_gla));
         assert_eq!(sim.world.player(PlayerId(0)).credits, 10_000, "credits from the setup screen");
         assert_eq!(sim.world.tick(), 0, "a fresh world");
-        assert!(!sim.setup.outages, "no outages, as set");
+        assert!(!sim.setup.outages && sim.setup.limit_superweapons, "as set");
         assert_eq!(sim.speed, 1);
         assert_eq!(w.resource::<MatchEpoch>().0, 1);
     }
@@ -1984,8 +1997,8 @@ mod tests {
             }
         }
         // Skirmish: 2 players' level, side and team for the AI, side and team for the human,
-        // cash, fog, outages, seed; options 9; the difficulty; the lobby's side; a hosted game's
-        // side, mode, outages, 6 seats, the one to add, two computers' sides and 7 teams.
-        assert!(lists >= 20 + 19, "only {lists} lists opened");
+        // cash, fog, seed; options 9; the difficulty; the lobby's side; a hosted game's
+        // side, mode, 6 seats, the one to add, two computers' sides and 7 teams.
+        assert!(lists >= 19 + 18, "only {lists} lists opened");
     }
 }

@@ -668,7 +668,7 @@ impl Ai {
         // Who faces the stronger army has other things to buy than a superweapon.
         let outgunned = !waves && self.enemy_seen > look.mine.iter().map(|e| strength(world, e)).sum::<i64>();
         for (i, &(goal, n, army)) in goals.iter().enumerate() {
-            let Some(goal) = goal.filter(|&g| have(g) < n && !(rules.def(g).unique && have(g) > 0)) else { continue };
+            let Some(goal) = goal.filter(|&g| have(g) < n && !world.limit_reached(me, g)) else { continue };
             if outgunned && rules.def(goal).role() == Some(BuildingRole::Superweapon) {
                 continue;
             }

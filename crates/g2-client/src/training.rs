@@ -21,6 +21,7 @@ pub fn config() -> SkirmishConfig {
         credits: 10_000,
         fog: true,
         outages: true,
+        limit_superweapons: false,
         seed: 1,
     }
 }

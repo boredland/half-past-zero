@@ -211,6 +211,7 @@ pub fn apply(world: &mut World, act: Act, maps: &[String]) {
         }
         Act::NetMode(_)
         | Act::NetOutages(_)
+        | Act::NetLimit(_)
         | Act::NetMap(_)
         | Act::NetSide(..)
         | Act::NetSeat(..)
@@ -226,6 +227,7 @@ pub fn apply(world: &mut World, act: Act, maps: &[String]) {
             let done = match (&mut net, act) {
                 (Net::Hosting(h), Act::NetMode(coop)) => h.set_mode(coop),
                 (Net::Hosting(h), Act::NetOutages(on)) => h.change(|g| g.outages = on),
+                (Net::Hosting(h), Act::NetLimit(on)) => h.change(|g| g.limit_superweapons = on),
                 (Net::Hosting(h), Act::NetMap(i)) => match maps.get(i) {
                     Some(m) => h.set_map(m),
                     None => Ok(()),
@@ -354,6 +356,8 @@ pub struct View {
     pub coop: bool,
     /// `MatchSetup::outages`.
     pub outages: bool,
+    /// `MatchSetup::limit_superweapons`.
+    pub limit_superweapons: bool,
     /// A row a seat, the waves last.
     pub rows: Vec<Row>,
     /// This machine hosts it.
@@ -404,6 +408,7 @@ impl Net {
         }
         Some(View {
             outages: setup.outages,
+            limit_superweapons: setup.limit_superweapons,
             map: setup.map,
             coop: rows.last().is_some_and(|r| r.kind == Kind::Waves),
             rows,
@@ -594,6 +599,7 @@ struct Game {
     map: String,
     coop: bool,
     outages: bool,
+    limit_superweapons: bool,
     rows: Vec<Place>,
 }
 
@@ -682,7 +688,8 @@ impl Host {
     /// Opens a room for the game; its code comes with a later `poll`.
     pub fn open(name: String, offer: Offer) -> Result<Host, String> {
         let (map, _) = crate::net::resolve_map(&offer.map)?;
-        let mut game = Game { map: offer.map, coop: offer.coop, outages: true, rows: Vec::new() };
+        let mut game =
+            Game { map: offer.map, coop: offer.coop, outages: true, limit_superweapons: false, rows: Vec::new() };
         game.rows.push(Place { who: Who::Host, side: offer.own, team: 0 });
         game.fit(1, seats_of(&map, offer.coop))?;
         // The first free seat as the first faction the host doesn't play.
@@ -852,6 +859,7 @@ impl Host {
             hashes: Vec::new(),
             mission: None,
             outages: g.outages,
+            limit_superweapons: g.limit_superweapons,
         }
     }
 
@@ -1287,7 +1295,7 @@ pub(crate) mod tests {
         assert_eq!(host.start(), Err("Joiner isn't ready yet.".into()));
         guest.toggle_ready();
         until(&mut host, &mut [&mut guest], "accepted", |h, _| h.all_ready());
-        host.change(|g| (g.coop, g.outages) = (true, false)).unwrap();
+        host.change(|g| (g.coop, g.outages, g.limit_superweapons) = (true, false, true)).unwrap();
         until(&mut host, &mut [&mut guest], "the new offer", |_, g| g[0].offered.as_ref().unwrap().revision == 1);
         assert!(!host.all_ready() && !guest.ready(), "the change cleared the accept");
         guest.toggle_ready();
@@ -1297,6 +1305,7 @@ pub(crate) mod tests {
         let [a, b] = sims.as_slice() else { unreachable!() };
         assert_eq!(a.setup.players, b.setup.players);
         assert!(!a.setup.outages && !b.setup.outages, "no outages, as the host set it");
+        assert!(a.setup.limit_superweapons && b.setup.limit_superweapons, "nor more than one superweapon");
         assert_eq!(a.setup.players.len(), 3);
         assert_eq!((a.local, b.local), (PlayerId(0), PlayerId(1)));
         assert!(a.world.allied(PlayerId(0), PlayerId(1)) && !a.world.allied(PlayerId(0), PlayerId(2)));

@@ -1843,6 +1843,7 @@ mod tests {
                     .map(|faction| PlayerSetup { faction, starting_credits: 10_000, ai: None, general: None, team: 0 })
                     .to_vec(),
                 outages: true,
+                limit_superweapons: false,
             };
             World::new(&setup, g2_rules::rules())
         };
@@ -1889,6 +1890,7 @@ mod tests {
                 })
                 .to_vec(),
             outages: true,
+            limit_superweapons: false,
         };
         let (world, replay) = record(World::new(&setup, g2_rules::rules()), &setup, 3_000, |_| {});
         let decoded = Replay::decode(&replay.encode()).unwrap();
