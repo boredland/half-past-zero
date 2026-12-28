@@ -144,6 +144,8 @@ fn draw(
         alpha_mode: AlphaMode::Blend,
         cull_mode: None,
         fog_enabled: false,
+        // After the fog of war's sheet, which would hide it where nobody has been: some may be aimed there.
+        depth_bias: 1e4,
         ..default()
     });
     commands.spawn((
@@ -204,7 +206,7 @@ impl Strips<'_> {
 fn lay(sim: &Sim, t: &Target) -> Mesh {
     let mut s = Strips { sim, at: t.at, points: Vec::new(), colors: Vec::new(), faces: Vec::new() };
     let r = t.reach;
-    let edge = (r * 0.025).clamp(0.3, 0.7);
+    let edge = (r * 0.025).clamp(0.45, 0.8);
     // A faint fill that grows toward the edge, and the edge itself.
     let shade = |k: usize| 0.10 + 0.22 * (k as f32 / RINGS as f32).powi(3);
     for k in 0..RINGS {
