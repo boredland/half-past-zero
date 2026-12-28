@@ -18,10 +18,11 @@ fn setup(seed: u64, ai: [bool; 2], factions: [Faction; 2]) -> MatchSetup {
                 ai: ai.then_some(g2_sim::AiLevel::Easy),
                 general: None,
                 team: 0,
+                start: None,
+                colour: None,
             })
             .collect(),
-        outages: true,
-        limit_superweapons: false,
+        options: Default::default(),
     }
 }
 

@@ -342,10 +342,12 @@ impl Mission {
                     ai,
                     general: s.general,
                     team: if i != PLAYER.0 as usize && self.sides.len() > 2 { ENEMY_TEAM } else { 0 },
+                    start: None,
+                    colour: None,
                 }
             })
             .collect();
-        MatchSetup { map, seed, players, outages: true, limit_superweapons: false }
+        MatchSetup { map, seed, players, options: Default::default() }
     }
 
     /// Whether `setup` seats this mission's sides: one player per side, of its faction.

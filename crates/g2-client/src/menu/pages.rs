@@ -6,6 +6,8 @@
 
 use bevy::text::LineHeight;
 
+use g2_sim::{Fog, Superweapons, map::SPEEDS};
+
 use super::*;
 use crate::hud::{HudArt, Icon, thousands};
 use crate::keys::Keys;
@@ -155,6 +157,13 @@ impl Kit<'_> {
     }
 }
 
+/// The picture of the map a page shows, and where its starts are on it.
+pub(super) struct Preview {
+    map: String,
+    image: Option<Handle<Image>>,
+    starts: Vec<Vec2>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn rebuild(
     mut commands: Commands,
@@ -167,7 +176,7 @@ pub(super) fn rebuild(
     cache: Option<Res<crate::alpha::Cache>>,
     server: Option<Res<AssetServer>>,
     mut images: Option<ResMut<Assets<Image>>>,
-    mut preview: Local<Option<(String, Option<Handle<Image>>)>>,
+    mut preview: Local<Option<Preview>>,
     net: Res<crate::lobby::Net>,
     touch: Option<Res<crate::touch::Touch>>,
     (window, headless, mut last): (Query<&Window>, Option<Res<crate::hud::HeadlessScreen>>, Local<Fit>),
@@ -202,12 +211,15 @@ pub(super) fn rebuild(
         _ => None,
     };
     if let Some(map) = shown
-        && preview.as_ref().is_none_or(|(m, _)| *m != map)
+        && preview.as_ref().is_none_or(|p| p.map != map)
     {
-        let handle = crate::front::map_preview(&map).and_then(|img| images.as_mut().map(|i| i.add(img)));
-        *preview = Some((map, handle));
+        let image = crate::front::map_preview(&map).and_then(|img| images.as_mut().map(|i| i.add(img)));
+        let picks = matches!(ui.screen, Screen::Setup | Screen::NetGame);
+        let starts = if picks { crate::front::map_starts(&map) } else { Vec::new() };
+        *preview = Some(Preview { map, image, starts });
     }
-    let map_image = preview.as_ref().and_then(|(_, h)| h.clone());
+    let map_image = preview.as_ref().and_then(|p| p.image.clone());
+    let spots = preview.as_ref().map_or(&[][..], |p| &p.starts);
     let maps = maps.as_ref().map(|m| m.0.as_slice());
     let kit = Kit {
         fonts: fonts.as_deref(),
@@ -247,7 +259,7 @@ pub(super) fn rebuild(
             |c| match ui.screen {
                 Screen::Main => main_menu(c, &kit, &ui),
                 Screen::Controls => controls(c, &kit, &settings.keys),
-                Screen::Setup => setup(c, &kit, &ui, maps, map_image),
+                Screen::Setup => setup(c, &kit, &ui, maps, map_image, spots),
                 Screen::Match => pause(c, &kit, &sim, &ui),
                 Screen::Files => files(c, &kit, &ui.files),
                 Screen::Loading => match &*net {
@@ -261,7 +273,7 @@ pub(super) fn rebuild(
                 Screen::Missions => missions(c, &kit, &ui, &profile, map_image),
                 Screen::Challenge => challenge(c, &kit, &ui, &profile, map_image),
                 Screen::Lobby => lobby(c, &kit, &ui, &net),
-                Screen::NetGame => net_game(c, &kit, &ui, &net, maps, map_image),
+                Screen::NetGame => net_game(c, &kit, &ui, &net, maps, map_image, spots),
             },
         );
     });
@@ -408,9 +420,19 @@ fn combo(
         b.spawn((kit.text(value, 15.0, TEXT, false), TextLayout::default().with_no_wrap()));
         kit.sign(b, if open { Icon::Up } else { Icon::Down }, 13.0, MUTED);
     });
-    if !open {
-        return;
+    if open {
+        let choices = choices.into_iter().map(|c| (c, None)).collect();
+        list(c, kit, choices, (x0, y0, x1, y1));
     }
+}
+
+/// The open list of a field at `(x0, y0, x1, y1)`; a choice may show a colour before its label.
+fn list(
+    c: &mut ChildSpawnerCommands,
+    kit: &Kit,
+    choices: Vec<(Choice, Option<Color>)>,
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
+) {
     // A fingertip needs taller rows, as far as the longest list still fits the canvas.
     let most = if kit.touch { 40.0 } else { 29.0 };
     let row = ((700.0 - 10.0) / choices.len() as f32).min(most);
@@ -434,17 +456,22 @@ fn combo(
         BorderColor::all(veil(0.3)),
     ))
     .with_children(|list| {
-        for (label, act, on) in choices {
+        for ((label, act, on), colour) in choices {
             let node = Node {
                 height: kit.u(row),
                 flex_shrink: 1.0,
                 padding: UiRect::horizontal(kit.u(10.0)),
-                justify_content: JustifyContent::SpaceBetween,
+                column_gap: kit.u(10.0),
                 overflow: Overflow::clip(),
                 ..default()
             };
             list.spawn((clickable(kit, act, Look::Row { on }, node), ListRow)).with_children(|r| {
-                r.spawn((kit.text(&label, 15.0, TEXT, false), TextLayout::default().with_no_wrap()));
+                if let Some(colour) = colour {
+                    let node = Node { width: kit.u(26.0), height: kit.u(17.0), flex_shrink: 0.0, ..default() };
+                    swatch(r, kit, colour, node);
+                }
+                let name = Node { flex_grow: 1.0, ..default() };
+                r.spawn(name).with_child((kit.text(&label, 15.0, TEXT, false), TextLayout::default().with_no_wrap()));
                 if on {
                     kit.sign(r, Icon::Check, 14.0, ACCENT);
                 }
@@ -481,8 +508,327 @@ fn checkbox(c: &mut ChildSpawnerCommands, kit: &Kit, s: &str, on: bool, act: Opt
     });
 }
 
-const LIMIT: &str = "Limit superweapons";
-const OUTAGES: &str = "Skylink outages";
+/// The names of `models::TEAM_PALETTE`.
+const COLOURS: [&str; 8] = ["Teal", "Red", "Sand", "Green", "Purple", "Orange", "White", "Blue"];
+
+/// A row's colour: a click opens the ones nobody else picked. `shown` is the one it has, if that is
+/// known before the match; without `act` it only shows.
+#[allow(clippy::too_many_arguments)]
+fn colour_cell(
+    c: &mut ChildSpawnerCommands,
+    kit: &Kit,
+    ui: &Ui,
+    row: usize,
+    shown: Option<usize>,
+    picks: &[Option<u8>],
+    act: Option<fn(usize, Option<u8>) -> Act>,
+    at: (f32, f32, f32, f32),
+) {
+    let r = rect(at.0, at.1 + 4.5, at.2, at.3 - 4.5);
+    let colour = shown.map_or(TRACK, |i| crate::models::TEAM_PALETTE[i]);
+    let Some(act) = act else {
+        return swatch(c, kit, colour, r);
+    };
+    let mut cell = c.spawn((
+        Btn(Act::Combo(Some(Combo::Colour(row)))),
+        RelativeCursorPosition::default(),
+        Node {
+            border_radius: kit.round(6.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..r
+        },
+        BackgroundColor(colour),
+    ));
+    if shown.is_none() {
+        cell.with_child(kit.text("?", 15.0, MUTED, true));
+    }
+    if ui.combo != Some(Combo::Colour(row)) {
+        return;
+    }
+    let now = picks[row];
+    let mut choices = vec![(("By side".to_owned(), act(row, None), now.is_none()), None)];
+    for (i, name) in COLOURS.iter().enumerate() {
+        let pick = Some(i as u8);
+        if now == pick || !picks.contains(&pick) {
+            choices.push(((name.to_string(), act(row, pick), now == pick), Some(crate::models::TEAM_PALETTE[i])));
+        }
+    }
+    list(c, kit, choices, at);
+}
+
+/// The starts a row may be given: a drawn one, and those nobody else picked.
+fn start_choices(row: usize, picks: &[Option<u8>], starts: usize, act: fn(usize, Option<u8>) -> Act) -> Vec<Choice> {
+    let now = picks[row];
+    let free = (0..starts as u8).map(Some).filter(|s| *s == now || !picks.contains(s));
+    std::iter::once(None).chain(free).map(|s| (start_name(s), act(row, s), s == now)).collect()
+}
+
+fn start_name(start: Option<u8>) -> String {
+    start.map_or("Random".to_owned(), |s| (s + 1).to_string())
+}
+
+/// The map's picture with its starts on it, numbered: a click on a free one takes it for row `own`,
+/// one on the own lets it go. Those taken have their player's colour.
+#[allow(clippy::too_many_arguments)]
+fn start_map(
+    c: &mut ChildSpawnerCommands,
+    kit: &Kit,
+    preview: Option<Handle<Image>>,
+    spots: &[Vec2],
+    picks: &[Option<u8>],
+    colours: &[Option<usize>],
+    own: usize,
+    act: fn(usize, Option<u8>) -> Act,
+) {
+    let (x0, y0, size, r) = (924.0, 116.0, 220.0, 11.0);
+    picture(c, kit, preview, rect(x0, y0, x0 + size, y0 + size));
+    for (i, spot) in spots.iter().enumerate() {
+        let start = Some(i as u8);
+        let within = |v: f32| (v * size).clamp(r, size - r);
+        let (x, y) = (x0 + within(spot.x), y0 + within(spot.y));
+        let round = Node {
+            border: UiRect::all(px(1)),
+            border_radius: BorderRadius::MAX,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..rect(x - r, y - r, x + r, y + r)
+        };
+        let number = kit.text(&(i + 1).to_string(), 13.0, TEXT, true);
+        let holder = picks.iter().position(|p| *p == start);
+        let mut mark = match holder {
+            Some(row) => {
+                let colour = colours[row].map_or(RAISED, |k| crate::models::TEAM_PALETTE[k]);
+                let edge = if row == own { ACCENT } else { veil(0.6) };
+                c.spawn((Node { border: UiRect::all(px(2)), ..round }, BackgroundColor(colour), BorderColor::all(edge)))
+            }
+            None => c.spawn((round, Look::Tile, BackgroundColor(SURFACE), BorderColor::all(HAIRLINE))),
+        };
+        mark.with_child((number, crate::theme::shadow()));
+        if holder.is_none() || holder == Some(own) {
+            let pick = start.filter(|_| holder.is_none());
+            mark.insert((Btn(act(own, pick)), RelativeCursorPosition::default()));
+        }
+    }
+}
+
+/// The acts that set the money and the options.
+type Edit = (fn(i64) -> Act, fn(MatchOptions) -> Act);
+
+/// What the rules card sets, and with which acts; without them it only shows.
+struct Terms {
+    credits: i64,
+    options: MatchOptions,
+    /// Of a skirmish alone.
+    seed: Option<u64>,
+    /// Of a game online alone: Onslaught together.
+    coop: Option<bool>,
+    /// Somebody plays the side outages matter to, or may yet draw it.
+    aoc: bool,
+    edit: Option<Edit>,
+}
+
+/// The rules of the match: two rows of fields along the bottom left of a setup page.
+fn terms(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, t: &Terms) {
+    card(c, kit, rect(64.0, 474.0, 836.0, 628.0));
+    let o = t.options;
+    let cash = |c: i64| format!("${}", thousands(c));
+    let weapons = |s: Superweapons| match s {
+        Superweapons::Any => "Any number",
+        Superweapons::One => "One a player",
+        Superweapons::None => "None",
+    };
+    let fogs = |f: Fog| match f {
+        Fog::On => "On",
+        Fog::Explored => "On, map known",
+        Fog::Off => "Off",
+    };
+    let speeds = |s: u8| match s {
+        50 => "Slowest (50%)",
+        75 => "Slow (75%)",
+        100 => "Normal",
+        125 => "Fast (125%)",
+        150 => "Faster (150%)",
+        _ => "Fastest (200%)",
+    };
+    let mut cells: Vec<(&str, String, Combo, Vec<Choice>, &str)> = Vec::new();
+    let (credits, options) = t.edit.unwrap_or((Act::SetCredits, Act::SetOptions));
+    cells.push((
+        "Starting money",
+        cash(t.credits),
+        Combo::Credits,
+        CREDITS.iter().map(|&k| (cash(k), credits(k), k == t.credits)).collect(),
+        "What everyone has to spend when the match begins.",
+    ));
+    cells.push((
+        "Fog of war",
+        fogs(o.fog).to_owned(),
+        Combo::Fog,
+        Fog::ALL.map(|fog| (fogs(fog).to_owned(), options(MatchOptions { fog, ..o }), fog == o.fog)).into(),
+        "On: the map is black until you explore it, and enemies show only where you can see. On, map known: you know \
+         the ground and its supplies from the start, enemies stay hidden. Off: you see everything.",
+    ));
+    let weapon = |s| (weapons(s).to_owned(), options(MatchOptions { superweapons: s, ..o }), s == o.superweapons);
+    cells.push((
+        "Superweapons",
+        weapons(o.superweapons).to_owned(),
+        Combo::Superweapons,
+        Superweapons::ALL.map(weapon).into(),
+        "How many buildings with a superweapon each player may have at a time, whichever kind they are.",
+    ));
+    cells.push((
+        "Game speed",
+        speeds(o.speed).to_owned(),
+        Combo::Speed,
+        SPEEDS.map(|speed| (speeds(speed).to_owned(), options(MatchOptions { speed, ..o }), speed == o.speed)).into(),
+        "How fast time passes for everyone. On your own you can also pause and speed up during the match.",
+    ));
+    if let Some(seed) = t.seed {
+        cells.push((
+            "Seed",
+            seed.to_string(),
+            Combo::Seed,
+            (1..=SEEDS).map(|s| (s.to_string(), Act::SetSeed(s), s == seed)).collect(),
+            "What chance does during the match follows from this number. Another one makes the computers play \
+             otherwise.",
+        ));
+    }
+    if let Some(coop) = t.coop {
+        let name = |m: bool| if m { "Onslaught together" } else { "Versus" }.to_owned();
+        cells.push((
+            "Mode",
+            name(coop),
+            Combo::NetMode,
+            [false, true].map(|m| (name(m), Act::NetMode(m), m == coop)).into(),
+            "Versus: destroy every enemy base building; defences don't count. Players on one team win together. \
+             Onslaught together: everyone on one team against ten waves, the first at 2:30, then one every 75 seconds.",
+        ));
+    }
+    let place = |i: usize| {
+        let (x, y) = (88.0 + 246.0 * (i % 3) as f32, 484.0 + 68.0 * (i / 3) as f32);
+        (x, y, x + 230.0, y + 56.0)
+    };
+    for (i, (name, value, which, choices, about)) in cells.into_iter().enumerate() {
+        let (x0, y0, x1, y1) = place(i);
+        heading(c, kit, name, rect(x0, y0, x1, y0 + 20.0));
+        if t.edit.is_some() {
+            combo(c, kit, ui, &value, which, choices, (x0, y0 + 22.0, x1, y1));
+        } else {
+            fixed(c, kit, &value, rect(x0, y0 + 22.0, x1, y1), TEXT);
+        }
+        tip(c, kit, about, (x0, y0, x1, y1));
+    }
+    if t.aoc {
+        let (x0, y0, x1, y1) = place(5);
+        let act = t.edit.map(|_| options(MatchOptions { outages: !o.outages, ..o }));
+        checkbox(c, kit, "Skylink outages", o.outages, act, rect(x0, y0 + 22.0, x1, y1));
+        let about = "The AntiOrcCoalition's drones hang for 12 s now and then, when their satellite link fails.";
+        tip(c, kit, about, (x0, y0, x1, y1));
+    }
+}
+
+/// The buttons over a setup page: computers for the free seats, more for all seats, and the way back
+/// to the defaults.
+#[allow(clippy::too_many_arguments)]
+fn quick_setup(
+    c: &mut ChildSpawnerCommands,
+    kit: &Kit,
+    ui: &Ui,
+    free: bool,
+    players: usize,
+    coop: bool,
+    act: fn(Quick) -> Act,
+    reset: Act,
+) {
+    if free {
+        let at = (452.0, 40.0, 640.0, 78.0);
+        button(c, kit, "Add random AIs", act(Quick::Add(None)), Look::Button, rect(at.0, at.1, at.2, at.3), 15.0);
+        tip(c, kit, "Puts a computer player on every free seat, each at a random level and with a random side.", at);
+    }
+    let mut choices: Vec<Choice> = Vec::new();
+    let mut add = |s: String, q: Quick| choices.push((s, act(q), false));
+    if free {
+        for level in [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard] {
+            add(format!("Fill up with {}s", ai_name(level)), Quick::Add(Some(level)));
+        }
+    }
+    add("Remove the AIs".to_owned(), Quick::Clear);
+    if !coop {
+        for n in 2..=(players as u8 / 2).clamp(2, MAX_TEAMS) {
+            add(format!("{n} teams"), Quick::Teams(Teams::Split(n)));
+        }
+        add("People against AIs".to_owned(), Quick::Teams(Teams::Computers));
+        add("Everyone alone".to_owned(), Quick::Teams(Teams::Alone));
+    }
+    let at = (652.0, 40.0, 836.0, 78.0);
+    combo(c, kit, ui, "All seats", Combo::Quick, choices, at);
+    tip(c, kit, "Fills or clears the seats and makes the teams, for everyone at once.", at);
+    let at = (1022.0, 40.0, 1216.0, 78.0);
+    button(c, kit, "Reset to defaults", reset, Look::Button, rect(at.0, at.1, at.2, at.3), 15.0);
+    tip(c, kit, "Puts the settings back to how they were at first. The map stays.", at);
+}
+
+/// What the columns of a setup page are, over them: name, from, to, and what it says of itself.
+fn columns(c: &mut ChildSpawnerCommands, kit: &Kit, all: &[(&str, f32, f32, &str)]) {
+    for &(name, x0, x1, about) in all {
+        heading(c, kit, name, rect(x0, 108.0, x1, 134.0));
+        tip(c, kit, about, (x0, 108.0, x1, 134.0));
+    }
+}
+
+const ABOUT_SIDE: &str = "The faction, or one of its generals with units and prices of their own. Random is drawn when \
+                          the match starts. The colour before it can be picked too: click it.";
+const ABOUT_START: &str = "Where on the map they begin, by the numbers on its picture; you can also click one there. \
+                           Random is drawn when the match starts, allies near each other.";
+const ABOUT_TEAM: &str = "Players on one team see what the others see, can't hurt each other and win together.";
+
+/// Where resting the cursor brings up an explanation, and the box it is in.
+#[derive(Component)]
+pub(super) struct TipZone(pub(super) Entity);
+
+/// An explanation for what is at `(x0, y0, x1, y1)`. Fingers have no resting place, so none there.
+fn tip(c: &mut ChildSpawnerCommands, kit: &Kit, text: &str, (x0, y0, x1, y1): (f32, f32, f32, f32)) {
+    if kit.touch {
+        return;
+    }
+    const WIDE: f32 = 340.0;
+    let left = x0.min(1272.0 - WIDE);
+    let below = y1 < 440.0;
+    let (top, bottom) =
+        if below { (percent((y1 + 6.0) / 7.2), Val::Auto) } else { (Val::Auto, percent((720.0 - y0 + 6.0) / 7.2)) };
+    let node = Node { top, bottom, height: Val::Auto, ..rect(left, 0.0, left + WIDE, 0.0) };
+    let frame = Node {
+        border: UiRect::all(px(1)),
+        border_radius: kit.round(ROUND_SMALL),
+        padding: UiRect::axes(kit.u(14.0), kit.u(10.0)),
+        ..node
+    };
+    let shown =
+        c.spawn((frame, GlobalZIndex(30), BackgroundColor(RAISED), BorderColor::all(veil(0.3)), Visibility::Hidden));
+    let shown = { shown }.with_child(kit.text(text, 14.0, TEXT, false)).id();
+    c.spawn((TipZone(shown), RelativeCursorPosition::default(), rect(x0, y0, x1, y1)));
+}
+
+/// How long the cursor rests before an explanation shows.
+const TIP_AFTER: f32 = 0.35;
+
+/// Shows the explanation of what the cursor rests on, unless a list is open there.
+pub(super) fn tips(
+    ui: Res<Ui>,
+    time: Res<Time<Real>>,
+    zones: Query<(Entity, &TipZone, &RelativeCursorPosition)>,
+    mut boxes: Query<&mut Visibility>,
+    mut rested: Local<(Option<Entity>, f32)>,
+) {
+    let over = zones.iter().find(|(.., cur)| cur.cursor_over() && ui.combo.is_none()).map(|(e, ..)| e);
+    *rested = if rested.0 == over { (over, rested.1 + time.delta_secs()) } else { (over, 0.0) };
+    for (e, zone, _) in &zones {
+        let on = Some(e) == over && rested.1 >= TIP_AFTER;
+        if let Ok(mut v) = boxes.get_mut(zone.0) {
+            v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+        }
+    }
+}
 
 /// A value that can't change here: the human's own row, a free seat.
 fn fixed(c: &mut ChildSpawnerCommands, kit: &Kit, s: &str, r: Node, color: Color) {
@@ -898,57 +1244,60 @@ fn options(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, s: &Settings) {
     button(c, kit, "Save", Act::AcceptOptions, Look::Primary, action(0), 18.0);
 }
 
-/// The skirmish page: a row a side (who plays it, colour, faction or general, team), the map
-/// beside them, the match's rules and the player's general under them, and what kind of match it
-/// is. With the map list open, that replaces it.
+/// The skirmish page: a row a side (who plays it, colour, faction or general, start, team), the map
+/// beside them, the match's rules under them, and what kind of match it is. With the map list open,
+/// that replaces it.
 fn setup(
     c: &mut ChildSpawnerCommands,
     kit: &Kit,
     ui: &Ui,
     maps: Option<&[g2_maps::SkirmishMap]>,
     preview: Option<Handle<Image>>,
+    spots: &[Vec2],
 ) {
     if ui.map_select.is_some() {
         map_select(c, kit, ui, maps, preview, &ui.config.map, Act::MapPick);
         return;
     }
-    let onslaught = ui.config.slots.iter().any(|s| s.ai == Some(AiLevel::Onslaught));
+    let slots = &ui.config.slots;
+    let onslaught = ui.config.onslaught();
+    let starts = maps.and_then(|m| m.iter().find(|m| m.name == ui.config.map)).map_or(2, |m| m.starts);
+    let seats = MAX_PLAYERS.min(starts.max(slots.len()));
     header(c, kit, if onslaught { "Onslaught" } else { "Skirmish" }, Act::BackToMain);
+    quick_setup(c, kit, ui, slots.len() < seats, slots.len(), false, Act::Quick, Act::ResetSetup);
     card(c, kit, rect(64.0, 100.0, 836.0, 458.0));
-    card(c, kit, rect(64.0, 474.0, 836.0, 628.0));
     card(c, kit, rect(852.0, 100.0, 1216.0, 458.0));
     card(c, kit, rect(852.0, 474.0, 1216.0, 628.0));
-    // The rules first: the lists of the rows above open over them.
-    for (s, x) in [("Starting money", 88.0), ("Fog of war", 334.0), ("Seed", 580.0)] {
-        heading(c, kit, s, rect(x, 484.0, x + 230.0, 508.0));
-    }
-    let cash = |c: i64| format!("${}", thousands(c));
-    let credits = CREDITS.iter().map(|&k| (cash(k), Act::SetCredits(k), k == ui.config.credits)).collect();
-    combo(c, kit, ui, &cash(ui.config.credits), Combo::Credits, credits, (88.0, 510.0, 318.0, 548.0));
-    let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
-    let fog = [true, false].map(|f| (on(f), Act::SetFog(f), f == ui.config.fog)).into();
-    combo(c, kit, ui, &on(ui.config.fog), Combo::Fog, fog, (334.0, 510.0, 564.0, 548.0));
-    let seeds = (1..=SEEDS).map(|s| (s.to_string(), Act::SetSeed(s), s == ui.config.seed)).collect();
-    combo(c, kit, ui, &ui.config.seed.to_string(), Combo::Seed, seeds, (580.0, 510.0, 812.0, 548.0));
-    let limit = ui.config.limit_superweapons;
-    let act = Some(Act::SetLimit(!limit));
-    checkbox(c, kit, LIMIT, limit, act, rect(88.0, 566.0, 318.0, 604.0));
-    // Only who flies over the link feels them.
-    let about = if ui.config.slots.iter().any(|s| s.faction == Faction::Aoc) {
-        let on = ui.config.outages;
-        checkbox(c, kit, OUTAGES, on, Some(Act::SetOutages(!on)), rect(334.0, 566.0, 564.0, 604.0));
-        ("The AntiOrcCoalition's drones hang for 12 s now and then.", 580.0)
-    } else {
-        ("Each player may have only one at a time, whichever it is.", 334.0)
+    let rules = Terms {
+        credits: ui.config.credits,
+        options: ui.config.options,
+        seed: Some(ui.config.seed),
+        coop: None,
+        aoc: slots.iter().any(|s| s.side.random || s.side.faction == Faction::Aoc),
+        edit: Some((Act::SetCredits, Act::SetOptions)),
     };
-    label(c, kit, about.0, rect(about.1, 566.0, 812.0, 604.0), 14.0, MUTED, false);
-    for (s, x) in [("Player", 88.0), ("Side", 378.0), ("Team", 666.0)] {
-        heading(c, kit, s, rect(x, 108.0, x + 140.0, 134.0));
-    }
-    let starts = maps.and_then(|m| m.iter().find(|m| m.name == ui.config.map)).map_or(2, |m| m.starts);
-    let colours = crate::models::team_slots(&ui.config.slots.iter().map(|s| s.faction).collect::<Vec<_>>());
-    let n = ui.config.slots.len();
-    for (i, y) in (0..MAX_PLAYERS.min(starts.max(n))).map(|i| (i, 136.0 + 39.5 * i as f32)) {
+    terms(c, kit, ui, &rules);
+    columns(
+        c,
+        kit,
+        &[
+            (
+                "Player",
+                88.0,
+                264.0,
+                "Who plays: you, or a computer at one of its levels. Let one play for you, and you watch the match \
+                 with nothing hidden.",
+            ),
+            ("Side", 320.0, 570.0, ABOUT_SIDE),
+            ("Start", 580.0, 686.0, ABOUT_START),
+            ("Team", 696.0, 812.0, ABOUT_TEAM),
+        ],
+    );
+    let picks: Vec<_> = slots.iter().map(|s| s.start).collect();
+    let picked: Vec<_> = slots.iter().map(|s| s.colour).collect();
+    let colours = crate::lots::colours(&slots.iter().map(|s| (s.side, s.colour)).collect::<Vec<_>>());
+    let n = slots.len();
+    for (i, y) in (0..seats).map(|i| (i, 136.0 + 39.5 * i as f32)) {
         let at = |x0: f32, x1: f32| rect(x0, y, x1, y + 35.0);
         let span = |x0: f32, x1: f32| (x0, y, x1, y + 35.0);
         // An AI seat's levels; the last seat beyond two may also be closed.
@@ -962,31 +1311,35 @@ fn setup(
             }
             v
         };
-        match ui.config.slots.get(i).zip(colours.get(i)) {
-            Some((slot, &colour)) => {
-                match slot.ai {
-                    None => fixed(c, kit, "You", at(88.0, 318.0), TEXT),
-                    Some(level) => {
-                        let choices = levels(Some(level), i > 1 && i == n - 1);
-                        combo(c, kit, ui, ai_name(level), Combo::Player(i), choices, span(88.0, 318.0));
-                    }
-                }
-                let chip = rect(330.0, y + 4.5, 366.0, y + 30.5);
-                swatch(c, kit, crate::models::TEAM_PALETTE[colour], chip);
-                let sides = side_choices((slot.faction, slot.general), |f, g| Act::SetSide(i, f, g));
-                let side = side_name(slot.faction, slot.general);
-                combo(c, kit, ui, &side, Combo::Side(i), sides, span(378.0, 654.0));
-                let teams = (0..=MAX_TEAMS).map(|t| (team_name(t), Act::SetTeam(i, t), t == slot.team)).collect();
-                combo(c, kit, ui, &team_name(slot.team), Combo::Team(i), teams, span(666.0, 812.0));
+        let Some(slot) = slots.get(i) else {
+            if i == n {
+                combo(c, kit, ui, "Add a player", Combo::Player(i), levels(None, false), span(88.0, 264.0));
+            } else {
+                fixed(c, kit, "Open", at(88.0, 264.0), FAINT);
             }
-            None if i == n => {
-                combo(c, kit, ui, "Add a player", Combo::Player(i), levels(None, false), span(88.0, 318.0))
-            }
-            None => fixed(c, kit, "Open", at(88.0, 318.0), FAINT),
+            continue;
+        };
+        if i == 0 {
+            let watch = |l: AiLevel| format!("Watch: {}", ai_name(l));
+            let levels = [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard];
+            let mut who = vec![("You".to_owned(), Act::SetPlayer(0, None), slot.ai.is_none())];
+            who.extend(levels.map(|l| (watch(l), Act::SetPlayer(0, Some(l)), slot.ai == Some(l))));
+            combo(c, kit, ui, &slot.ai.map_or("You".to_owned(), watch), Combo::Player(0), who, span(88.0, 264.0));
+        } else {
+            let level = slot.ai.unwrap_or_default();
+            let choices = levels(Some(level), i > 1 && i == n - 1);
+            combo(c, kit, ui, ai_name(level), Combo::Player(i), choices, span(88.0, 264.0));
         }
+        colour_cell(c, kit, ui, i, colours[i], &picked, Some(Act::SetColour), span(274.0, 310.0));
+        let sides = side_choices(slot.side, |side| Act::SetSide(i, side));
+        combo(c, kit, ui, &side_name(slot.side), Combo::Side(i), sides, span(320.0, 570.0));
+        let places = start_choices(i, &picks, starts, Act::SetStart);
+        combo(c, kit, ui, &start_name(slot.start), Combo::Start(i), places, span(580.0, 686.0));
+        let teams = (0..=MAX_TEAMS).map(|t| (team_name(t), Act::SetTeam(i, t), t == slot.team)).collect();
+        combo(c, kit, ui, &team_name(slot.team), Combo::Team(i), teams, span(696.0, 812.0));
     }
-    // The map: preview, name, and the button to the map selection.
-    picture(c, kit, preview, rect(924.0, 116.0, 1144.0, 336.0));
+    // The map: preview with its starts, name, and the button to the map selection.
+    start_map(c, kit, preview, spots, &picks, &colours, 0, Act::SetStart);
     strong(c, kit, &map_title(&ui.config.map), rect(876.0, 344.0, 1090.0, 392.0), 18.0, TEXT);
     label(c, kit, &format!("{starts} starts"), rect(1100.0, 344.0, 1192.0, 392.0), 15.0, MUTED, false);
     button(c, kit, "Change map", Act::ToggleMapList, Look::Button, rect(876.0, 398.0, 1192.0, 442.0), 16.0);
@@ -997,7 +1350,11 @@ fn setup(
     } else {
         "Destroy every enemy base building; defences don't count. Players on one team win together."
     };
-    prose(c, kit, rect(876.0, 490.0, 1192.0, 620.0), &[("How to win", 16.0, TEXT, true), (mode, 15.0, MUTED, false)]);
+    let mut lines = vec![("How to win", 16.0, TEXT, true), (mode, 15.0, MUTED, false)];
+    if slots[0].ai.is_some() {
+        lines.push(("You only watch: a computer plays the first side.", 15.0, ACCENT, false));
+    }
+    prose(c, kit, rect(876.0, 490.0, 1192.0, 620.0), &lines);
     if let Some(why) = &ui.start_refused {
         footnote(c, kit, why, WARN);
     }
@@ -1131,8 +1488,8 @@ fn lobby(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, net: &crate::lobby::N
     label(c, kit, "Name", rect(820.0, 124.0, 890.0, 166.0), 15.0, MUTED, false);
     entry(c, kit, ui, Entry::Name, rect(896.0, 124.0, 1192.0, 166.0));
     label(c, kit, "Side", rect(820.0, 186.0, 890.0, 228.0), 15.0, MUTED, false);
-    let sides = side_choices((ui.lobby.faction, ui.lobby.general), Act::NetSide);
-    let side = side_name(ui.lobby.faction, ui.lobby.general);
+    let sides = side_choices(ui.lobby.side, Act::NetSide);
+    let side = side_name(ui.lobby.side);
     combo(c, kit, ui, &side, Combo::NetSide, sides, (896.0, 186.0, 1192.0, 228.0));
     if let Some(note) = &ui.lobby.note {
         footnote(c, kit, note, WARN);
@@ -1154,6 +1511,7 @@ fn net_game(
     net: &crate::lobby::Net,
     maps: Option<&[g2_maps::SkirmishMap]>,
     preview: Option<Handle<Image>>,
+    spots: &[Vec2],
 ) {
     use crate::lobby::{Fill, Kind};
     let game = net.game();
@@ -1165,13 +1523,13 @@ fn net_game(
     }
     header(c, kit, "Game lobby", Act::LeaveGame);
     card(c, kit, rect(64.0, 100.0, 836.0, 458.0));
-    card(c, kit, rect(64.0, 474.0, 836.0, 628.0));
+    card(c, kit, rect(852.0, 474.0, 1216.0, 628.0));
     let mut lines = net.log();
     let Some(game) = game else {
         label(c, kit, "Connecting…", rect(88.0, 230.0, 812.0, 290.0), 18.0, MUTED, true);
         lines.extend(ui.lobby.note.clone());
         let lines: Vec<_> = lines.iter().map(|l| (l.as_str(), 15.0, MUTED, false)).collect();
-        prose(c, kit, rect(88.0, 486.0, 812.0, 620.0), &lines);
+        prose(c, kit, rect(876.0, 486.0, 1192.0, 620.0), &lines);
         return;
     };
     let host = game.host;
@@ -1180,61 +1538,74 @@ fn net_game(
     if let crate::lobby::Net::Hosting(h) = net {
         match h.code.as_deref() {
             Some(code) => {
-                strong(c, kit, code, rect(88.0, 482.0, 260.0, 526.0), 34.0, ACCENT);
-                let how = "Others join with this code, or with the link Invite sends.";
-                label(c, kit, how, rect(270.0, 482.0, 812.0, 526.0), 15.0, MUTED, false);
+                strong(c, kit, code, rect(876.0, 480.0, 1010.0, 522.0), 32.0, ACCENT);
+                let how = "Others join with this code or the link Invite sends.";
+                label(c, kit, how, rect(1018.0, 480.0, 1192.0, 522.0), 12.5, MUTED, false);
             }
-            None => label(c, kit, "Opening the game…", rect(88.0, 482.0, 812.0, 526.0), 16.0, MUTED, false),
+            None => label(c, kit, "Opening the game…", rect(876.0, 482.0, 1192.0, 522.0), 16.0, MUTED, false),
         }
-        top = 532.0;
+        top = 530.0;
     }
     lines.push(
         (if host {
-            "You can start once everyone is ready. Any change here asks them again; free seats stay empty."
+            "You can start once everyone is ready. Any change asks them again."
         } else {
             "Press Ready when you are; the host starts the game. If the host changes something, you are asked again."
         })
         .to_owned(),
     );
-    let shown = lines.len().saturating_sub(if host { 3 } else { 5 });
-    let lines: Vec<_> = lines[shown..].iter().map(|l| (l.as_str(), 15.0, MUTED, false)).collect();
-    prose(c, kit, rect(88.0, top, 812.0, 624.0), &lines);
+    let shown = lines.len().saturating_sub(if host { 3 } else { 4 });
+    let lines: Vec<_> = lines[shown..].iter().map(|l| (l.as_str(), 14.0, MUTED, false)).collect();
+    prose(c, kit, rect(876.0, top, 1192.0, 624.0), &lines);
 
-    // The map and the mode: preview, name, the host's button and choice.
+    let there = |r: &&crate::lobby::Row| r.kind != Kind::Open;
+    let own = game.rows.iter().position(|r| r.own).unwrap_or(0);
+    if host {
+        let free = game.rows.iter().any(|r| r.kind == Kind::Open);
+        let players = game.rows.iter().filter(there).count();
+        quick_setup(c, kit, ui, free, players, game.coop, Act::NetQuick, Act::NetDefaults);
+    }
+    let rules = Terms {
+        credits: game.credits,
+        options: game.options,
+        seed: None,
+        coop: Some(game.coop),
+        aoc: game.rows.iter().filter(there).any(|r| r.side.random || r.side.faction == Faction::Aoc),
+        edit: host.then_some((Act::NetCredits, Act::NetOptions)),
+    };
+    terms(c, kit, ui, &rules);
+
+    // Who takes a free seat brings their own colour, so it holds none until then.
+    let rows: Vec<_> = game.rows.iter().filter(there).map(|r| (r.side, r.colour)).collect();
+    let mut known = crate::lots::colours(&rows).into_iter();
+    let colours: Vec<Option<usize>> =
+        game.rows.iter().map(|r| if there(&r) { known.next().flatten() } else { None }).collect();
+    let picks: Vec<_> = game.rows.iter().map(|r| r.start).collect();
+    let picked: Vec<_> = game.rows.iter().map(|r| r.colour).collect();
     card(c, kit, rect(852.0, 100.0, 1216.0, 458.0));
-    card(c, kit, rect(852.0, 474.0, 1216.0, 628.0));
-    picture(c, kit, preview, rect(924.0, 116.0, 1144.0, 336.0));
+    start_map(c, kit, preview, spots, &picks, &colours, own, Act::NetPlace);
     strong(c, kit, &map_title(&game.map), rect(876.0, 344.0, 1192.0, 392.0), 18.0, TEXT);
     if host {
         button(c, kit, "Change map", Act::ToggleMapList, Look::Button, rect(876.0, 398.0, 1192.0, 442.0), 16.0);
     }
-    let mode = if game.coop { "Onslaught together" } else { "Versus" };
-    if host {
-        let modes = [(false, "Versus"), (true, "Onslaught together")]
-            .map(|(m, s)| (s.to_owned(), Act::NetMode(m), m == game.coop))
-            .into();
-        combo(c, kit, ui, mode, Combo::NetMode, modes, (876.0, 482.0, 1192.0, 514.0));
-    } else {
-        strong(c, kit, mode, rect(876.0, 482.0, 1192.0, 514.0), 16.0, TEXT);
-    }
-    let about = if game.coop {
-        "Everyone on one team against ten waves from the far side of the map: the first at 2:30, then one every 75 \
-         seconds."
-    } else {
-        "Destroy every enemy base building; defences don't count. Players on one team win together."
-    };
-    prose(c, kit, rect(876.0, 517.0, 1192.0, 562.0), &[(about, 12.5, MUTED, false)]);
-    let limit = game.limit_superweapons;
-    checkbox(c, kit, LIMIT, limit, host.then_some(Act::NetLimit(!limit)), rect(876.0, 594.0, 1192.0, 622.0));
-    if game.rows.iter().any(|r| r.kind != Kind::Open && r.side.faction == Faction::Aoc) {
-        let on = game.outages;
-        checkbox(c, kit, OUTAGES, on, host.then_some(Act::NetOutages(!on)), rect(876.0, 562.0, 1192.0, 590.0));
-    }
 
-    for (s, x) in [("Ready", 82.0), ("Player", 136.0), ("Side", 394.0), ("Team", 676.0)] {
-        heading(c, kit, s, rect(x, 108.0, x + 140.0, 134.0));
-    }
-    let colours = crate::models::team_slots(&game.rows.iter().map(|r| r.side.faction).collect::<Vec<_>>());
+    heading(c, kit, "Ready", rect(82.0, 108.0, 132.0, 134.0));
+    columns(
+        c,
+        kit,
+        &[
+            (
+                "Player",
+                136.0,
+                300.0,
+                "Who sits here: someone who joined, a computer at one of its levels, or nobody yet. Seats still open \
+                 stay empty when the match starts.",
+            ),
+            ("Side", 348.0, 574.0, ABOUT_SIDE),
+            ("Start", 582.0, 686.0, ABOUT_START),
+            ("Team", 694.0, 812.0, ABOUT_TEAM),
+        ],
+    );
     let n = game.rows.len();
     let seat = |i: usize, now: Option<&Kind>| {
         let levels = [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard];
@@ -1281,44 +1652,52 @@ fn net_game(
         }
         let waves = row.kind == Kind::Waves;
         if host && i > 0 && !waves {
-            combo(c, kit, ui, name, Combo::NetSeat(i), seat(i, Some(&row.kind)), span(136.0, 336.0));
+            combo(c, kit, ui, name, Combo::NetSeat(i), seat(i, Some(&row.kind)), span(136.0, 300.0));
         } else {
             let ink = match row.kind {
                 _ if row.own => ACCENT,
                 Kind::Open => FAINT,
                 _ => TEXT,
             };
-            fixed(c, kit, name, at(136.0, 336.0), ink);
+            fixed(c, kit, name, at(136.0, 300.0), ink);
         }
-        let now = (row.side.faction, row.side.general);
-        let side = side_name(now.0, now.1);
-        // Whoever takes a free seat brings their own side.
+        let (now, side) = (row.side, side_name(row.side));
+        // Whoever takes a free seat brings their own side, start and colour.
         if row.kind != Kind::Open {
-            swatch(c, kit, crate::models::TEAM_PALETTE[colours[i]], rect(347.0, y + 4.5, 383.0, y + 30.5));
+            let mine = row.own || host && matches!(row.kind, Kind::Computer(_));
+            let act = mine.then_some(Act::NetColour as fn(usize, Option<u8>) -> Act);
+            colour_cell(c, kit, ui, i, colours[i], &picked, act, span(308.0, 340.0));
+            let start = start_name(row.start);
+            if mine {
+                let places = start_choices(i, &picks, spots.len(), Act::NetPlace);
+                combo(c, kit, ui, &start, Combo::Start(i), places, span(582.0, 686.0));
+            } else if !waves {
+                fixed(c, kit, &start, at(582.0, 686.0), TEXT);
+            }
         }
         match row.kind {
             Kind::Open => {}
             _ if row.own => {
-                combo(c, kit, ui, &side, Combo::NetSide, side_choices(now, Act::NetSide), span(394.0, 664.0));
+                combo(c, kit, ui, &side, Combo::NetSide, side_choices(now, Act::NetSide), span(348.0, 574.0));
             }
             Kind::Computer(_) if host => {
-                let sides = side_choices(now, |f, g| Act::NetRowSide(i, f, g));
-                combo(c, kit, ui, &side, Combo::NetRowSide(i), sides, span(394.0, 664.0));
+                let sides = side_choices(now, |side| Act::NetRowSide(i, side));
+                combo(c, kit, ui, &side, Combo::NetRowSide(i), sides, span(348.0, 574.0));
             }
-            _ => fixed(c, kit, &side, at(394.0, 664.0), TEXT),
+            _ => fixed(c, kit, &side, at(348.0, 574.0), TEXT),
         }
         if host && !game.coop {
             let teams = (0..=MAX_TEAMS).map(|t| (team_name(t), Act::NetTeam(i, t), t == row.team)).collect();
-            combo(c, kit, ui, &team_name(row.team), Combo::NetTeam(i), teams, span(676.0, 812.0));
+            combo(c, kit, ui, &team_name(row.team), Combo::NetTeam(i), teams, span(694.0, 812.0));
         } else {
-            fixed(c, kit, &team_name(row.team), at(676.0, 812.0), TEXT);
+            fixed(c, kit, &team_name(row.team), at(694.0, 812.0), TEXT);
         }
     }
     if game.more {
         let y = row_y(n);
         // The waves' row is none of the host's.
         let i = n - usize::from(game.coop);
-        combo(c, kit, ui, "Add a seat", Combo::NetSeat(i), seat(i, None), (136.0, y, 336.0, y + 35.0));
+        combo(c, kit, ui, "Add a seat", Combo::NetSeat(i), seat(i, None), (136.0, y, 300.0, y + 35.0));
     }
     if let Some(note) = &ui.lobby.note {
         footnote(c, kit, note, WARN);
@@ -1389,7 +1768,7 @@ fn end_screen(c: &mut ChildSpawnerCommands, kit: &Kit, sim: &Sim, ui: &Ui) {
             None => String::new(),
         };
         let values = [
-            side_name(world.player(id).faction, world.player(id).general),
+            side_name(Pick { faction: world.player(id).faction, general: world.player(id).general, random: false }),
             s.units_built.to_string(),
             s.units_lost.to_string(),
             s.buildings_built.to_string(),
@@ -1606,7 +1985,7 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
     label(c, kit, &map_title(picked.map), rect(964.0, 356.0, 1196.0, 382.0), 14.0, MUTED, true);
     // Short: the column is narrow on a phone.
     let side = |s: &g2_sim::mission::Side| match s.general {
-        Some(_) => side_name(s.faction, s.general),
+        Some(_) => side_name(Pick { faction: s.faction, general: s.general, random: false }),
         None => faction_tag(s.faction).to_owned(),
     };
     let enemy = picked.sides[1..].iter().map(|s| ui.difficulty.credits(s.credits)).sum::<i64>();

@@ -10,12 +10,20 @@ const S: u32 = g2_sim::TICKS_PER_SECOND;
 const MAPS: [&str; 3] = ["zh:Tournament Desert", "gen:Alpine Assault", "zh:Winding River"];
 
 fn seat(faction: Faction, level: AiLevel) -> PlayerSetup {
-    PlayerSetup { faction, starting_credits: g2_sim::defs::START_CREDITS, ai: Some(level), general: None, team: 0 }
+    PlayerSetup {
+        faction,
+        starting_credits: g2_sim::defs::START_CREDITS,
+        ai: Some(level),
+        general: None,
+        team: 0,
+        start: None,
+        colour: None,
+    }
 }
 
 fn setup(map: &str, seats: [(Faction, AiLevel); 2]) -> MatchSetup {
     let players = seats.map(|(f, l)| seat(f, l)).to_vec();
-    MatchSetup { map: g2_maps::resolve(map).unwrap(), seed: 1, players, outages: true, limit_superweapons: false }
+    MatchSetup { map: g2_maps::resolve(map).unwrap(), seed: 1, players, options: Default::default() }
 }
 
 fn game(map: &str, seats: [(Faction, AiLevel); 2]) -> World {
@@ -154,8 +162,7 @@ fn easy_and_normal_give_a_new_player_time() {
                     PlayerSetup { ai: None, ..seat(Faction::Eu, level) },
                     PlayerSetup { team: 1, ..seat(f, level) },
                 ],
-                outages: true,
-                limit_superweapons: false,
+                options: Default::default(),
             };
             let mut w = World::new(&s, r);
             let mut first_hit = None;

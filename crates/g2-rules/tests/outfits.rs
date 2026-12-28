@@ -534,13 +534,16 @@ fn two_superweapons_strike_one_after_the_other() {
     assert_eq!(fire(&mut w).len(), 1, "neither is ready");
 }
 
-/// With "Limit superweapons" on nobody builds a second while they have one, standing or going up; with it off they may.
+/// With superweapons limited to one nobody builds a second while they have one, standing or going up; with any
+/// number allowed they may, and with none not even the first.
 #[test]
 fn superweapons_can_be_limited_to_one() {
-    for limit in [true, false] {
+    use g2_sim::Superweapons;
+    for allowed in Superweapons::ALL {
+        let limit = allowed == Superweapons::One;
         let mut stage =
             staged(GE, &[(0, "GLA Tech Lab", 100, 330), (0, "GLA Worker", 200, 230), (0, "GLA Worker", 204, 230)]);
-        stage.setup.limit_superweapons = limit;
+        stage.setup.options.superweapons = allowed;
         stage.w = World::with_mission(&stage.setup, stage.rules, MissionId(0), Difficulty::Normal);
         let w = &mut stage.w;
         let storm = def("GLA Scud Storm");
@@ -549,6 +552,10 @@ fn superweapons_can_be_limited_to_one() {
             let facing = g2_sim::Angle(0);
             CommandKind::Build { builder: men[k], def: storm, pos: Vec2::from_int(x, 200), facing }
         };
+        if allowed == Superweapons::None {
+            assert_eq!(order(w, P0, build(0, 200)), vec![Reject::LimitReached]);
+            continue;
+        }
         assert_eq!(order(w, P0, build(0, 200)), vec![]);
         let want = if limit { vec![Reject::LimitReached] } else { vec![] };
         assert_eq!(order(w, P0, build(1, 240)), want, "one is going up");

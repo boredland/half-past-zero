@@ -584,8 +584,9 @@ pub struct World {
     body_reach: Fx,
     /// The satellite link's next outage, or the one that is on (`crate::link`).
     pub(crate) outage: Option<crate::link::Outage>,
-    /// `MatchSetup::limit_superweapons`.
-    pub(crate) limit_superweapons: bool,
+    /// Every player's start (`MatchSetup::starts`).
+    starts: Vec<Option<Vec2>>,
+    pub superweapons: crate::map::Superweapons,
     /// Vehicles that stand and aren't about to drive off, as the tick's unit updates began, sorted
     /// like `bodies`, the longest half of any, and a key of them all: others drive round them.
     parked: Vec<Parked>,
@@ -677,12 +678,9 @@ impl World {
             assert!(rules.missions[id.0 as usize].seats(&setup.players), "the setup doesn't seat mission {}", id.0);
         }
         // The onslaught has no base, so it needs no start of its own.
+        let starts = setup.starts();
         assert!(
-            setup
-                .players
-                .iter()
-                .enumerate()
-                .all(|(i, p)| i < setup.map.spawns.len() || p.ai == Some(AiLevel::Onslaught)),
+            setup.players.iter().zip(&starts).all(|(p, s)| s.is_some() || p.ai == Some(AiLevel::Onslaught)),
             "map has fewer spawns than players"
         );
         for p in &setup.players {
@@ -696,6 +694,8 @@ impl World {
                 );
             }
         }
+        let mut vision = crate::fog::Vision::new(setup.map.width, setup.map.height);
+        vision.known = setup.options.fog == crate::map::Fog::Explored;
         let mut world = World {
             rules,
             map: setup.map.clone(),
@@ -735,7 +735,7 @@ impl World {
             launches: Vec::new(),
             crew_hits: Vec::new(),
             plans: Vec::new(),
-            visions: setup.players.iter().map(|_| crate::fog::Vision::new(setup.map.width, setup.map.height)).collect(),
+            visions: setup.players.iter().map(|_| vision.clone()).collect(),
             stats: vec![Stats::default(); setup.players.len()],
             checkpoints: Vec::new(),
             mission: None,
@@ -746,7 +746,8 @@ impl World {
             asked: Vec::new(),
             body_reach: Fx::ZERO,
             outage: None,
-            limit_superweapons: setup.limit_superweapons,
+            starts: starts.iter().map(|s| s.map(|s| setup.map.spawns[s])).collect(),
+            superweapons: setup.options.superweapons,
         };
         for &(pos, amount) in &setup.map.supply_piles {
             world.spawn_neutral(rules.supply_pile(), pos, amount);
@@ -790,7 +791,7 @@ impl World {
             if p.ai == Some(AiLevel::Onslaught) || mission.is_some() {
                 continue;
             }
-            let spawn = setup.map.spawns[i];
+            let spawn = world.starts[i].expect("checked above");
             let cc = rules.command_center(p.faction);
             world.spawn_owned(cc, owner, spawn);
             let dozer = rules.starting_constructor(p.faction);
@@ -801,7 +802,7 @@ impl World {
         if let Some((id, difficulty)) = mission {
             world.start_mission(id, difficulty);
         }
-        world.plan_outages(setup.outages);
+        world.plan_outages(setup.options.outages);
         world.update_power();
         world.update_power_sites();
         world.update_vision();
@@ -911,7 +912,7 @@ impl World {
     /// starts (co-op: every start holds a defender) has none; its waves come from
     /// `onslaught_origin`.
     pub fn start(&self, player: PlayerId) -> Option<Vec2> {
-        self.map.spawns.get(player.0 as usize).copied()
+        self.starts.get(player.0 as usize).copied().flatten()
     }
 
     /// Where a startless onslaught's waves appear: of the map's corners and edge midpoints (20
@@ -994,8 +995,7 @@ impl World {
             map_fingerprint: self.map.fingerprint(),
             seed: setup.seed,
             players: setup.players.clone(),
-            outages: setup.outages,
-            limit_superweapons: setup.limit_superweapons,
+            options: setup.options,
             length_ticks: self.tick,
             commands: self.log.clone(),
             hashes: self.checkpoints.clone(),
@@ -4995,7 +4995,7 @@ impl World {
     /// their start, along the line from the start through `at`, and out the edge beyond. With
     /// `at` on the start itself, they come in from the map's left edge.
     pub(crate) fn flight_line(&self, player: PlayerId, at: Vec2) -> (Vec2, Vec2) {
-        let home = self.map.spawns.get(player.0 as usize).copied().unwrap_or(at);
+        let home = self.start(player).unwrap_or(at);
         let delta = at - home;
         let dir =
             if delta.length() < Fx::ONE { Vec2::new(Fx::ONE, Fx::ZERO) } else { delta.scale(Fx::ONE / delta.length()) };

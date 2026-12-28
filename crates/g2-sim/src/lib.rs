@@ -50,20 +50,14 @@ pub use command::{Command, CommandKind, Reject};
 pub use defs::{Armour, BuildingRole, Class, Cost, Def, DefId, Faction, General, GeneralId, Rules, Weapon};
 pub use entity::{Entity, EntityId, GatherPhase, Order, PlayerId};
 pub use fixed::{Angle, Fx, Vec2};
-pub use map::{AiLevel, MapDef, MatchSetup, PlayerSetup};
+pub use map::{AiLevel, Fog, MapDef, MatchOptions, MatchSetup, PlayerSetup, Superweapons};
 pub use mission::MissionId;
 pub use replay::Replay;
 pub use world::{Event, Player, Stats, TICKS_PER_SECOND, World};
 
 /// Runs a replay from its setup and reports the first checkpoint whose hash differs.
 pub fn verify_replay(replay: &Replay, map: MapDef, rules: &'static Rules) -> Result<u64, Divergence> {
-    let setup = MatchSetup {
-        map,
-        seed: replay.seed,
-        players: replay.players.clone(),
-        outages: replay.outages,
-        limit_superweapons: replay.limit_superweapons,
-    };
+    let setup = MatchSetup { map, seed: replay.seed, players: replay.players.clone(), options: replay.options };
     let mut world = World::begin(&setup, rules, replay.mission);
     for c in &replay.commands {
         world.schedule(c.clone());
