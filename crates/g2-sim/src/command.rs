@@ -213,7 +213,14 @@ pub enum Reject {
     CannotBuild,
     CannotProduce,
     InsufficientFunds,
+    /// Something is in the way of a building, or the ground is none to build on.
     InvalidPlacement,
+    /// The player doesn't see the spot a building is to stand on.
+    OutOfSight,
+    /// The ground there is too uneven for a building.
+    TooSteep,
+    /// The constructor can't get to the spot.
+    NoWayThere,
     NotAConstructor,
     /// The units can't fire, or the target is not an enemy.
     CannotAttack,

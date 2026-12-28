@@ -169,7 +169,7 @@ footage. That suits desert maps. The fault is that it is laid over alpine, winte
 ## 5. Other differences noticed
 
 - **Building in the unknown:** ours lets you place a building on ground you have not explored, and the
-  red outline gives away what is hidden there. The original refuses.
+  red outline gives away what is hidden there. The original refuses. **Fixed.**
 - **New building sites** gave sight at once in ours. **Fixed.**
 - **Minimap:** the original takes orders on it; ours only moves the camera. That is deliberate (`input.rs`).
 - **Range in the tooltip:** the Aegis tank says 38 where the figure is 150, so a player cannot compare
@@ -234,7 +234,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Selling | About 6 s, the money at the end | **Done:** it can be shot down meanwhile, and then pays nothing |
 | Idle bulldozers | Repair what is damaged within 150 (the computer's 300) after 5 s, or clear mines there | **Done**, the GLA's workers too. Told to hold their position they stay |
 | Collectors whose yard is empty | Look within 700 (the computer's 1400) of where they stand, a person's only at docks already seen, then wait by a supply center and look again. One they are sent to may lie anywhere | **Done**, with a notice when a dock runs dry. A collector whose supply center is gone waits with its load for the next |
-| Placing a building | Only in sight, on level ground, clear of enemies | Anywhere free, seen or not |
+| Placing a building | Only in sight, on ground that varies by 10 at most, 30 from the map's edge, where the bulldozer can get to, clear of enemies and of who can't step aside. The computer needn't see the spot or get there, and takes a slope where nothing near is level | **Done** (`World::may_build`), with the reason when refused. An enemy one doesn't see doesn't count, where 1.04 gives it away |
 
 ### The computer opponent
 
@@ -267,8 +267,8 @@ Each step is its own change, with the AI surveys run again after it.
    until told, and strike back together (`avenge.rs`). The computer's are as they were, but for one thing: turrets and
    houses with riflemen in them now count as much to them as units do.
 4. **Done. Economy:** acceleration (`pace.rs`), the collector's whole trip, doors, selling (`sale.rs`), and half speed
-   without power, timed in the original first. Collectors whose dock is empty and idle bulldozers came later. Left in the table above: where a
-   building may be placed. The GLA's computer won four games in five after
+   without power, timed in the original first. Collectors whose dock is empty, idle bulldozers and where a
+   building may be placed came later. The GLA's computer won four games in five after
    it, as only the other sides' trips were too short ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
 5. **Done. The GLA:** holes (`holes.rs`) and salvage (`salvage.rs`), each step of gear with its own look, and the Battle
    Bus's own armour, which was a plain truck's. The GLA's computer wins more by it, 80% on Hard where it was 63

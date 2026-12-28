@@ -257,7 +257,7 @@ fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>) {
 }
 
 /// The first selected entity whose def is a constructor, if any.
-fn selected_constructor(sim: &Sim, sel: &Selection) -> Option<EntityId> {
+pub fn selected_constructor(sim: &Sim, sel: &Selection) -> Option<EntityId> {
     sel.0.iter().copied().find(|&id| sim.world.entity(id).is_some_and(|e| sim.world.rules.def(e.def).is_constructor()))
 }
 
@@ -686,12 +686,14 @@ fn mouse(
         {
             let pos = to_sim(spot);
             // A finger hides the spot it picks: one that can't be built on is tried again.
-            if touching && sim.world.check_placement(def, pos, turning.facing).is_err() {
+            let fits = sim.world.may_build(me, Some(builder), def, pos, turning.facing).is_ok();
+            if touching && !fits {
                 return;
             }
             sim.order(in_line(CommandKind::Build { builder, def, pos, facing: turning.facing }, queue));
             drag.line = queue;
-            if !queue {
+            // One that can't stand there is refused, with the reason, and stays in hand.
+            if !queue && fits {
                 placing.0 = None;
             }
         }

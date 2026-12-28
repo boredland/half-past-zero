@@ -1007,43 +1007,61 @@ fn narrows(world: &World, def: crate::defs::DefId, pos: Vec2) -> bool {
     })
 }
 
-/// Spiral search outward from `around` for the first valid foundation spot.
-pub(crate) fn find_spot(world: &World, def: crate::defs::DefId, around: Vec2) -> Option<Vec2> {
+/// How many times finer it looks between a spiral's cells where those won't do.
+const FINER: i64 = 4;
+
+/// Whether the computer `me` puts a building of `def` at `pos`; on ground too uneven for a person's only if
+/// `anyhow`.
+fn suits(world: &World, me: PlayerId, def: crate::defs::DefId, pos: Vec2, anyhow: bool) -> bool {
+    world.fits(def, pos, Angle(0)).is_ok()
+        && (anyhow || world.level(def, pos, Angle(0)))
+        && !world.held_up(me, true, def, pos, Angle(0))
+        && !world.on_railway(def, pos)
+        && !blocks_exit(world, def, pos)
+        && !narrows(world, def, pos)
+}
+
+/// Spiral search outward from `around` for the first valid foundation spot: level ground as far as Zero Hour's
+/// computer looks for it, with a closer look where the ground is broken, and else, as that does, any.
+pub(crate) fn find_spot(world: &World, me: PlayerId, def: crate::defs::DefId, around: Vec2) -> Option<Vec2> {
     let step = world.rules.def(def).radius * Fx::from_int(2) + Fx::from_int(4);
-    for ring in 1..12i64 {
-        for k in 0..8 * ring {
-            let pos = spiral_cell(world, around, step, ring, k);
-            if world.check_placement(def, pos, Angle(0)).is_ok()
-                && !world.on_railway(def, pos)
-                && !blocks_exit(world, def, pos)
-                && !narrows(world, def, pos)
-            {
-                return Some(pos);
-            }
-        }
-    }
-    None
+    let on = |ring: i64, step: Fx, anyhow: bool| {
+        let cells = (0..8 * ring).map(move |k| spiral_cell(world, around, step, ring, k));
+        cells.into_iter().find(|&pos| suits(world, me, def, pos, anyhow))
+    };
+    // src: `AIPlayer::buildStructureNow`, whose `limit` is 120 cells across, half of them to each side.
+    let rings = (Fx::from_int(150) / step).floor_int().max(1);
+    let level = (1..=rings).find_map(|r| {
+        let finer = || ((r - 1) * FINER + 1..=r * FINER).find_map(|f| on(f, step / Fx::from_int(FINER), false));
+        on(r, step, false).or_else(finer)
+    });
+    level.or_else(|| (1..12).find_map(|r| on(r, step, true)))
 }
 
 /// The valid foundation spot nearest `toward` among the spiral's first rings around
 /// `around`; ties go to the earlier ring cell.
-pub(crate) fn find_spot_toward(world: &World, def: crate::defs::DefId, around: Vec2, toward: Vec2) -> Option<Vec2> {
+pub(crate) fn find_spot_toward(
+    world: &World,
+    me: PlayerId,
+    def: crate::defs::DefId,
+    around: Vec2,
+    toward: Vec2,
+) -> Option<Vec2> {
     let step = world.rules.def(def).radius * Fx::from_int(2) + Fx::from_int(4);
-    let mut best: Option<(Fx, Vec2)> = None;
-    for ring in 1..4i64 {
-        for k in 0..8 * ring {
-            let pos = spiral_cell(world, around, step, ring, k);
-            if world.check_placement(def, pos, Angle(0)).is_ok()
-                && !world.on_railway(def, pos)
-                && !blocks_exit(world, def, pos)
-                && !narrows(world, def, pos)
-                && best.is_none_or(|(d, _)| pos.distance(toward) < d)
-            {
-                best = Some((pos.distance(toward), pos));
+    let best = |rings: i64, step: Fx| {
+        let mut best: Option<(Fx, Vec2)> = None;
+        for ring in 1..=rings {
+            for k in 0..8 * ring {
+                let pos = spiral_cell(world, around, step, ring, k);
+                let far = pos.distance(toward);
+                if best.is_none_or(|(d, _)| far < d) && suits(world, me, def, pos, false) {
+                    best = Some((far, pos));
+                }
             }
         }
-    }
-    best.map(|(_, p)| p).or_else(|| find_spot(world, def, around))
+        best.map(|(_, p)| p)
+    };
+    best(3, step).or_else(|| best(3 * FINER, step / Fx::from_int(FINER))).or_else(|| find_spot(world, me, def, around))
 }
 
 /// The `k`-th spiral cell around `around`, `step` apart, with both axes flipped to point at the
