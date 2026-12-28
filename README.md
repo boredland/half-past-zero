@@ -74,14 +74,14 @@ what does another job than in Zero Hour, unit by unit.
 
 Not yet: recorded music and voices (what is there is synthesized).
 
-![EU base at 3 minutes, in-game camera](docs/img/m1-eu-base-3min.png)
+![An EU base at 6 minutes](site/img/look-procedural.png)
 
-![APA tanks on the way to a GLA command center, in-game camera](docs/img/m3-apa-attacks-gla.png)
+![EU against APA on Winding River: a bomber over the war factory](site/img/battle.png)
 
-![Zero Hour's Tournament Desert, EU base at 3 minutes](docs/img/m2-zh-tournament-desert-base.png)
+![AntiOrcCoalition against GLA in the village of Alpine Assault](site/img/battle-aoc.png)
 
-*In-game frames from before the switch to Zero Hour's rules, rendered headless with `--screenshot` on a software renderer, in the game's
-own look: an EU base, APA tanks at a GLA command center, and an original map read from EA's map sources.*
+*In-game frames, rendered headless with `--screenshot` on a software renderer: an EU base and two battles between
+Hard AIs on original maps, read from EA's map sources.*
 
 **Rendering without a window.** `--screenshot FILE` renders one frame and checks that every entity of the
 match has its one model where it stands:

@@ -166,8 +166,9 @@ fn ai_matches_end_with_a_winner_and_replay_exactly() {
     let pairs: Vec<_> = Faction::ALL.iter().flat_map(|&f| Faction::ALL.map(|g| (f, g))).collect();
     let one = |&(f0, f1): &(Faction, Faction)| {
         // Little to start with: a side with much of it can sit behind its big guns for good.
+        // AOC against itself is the closest to that: with some starts neither ever breaks through.
         let mut s = setup(1, [true, true], [f0, f1]);
-        s.players.iter_mut().for_each(|p| (p.starting_credits, p.ai) = (5_000, Some(g2_sim::AiLevel::Normal)));
+        s.players.iter_mut().for_each(|p| (p.starting_credits, p.ai) = (6_000, Some(g2_sim::AiLevel::Normal)));
         let mut w = World::new(&s, rules());
         while w.winner().is_none() && w.tick() < 30 * 60 * 40 {
             w.step();
