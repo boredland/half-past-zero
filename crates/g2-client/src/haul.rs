@@ -152,7 +152,8 @@ pub fn of(sim: &Sim, e: &Entity, root: &Transform, alpha: f32) -> Haul {
         let has = e.cargo > 0 && !builds;
         let Some(turn) = turn else { return Haul { hands: has, boxed: has, ..idle } };
         let u = turn.t / turn.of;
-        let stoop = ease(u, 0.0, 0.45) - ease(u, 0.55, 1.0);
+        // Not as deep where he hasn't the time for it.
+        let stoop = (ease(u, 0.0, 0.45) - ease(u, 0.55, 1.0)) * (turn.of / 0.8).min(1.0);
         return Haul { hands: true, boxed: (u >= 0.5) == turn.loads, stoop, ..idle };
     }
     let (Some(turn), Some(dock)) = (turn, dock) else { return idle };

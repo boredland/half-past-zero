@@ -5268,7 +5268,8 @@ impl World {
                 let there = self.entities.get(pile).map_or(0, |p| p.resource);
                 let mut gone = there <= 0 || left == 0;
                 if !gone {
-                    if left % spec.box_ticks() != 0 {
+                    // From when it began: its time needn't come out even.
+                    if !(spec.load_ticks - left).is_multiple_of(spec.box_ticks()) {
                         return (pos, on);
                     }
                     let take = crate::defs::BOX.min(there).min(spec.capacity - cargo).max(0);
@@ -5332,6 +5333,8 @@ impl World {
                 let u = self.entities.get_mut(id).unwrap();
                 let cargo = core::mem::take(&mut u.cargo);
                 let cargo = if cargo > 0 { cargo + bonus } else { 0 };
+                let share = self.ai[owner.0 as usize].as_ref().map_or(100, |a| a.income(self));
+                let cargo = cargo * share / 100;
                 self.players[owner.0 as usize].credits += cargo;
                 self.stats[owner.0 as usize].earned += cargo;
                 self.events.push(Event::Delivered { player: owner, depot, credits: cargo });
@@ -5351,8 +5354,19 @@ impl World {
     /// `touch` for a `def` that comes to `target`, standing at `at`, from `from`.
     pub(crate) fn touch_at(&self, def: DefId, at: Vec2, from: Vec2, target: EntityId) -> Fx {
         let Some(t) = self.entities.get(target) else { return Fx::ZERO };
-        let id = target;
-        let (d, td) = (self.rules.def(def), self.rules.def(t.def));
+        self.touch_wall(def, from, t.def, (at, t.hull, self.walls(t)))
+    }
+
+    /// The same for a `target` that needn't be there yet, given where it stands, which way, and its walls.
+    pub(crate) fn touch_wall(
+        &self,
+        def: DefId,
+        from: Vec2,
+        target: DefId,
+        (at, faces, walls): (Vec2, Angle, [Fx; 2]),
+    ) -> Fx {
+        let id = EntityId { index: 0, generation: 0 };
+        let (d, td) = (self.rules.def(def), self.rules.def(target));
         let circles = d.radius + td.radius;
         let to = at - from;
         let far = to.length();
@@ -5365,7 +5379,7 @@ impl World {
         }
         let ahead = to.scale(Fx::ONE / far);
         let hull = |pos, ahead, half| Hull { id, pos, ahead, half, layer: 0, course: Course::Fixed, step: Fx::ZERO };
-        let (mine, wall) = (hull(from, ahead, footprint(d)), hull(at, t.hull.ahead(), self.walls(t)));
+        let (mine, wall) = (hull(from, ahead, footprint(d)), hull(at, faces.ahead(), walls));
         // Apart along any one of these is apart.
         let along = [ahead, wall.right(), wall.ahead].into_iter().filter_map(|n| {
             let slope = dot(ahead, n).abs();

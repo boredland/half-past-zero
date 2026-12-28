@@ -272,9 +272,9 @@ fn hard_plays_the_whole_game() {
 }
 
 /// Hard uses what only the AntiOrcCoalition has, and the APA the Shadow Tank it has against it: a
-/// match on each of nine maps against each other side, as a Beekeeper and a Tractor meet over an empty
-/// vehicle in one match of some twenty. Torpedoes it buys only from what is left over, so on three maps
-/// against each it starts with plenty.
+/// match on each of nine maps against each other side. That it tows empty vehicles is shown in `aoc.rs`
+/// (`the_ai_spies_tows_and_rams`): a Beekeeper and a Tractor seldom meet over one. Torpedoes it buys only
+/// from what is left over, so on three maps against each it starts with plenty.
 #[test]
 fn hard_plays_the_drones_side() {
     use g2_rules::ids::*;
@@ -322,7 +322,7 @@ fn hard_plays_the_drones_side() {
     for ((f, m, extra), s) in jobs.iter().zip(&seen) {
         println!("{f:?} {m} +{extra}: {s:?}");
     }
-    let tricks = ["a bug", "a vehicle towed", "a disguise", "a Swatter sent", "a Torpedo sent", "mines"];
+    let tricks = ["a bug", "a disguise", "a Swatter sent", "a Torpedo sent", "mines"];
     for what in tricks.into_iter().chain(["an Eavesdropper", "a Shadow Tank"]) {
         assert!(seen.iter().any(|s| s.contains(what)), "never {what}: {seen:?}");
     }
