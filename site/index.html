@@ -84,7 +84,7 @@
   .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin: 26px 0; }
   figure { margin: 0; }
   figure img {
-    width: 100%; display: block; border: 1px solid var(--edge); border-radius: 8px;
+    width: 100%; height: auto; display: block; border: 1px solid var(--edge); border-radius: 8px;
     aspect-ratio: 16/9; object-fit: cover;
   }
   figcaption { color: var(--dim); font-size: 13.5px; padding: 8px 2px 0; }
@@ -138,7 +138,7 @@
 <main>
   <section class="hero">
     <video src="media/hero.webm" poster="media/hero-poster.jpg" autoplay muted loop playsinline aria-hidden="true"></video>
-    <img src="media/hero-poster.jpg" alt="APA tanks firing on the GLA's command center on Crater Ridge at 6:35, the game's camera without its HUD">
+    <img src="media/hero-poster.jpg" alt="GLA tanks storming an APA supply center among firs and snow on Alpine Assault, the game's camera without its HUD">
     <div class="veil"></div>
     <div class="copy">
       <h1>Half Past Zero <span class="glow">— the war runs late.</span></h1>
@@ -226,50 +226,62 @@
     there are no art files.</p>
   <figure class="clip">
     <video src="media/gameplay.webm" poster="media/gameplay-poster.jpg" controls muted loop playsinline preload="metadata"></video>
-    <figcaption>Thirty seconds of play at real speed (APA against GLA, both played by the Hard AI, 6:10 to
-      6:40 on Crater Ridge): the APA's tanks and riflemen take the GLA's command center apart. Rendered
+    <figcaption>Thirty seconds of play at real speed (EU against GLA, both played by the Hard AI, 7:10 to
+      7:40 on Zero Hour's Alpine Assault): the GLA fights its way through the village to an EU supply center. Rendered
       headless (<code>--frames 900</code>), the camera standing still.</figcaption>
   </figure>
   <div class="shots">
     <figure>
-      <img src="img/look-procedural.png" alt="An EU base at 3:00: the war factory selected, an Aegis Tank in front of its gate, power plant and landing pad beside it, a dark see-through panel with the build buttons">
-      <figcaption>How the game looks: an EU base at 3:00, the war factory selected.</figcaption>
+      <img loading="lazy" width="1280" height="720" src="img/look-procedural.png" alt="An EU base at 6:00: a war factory selected, its gate open, a second one, the command center, power plants and an airfield around it, and a dark see-through panel with the build buttons">
+      <figcaption>An EU base at 6:00, a war factory selected.</figcaption>
     </figure>
     <figure>
-      <img src="img/menu.png" alt="The Half Past Zero main menu over an EU base: tiles for Training, Missions, Skirmish, Onslaught and Online, and below them Load game, Replays, Generals, Options and Controls">
-      <figcaption>The main menu over a standing battlefield.</figcaption>
-    </figure>
-    <figure>
-      <img src="img/missions.png" alt="The Missions page: nine missions down the left, First Light open and the rest locked, its briefing, map preview, objectives and a difficulty cell">
-      <figcaption>The campaign: nine missions at Easy, Normal or Hard, each unlocked by winning the one before, with briefing, map and objectives.</figcaption>
-    </figure>
-    <figure>
-      <img src="img/lobby.png" alt="The online page: player name, open games, side, and buttons to host or join">
-      <figcaption>The online lobby: open games show up in the list; host one and send the link, join one, or join by its code.</figcaption>
-    </figure>
-    <figure>
-      <img src="img/setup.png" alt="The skirmish page: eight player rows with colour, faction or general and team, the map preview, starting cash, fog and seed">
-      <figcaption>The skirmish page: up to eight players in teams, factions, generals and AI levels, 86 maps, cash, fog.</figcaption>
-    </figure>
-    <figure>
-      <img src="img/generals.png" alt="The Generals page: the twelve generals down the left with their emblems, and what the picked one does otherwise than the rest of the side">
-      <figcaption>The Generals page: twelve generals, and what each does otherwise than their side.</figcaption>
-    </figure>
-    <figure>
-      <img src="img/base.png" alt="An APA base under General Iron Tide with the war factory selected, the Colossus Tank among its buttons">
+      <img loading="lazy" width="1280" height="720" src="img/base.png" alt="An APA base under General Iron Tide at 7:00, strewn with mines, a helicopter in front of the airfield; the war factory trains a Colossus Tank">
       <figcaption>The APA under Iron Tide: the war factory trains the Colossus Tank in place of the Heavy Tank.</figcaption>
     </figure>
     <figure>
-      <img src="img/battle.png" alt="Six APA Warlord Tanks and their infantry in front of a walled GLA command center at 6:30, a tank shell on its way">
-      <figcaption>APA against GLA at 6:30: a column of Warlord Tanks and infantry closes on the GLA command center.</figcaption>
+      <img loading="lazy" width="1280" height="720" src="img/aoc.png" alt="The AntiOrcCoalition's base at 6:00: a dugout, garages and generators, with four Hand-Me-Down tanks lined up in front of the selected garage">
+      <figcaption>The AntiOrcCoalition, the side Zero Hour never had: dugouts, tractors and hand-me-down tanks.</figcaption>
     </figure>
     <figure>
-      <img src="img/maps.png" alt="Zero Hour's Tournament Desert imported into Half Past Zero, whole map revealed">
+      <img loading="lazy" width="1280" height="720" src="img/battle.png" alt="An APA bomber under fire over an EU war factory, with APA tanks closing in from the left and two EU tanks in their way">
+      <figcaption>EU against APA at 7:25 on Winding River: a bomber over the war factory, tanks right behind it.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/battle-aoc.png" alt="GLA tanks and rebels fighting AntiOrcCoalition volunteers between the houses of a mountain village">
+      <figcaption>AntiOrcCoalition against GLA at 4:25: a fight from house to house on Alpine Assault.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/bridge.png" alt="A concrete bridge crossing the river on Winding River">
+      <figcaption>Bridges carry armies across rivers: five maps play only because of them.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/maps.png" alt="Zero Hour's Tournament Desert in Half Past Zero, the whole map from above">
       <figcaption>The original maps load from EA's GPL map sources at runtime: Tournament Desert, whole map.</figcaption>
     </figure>
     <figure>
-      <img src="img/bridge.png" alt="A concrete bridge crossing the river on Winding River">
-      <figcaption>Bridges carry armies across rivers: five maps play only because of them.</figcaption>
+      <img loading="lazy" width="1280" height="720" src="img/menu.png" alt="The Half Past Zero main menu over an EU base: tiles for Training, Missions, Challenge, Skirmish, Onslaught and Online, and below them Load game, Replays, Generals, Options and Controls">
+      <figcaption>The main menu over a standing battlefield.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/missions.png" alt="The Missions page: nine missions down the left, First Light open and the rest locked, its briefing, map preview, objectives and the difficulty">
+      <figcaption>The campaign: nine missions at Easy, Normal or Hard, each unlocked by winning the one before, with briefing, map and objectives.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/challenge.png" alt="The Challenge page: eleven generals down the left, Iron Tide open and the rest locked, with his emblem, what he does otherwise, the map, your general and the difficulty">
+      <figcaption>The Challenge: pick a general and beat the eleven others, one after another.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/setup.png" alt="The skirmish page: four of eight player rows filled, with colour, side and team, the map preview, starting money, fog, seed and limits">
+      <figcaption>The skirmish page: up to eight players in teams, sides, generals and AI levels, 86 maps, money, fog.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/lobby.png" alt="A hosted game: eight seats, the host ready as the AntiOrcCoalition, the code others join with, the map and the kind of game">
+      <figcaption>A game of your own online: send the link or the code, or let others find it in the list of open games.</figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" width="1280" height="720" src="img/generals.png" alt="The Generals page: the twelve generals down the left with their emblems, Hive Mind of the AntiOrcCoalition picked, and what this general does otherwise than the rest of the side">
+      <figcaption>The Generals page: twelve generals, and what each does otherwise than their side.</figcaption>
     </figure>
   </div>
 
