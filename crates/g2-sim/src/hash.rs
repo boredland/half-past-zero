@@ -507,8 +507,9 @@ impl World {
             h.u64(c.by.map_or(u64::MAX, |b| ((b.index as u64) << 32) | b.generation as u64));
         }
         // Only while something is looked at from above.
-        for p in &self.pings {
-            h.u64(0x7069_6e67_0000 | p.owner.0 as u64);
+        let looks = self.looks.iter().map(|p| (0x6c6f_6f6b_0000, p));
+        for (tag, p) in self.pings.iter().map(|p| (0x7069_6e67_0000, p)).chain(looks) {
+            h.u64(tag | p.owner.0 as u64);
             h.i64(p.at.x.0);
             h.i64(p.at.y.0);
             h.i64(p.radius.0);

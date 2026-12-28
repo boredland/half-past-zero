@@ -399,6 +399,70 @@ fn the_orbital_cannon_burns_a_path() {
     assert!(w.beams().is_empty() && !w.redirects(P0, slot));
 }
 
+/// Whether `player` sees the ground at `(x, 200)`.
+fn seen(w: &World, player: PlayerId, x: i64) -> bool {
+    w.vision(player).is_visible(Vec2::from_int(x, 200))
+}
+
+/// Whoever sends a missile sees 250 of Zero Hour's units around the point for 40 s, and the enemy learns nothing by it.
+#[test]
+fn a_strike_lifts_the_fog_for_who_sends_it() {
+    let silo = [(0, "APA Nuclear Silo", 60, 300), (0, "APA Power Plant", 100, 300)];
+    let mut w = scene(Faction::Apa, ALL, &silo);
+    run(&mut w, 360);
+    assert!(!seen(&w, P0, 200));
+    assert_eq!(fire(&mut w, "Nuclear Missile", SPOT), None);
+    assert!([145, 200, 255].iter().all(|&x| seen(&w, P0, x)), "at once");
+    assert!(!seen(&w, P0, 130) && !seen(&w, P0, 270), "no farther");
+    assert!(!seen(&w, P1, 200));
+    run(&mut w, 39);
+    assert!(seen(&w, P0, 200));
+    // The fog takes five seconds to close.
+    run(&mut w, 7);
+    assert!(!seen(&w, P0, 200));
+}
+
+/// The cannon's beam shows 50 around itself wherever it is sent, beyond what the strike shows.
+#[test]
+fn a_beam_shows_its_way() {
+    let grid = [
+        (0, "EU Orbital Cannon", 60, 300),
+        (0, "EU Power Plant", 60, 260),
+        (0, "EU Power Plant", 90, 260),
+        (0, "EU Power Plant", 120, 260),
+    ];
+    let mut w = scene(Faction::Eu, ALL, &grid);
+    run(&mut w, 240);
+    assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), None);
+    run(&mut w, 3);
+    let start = w.beams()[0].foot;
+    let away = start + (start - Vec2::from_int(SPOT.0, SPOT.1)).scale(Fx::from_int(3));
+    let slot = slot(&w, "Orbital Cannon");
+    assert_eq!(order(&mut w, P0, CommandKind::Power { slot, at: away }), None);
+    let mut beyond = 0;
+    for _ in 0..12 * S {
+        w.step();
+        let Some(b) = w.beams().first() else { break };
+        assert!(w.vision(P0).is_visible(b.foot));
+        beyond += u32::from(b.foot.distance(Vec2::from_int(SPOT.0, SPOT.1)) > Fx::from_int(63));
+    }
+    assert!(beyond > S, "it went out of the strike's own view: {beyond}");
+    assert!(!w.vision(P1).is_visible(away));
+}
+
+/// Of the powers those that strike show their target, and not those that bring men or money.
+#[test]
+fn strikes_show_their_targets() {
+    let shows = |f| -> Vec<_> {
+        let powers = rules().support_powers(f, None);
+        powers.iter().filter(|p| p.reveal_ticks > 0).map(|p| (p.name, p.reveal_ticks / S)).collect()
+    };
+    let gla = shows(Faction::Gla);
+    assert_eq!(gla, [("Toxin Bomb", 30), ("Scud Storm", 40)]);
+    assert!(shows(Faction::Eu).iter().all(|p| p.1 == 30 && p.0 != "Paradrop" && p.0 != "Emergency Repair"));
+    assert!(shows(Faction::Apa).contains(&("Carpet Bombing", 40)));
+}
+
 /// A superweapon doesn't charge while its side is short of power.
 #[test]
 fn a_superweapon_needs_power_to_charge() {

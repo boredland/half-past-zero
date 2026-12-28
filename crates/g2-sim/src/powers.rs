@@ -22,6 +22,11 @@ pub struct PendingDrop {
     pub cargo: Cargo,
 }
 
+/// How far around its point a power that `reveal_ticks` lets its player see, and a beam around its foot on the
+/// way; src: Zero Hour's `ViewObjectRange`, the same for all of them, and the Particle Cannon's `RevealRange`.
+const REVEALS: Fx = Fx::from_ratio(250, 4);
+const BEAM_REVEALS: Fx = Fx::from_ratio(50, 4);
+
 /// A beam from the sky (`PowerKind::Beam`). Part of the state hash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Beam {
@@ -175,6 +180,21 @@ impl World {
             }
         }
         false
+    }
+
+    /// `player` has used `power` at `at`: they see what becomes of it.
+    pub(crate) fn look_at_strike(&mut self, player: PlayerId, power: &Power, at: Vec2) {
+        if power.reveal_ticks > 0 {
+            let until = self.tick + power.reveal_ticks;
+            self.looks.push(crate::outfit::Ping { owner: player, at, radius: REVEALS, until });
+        }
+    }
+
+    /// What strikes let their players see: around their points, and around a beam's foot while it burns.
+    pub(crate) fn strike_sight(&self) -> impl Iterator<Item = (PlayerId, Vec2, Fx)> + '_ {
+        let burning = self.beams.iter().filter(|b| self.tick >= b.from);
+        let looks = self.looks.iter().map(|l| (l.owner, l.at, l.radius));
+        looks.chain(burning.map(|b| (b.owner, b.foot, BEAM_REVEALS)))
     }
 
     /// Whether `player`'s power in `slot` can be used at `at` (or sent there while it is at work), were it ready.
