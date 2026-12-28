@@ -240,7 +240,7 @@ pub fn fbm(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
 /// (three faction pairings) on Crater Ridge, Tournament Desert and Red Rock, reach a median
 /// 34-36 units and 52-60 for nine in ten.
 const BASE_SITE: f32 = 52.0;
-/// Around a supply pile or oil well, the ground its supply center or derrick takes.
+/// Around a supply pile or derrick, the ground kept clear.
 const RESOURCE_SITE: f32 = 20.0;
 
 struct Layout<'a> {
@@ -315,7 +315,7 @@ impl<'a> Layout<'a> {
         let mut pads: Vec<(Vec2, f32)> = spawns.iter().map(|&s| (s, 38.0)).collect();
         let mut sites: Vec<(Vec2, f32)> = spawns.iter().map(|&s| (s, BASE_SITE)).collect();
         let mut resources = Vec::new();
-        for (k, &(pos, _)) in map.supply_piles.iter().chain(map.oil_wells.iter()).enumerate() {
+        for (k, pos) in map.resources().enumerate() {
             clearings.push((p(pos), 8.0));
             pads.push((p(pos), 16.0));
             sites.push((p(pos), RESOURCE_SITE));
@@ -348,7 +348,7 @@ impl<'a> Layout<'a> {
                 if let [a, b, ..] = spawns.as_slice() {
                     roads.push(Road::new(roads::Kind::WORN, *a, *b, 60.0));
                 }
-                for (i, &(pos, _)) in map.supply_piles.iter().chain(map.oil_wells.iter()).enumerate() {
+                for (i, pos) in map.resources().enumerate() {
                     let q = p(pos);
                     let nearest =
                         spawns.iter().copied().min_by(|x, y| x.distance(q).total_cmp(&y.distance(q))).unwrap_or(q);
@@ -1231,7 +1231,7 @@ mod tests {
         let mut sim = built_in();
         // Cover only: with the fog on, the far prop would stay hidden as unexplored.
         sim.fog = false;
-        let cc = sim.world.entities().find(|e| sim.world.rules.def(e.def).is_building()).unwrap();
+        let cc = sim.world.entities().find(|e| e.owner.is_some() && sim.world.rules.def(e.def).is_building()).unwrap();
         let (at, owner) = (to_world(cc.pos).xz(), cc.owner.unwrap());
         let mut app = App::new();
         app.insert_resource(sim).add_systems(Update, clear_under_buildings);
@@ -1608,7 +1608,7 @@ mod tests {
                     for &s in &map.spawns {
                         assert!(p(s).distance(at) > BASE_SITE + r, "{name}: {item:?} in a base");
                     }
-                    for &(res, _) in map.supply_piles.iter().chain(&map.oil_wells) {
+                    for res in map.resources() {
                         assert!(p(res).distance(at) > RESOURCE_SITE + r, "{name}: {item:?} at a resource");
                     }
                     for h in &map.civilians {
@@ -1706,7 +1706,7 @@ mod tests {
     fn clutter_under_a_building_is_hidden_and_returns() {
         let mut sim = built_in();
         sim.fog = false;
-        let cc = sim.world.entities().find(|e| sim.world.rules.def(e.def).is_building()).unwrap();
+        let cc = sim.world.entities().find(|e| e.owner.is_some() && sim.world.rules.def(e.def).is_building()).unwrap();
         let (at, owner) = (to_world(cc.pos).xz(), cc.owner.unwrap());
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Mesh>();

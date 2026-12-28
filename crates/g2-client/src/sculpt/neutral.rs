@@ -1,12 +1,12 @@
-//! What a map comes with: heaps of supplies, oil and the derricks each side pumps it with, and
-//! the houses of the people who live there.
+//! What a map comes with: heaps of supplies, oil derricks, and the houses of the
+//! people who live there.
 
 use super::gla_buildings::{window, wood};
 use super::kit::*;
 use super::tanks::{turn, v};
 use super::yard::*;
 use super::*;
-use crate::models::Gear;
+use crate::models::{Gear, Jack};
 
 fn olive() -> Vec3 {
     rgb(0.33, 0.35, 0.21)
@@ -145,57 +145,168 @@ pub(super) fn supply_pile(c: &mut Clay) -> Finish {
     plain()
 }
 
-/// An oil seep: a black pool in soaked ground, stones, and an old capped well.
-pub(super) fn oil_well(c: &mut Clay) -> Finish {
-    c.speck = 0.7;
-    let blot = |r: f32, seed: u32, rough: f32| {
-        (0..26)
-            .map(|k| {
-                let a = k as f32 * TAU / 26.0;
-                let r = r * (1.0 + rough * (0.6 * (3.0 * a + seed as f32).sin() + 0.4 * (5.0 * a).cos()));
-                (a.sin() * r, a.cos() * r * 0.88)
-            })
-            .collect::<Vec<_>>()
-    };
-    c.bevel = 0.0;
-    c.matte(rgb(0.22, 0.17, 0.11)).plan(0.0, 0.05, 0.02, &blot(4.5, 4, 0.09));
-    c.matte(rgb(0.09, 0.07, 0.05)).plan(0.0, 0.08, 0.05, &blot(3.8, 2, 0.12));
-    c.stuff(Slot::Oil, Vec3::ONE, 0.0).plan(0.0, 0.11, 0.05, &blot(3.2, 1, 0.13));
-    c.set(v(3.2, 0.0, 2.4), FLAT, |c| c.plan(0.0, 0.1, 0.04, &blot(0.75, 5, 0.12)));
-    c.set(v(-3.3, 0.0, -2.0), FLAT, |c| c.plan(0.0, 0.1, 0.04, &blot(0.5, 3, 0.12)));
-    for k in 0..15u32 {
-        let a = k as f32 * TAU / 15.0 + scatter(k);
-        let (r, s) = (3.7 + 0.9 * scatter(k + 20), 0.3 + 0.6 * scatter(k + 40));
-        c.matte(rgb(0.40, 0.34, 0.26) * (0.6 + 0.5 * scatter(k + 60)));
-        let q = turn(a, 0.3, 0.2);
-        c.lump(v(a.sin() * r, s * 0.15, a.cos() * r * 0.88), q, v(s, s * 0.6, s * 0.8), 6);
-    }
-    // The well: a stained footing, flanges, a valve on top, one seep down its side.
+/// The pump of an oil derrick, in metres: its beam rocks about `BEAM`, its tail `TAIL` behind that
+/// and as far below as its crank throws it; the crank turns about `AXLE`.
+const BEAM: Vec3 = v3(-1.5, 5.0, 0.5);
+const TAIL: f32 = 2.5;
+const THROW: f32 = 0.72;
+const AXLE: Vec3 = v3(-1.5, 1.75, 0.5 - TAIL + THROW);
+/// How far ahead of `BEAM` the rod hangs from the horse's head.
+const HEAD: f32 = 2.75;
+
+const fn v3(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// An oil derrick: a pump jack over its well, its engine behind it, two tanks the oil runs to, a
+/// flare, and the flag and bands of whoever holds it.
+pub(super) fn derrick(c: &mut Clay) -> Finish {
+    c.speck = 0.55;
     c.bevel = 0.03;
-    c.stuff(Slot::Concrete, Vec3::splat(0.6), 0.0).plan(0.0, 0.24, 0.04, &oct([-0.75, 0.75, -0.75, 0.75], 0.25));
+    let (steel, dull) = (rgb(0.60, 0.33, 0.12), rgb(0.33, 0.34, 0.33));
+    // Gravel, a slab under the pump and a basin round the tanks.
+    let yard = oct([-5.1, 5.1, -5.6, 5.6], 0.9);
+    c.matte(rgb(0.36, 0.31, 0.25)).plan(0.0, 0.1, 0.1, &yard);
+    c.stuff(Slot::Concrete, Vec3::splat(0.72), 0.0).plan(0.0, 0.28, 0.04, &oct([-3.0, 0.1, -4.7, 4.4], 0.3));
+    c.plan(0.0, 0.2, 0.03, &oct([1.0, 4.7, -2.6, 4.6], 0.3));
+    c.stuff(Slot::Concrete, Vec3::splat(0.6), 0.0);
+    for (at, size) in [
+        (v(2.85, 0.4, 4.5), v(3.6, 0.55, 0.16)),
+        (v(2.85, 0.4, -2.5), v(3.6, 0.55, 0.16)),
+        (v(4.6, 0.4, 1.0), v(0.16, 0.55, 7.1)),
+        (v(1.1, 0.4, 1.0), v(0.16, 0.55, 7.1)),
+    ] {
+        c.cuboid(at, size);
+    }
+    // What was spilt round the well.
+    let blot = |r: f32, seed: f32| -> Vec<(f32, f32)> {
+        let edge = |a: f32| r * (1.0 + 0.16 * (3.0 * a + seed).sin() + 0.09 * (5.0 * a).cos());
+        (0..22).map(|k| k as f32 * TAU / 22.0).map(|a| (a.sin() * edge(a), a.cos() * edge(a))).collect()
+    };
+    let well = v(BEAM.x, 0.28, BEAM.z + HEAD);
+    c.bevel = 0.0;
+    c.set(well, FLAT, |c| {
+        c.stuff(Slot::Oil, Vec3::ONE, 0.0).plan(0.0, 0.02, 0.01, &blot(0.95, 1.0));
+    });
+    c.set(v(0.3, 0.1, 5.0), FLAT, |c| c.plan(0.0, 0.02, 0.01, &blot(0.4, 2.0)));
+    c.bevel = 0.03;
+    // The well head: flanges, a tee and its valve; the pipe to the tanks.
     c.metal(rgb(0.36, 0.20, 0.12));
-    let pipe =
-        [(0.0, 0.42), (0.1, 0.42), (0.11, 0.24), (0.42, 0.24), (0.43, 0.36), (0.55, 0.36), (0.56, 0.2), (0.8, 0.2)];
-    c.turned(v(0.0, 0.22, 0.0), Vec3::Y, &pipe, 14);
-    c.metal(rgb(0.16, 0.13, 0.11));
-    for k in 0..8 {
-        let (s, z) = (k as f32 * TAU / 8.0).sin_cos();
-        c.turned(v(s * 0.34, 0.2, z * 0.34), Vec3::Y, &[(0.0, 0.04), (0.16, 0.04)], 6);
+    let head =
+        [(0.0, 0.4), (0.1, 0.4), (0.11, 0.2), (0.4, 0.2), (0.41, 0.33), (0.52, 0.33), (0.53, 0.17), (1.15, 0.17)];
+    c.turned(well, Vec3::Y, &head, 14);
+    c.metal(dull);
+    c.rod(well + v(0.0, 0.8, 0.0), well + v(1.3, 0.8, 0.0), 0.09, 8);
+    c.wire(&[well + v(1.3, 0.8, 0.0), well + v(1.75, 0.75, 0.0), well + v(1.9, 0.2, 0.0), v(1.3, 0.45, 2.9)], 0.09, 8);
+    c.paint(rgb(0.70, 0.12, 0.08));
+    hoop(c, well + v(0.75, 0.98, 0.0), Vec3::Y, 0.2, 0.04);
+    // The post the beam rocks on: four legs, braced.
+    c.paint(steel);
+    let top = |s: f32, t: f32| v(BEAM.x + s * 0.2, BEAM.y - 0.25, BEAM.z + t * 0.16);
+    let foot = |s: f32, t: f32| v(BEAM.x + s * 0.95, 0.3, BEAM.z + t * 1.15);
+    for s in [-1.0, 1.0] {
+        for t in [-1.0, 1.0] {
+            c.rod(foot(s, t), top(s, t), 0.11, 6);
+            c.cuboid(foot(s, t), v(0.42, 0.1, 0.42));
+        }
+        for u in [0.3, 0.62] {
+            c.rod(foot(s, -1.0).lerp(top(s, -1.0), u), foot(s, 1.0).lerp(top(s, 1.0), u), 0.06, 5);
+        }
+        c.rod(foot(s, -1.0).lerp(top(s, -1.0), 0.3), foot(s, 1.0).lerp(top(s, 1.0), 0.62), 0.05, 5);
     }
-    c.rod(v(0.0, 0.78, -0.45), v(0.0, 0.78, 0.45), 0.11, 9);
-    c.paint(rgb(0.72, 0.30, 0.08));
-    hoop(c, v(0.0, 0.78, 0.46), Vec3::Z, 0.27, 0.05);
-    c.rod(v(-0.24, 0.78, 0.49), v(0.24, 0.78, 0.49), 0.03, 5);
-    c.rod(v(0.0, 0.54, 0.49), v(0.0, 1.02, 0.49), 0.03, 5);
-    // Whoever drilled here left stakes and a few planks.
-    for (x, z, lean) in [(-2.6, 3.0, 0.1), (3.6, -1.5, -0.15), (-4.0, 0.7, 0.2)] {
-        c.matte(wood()).rod(v(x, 0.0, z), v(x + lean, 1.15, z), 0.06, 5);
-        c.paint(rgb(0.72, 0.30, 0.08)).rod(v(x + lean * 0.8, 0.88, z), v(x + lean, 1.17, z), 0.065, 5);
+    for t in [-1.0, 1.0] {
+        c.rod(foot(-1.0, t).lerp(top(-1.0, t), 0.3), foot(1.0, t).lerp(top(1.0, t), 0.3), 0.06, 5);
     }
-    for (x, yaw) in [(0.9, 0.2), (1.35, 0.05)] {
-        c.matte(wood() * 1.2).set(v(x, 0.17, 2.6), turn(yaw, 0.0, 0.03), |c| c.cuboid(Vec3::ZERO, v(0.34, 0.08, 2.4)));
+    c.cuboid(BEAM - v(0.0, 0.3, 0.0), v(0.75, 0.14, 0.6));
+    c.metal(dull).rod(BEAM - v(0.42, 0.0, 0.0), BEAM + v(0.42, 0.0, 0.0), 0.14, 10);
+    // Skids, the gearbox the crank turns in, and the engine with its belt.
+    c.paint(dull);
+    for x in [-0.6, 0.6] {
+        c.cuboid(v(BEAM.x + x, 0.38, -1.7), v(0.16, 0.2, 5.4));
     }
-    Finish { dusty: 0.15, ..plain() }
+    c.paint(steel * 0.75);
+    c.cuboid(v(AXLE.x, 1.1, AXLE.z), v(0.62, 1.5, 1.3));
+    c.metal(dull).rod(AXLE - v(0.62, 0.0, 0.0), AXLE + v(0.62, 0.0, 0.0), 0.13, 10);
+    c.paint(rgb(0.24, 0.33, 0.28)).cuboid(v(BEAM.x, 0.95, -3.6), v(0.95, 0.95, 1.25));
+    c.metal(rgb(0.2, 0.2, 0.2));
+    louvre(c, BEAM.x, 0.95, 0.7, 0.6);
+    c.rod(v(BEAM.x + 0.3, 1.4, -3.9), v(BEAM.x + 0.3, 2.3, -3.9), 0.07, 7);
+    c.rod(v(BEAM.x + 0.62, 1.0, -3.4), v(BEAM.x + 0.5, 1.0, -3.4), 0.34, 14);
+    c.paint(rgb(0.72, 0.55, 0.10));
+    c.cuboid(v(BEAM.x + 0.66, 1.15, -2.4), v(0.14, 0.75, 2.6));
+    // The tanks, a walk between them, and the pipe that joins them.
+    for (k, z) in [2.75, -0.75].into_iter().enumerate() {
+        let at = v(2.85, 0.2, z);
+        let tint = if k == 0 { rgb(0.62, 0.60, 0.54) } else { rgb(0.55, 0.54, 0.49) };
+        vessel(c, at, 1.4, 3.0, tint, tint * 0.8);
+        c.team();
+        hoop(c, at + Vec3::Y * 2.0, Vec3::Y, 1.45, 0.4);
+        c.metal(dull).rod(at + v(-1.35, 0.5, 0.0), at + v(-1.62, 0.5, 0.0), 0.12, 8);
+    }
+    c.metal(dull);
+    c.rod(v(1.3, 0.7, -0.75), v(1.3, 0.7, 2.95), 0.09, 8);
+    c.cuboid(v(2.85, 3.25, 1.0), v(0.7, 0.06, 1.6));
+    rail(c, &[v(3.2, 3.28, 0.3), v(3.2, 3.28, 1.7)], 0.7);
+    // The flare, stayed; drums; the flag.
+    c.metal(rgb(0.30, 0.25, 0.22));
+    let flare = v(3.7, 0.1, -4.3);
+    c.turned(flare, Vec3::Y, &[(0.0, 0.32), (0.12, 0.32), (0.14, 0.11), (5.6, 0.1), (5.62, 0.2), (6.1, 0.24)], 10);
+    for k in 0..3 {
+        let (s, z) = (k as f32 * TAU / 3.0 + 0.4).sin_cos();
+        c.rod(flare + v(s * 0.95, 0.0, z * 0.95), flare + Vec3::Y * 3.6, 0.025, 4);
+    }
+    c.wire(&[flare + v(0.0, 0.35, 0.0), v(1.6, 0.35, -4.2), v(-0.9, 0.5, -3.9)], 0.06, 6);
+    for (k, (x, z)) in [(0.9, -3.4), (1.55, -3.3), (1.2, -3.95)].into_iter().enumerate() {
+        c.matte([rgb(0.50, 0.24, 0.12), rgb(0.27, 0.38, 0.46), rgb(0.22, 0.22, 0.21)][k]);
+        drum(c, v(x, 0.1, z), Vec3::Y, 1.0, 0.31);
+    }
+    flag(c, v(-4.3, 0.1, 4.6), 5.4);
+    // What moves: the crank with its weights, the rod up to the tail, the beam and its head.
+    let part = |c: &mut Clay, limb| c.moving(Motion::Pump { beam: BEAM, axle: AXLE, tail: TAIL, throw: THROW, limb });
+    part(c, Jack::Crank);
+    for s in [-1.0, 1.0] {
+        let x = AXLE.x + s * 0.5;
+        c.paint(steel);
+        c.cuboid(v(x, AXLE.y, AXLE.z - 0.05), v(0.14, 0.34, 2.0));
+        c.paint(rgb(0.72, 0.55, 0.10));
+        c.turned(v(x - 0.12, AXLE.y, AXLE.z + 0.72), Vec3::X, &[(0.0, 0.46), (0.24, 0.46)], 18);
+    }
+    part(c, Jack::Link);
+    c.metal(dull);
+    let pin = AXLE - Vec3::Z * THROW;
+    let tail = BEAM - Vec3::Z * TAIL;
+    for s in [-1.0, 1.0] {
+        c.rod(pin + Vec3::X * s * 0.68, tail + Vec3::X * s * 0.3, 0.06, 6);
+    }
+    c.rod(pin - Vec3::X * 0.74, pin + Vec3::X * 0.74, 0.08, 8);
+    part(c, Jack::Beam);
+    c.paint(steel);
+    let (back, front) = (-TAIL - 0.2, HEAD - 0.45);
+    for y in [-0.24, 0.24] {
+        c.cuboid(BEAM + v(0.0, y, (back + front) / 2.0), v(0.42, 0.09, front - back));
+    }
+    c.cuboid(BEAM + v(0.0, 0.0, (back + front) / 2.0), v(0.12, 0.44, front - back));
+    for k in 0..5 {
+        c.cuboid(BEAM + v(0.0, 0.0, back + 0.3 + k as f32 * 1.05), v(0.36, 0.42, 0.06));
+    }
+    c.team().cuboid(BEAM + v(0.0, 0.0, 1.15), v(0.45, 0.6, 0.7));
+    c.metal(dull).rod(tail - Vec3::X * 0.36, tail + Vec3::X * 0.36, 0.11, 8);
+    // The horse's head: an arc about the beam's own pivot, so that the rod hangs plumb.
+    c.paint(rgb(0.72, 0.55, 0.10));
+    let arc = |r: f32, k: f32| (r * k.cos(), r * k.sin());
+    let mut face: Vec<(f32, f32)> = (0..=8).map(|k| arc(HEAD - 0.08, -0.36 + 0.09 * k as f32)).collect();
+    face.extend([arc(HEAD - 0.62, 0.24), arc(HEAD - 0.75, 0.0), arc(HEAD - 0.62, -0.2)]);
+    c.set(BEAM, FLAT, |c| c.slab(-0.2, 0.2, &face));
+    part(c, Jack::Rod);
+    c.metal(rgb(0.55, 0.55, 0.54));
+    let hang = v(BEAM.x, 0.0, BEAM.z + HEAD);
+    for s in [-1.0, 1.0] {
+        c.rod(hang + v(s * 0.12, 3.0, 0.0), hang + v(s * 0.12, BEAM.y - 0.3, 0.0), 0.022, 4);
+    }
+    c.cuboid(hang + v(0.0, 3.0, 0.0), v(0.42, 0.1, 0.16));
+    c.rod(hang + v(0.0, 1.0, 0.0), hang + v(0.0, 3.0, 0.0), 0.045, 6);
+    c.moving(Motion::Still);
+    Finish { dusty: 0.4, ..plain() }
 }
 
 /// Lime wash over mud and stone, sun-bleached.

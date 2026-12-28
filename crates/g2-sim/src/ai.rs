@@ -838,7 +838,7 @@ impl Ai {
 
     /// Where an attack wave heads: just outside the nearest enemy building this AI remembers,
     /// on the side facing home (not its centre, a blocked cell no route can end on). With none
-    /// remembered, it scouts the nearest place it can't see: start positions, oil wells and
+    /// remembered, it scouts the nearest place it can't see: start positions, derricks and
     /// supply piles first (the map is public; enemies build there), then any cell it has
     /// never explored whose centre can be walked to, so a hidden last building is always found.
     /// Unexplored cells are searched outward from the other players' starts, where their last
@@ -856,7 +856,7 @@ impl Ai {
         let scout = || {
             let resources = world
                 .entities()
-                .filter(|e| matches!(world.rules.def(e.def).class, Class::OilWell | Class::SupplyPile))
+                .filter(|e| matches!(world.rules.def(e.def).class, Class::SupplyPile) || e.def == world.rules.derrick())
                 .map(|e| e.pos);
             let nearest = |points: &mut dyn Iterator<Item = Vec2>| points.min_by_key(|&p| (p.distance(home), p.x, p.y));
             let likely: Vec<Vec2> = world.map.spawns.iter().copied().chain(resources).collect();

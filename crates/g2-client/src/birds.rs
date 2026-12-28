@@ -175,7 +175,7 @@ pub fn setup(
     let map = &sim.world.map;
     let p = |v: g2_sim::Vec2| crate::sim::to_world(v);
     let bases: Vec<Vec3> = map.spawns.iter().map(|&s| p(s)).collect();
-    let spots: Vec<Vec3> = map.supply_piles.iter().chain(map.oil_wells.iter()).map(|&(s, _)| p(s)).collect();
+    let spots: Vec<Vec3> = map.resources().map(p).collect();
     let seed = map.name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
     // Dark against the pale ground, as birds high over it read; unlit, a silhouette.
     let look = materials.add(StandardMaterial {

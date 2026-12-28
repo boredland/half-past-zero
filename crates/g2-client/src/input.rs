@@ -419,6 +419,23 @@ fn ability_ready(sim: &Sim, sel: &[EntityId], slot: u8) -> (Vec<EntityId>, bool)
     (now, aimed)
 }
 
+/// Those of `units` who can capture a building now, and in which slot they have it.
+fn captors(sim: &Sim, units: &[EntityId]) -> Option<(u8, Vec<EntityId>)> {
+    use g2_sim::defs::{AbilityAim, Act};
+    let known = &sim.world.player(sim.local).upgrades;
+    let captures = |a: &g2_sim::defs::Ability| {
+        matches!(a.kind.aim(), AbilityAim::Do(_, Act::Capture)) && a.needs.is_none_or(|n| known.contains(&n))
+    };
+    (0..g2_sim::defs::MAX_ABILITIES as u8).find_map(|slot| {
+        let can = |id: &EntityId| {
+            let a = sim.world.entity(*id).and_then(|e| sim.world.rules.def(e.def).abilities.get(slot as usize));
+            a.is_some_and(captures) && ability_ready(sim, &[*id], slot).1
+        };
+        let who: Vec<EntityId> = units.iter().copied().filter(can).collect();
+        (!who.is_empty()).then_some((slot, who))
+    })
+}
+
 /// The command an armed ability (`ABILITY` + `slot`) gives for a left click at `here`: at the
 /// spot, or at who stands there and it can be done to; `None` with nobody there.
 fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<CommandKind> {
@@ -432,6 +449,9 @@ fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<Co
         AbilityAim::Down => pick(sim, here, |e| world.drops_into(e)).map_or(Aim::Point(here.ground), Aim::Unit),
         AbilityAim::Do(_, act) if act.any_side() => {
             Aim::Unit(pick(sim, here, |e| !sel.contains(&e.id) && act.takes(world.rules.def(e.def)))?)
+        }
+        AbilityAim::Do(_, g2_sim::defs::Act::Capture) => {
+            Aim::Unit(pick(sim, here, |e| e.owner.is_some_and(|o| o != me) || world.up_for_grabs(e.id))?)
         }
         _ => Aim::Unit(pick(sim, here, |e| e.owner.is_some_and(|o| o != me))?),
     };
@@ -812,7 +832,7 @@ pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
 }
 
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help
-/// build our foundation, get into a building with room, else move (attack-move with Ctrl).
+/// build our foundation, capture a derrick nobody holds, get into a building with room, else move (attack-move with Ctrl).
 /// On a bridge deck, Ctrl fires at the bridge (Zero Hour's force-attack), as it does at an empty
 /// house or a vehicle without a crew, and constructors repair a damaged one. Selected production buildings set their rally point at a click on
 /// open ground, as OpenRA's rally targets terrain only. With `queue` the units do it after what
@@ -883,6 +903,18 @@ fn give_orders(
             let (hands, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|&u| sim.world.repairs_at(u, t.id));
             [
                 Some(CommandKind::Repair { units: hands, target: t.id }),
+                (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
+            ]
+        }
+        // Who can capture a derrick nobody holds does; the rest move there.
+        Some(t)
+            if !attack_move
+                && sim.world.up_for_grabs(t.id)
+                && let Some((slot, who)) = captors(sim, &units) =>
+        {
+            let others: Vec<_> = units.into_iter().filter(|u| !who.contains(u)).collect();
+            [
+                Some(CommandKind::Ability { units: who, slot, aim: g2_sim::command::Aim::Unit(t.id) }),
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
@@ -1574,26 +1606,65 @@ mod tests {
         }
     }
 
+    /// A right click on a derrick nobody holds has whoever can capture it do so, and is a walk there
+    /// before they know how.
+    #[test]
+    fn a_click_captures_a_derrick() {
+        use g2_rules::ids::*;
+        use g2_sim::mission::Force;
+        let mut sim = staged(vec![Force::new(0, EU_BARRACKS, 60, 300), Force::new(0, EU_RANGER, 60, 210)]);
+        let of = |sim: &Sim, def| sim.world.entities().find(|e| e.def == def).unwrap().id;
+        let (man, barracks) = (of(&sim, EU_RANGER), of(&sim, EU_BARRACKS));
+        let near = |e: &&g2_sim::Entity| e.def == DERRICK && e.pos == g2_sim::Vec2::from_int(60, 150);
+        let (derrick, at) = sim.world.entities().find(near).map(|e| (e.id, e.pos)).unwrap();
+        let click = |sim: &mut Sim| {
+            give_orders(sim, &Selection(vec![man]), at, false, false, &mut default());
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+            sim.world.entity(man).unwrap().order
+        };
+        let before = click(&mut sim);
+        assert!(matches!(before, g2_sim::Order::Move { .. }), "{before:?}");
+        let upgrade = sim.world.rules.def(EU_RANGER).abilities[0].needs.unwrap();
+        sim.order(CommandKind::Research { producer: barracks, upgrade });
+        (0..70 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
+        let aim = g2_sim::command::Aim::Unit(derrick);
+        assert_eq!(click(&mut sim), g2_sim::Order::Cast { slot: 0, aim });
+        (0..40 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
+        assert_eq!(sim.world.entity(derrick).unwrap().owner, Some(sim.local));
+    }
+
     /// Two helicopters of ours over open ground and something that shoots at aircraft, and an enemy helicopter.
     fn helicopters() -> (Sim, Vec<EntityId>, EntityId) {
+        use g2_sim::mission::Force;
+        let find = |name| g2_rules::rules().find(name).unwrap();
+        let longbow = find("EU Longbow");
+        let sim = staged(vec![
+            Force::new(0, longbow, 200, 200),
+            Force::new(0, longbow, 214, 200),
+            Force::new(1, longbow, 200, 216),
+            Force::new(0, find("EU Assault APC"), 170, 230),
+        ]);
+        let of = |mine| {
+            let all = sim.world.entities().filter(|e| e.def == longbow);
+            all.filter(|e| (e.owner == Some(sim.local)) == mine).map(|e| e.id).collect::<Vec<_>>()
+        };
+        let (ours, theirs) = (of(true), of(false)[0]);
+        (sim, ours, theirs)
+    }
+
+    /// `forces` on Crater Ridge, the EU's on both sides, with a command center each in the corners.
+    fn staged(forces: Vec<g2_sim::mission::Force>) -> Sim {
+        use g2_rules::ids::EU_CC as CC;
         use g2_sim::mission::{Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
         let base = g2_rules::rules();
-        let longbow = base.find("EU Longbow").unwrap();
-        let side = |faction| Side { faction, credits: 0, ai: None, general: None, builds: None };
+        let side = |faction| Side { faction, credits: 2_000, ai: None, general: None, builds: None };
         let mission = Mission {
             key: "test",
             name: "Test",
             map: "Crater Ridge",
             briefing: "",
             sides: Box::leak(Box::new([side(g2_sim::Faction::Eu), side(g2_sim::Faction::Eu)])),
-            forces: Box::leak(Box::new([
-                Force::new(0, g2_rules::ids::EU_CC, 30, 370),
-                Force::new(1, g2_rules::ids::EU_CC, 370, 30),
-                Force::new(0, longbow, 200, 200),
-                Force::new(0, longbow, 214, 200),
-                Force::new(1, longbow, 200, 216),
-                Force::new(0, base.find("EU Assault APC").unwrap(), 170, 230),
-            ])),
+            forces: Vec::leak([vec![Force::new(0, CC, 30, 370), Force::new(1, CC, 370, 30)], forces].concat()),
             objectives: Box::leak(Box::new([Objective { text: "", goal: Goal::Survive { ticks: 100_000 } }])),
             triggers: &[],
         };
@@ -1602,12 +1673,7 @@ mod tests {
         let setup = rules.missions[0].setup(g2_rules::crater_ridge(), 1, None);
         let mut sim = Sim::new(setup.map.clone(), None, 1, setup.players.clone());
         sim.world = g2_sim::World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
-        let of = |mine| {
-            let all = sim.world.entities().filter(|e| e.def == longbow);
-            all.filter(|e| (e.owner == Some(sim.local)) == mine).map(|e| e.id).collect::<Vec<_>>()
-        };
-        let (ours, theirs) = (of(true), of(false)[0]);
-        (sim, ours, theirs)
+        sim
     }
 
     /// An aircraft is clicked where it is seen, up in the air: the ground below it is only ground.

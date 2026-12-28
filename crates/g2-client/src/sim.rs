@@ -137,8 +137,8 @@ impl Sim {
         self.power_wait(slot) == Some(0) || self.world.redirects(self.local, slot)
     }
 
-    /// Whether the local player sees `e` right now: own entities always, neutral resources once
-    /// their spot is explored (they never change hands or move), enemies only where visible,
+    /// Whether the local player sees `e` right now: own entities always, what is nobody's once
+    /// its spot is explored, enemies only where visible,
     /// and a stealthed enemy only while one of their detectors has it or it just fired. With
     /// the fog off every enemy shows, stealthed or not.
     pub fn sees(&self, e: &g2_sim::Entity) -> bool {
@@ -611,6 +611,9 @@ fn step_sim(
             match *e {
                 g2_sim::world::Event::Delivered { player, depot, credits } if player == me => {
                     deliveries.0.push((depot, credits));
+                }
+                g2_sim::world::Event::Pumped { player, derrick, credits } if player == me => {
+                    deliveries.0.push((derrick, credits));
                 }
                 g2_sim::world::Event::Salvaged {
                     player, unit, found: g2_sim::salvage::Find::Credits(credits), ..

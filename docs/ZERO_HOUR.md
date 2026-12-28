@@ -150,8 +150,19 @@ In the order they were built.
    Ours: Chain Guns are at the tech lab and the Scorpion's rocket at the GLA's, since a building's menu has
    twelve places; what Zero Hour sells vehicle by vehicle for the Air Transport's bomb and Mirage's netting is
    researched once for all. `g2-rules/tests/upgrades.rs` checks what each of them does.
-   Still missing: what Supply Lines add to oil derricks, which this game doesn't have, China's radar upgrade, and
-   the GLA's fake buildings.
+   Still missing: China's radar upgrade and the GLA's fake buildings.
+
+## Oil derricks
+
+They stand where a map's author put them (nearly every skirmish map has some, Death Valley 16), nobody's at first. Whoever
+can capture buildings captures them too: by the ability's button or with a right click on one. The first to do so gets
+$1000, and it pays its holder $200 every 12 s from then on, $20 more with Supply Lines; the 12 s start over when it changes
+hands. It has 2000 hit points, can't be sold, doesn't keep its holder in the match and is nobody's again once they
+are out of it. The computer goes for those no nearer to another start than to its own, except on Easy: it researches
+the capturing once it has two factories and trains a rifleman for it if it has none; its
+derricks pay the same share as its collectors (below). `g2-rules/tests/derricks.rs` checks this.
+
+The maps' other buildings of that kind are still missing: refinery, hospital, repair bay, artillery platform and reinforcement pad.
 
 ## Balance
 
@@ -164,18 +175,23 @@ minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 po
 
 | | APA-EU | APA-GLA | EU-GLA | GLA's share |
 |---|---|---|---|---|
-| Hard | 32-24 | 7-45 | 30-31 | 67% |
-| Normal | 24-35 | 4-32 | 22-36 | 72% |
+| Hard | 32-22 | 12-34 | 31-30 | 60% |
+| Normal | 19-38 | 5-32 | 35-18 | 56% |
 
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
-| Hard | 26-27 | 27-36 | 56-8 |
-| Normal | 6-46 | 40-19 | 12-26 |
+| Hard | 22-36 | 20-38 | 57-8 |
+| Normal | 7-53 | 24-31 | 11-31 |
+
+Over its three pairings the EU wins 51% on Hard and 74% on Normal, the APA 51 and 36%, the GLA 41 and 61%, the
+AntiOrcCoalition 54 and 26%. The computer holds one derrick on average as the EU, and a little over half of one as the
+others. Before there were oil derricks the GLA's share was 67% (Hard) and 72% (Normal), and the AntiOrcCoalition won 60%
+on Hard. The rest of this section was measured without them.
 
 With all its money the GLA won 96% on Hard (123 of 128) and 94% on Normal (109 of 116), and still lost most to the
 AntiOrcCoalition on Hard (23-42), which gained most from the cut: with all its own money it won 84% of its matches there
-(46-12, 41-18 and 66-0), now 60%. The original's GLA has 86% on Normal (below) and 87%
-on Hard. The rest of this section was measured before the cut.
+(46-12, 41-18 and 66-0), after it 60%. The original's GLA has 86% on Normal (below) and 87%
+on Hard. What follows was measured before the cut.
 
 Earlier tables were made with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target, bulldozers that find work of their own, building sites on level ground and supplies that are loaded box by box (December 2026). Over its three pairings, the
 AntiOrcCoalition included, the APA wins 39% (Hard) and 34% (Normal), the EU 25 and 30%, the GLA 77 and 94%, the AntiOrcCoalition

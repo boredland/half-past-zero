@@ -107,6 +107,13 @@ pub struct Train {
     pub line: Vec<(f32, f32, bool)>,
 }
 
+/// The way `o` faces: a map's angles turn from east to north, the sim's from the map's +y (south) to
+/// east.
+fn facing(o: &MapObject) -> g2_sim::Angle {
+    let turn = (o.angle as f64 / std::f64::consts::TAU * 65536.0).round() as i64;
+    g2_sim::Angle((16_384 + turn).rem_euclid(65536) as u16)
+}
+
 /// A civilian building of a map: its template, its size and where it stands.
 #[derive(Debug, Clone)]
 pub struct Building<'a> {
@@ -407,13 +414,12 @@ impl MapFile {
         self.texture_class(i, j)
     }
 
-    /// The parts of the map the sim needs: player starts, supply piles, oil wells and the
+    /// The parts of the map the sim needs: player starts, supply piles, derricks and the
     /// civilian buildings infantry can garrison. `name` is the caller's (the map folder);
     /// `WorldInfo` only holds a localisation key.
     ///
     /// Supply amounts come from the retail objects (`SupplyWarehouseCreate` boxes ×
-    /// `ValuePerSupplyBox = 75`); oil wells hold about ten minutes of the retail derrick's
-    /// income, because our wells deplete while the retail ones pay forever. Resources and
+    /// `ValuePerSupplyBox = 75`). Resources and
     /// buildings outside the playable area are dropped.
     pub fn to_map_def(&self, name: &str) -> MapDef {
         let width = Fx::from_ratio((self.grid_w - 2 * self.border) as i64 * SAGE_PER_CELL, SAGE_PER_WORLD);
@@ -426,7 +432,7 @@ impl MapFile {
         let inside = |p: Vec2| p.x >= Fx::ZERO && p.y >= Fx::ZERO && p.x <= width && p.y <= height;
         let mut starts: Vec<(i32, &MapObject)> = Vec::new();
         let mut supply_piles = Vec::new();
-        let mut oil_wells = Vec::new();
+        let mut derricks = Vec::new();
         for o in &self.objects {
             if let Some(Value::Str(w)) = o.props.get("waypointName") {
                 let n = w.strip_prefix("Player_").and_then(|r| r.strip_suffix("_Start"));
@@ -454,7 +460,7 @@ impl MapFile {
             if let Some(amount) = supply {
                 supply_piles.push((p, amount));
             } else if template == "TechOilDerrick" {
-                oil_wells.push((p, 10_000));
+                derricks.push((p, facing(o)));
             }
         }
         starts.sort_by_key(|&(n, _)| n);
@@ -467,7 +473,7 @@ impl MapFile {
             height,
             spawns: starts.iter().map(|&(_, o)| at(o.x, o.y)).collect(),
             supply_piles,
-            oil_wells,
+            derricks,
             terrain: raw.iter().enumerate().map(|(i, &r)| r && !decks.get(i).copied().unwrap_or(false)).collect(),
             water: self.water_nav_cells(width, height),
             decks,
@@ -507,12 +513,9 @@ impl MapFile {
                     return None;
                 }
                 let size = garrisonable(template)?;
-                // Its angle turns from east to north, the sim's from the map's +y (south) to
-                // east; its length lies along the way it faces.
-                let turn = (o.angle as f64 / std::f64::consts::TAU * 65536.0).round() as i64;
-                let facing = g2_sim::Angle((16_384 + turn).rem_euclid(65536) as u16);
-                let house =
-                    g2_sim::map::House { at, radius: fx(size.radius), body: [fx(size.wide), fx(size.long)], facing };
+                // Its length lies along the way it faces.
+                let body = [fx(size.wide), fx(size.long)];
+                let house = g2_sim::map::House { at, radius: fx(size.radius), body, facing: facing(o) };
                 Some(Building { template, size, house, angle: o.angle })
             })
             .collect()
@@ -1589,7 +1592,7 @@ mod tests {
             let map = load(&bytes).unwrap_or_else(|err| panic!("{}: {err}", e.name));
             let def = map.to_map_def(&e.name);
             assert!(def.width > Fx::ZERO && def.height > Fx::ZERO, "{}", e.name);
-            for &(p, _) in def.supply_piles.iter().chain(&def.oil_wells) {
+            for p in def.supply_piles.iter().map(|p| p.0).chain(def.derricks.iter().map(|d| d.0)) {
                 assert!(def.contains(p), "{}: resource outside the map at {p:?}", e.name);
             }
             playable += usize::from(def.spawns.len() >= 2);
@@ -1647,7 +1650,7 @@ mod tests {
         let docks = def.supply_piles.iter().filter(|&&(_, a)| a == 30_000).count();
         let small = def.supply_piles.iter().filter(|&&(_, a)| a == 3_750).count();
         assert_eq!((docks, small, def.supply_piles.len()), (4, 12, 16));
-        assert_eq!(def.oil_wells.len(), 2);
+        assert_eq!(def.derricks.len(), 2);
         // Player_1_Start at SAGE (1005, 584), Player_2_Start at (1011, 2103); y is flipped.
         let near = |p: Vec2, x: f32, y: f32| (p.x.to_f32() - x).abs() < 0.2 && (p.y.to_f32() - y).abs() < 0.2;
         assert!(near(def.spawns[0], 1005.0 / 6.0, (2700.0 - 584.0) / 6.0), "{:?}", def.spawns[0]);

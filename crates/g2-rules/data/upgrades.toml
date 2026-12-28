@@ -164,13 +164,12 @@ cost = 1000
 research_time = 60
 effects = [{ units = ["eu_ranger", "eu_rockets", "eu_sniper", "eu_commando"], effect = "resists", resists = "infantry_suited" }]
 
-# Zero Hour's pay more from oil derricks as well, which aren't in this game.
 [[upgrade]]
 id = "supply_lines"
 name = "Supply Lines"
 cost = 800
 research_time = 30
-effects = [{ unit = "eu_harvester", effect = "load", credits = 60 }]
+effects = [{ unit = "eu_harvester", effect = "load", credits = 60 }, { unit = "derrick", effect = "load", credits = 20 }]
 
 # A missile beside the gun, for vehicles, buildings and what flies.
 [[upgrade]]

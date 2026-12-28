@@ -457,8 +457,8 @@ fn balance() {
         s.players.iter_mut().for_each(|p| p.starting_credits += extra);
         let mut w = World::new(&s, rules());
         let mut tally = Tallies::default();
-        // Every two minutes, per side: earned so far, and the price of its army.
-        let mut course: Vec<[[i64; 2]; 2]> = Vec::new();
+        // Every two minutes, per side: earned so far, the price of its army, and ten times its derricks.
+        let mut course: Vec<[[i64; 3]; 2]> = Vec::new();
         while w.winner().is_none() && w.tick() < 30 * 60 * S {
             tally.step(&mut w);
             if w.tick().is_multiple_of(120 * S) {
@@ -466,7 +466,8 @@ fn balance() {
                     let id = PlayerId(i);
                     let army = w.entities().filter(|e| e.owner == Some(id)).map(|e| w.rules.def(e.def));
                     let army = army.filter(|d| d.is_unit() && d.weapon().is_some());
-                    [w.stats(id).earned, army.map(|d| d.cost.credits / d.batch.max(1) as i64).sum()]
+                    let oil = w.entities().filter(|e| e.owner == Some(id) && e.def == w.rules.derrick()).count();
+                    [w.stats(id).earned, army.map(|d| d.cost.credits / d.batch.max(1) as i64).sum(), 10 * oil as i64]
                 }));
             }
         }
@@ -483,7 +484,7 @@ fn balance() {
                 let all: Vec<i64> = all.collect();
                 all.iter().sum::<i64>() / all.len().max(1) as i64
             };
-            line += &format!("  {f:?} earned {:>6} army {:>6}", at(0), at(1));
+            line += &format!("  {f:?} earned {:>6} army {:>6} oil {:>3.1}", at(0), at(1), at(2) as f32 / 10.0);
         }
         println!("{line}");
     }

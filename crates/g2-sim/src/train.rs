@@ -161,7 +161,10 @@ impl World {
                     aside.push((e.id, out.scale(Fx::from_ratio(1, 4))));
                 }
             } else if e.owner.is_some()
-                && !matches!(d.role(), None | Some(BuildingRole::SupplyCenter | BuildingRole::Civilian))
+                && !matches!(
+                    d.role(),
+                    None | Some(BuildingRole::SupplyCenter | BuildingRole::Civilian | BuildingRole::Derrick)
+                )
             {
                 dead.push(e.id);
             }

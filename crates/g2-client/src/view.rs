@@ -604,7 +604,9 @@ pub(crate) fn setup_scene(
             }
         }
     }
-    let team = models::TEAM_PALETTE.iter().map(|&c| materials.add(material(c, None, Slot::Team, false))).collect();
+    let nobodys = Color::srgb(0.42, 0.42, 0.40);
+    let team = models::TEAM_PALETTE.iter().chain([&nobodys]);
+    let team = team.map(|&c| materials.add(material(c, None, Slot::Team, false))).collect();
     let mut assets = Assets3d {
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         cylinder: meshes.add(Cylinder::new(0.5, 1.0)),
@@ -820,7 +822,7 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     let (what, owner) = sim.looks(e);
     let def = sim.world.rules.def(what);
     let faction = owner.map(|o| sim.world.player(o).faction);
-    let team = owner.map_or(0, |o| sim.teams[o.0 as usize]);
+    let team = owner.map_or(models::NOBODYS, |o| sim.teams[o.0 as usize]);
     let vehicle = def.is_unit() && def.armour != g2_sim::Armour::Infantry;
     let alpha = assets.alpha.get(def.name);
     let stand = house(sim, e).filter(|_| alpha.is_none());

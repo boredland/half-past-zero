@@ -1094,9 +1094,25 @@ impl Ai {
         let mut chosen: Vec<DefId> = Vec::new();
         let posts = if self.level == AiLevel::Hard { posts(world, look.mine, waves) } else { Vec::new() };
         let wanted = posts.iter().fold([0; 2], |s, p| [s[0] + p.1[0], s[1] + p.1[1]]);
+        let settled = look.mine.iter().filter(|e| e.is_complete() && makes_army(rules.def(e.def))).count() >= 2;
+        let oil = if settled && self.level != AiLevel::Easy { self.free_oil(look, look.home).len() } else { 0 };
+        let captures = |u: UpgradeId| {
+            let mut all = rules.defs.iter().flat_map(|d| d.abilities);
+            all.any(|a| a.needs == Some(u) && matches!(a.kind, AbilityKind::Act { act: Act::Capture, .. }))
+        };
         for f in look.mine.iter().filter(|e| e.is_complete() && e.queue.is_empty()) {
             let fd = rules.def(f.def);
             if fd.researches.is_empty() && !matches!(fd.role(), Some(BuildingRole::Factory | BuildingRole::Lab)) {
+                continue;
+            }
+            // How to capture comes as soon as it has two factories, while there is oil for it.
+            if oil > 0
+                && let Some(&upgrade) =
+                    fd.researches.iter().find(|&&u| captures(u) && !world.researched_or_queued(me, u))
+                && credits >= rules.upgrade(upgrade).cost.credits
+            {
+                credits -= rules.upgrade(upgrade).cost.credits;
+                out.push(CommandKind::Research { producer: f.id, upgrade });
                 continue;
             }
             if self.level != AiLevel::Easy
@@ -1117,6 +1133,20 @@ impl Ai {
                 .filter(|&u| rules.def(u).jet.is_none() || world.stand_to_spare(f.id))
                 .filter(|&u| rules.def(u).armed_by.is_none_or(|g| world.player(me).upgrades.contains(&g)))
                 .collect();
+            // Who captures it, one man at a time.
+            let captor = offers.iter().copied().find(|&u| {
+                let knows = |g: UpgradeId| captures(g) && world.player(me).upgrades.contains(&g);
+                oil > 0 && rules.def(u).abilities.iter().any(|a| a.needs.is_some_and(knows))
+            });
+            if let Some(u) = captor.filter(|&u| look.owned(u) == 0 && !chosen.contains(&u)) {
+                let price = world.cost_of(u).credits;
+                if credits >= price {
+                    credits -= price;
+                    chosen.push(u);
+                    out.push(CommandKind::Train { producer: f.id, def: u });
+                    continue;
+                }
+            }
             // One of each who fights with their hands.
             let special = offers.iter().copied().find(|&u| {
                 let d = rules.def(u);
@@ -1285,6 +1315,16 @@ impl Ai {
                             CommandKind::Ability { units: vec![u.id], slot, aim: Aim::Unit(t.id) }
                         })
                     }
+                    AbilityKind::Act { act: Act::Capture, .. }
+                        if u.order == Order::Idle
+                            && let Some(derrick) = self
+                                .free_oil(look, u.pos)
+                                .into_iter()
+                                .find(|&t| !taken.contains(&t) && !guarded(world.entity(t).unwrap().pos)) =>
+                    {
+                        taken.push(derrick);
+                        Some(CommandKind::Ability { units: vec![u.id], slot, aim: Aim::Unit(derrick) })
+                    }
                     AbilityKind::Act { act, .. } => {
                         // How far it goes for it: those with a gun take what they pass.
                         // A disguise is put on from anywhere.
@@ -1331,6 +1371,22 @@ impl Ai {
             }
         }
         sent
+    }
+
+    /// The derricks nobody holds on its own side of the map, no nearer to another's start than to home,
+    /// that somebody at `from` can walk to, the nearest to him first.
+    fn free_oil(&self, look: &Look, from: Vec2) -> Vec<EntityId> {
+        let world = look.world;
+        let starts = other_starts(world, self.player, look.home);
+        let ours = |p: Vec2| starts.iter().all(|s| s.distance(p) >= look.home.distance(p));
+        let walks = |p: Vec2| {
+            let foot = stand_off(p, world.rules.def(world.rules.derrick()).radius, from);
+            world.nav.same_area(world.nav.free_point(foot), world.nav.free_point(from))
+        };
+        let free = world.entities().filter(|d| world.up_for_grabs(d.id) && ours(d.pos) && walks(d.pos));
+        let mut near: Vec<_> = free.map(|d| (d.pos.distance(from), d.id)).collect();
+        near.sort_unstable();
+        near.into_iter().map(|d| d.1).collect()
     }
 
     /// Whether carrier `u` lets its men out on `t`: with a squad on its way, on what it sees; else only on who
