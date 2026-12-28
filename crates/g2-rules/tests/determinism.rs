@@ -135,11 +135,10 @@ fn ai_vs_ai_is_deterministic_for_every_faction_pairing() {
     }
 }
 
-/// In a mirror match on Crater Ridge (starts at (80,80) and (320,320)), the second AI's base is
-/// the first one's rotated 180° about the map centre: same buildings, mirrored positions.
-/// Checked after the opening, when every building is placed by the AI's own layout rules.
+/// In a mirror match both AIs have put up the same buildings after the opening, whichever half of
+/// the map they are on. Where they stand differs: their fronts are all to the same side.
 #[test]
-fn mirror_matches_build_mirrored_bases() {
+fn mirror_matches_build_the_same_bases() {
     for f in Faction::ALL {
         let s = setup(1, [true, true], [f, f]);
         let mut w = World::new(&s, rules());
@@ -147,15 +146,9 @@ fn mirror_matches_build_mirrored_bases() {
             w.step();
         }
         let base = |p: u8| {
-            let mut v: Vec<(&str, i64, i64)> = w
-                .entities()
-                .filter(|e| e.owner == Some(PlayerId(p)) && rules().def(e.def).is_building())
-                .map(|e| {
-                    let (x, y) = (e.pos.x.floor_int(), e.pos.y.floor_int());
-                    let (x, y) = if p == 1 { (400 - x, 400 - y) } else { (x, y) };
-                    (rules().def(e.def).name, x, y)
-                })
-                .collect();
+            let mine = w.entities().filter(|e| e.owner == Some(PlayerId(p)));
+            let mut v: Vec<&str> =
+                mine.map(|e| rules().def(e.def)).filter(|d| d.is_building()).map(|d| d.name).collect();
             v.sort();
             v
         };

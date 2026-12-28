@@ -64,7 +64,6 @@ impl Exit {
         let parts = crate::models::parts_for(made_by);
         let (lo, hi) = span(parts.iter().filter(|p| matches!(p.motion, Motion::Door { .. })))?;
         let front = Quat::from_rotation_y(facing(f));
-        // A building nobody turned lets them out at its back on one half of the map.
         let spot = to_world(e.pos);
         let local = front.inverse() * (spot - to_world(f.pos));
         if local.z < hi.z {
@@ -277,6 +276,16 @@ mod tests {
             seen += made;
         }
         assert!(seen >= 40, "{seen}");
+    }
+
+    /// A factory nobody turned does on either half of the map.
+    #[test]
+    fn they_use_the_door_wherever_it_stands() {
+        for y in [60, 200, 340] {
+            let (mut sim, from) = stage(Faction::Gla, "GLA War Factory", y);
+            let unit = make(&mut sim, from, g2_rules::rules().find("GLA Technical").unwrap()).unwrap();
+            assert!(sim.exits.0.contains_key(&unit), "{y}");
+        }
     }
 
     /// It is all in the picture: the rules have it before the building from the first.

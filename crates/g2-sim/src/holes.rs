@@ -91,7 +91,7 @@ impl World {
                 && let Some(r) = d.rebuilt
             {
                 let out = crate::world::front_edge(d) + self.rules.def(r.worker).radius;
-                let at = self.map.clamp(pos + self.exit_way(pos, hull).scale(out));
+                let at = self.map.clamp(pos + crate::world::exit_way(hull).scale(out));
                 let w = self.spawn_owned(r.worker, owner, at);
                 self.stats[owner.0 as usize].units_built += 1;
                 self.entities.get_mut(w).unwrap().bound = true;

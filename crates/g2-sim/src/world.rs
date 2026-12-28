@@ -904,12 +904,6 @@ impl World {
         if pos.y * Fx::from_int(2) > self.map.height { -Fx::ONE } else { Fx::ONE }
     }
 
-    /// The way units leave a building at `pos` that faces `facing`, a unit vector: out of its
-    /// front if it was turned, else toward the map's centre.
-    pub fn exit_way(&self, pos: Vec2, facing: Angle) -> Vec2 {
-        if facing == Angle(0) { Vec2::new(Fx::ZERO, self.toward_centre(pos)) } else { facing.ahead() }
-    }
-
     /// `player`'s start, if the map has one for them. An `Onslaught` player beyond the map's
     /// starts (co-op: every start holds a defender) has none; its waves come from
     /// `onslaught_origin`.
@@ -1364,11 +1358,11 @@ impl World {
     }
 
     /// The ground in front of a building of `def` that stays free for what it trains, if it keeps
-    /// any: its middle, and half its width and length. It lies the way `exit_way` goes.
+    /// any: its middle, and half its width and length. It lies before its front (`exit_way`).
     pub fn exit_strip(&self, def: DefId, pos: Vec2, facing: Angle) -> Option<(Vec2, [Fx; 2])> {
         let d = self.rules.def(def);
         let half = d.exit / Fx::from_int(2);
-        let out = self.exit_way(pos, facing).scale(front_edge(d) + half);
+        let out = exit_way(facing).scale(front_edge(d) + half);
         (d.exit > Fx::ZERO).then(|| (pos + out, [d.body.map_or(d.radius, |b| b[0]), half]))
     }
 
@@ -2697,11 +2691,11 @@ impl World {
             };
             let is_depot = self.rules.def(building).role() == Some(BuildingRole::SupplyCenter);
             let ud = self.rules.def(def);
-            let out = self.exit_way(pos, hull);
+            let out = exit_way(hull);
             let front = pos + out.scale(edge + ud.radius + SLACK);
             let front = if ud.floats { self.slipway(self.rules.def(building), pos).unwrap_or(front) } else { front };
-            // Left to right as they come out, but for a building nobody turned: along +x.
-            let row = if hull == Angle(0) { Vec2::new(Fx::ONE, Fx::ZERO) } else { Vec2::new(out.y, Fx::ZERO - out.x) };
+            // Left to right as they come out.
+            let row = Vec2::new(out.y, Fx::ZERO - out.x);
             for k in 0..ud.batch as i64 {
                 // Side by side, in the middle of that side.
                 let across = (ud.radius * Fx::from_int(2) + SLACK) * Fx::from_ratio(2 * k - (ud.batch as i64 - 1), 2);
@@ -2932,7 +2926,7 @@ impl World {
     /// collector straight to work, and its crew (`Def::payload`) is inside.
     fn bring_along(&mut self, id: EntityId, again: bool) {
         let b = self.entities.get(id).unwrap();
-        let (pos, owner, d, way) = (b.pos, b.owner.unwrap(), self.rules.def(b.def), self.exit_way(b.pos, b.hull));
+        let (pos, owner, d, way) = (b.pos, b.owner.unwrap(), self.rules.def(b.def), exit_way(b.hull));
         if d.fitted {
             for a in d.abilities {
                 if let crate::defs::AbilityKind::Fit { what, .. } = a.kind {
@@ -6016,6 +6010,11 @@ pub(crate) fn footprint(d: &crate::defs::Def) -> [Fx; 2] {
             [Fx::from_ratio(3, 5); 2]
         }
     })
+}
+
+/// The way units leave a building that faces `facing`: out of its front, a unit vector.
+pub fn exit_way(facing: Angle) -> Vec2 {
+    if facing == Angle(0) { Vec2::new(Fx::ZERO, Fx::ONE) } else { facing.ahead() }
 }
 
 /// How far from the middle of building `d` its front is, for what comes out there.
