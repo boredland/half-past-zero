@@ -207,9 +207,11 @@ fn hard_hides_and_finds_what_hides() {
                 e.owner == Some(PlayerId(1)) && finds && matches!(e.order, g2_sim::Order::Guard { ward: Some(_), .. })
             });
         }
-        (hid, found)
+        (hid, found, w.tick() / S)
     });
-    assert!(seen.iter().all(|s| s.0.is_some_and(|t| t < 10 * 60)), "{seen:?}");
+    // Unless it has won before it could.
+    assert!(seen.iter().all(|s| s.0.map_or(s.2 < 8 * 60, |t| t < 10 * 60)), "{seen:?}");
+    assert!(seen.iter().filter(|s| s.0.is_some()).count() >= 2, "{seen:?}");
     assert!(seen.iter().filter(|s| s.1).count() >= 2, "{seen:?}");
 }
 

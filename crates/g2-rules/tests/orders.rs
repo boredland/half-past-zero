@@ -230,21 +230,77 @@ fn a_group_moves_in_formation() {
     }
 }
 
-/// Tanks ordered together with infantry don't pull ahead.
+/// Tanks sent off together with infantry go at their own pace and are there first, on an attack-move too.
 #[test]
-fn a_group_moves_at_its_slowest_members_pace() {
-    let mut w = gla(&[Force::new(0, GLA_REBEL, 110, 110).times(3), Force::new(0, GLA_SCORPION, 120, 130).times(3)]);
-    let group: Vec<EntityId> = all(&w, P0, GLA_REBEL).into_iter().chain(all(&w, P0, GLA_SCORPION)).collect();
-    let (slow, fast) = (rules().def(GLA_REBEL).speed(), rules().def(GLA_SCORPION).speed());
-    assert!(fast > slow, "the test needs two speeds");
-    order(&mut w, P0, CommandKind::Move { units: group.clone(), target: Vec2::from_int(300, 300) });
-    let start: Vec<Vec2> = group.iter().map(|&u| w.entity(u).unwrap().pos).collect();
-    run(&mut w, 10 * S);
-    for (&u, &from) in group.iter().zip(&start) {
-        let moved = w.entity(u).unwrap().pos.distance(from);
-        // A little sideways separation is allowed for.
-        assert!(moved <= slow * Fx::from_int(10 * S as i64) + Fx::from_int(4), "{u:?} moved {moved:?}, ahead");
+fn everyone_goes_at_their_own_pace() {
+    for fighting in [false, true] {
+        let (mut w, men, tanks) = mixed();
+        let units = [men.clone(), tanks.clone()].concat();
+        let target = Vec2::from_int(300, 300);
+        let there =
+            if fighting { CommandKind::AttackMove { units, target } } else { CommandKind::Move { units, target } };
+        assert_eq!(order(&mut w, P0, there), vec![]);
+        let slow = gone(&mut w, &men, 10 * S);
+        let (mut w, ..) = mixed();
+        let units = [men.clone(), tanks.clone()].concat();
+        assert_eq!(order(&mut w, P0, CommandKind::Move { units, target }), vec![]);
+        let fast = gone(&mut w, &tanks, 10 * S);
+        assert!(fast.iter().min() > slow.iter().max(), "{fast:?} against {slow:?}");
     }
+}
+
+/// Three rebels and three Scorpions.
+fn mixed() -> (World, Vec<EntityId>, Vec<EntityId>) {
+    let w = gla(&[Force::new(0, GLA_REBEL, 110, 110).times(3), Force::new(0, GLA_SCORPION, 120, 130).times(3)]);
+    let (men, tanks) = (all(&w, P0, GLA_REBEL), all(&w, P0, GLA_SCORPION));
+    assert!(rules().def(GLA_SCORPION).speed() > rules().def(GLA_REBEL).speed(), "the tests need two speeds");
+    (w, men, tanks)
+}
+
+/// How far each of `units` gets in `ticks`.
+fn gone(w: &mut World, units: &[EntityId], ticks: u32) -> Vec<Fx> {
+    let start: Vec<Vec2> = units.iter().map(|&u| w.entity(u).unwrap().pos).collect();
+    run(w, ticks);
+    units.iter().zip(start).map(|(&u, from)| w.entity(u).unwrap().pos.distance(from)).collect()
+}
+
+/// A formation goes at its slowest one's pace and keeps its shape; without one of its own it is still one,
+/// and with a stranger, or told again, it is none.
+#[test]
+fn a_formation_keeps_together() {
+    let (mut w, men, tanks) = mixed();
+    let group = [men.clone(), tanks.clone()].concat();
+    let formed = |w: &World| group.iter().filter(|&&u| w.entity(u).unwrap().formation.is_some()).count();
+    let form = CommandKind::Formation { units: group.clone() };
+    assert_eq!(order(&mut w, P0, form.clone()), vec![]);
+    assert_eq!(formed(&w), 6);
+    let places = |w: &World| -> Vec<Vec2> {
+        let first = w.entity(group[0]).unwrap().pos;
+        group.iter().map(|&u| w.entity(u).unwrap().pos - first).collect()
+    };
+    let before = places(&w);
+    let target = Vec2::from_int(250, 250);
+    order(&mut w, P0, CommandKind::Move { units: group.clone(), target });
+    let slow = rules().def(GLA_REBEL).speed();
+    let most = slow * Fx::from_int(10 * S as i64) + Fx::from_int(4);
+    let went = gone(&mut w, &group, 10 * S);
+    assert!(went.iter().all(|&g| g <= most), "somebody is ahead: {went:?}");
+    until(&mut w, 120 * S, "there", |w| group.iter().all(|&u| w.entity(u).unwrap().order == Order::Idle));
+    for (a, b) in before.iter().zip(places(&w)) {
+        assert!(a.distance(b) < Fx::from_int(6), "out of place: {a:?}, now {b:?}");
+    }
+    // The tanks alone go at theirs, and all are still in it.
+    order(&mut w, P0, CommandKind::Move { units: tanks.clone(), target: Vec2::from_int(150, 150) });
+    assert!(gone(&mut w, &tanks, 5 * S).iter().all(|&g| g > slow * Fx::from_int(5 * S as i64)));
+    assert_eq!(formed(&w), 6);
+    // Told again they fall out.
+    order(&mut w, P0, form.clone());
+    assert_eq!(formed(&w), 0);
+    // And so does who is sent off with somebody else.
+    order(&mut w, P0, CommandKind::Formation { units: men.clone() });
+    assert_eq!(formed(&w), 3);
+    order(&mut w, P0, CommandKind::Move { units: group.clone(), target });
+    assert_eq!(formed(&w), 0);
 }
 
 /// Shots in one tick resolve together, after every unit has moved and aimed: of two tanks that

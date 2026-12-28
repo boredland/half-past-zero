@@ -90,10 +90,15 @@ impl Ai {
         })
     }
 
-    /// How many of the boat `d` it wants: none without something for them to go for.
+    /// How many of the boat `d` it wants: none without something for them to go for. Once it knows of no
+    /// building of the enemy's any more, what is left may be a ship out of sight: they go and look.
     pub(super) fn boats_wanted(&self, look: &Look, d: &Def) -> usize {
         let Some(w) = d.weapon() else { return 0 };
-        if self.level == AiLevel::Easy || self.waterside(look.world, w.range).is_empty() { 0 } else { BOATS }
+        let world = look.world;
+        let of_theirs = |s: &crate::fog::Seen| world.hostile(self.player, Some(s.owner));
+        let none_left = || !world.vision(self.player).memory.values().any(of_theirs);
+        let any = || !self.waterside(world, w.range).is_empty() || none_left();
+        if self.level != AiLevel::Easy && any() { BOATS } else { 0 }
     }
 
     /// Sends the boats: ducks at the dearest building in reach that no other is under way to, the

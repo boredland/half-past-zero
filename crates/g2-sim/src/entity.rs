@@ -298,6 +298,8 @@ pub struct Entity {
     pub vel: Vec2,
     /// How fast it drove last, and when (`Def::momentum`).
     pub pace: (Fx, u32),
+    /// Which formation it belongs to, and its place in it from the middle (`World::form_up`).
+    pub formation: Option<(u32, Vec2)>,
     /// A vehicle's: where it last got ahead, and since when it has been no further while it drives.
     pub stuck: (Vec2, u32),
     /// While something is between it and its target: whom it wants to see, from where, and when it
@@ -654,6 +656,7 @@ mod tests {
             ability_at: [0; crate::defs::MAX_ABILITIES],
             rally: None,
             route: Route::default(),
+            formation: None,
             stuck: (Vec2::ZERO, 0),
             spot: None,
             vel: Vec2::ZERO,

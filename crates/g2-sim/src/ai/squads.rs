@@ -471,7 +471,11 @@ impl Ai {
             }
             if let Some(&target) = way.get(leg as usize) {
                 let free = units.iter().filter(|e| !matches!(e.order, Order::AttackMove { engaged: Some(_), .. }));
-                send(world, free.copied(), target, out);
+                // Zero Hour's follow the way as a team; to its beginning and at its end each goes by itself.
+                let units: Vec<EntityId> = free.map(|e| e.id).collect();
+                if !units.is_empty() {
+                    out.push(CommandKind::March { units, target, fights: true });
+                }
                 return (leg + 1, None);
             }
         }

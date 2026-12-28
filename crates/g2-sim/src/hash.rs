@@ -202,6 +202,11 @@ impl World {
                 h.i64(e.pace.0.0);
                 h.u64(e.pace.1 as u64);
             }
+            if let Some((of, place)) = e.formation {
+                h.u64(0x666f_726d << 32 | of as u64);
+                h.i64(place.x.0);
+                h.i64(place.y.0);
+            }
             h.u64(e.queue.len() as u64);
             for q in &e.queue {
                 match q.item {
@@ -396,6 +401,7 @@ impl World {
             h.u64((b.fired as u64) << 32 | b.lands as u64);
             h.i64(b.weapon.damage as i64);
         }
+        h.u64(self.formations as u64);
         self.hash_ropes(|v| h.u64(v));
         // Only once there are clouds, so matches without them hash as before.
         for c in &self.clouds {

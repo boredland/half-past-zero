@@ -359,6 +359,13 @@ pub(crate) fn keyboard(
             sim.order(in_line(kind, queueing(&keys, touch.as_deref())));
         }
     }
+    // Y: the selected units form up, or fall out if they are a formation.
+    if keys.just(Action::Formation) {
+        let units = in_ranks(&sim, &sel.0);
+        if units.len() > 1 || units.iter().any(|&u| sim.world.entity(u).is_some_and(|e| e.formation.is_some())) {
+            sim.order(CommandKind::Formation { units });
+        }
+    }
     // K: the next left click picks what they guard.
     if keys.just(Action::Guard) && !guards(&sim, &sel.0).is_empty() {
         aim.0 = Some(GUARD);
@@ -787,6 +794,17 @@ fn selected_producers(sim: &Sim, sel: &Selection) -> Vec<EntityId> {
                 .is_some_and(|e| e.owner == Some(sim.local) && e.is_complete() && !rules.def(e.def).produces.is_empty())
         })
         .collect()
+}
+
+/// Those of `ids` who can be in a formation: own units on the ground or on the water.
+pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
+    let fits = |id: &EntityId| {
+        sim.world.entity(*id).is_some_and(|e| {
+            let d = sim.world.rules.def(e.def);
+            e.owner == Some(sim.local) && d.is_unit() && !d.flies()
+        })
+    };
+    ids.iter().copied().filter(fits).collect()
 }
 
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help

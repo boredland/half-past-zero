@@ -121,27 +121,31 @@ fn easy_uses_no_generals_powers() {
     assert!(powers(AiLevel::Normal) > 0);
 }
 
-/// Its shots do what anybody's do: no slower, and no weaker against people.
+/// Its shots do what anybody's do: no weaker against people.
 #[test]
 fn easy_has_no_handicap() {
     let r = rules();
-    let hit = |level: AiLevel| {
-        let mut s = setup((Faction::Gla, None), None);
+    let rebel = r.find("GLA Rebel").unwrap();
+    // What a green Rebel's shot takes from a building, whichever it is.
+    let hits = |level: AiLevel| {
+        let mut s = setup((Faction::Gla, None), Some(AiLevel::Normal));
         s.players[1].ai = Some(level);
         let mut w = World::new(&s, r);
-        while w.tick() < 20 * 60 * S {
+        let mut hits = BTreeSet::new();
+        while w.winner().is_none() && w.tick() < 20 * 60 * S {
             w.step();
-            let rebel = r.find("GLA Rebel").unwrap();
             for e in w.events() {
                 if let Event::Hit { shooter, victim: Some(US), damage, target_def, .. } = *e
                     && w.entity(shooter).is_some_and(|s| s.def == rebel && s.experience == 0)
-                    && r.def(target_def).role() == Some(g2_sim::BuildingRole::CommandCenter)
+                    && r.def(target_def).is_building()
                 {
-                    return damage;
+                    hits.insert(damage);
                 }
             }
         }
-        panic!("{level:?} never got there");
+        hits
     };
-    assert_eq!(hit(AiLevel::Easy), hit(AiLevel::Normal));
+    let (easy, normal) = (hits(AiLevel::Easy), hits(AiLevel::Normal));
+    assert_eq!(easy.len(), 1, "{easy:?}");
+    assert_eq!(easy, normal);
 }

@@ -367,6 +367,16 @@ impl Writer {
                 self.ids(units);
                 self.aim(what);
             }
+            CommandKind::March { units, target, fights } => {
+                self.u8(31);
+                self.ids(units);
+                self.pos(*target);
+                self.u8(*fights as u8);
+            }
+            CommandKind::Formation { units } => {
+                self.u8(32);
+                self.ids(units);
+            }
         }
     }
 }
@@ -484,6 +494,8 @@ impl Reader<'_> {
             QUEUED => CommandKind::Queue(Box::new(self.command()?)),
             29 => CommandKind::Hold { units: self.ids()? },
             30 => CommandKind::Guard { units: self.ids()?, what: self.aim()? },
+            31 => CommandKind::March { units: self.ids()?, target: self.pos()?, fights: self.u8()? != 0 },
+            32 => CommandKind::Formation { units: self.ids()? },
             t => return Err(DecodeError::BadTag(t)),
         })
     }

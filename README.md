@@ -217,6 +217,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | H | Stop: the selected units drop their orders |
 | J | Hold position: the selected units stand and fire at whatever is in reach, but never go after it. Planes just stop |
 | K | Guard: the next left click picks a spot, or one of your side's units or buildings to stay with. The armed units there drive off enemies that come near, chase them only so far, and go back. Not for planes |
+| Y | Formation: from now on the selected units keep their places when they are sent somewhere together, and the slowest one's pace; without one everybody goes at their own. Again, and they fall out. Not for aircraft |
 | T | Deploy what is selected and can be (a Battle Bus turns into its bunker), or pack it up |
 | R / F / C / G | The selected units' first to fourth ability, also cells of the build grid. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
 | U | Everyone out of the selected buildings and vehicles |

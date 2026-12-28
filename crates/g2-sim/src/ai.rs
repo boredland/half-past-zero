@@ -495,7 +495,7 @@ impl Ai {
         let on: Vec<EntityId> = gone.iter().filter(idle).map(|e| e.id).collect();
         self.sent.extend(gone.iter().map(|e| e.id).filter(|e| !self.sent.contains(e)).collect::<Vec<_>>());
         if let Some(target) = target.filter(|_| !on.is_empty()) {
-            out.push(CommandKind::AttackMove { units: on, target });
+            out.push(CommandKind::March { units: on, target, fights: true });
         }
         if self.defend(world, mine, &guards, out) {
             return;
@@ -559,7 +559,7 @@ impl Ai {
             && let Some(home) = home
             && let Some(target) = self.enemy_base(world, home)
         {
-            out.push(CommandKind::AttackMove { units: idle, target });
+            out.push(CommandKind::March { units: idle, target, fights: true });
         }
     }
 
@@ -593,13 +593,13 @@ impl Ai {
             for (k, &p) in targets.iter().enumerate() {
                 let units: Vec<EntityId> = idle.iter().skip(k).step_by(targets.len()).copied().collect();
                 if let (false, Some(target)) = (units.is_empty(), self.base_of(world, p, origin)) {
-                    out.push(CommandKind::AttackMove { units, target });
+                    out.push(CommandKind::March { units, target, fights: true });
                 }
             }
             return;
         };
         if let Some(target) = self.enemy_base(world, home) {
-            out.push(CommandKind::AttackMove { units: idle, target });
+            out.push(CommandKind::March { units: idle, target, fights: true });
         }
     }
 
@@ -670,7 +670,8 @@ impl Ai {
             if sum(&mut guards.iter().copied()) < threat {
                 let away: Vec<EntityId> = army.iter().filter(|e| !at_home(e)).map(|e| e.id).collect();
                 if !away.is_empty() {
-                    out.push(CommandKind::AttackMove { units: away, target: first.pos });
+                    // Together, or they come to the fight one by one and fall so (Cold Front).
+                    out.push(CommandKind::March { units: away, target: first.pos, fights: true });
                 }
             }
             return;
@@ -713,7 +714,8 @@ impl Ai {
             }
         }
         if !fleeing.is_empty() {
-            out.push(CommandKind::Move { units: fleeing, target: home });
+            // Together, or the slowest are left to whom they flee from.
+            out.push(CommandKind::March { units: fleeing, target: home, fights: false });
             self.regroup_until = world.tick() + 20 * TICKS_PER_SECOND;
         }
 
@@ -764,7 +766,7 @@ impl Ai {
             && let Some(target) = self.enemy_base(world, home)
         {
             self.last_wave = world.tick();
-            out.push(CommandKind::AttackMove { units: idle.iter().map(|e| e.id).collect(), target });
+            out.push(CommandKind::March { units: idle.iter().map(|e| e.id).collect(), target, fights: true });
         }
     }
 
