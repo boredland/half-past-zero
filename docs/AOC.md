@@ -323,6 +323,7 @@ Each step ends with all tests green and something to play.
    Since idle bulldozers find work of their own: 40-19, 40-17, 24-36 (Hard, 59%) and 28-28, 38-16, 4-56 (Normal, 41%).
    Since bases want level ground: 35-23, 33-28, 32-34 (Hard, 54%) and 22-33, 44-17, 6-51 (Normal, 41%).
    Since supplies are loaded box by box: 33-22, 32-24, 33-33 (Hard, 55%) and 22-34, 41-19, 8-50 (Normal, 40%).
+   Since strikes show their target: 36-22, 31-26, 29-33 (Hard, 54%) and 24-33, 42-16, 8-48 (Normal, 43%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.

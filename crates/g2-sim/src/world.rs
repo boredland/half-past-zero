@@ -554,6 +554,8 @@ pub struct World {
     pub(crate) drops: Vec<crate::powers::PendingDrop>,
     pub(crate) beams: Vec<crate::powers::Beam>,
     pub(crate) pings: Vec<crate::outfit::Ping>,
+    /// Where strikes let their players see (`Power::reveal_ticks`): the same, but nobody marks them.
+    pub(crate) looks: Vec<crate::outfit::Ping>,
     /// Bugged buildings, in order of bugging, and what volleys have still to send (`crate::sent`).
     pub(crate) bugs: Vec<crate::sent::Bug>,
     pub(crate) launches: Vec<crate::sent::Launch>,
@@ -726,6 +728,7 @@ impl World {
             drops: Vec::new(),
             beams: Vec::new(),
             pings: Vec::new(),
+            looks: Vec::new(),
             bugs: Vec::new(),
             launches: Vec::new(),
             crew_hits: Vec::new(),
@@ -4991,6 +4994,7 @@ impl World {
         {
             self.entities.get_mut(site).unwrap().launch_at = Some(next);
         }
+        self.look_at_strike(player, &power, at);
         self.events.push(Event::PowerUsed { player, slot, at });
         Ok(())
     }

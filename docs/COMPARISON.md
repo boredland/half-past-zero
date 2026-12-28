@@ -237,6 +237,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Collectors whose yard is empty | Look within 700 (the computer's 1400) of where they stand, a person's only at docks already seen, then wait by a supply center and look again. One they are sent to may lie anywhere | **Done**, with a notice when a dock runs dry. A collector whose supply center is gone waits with its load for the next |
 | Placing a building | Only in sight, on ground that varies by 10 at most, 30 from the map's edge, where the bulldozer can get to, clear of enemies and of who can't step aside. The computer needn't see the spot or get there, and takes a slope where nothing near is level | **Done** (`World::may_build`), with the reason when refused. An enemy one doesn't see doesn't count, where 1.04 gives it away |
 | Superweapons | As many as one pays for, each with a timer of its own, unless "Limit Superweapons" is ticked when the match is set up: then one a player, a hole of the Scud Storm's included | **Done**, for skirmishes and network games, off at first as there. The computer keeps to it |
+| What a strike shows | Who uses a power that strikes sees 250 around the point for 30 s, for the nuclear missile, the Scud Storm and carpet bombs 40 s, from the moment of the order. The particle cannon's beam clears 50 around itself on its way as well | **Done** (`reveals` in `powers.toml`), the AntiOrcCoalition's strikes too. Drops, ambushes, repairs and hacks show nothing, as there |
 
 ### The computer opponent
 

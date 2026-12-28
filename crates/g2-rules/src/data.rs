@@ -1009,6 +1009,7 @@ fn power(mut t: Entry, ids: &Ids) -> Res<Power> {
     let generals = t.or("generals", &[][..], |v| v.generals(ids))?;
     let first_ticks = t.or("first", if science.is_some() { 0 } else { cooldown_ticks }, Val::time)?;
     let blind = t.or("blind", false, Val::bool)?;
+    let reveal_ticks = t.or("reveals", 0, Val::time)?;
     let requires = t.get("requires", |v| v.def(ids))?;
     let levels = t.or("levels", &[][..], |v| {
         let level = |v: &Val| {
@@ -1030,7 +1031,19 @@ fn power(mut t: Entry, ids: &Ids) -> Res<Power> {
     })?;
     let kind = power_kind(&mut t, ids)?;
     t.done()?;
-    Ok(Power { name, kind, first_ticks, cooldown_ticks, blind, requires, science, generals, levels, better })
+    Ok(Power {
+        name,
+        kind,
+        first_ticks,
+        cooldown_ticks,
+        blind,
+        reveal_ticks,
+        requires,
+        science,
+        generals,
+        levels,
+        better,
+    })
 }
 
 /// What a science brings besides the powers and units that name it.

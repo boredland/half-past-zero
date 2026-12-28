@@ -1359,6 +1359,9 @@ pub struct Power {
     pub first_ticks: u32,
     pub cooldown_ticks: u32,
     pub blind: bool,
+    /// For how long its player sees what is around the point, from the moment it is used (Zero Hour's
+    /// `ViewObjectDuration`).
+    pub reveal_ticks: u32,
     pub requires: Option<DefId>,
     /// The science that buys it (`Science`): ready as soon as bought, and from then on its time
     /// runs whether or not the building it `requires` stands; it can't be used without one.

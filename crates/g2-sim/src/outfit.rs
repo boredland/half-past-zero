@@ -400,6 +400,7 @@ impl World {
     pub(crate) fn update_outfits(&mut self) {
         let tick = self.tick;
         self.pings.retain(|p| p.until > tick);
+        self.looks.retain(|p| p.until > tick);
         self.sweep_bugs();
         let second = tick.is_multiple_of(TICKS_PER_SECOND);
         for id in self.entities.ids() {
@@ -438,7 +439,10 @@ impl World {
     pub(crate) fn extra_sight(&self) -> crate::fog::Extra {
         let tick = self.tick;
         let mut x = crate::fog::Extra {
-            spots: self.pings.iter().map(|p| (p.owner, p.at, p.radius)).chain(self.bugged()).collect(),
+            spots: (self.pings.iter().map(|p| (p.owner, p.at, p.radius)))
+                .chain(self.bugged())
+                .chain(self.strike_sight())
+                .collect(),
             taps: self.players.iter().map(|p| (false, p.spy_until > tick)).collect(),
             ..Default::default()
         };
