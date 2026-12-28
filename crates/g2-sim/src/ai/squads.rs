@@ -4,7 +4,7 @@
 //! of the ways the map's author laid to the enemy (`MapDef::ways`) and then each for what of the enemy's is
 //! worth most to it (`prize`) and near, seen or not, until they are dead; only then is the squad trained again. They never weigh
 //! their chances and never turn back. Other squads answer what the enemy does: some are trained when it is
-//! in the base, others when it has much of one kind, and go along with the next that attacks. `Hard` is given money as time goes by, and both for a new supply center.
+//! in the base, others when it has much of one kind, and go along with the next that attacks. A side may keep some of no squad as well (`Waves::extra`). `Hard` is given money as time goes by, and both for a new supply center.
 //!
 //! A mission's opponents don't play so (`Ai::command_army`).
 
@@ -105,12 +105,19 @@ impl Ai {
     /// How much of its money it is paid, in percent (`Waves::income`): all of it if there are only its own kind
     /// to fight, where nothing has to be evened out.
     pub(crate) fn income(&self, world: &World) -> i64 {
+        self.orders(world).filter(|_| self.meets_others(world)).map_or(100, |(_, waves)| waves.income)
+    }
+
+    /// How many units it keeps beside its squads (`Waves::extra`), on the same terms.
+    pub(super) fn extra(&self, world: &World) -> usize {
+        self.orders(world).filter(|_| self.meets_others(world)).map_or(0, |(_, waves)| waves.extra)
+    }
+
+    /// Whether it has another kind than its own to fight.
+    fn meets_others(&self, world: &World) -> bool {
         let me = world.player(self.player).faction;
         let other = |i: usize| world.hostile(self.player, Some(PlayerId(i as u8))) && world.players()[i].faction != me;
-        match self.orders(world) {
-            Some((_, waves)) if (0..world.players().len()).any(other) => waves.income,
-            _ => 100,
-        }
+        (0..world.players().len()).any(other)
     }
 
     fn now(&self, world: &World, timing: &Timing) -> Now {
@@ -177,6 +184,12 @@ impl Ai {
                 self.campaign.due |= 1 << i;
             }
         }
+    }
+
+    /// How many of its army belong to no squad.
+    pub(super) fn loose(&self, look: &Look) -> usize {
+        let held = |e: EntityId| self.campaign.bands.iter().any(|b| b.units.contains(&e));
+        look.mine.iter().filter(|e| self.fit(look.world, e) && !held(e.id)).count()
     }
 
     /// Looks for a place for another supply center once the enemy has more of what brings money, or it is
@@ -406,7 +419,7 @@ impl Ai {
         }
         let signal = now.wave.is_some_and(|w| world.tick() % waves.every[w as usize] < THINK_INTERVAL);
         let mut bands = std::mem::take(&mut self.campaign.bands);
-        // Those of no squad stay, unless one that is being trained takes them on.
+        // Those of no squad stay, unless one that is being trained takes them on or they are its `extra`.
         let spare: Vec<EntityId> = army
             .iter()
             .filter(|e| !bands.iter().any(|b| b.units.contains(&e.id)) && self.fit(world, e))
@@ -419,6 +432,9 @@ impl Ai {
             let joins = |b: &Band| waves.squads[b.squad as usize].task == Task::Join && b.stage == Stage::Ready;
             for b in bands.extract_if(.., |b| joins(b)) {
                 along.extend(b.units);
+            }
+            if self.extra(world) > 0 {
+                along.extend(spare.iter().copied());
             }
         }
         for b in &mut bands {

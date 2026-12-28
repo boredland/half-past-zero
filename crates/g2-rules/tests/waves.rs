@@ -156,6 +156,24 @@ fn the_computers_gla_and_hards_aoc_earn_less() {
     }
 }
 
+/// Normal's AntiOrcCoalition keeps units of no squad, picked against the enemy (`extra`, ours): Gamers, whom none
+/// of its squads has. Nobody else does.
+#[test]
+fn normals_aoc_keeps_a_few_extra() {
+    for hard in [false, true] {
+        for f in Faction::ALL {
+            let extra = rules().waves_of(hard, f, None).unwrap().1.extra;
+            assert_eq!(extra > 0, !hard && f == Faction::Aoc, "{f:?} {hard}");
+        }
+    }
+    let gamer = rules().find("AOC Gamer").unwrap();
+    let mut w = World::new(&setup(Faction::Aoc, None, AiLevel::Normal), rules());
+    while !w.entities().any(|e| e.owner == Some(FOE) && e.def == gamer) {
+        assert!(w.tick() < 15 * 60 * S, "no Gamer in a quarter of an hour");
+        w.step();
+    }
+}
+
 /// A squad goes the way the map has for it, not straight.
 #[test]
 fn squads_go_the_maps_ways() {

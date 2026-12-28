@@ -1324,6 +1324,9 @@ pub struct Waves {
     pub expands: u32,
     /// How much it is paid of what its collectors bring and of `gifts`, in percent.
     pub income: i64,
+    /// How many units it keeps beside its squads, picked against what the enemy has; they leave with the next that
+    /// attacks.
+    pub extra: usize,
     /// Money it is given, and when.
     pub gifts: &'static [(u32, i64)],
     /// Money towards its first, second, ... of a building, as it comes to build it.

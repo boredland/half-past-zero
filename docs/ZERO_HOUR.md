@@ -166,9 +166,11 @@ The maps' other buildings of that kind are still missing: refinery, hospital, re
 
 ## Balance
 
-Every price and figure of a unit is Zero Hour's. One of our own evens out the computer's games: in a skirmish the
+Every price and figure of a unit is Zero Hour's. Some of our own even out the computer's games: in a skirmish the
 computer's GLA is paid 65% of what its Workers bring on Normal, and on Hard 55% of that and of the money Hard is given
-(`income` in `opponent.toml`); its AntiOrcCoalition is paid 80% of both on Hard. A person's side is paid in full, and so
+(`income` in `opponent.toml`); its AntiOrcCoalition is paid 80% of both on Hard, and on Normal
+keeps up to eight units beside its teams, picked against what the enemy has (`extra`): Zero Hour's computer has none, but
+no script for this side either. A person's side is paid in full, and so
 is the computer's with only its own kind against it.
 Each side against each other from both starts of the 33 two-player maps (66 matches a pairing and level, at most 30
 minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 points):
@@ -181,10 +183,10 @@ minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 po
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
 | Hard | 22-35 | 22-36 | 55-10 |
-| Normal | 6-53 | 31-26 | 13-32 |
+| Normal | 15-36 | 25-25 | 26-22 |
 
-Over its three pairings the EU wins 50% on Hard and 69% on Normal, the APA 53 and 42%, the GLA 41 and 58%, the
-AntiOrcCoalition 55 and 31%. The computer holds one derrick on average, whichever side it plays. While it could only
+Over its three pairings the EU wins 50% on Hard and 61% on Normal, the APA 53 and 43%, the GLA 41 and 49%, the
+AntiOrcCoalition 55 and 44%. Without its extra units the AntiOrcCoalition won 31% on Normal (6-53, 31-26 and 13-32). The computer holds one derrick on average, whichever side it plays. While it could only
 send men to derricks in sight, the EU held twice as many as the others and won 74% on Normal. Before there were oil derricks the GLA's share was 67% (Hard) and 72% (Normal), and the AntiOrcCoalition won 60%
 on Hard. The rest of this section was measured without them.
 
