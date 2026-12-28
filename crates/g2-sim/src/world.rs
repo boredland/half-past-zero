@@ -117,6 +117,11 @@ pub struct Stats {
     pub defeated_at: Option<u32>,
 }
 
+/// How far a person's collector looks for a pile, middle to middle: Zero Hour's 700.
+const SCAN: Fx = Fx::from_int(175);
+/// How near a building's wall a collector with nothing to do waits.
+const WAITS_WITHIN: Fx = Fx::from_int(8);
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Event {
     Rejected {
@@ -129,6 +134,11 @@ pub enum Event {
         player: PlayerId,
         depot: EntityId,
         credits: i64,
+    },
+    /// A collector of `player` took the last of a pile at `at`, and there is no other close by.
+    Depleted {
+        player: PlayerId,
+        at: Vec2,
     },
     /// `shooter` hit `target` (standing at `at`) for `damage`; `killed` when that destroyed
     /// it; `splash` when the damage came from a blast or from what was fired earlier (`Loosed`)
@@ -1278,6 +1288,38 @@ impl World {
 
     pub fn nearest_pile(&self, from: Vec2) -> Option<EntityId> {
         self.nearest(from, |e| matches!(self.rules.def(e.def).class, Class::SupplyPile) && e.resource > 0)
+    }
+
+    /// The pile a collector of `player` at `from` goes to by itself: the nearest it knows of, if that is
+    /// near enough. One it is sent to may lie anywhere.
+    ///
+    /// src: Zero Hour's `SupplyWarehouseScanDistance`, twice that for the computer, which needn't have
+    /// seen the pile either (`SupplyTruckAIUpdate::getWarehouseScanDistance`).
+    pub(crate) fn pile_in_reach(&self, player: PlayerId, from: Vec2) -> Option<EntityId> {
+        self.pile_within(player, from, self.ai.get(player.0 as usize).is_some_and(Option::is_some))
+    }
+
+    /// The same for who is a `computer` or isn't: while one thinks its seat looks empty (`think_ai`).
+    pub(crate) fn pile_within(&self, player: PlayerId, from: Vec2, computer: bool) -> Option<EntityId> {
+        let known = |p: Vec2| computer || self.vision(player).is_explored(p);
+        let pile = self.nearest(from, |e| {
+            matches!(self.rules.def(e.def).class, Class::SupplyPile) && e.resource > 0 && known(e.pos)
+        })?;
+        let far = self.entities.get(pile)?.pos.distance(from);
+        (far < if computer { SCAN * Fx::from_int(2) } else { SCAN }).then_some(pile)
+    }
+
+    /// Where a collector of `player` at `near` waits: by the nearest supply center, else the command
+    /// center, else any building.
+    fn waits_by(&self, player: PlayerId, near: Vec2) -> Option<EntityId> {
+        let own = |role: Option<BuildingRole>| {
+            self.nearest(near, |e| {
+                let d = self.rules.def(e.def);
+                let fits = role.is_none_or(|r| d.role() == Some(r));
+                e.owner == Some(player) && e.hp > 0 && d.is_building() && e.is_complete() && fits
+            })
+        };
+        own(Some(BuildingRole::SupplyCenter)).or_else(|| own(Some(BuildingRole::CommandCenter))).or_else(|| own(None))
     }
 
     fn nearest(&self, from: Vec2, pred: impl Fn(&Entity) -> bool) -> Option<EntityId> {
@@ -2551,7 +2593,7 @@ impl World {
                 }
                 if is_depot
                     && ud.collector().is_some()
-                    && let Some(pile) = self.nearest_pile(pos)
+                    && let Some(pile) = self.pile_in_reach(owner, pos)
                 {
                     let u = self.entities.get_mut(unit).unwrap();
                     u.home = Some(id);
@@ -2562,6 +2604,11 @@ impl World {
                     let (_, dest) = self.formation(&[unit], rally)[0];
                     let pace = self.speed_of(self.entities.get(unit).unwrap());
                     self.entities.get_mut(unit).unwrap().order = Order::Move { target: dest, pace };
+                } else if is_depot && ud.collector().is_some() {
+                    // No pile yet: it waits here for one.
+                    let u = self.entities.get_mut(unit).unwrap();
+                    u.home = Some(id);
+                    u.order = Order::Gather { pile: id, phase: GatherPhase::Waiting };
                 }
             }
         }
@@ -2781,12 +2828,12 @@ impl World {
         let out = way.scale(front_edge(d) + ud.radius + SLACK);
         let unit = self.spawn_owned(def, owner, self.map.clamp(pos + out));
         self.stats[owner.0 as usize].units_built += 1;
-        if ud.collector().is_some()
-            && let Some(pile) = self.nearest_pile(pos)
-        {
+        if ud.collector().is_some() {
+            let pile = self.pile_in_reach(owner, pos);
+            let phase = if pile.is_some() { GatherPhase::ToPile } else { GatherPhase::Waiting };
             let u = self.entities.get_mut(unit).unwrap();
             u.home = Some(id);
-            u.order = Order::Gather { pile, phase: GatherPhase::ToPile };
+            u.order = Order::Gather { pile: pile.unwrap_or(id), phase };
         }
     }
 
@@ -5035,13 +5082,38 @@ impl World {
             _ => None,
         };
         let pos = docked.map_or(pos, |(depot, home)| self.roll_up(id, depot, pile, home, speed));
+        let wait = Order::Gather { pile, phase: GatherPhase::Waiting };
         match phase {
+            GatherPhase::Waiting => {
+                if self.entities.get(id).unwrap().cargo > 0
+                    && let Some(depot) = self.find_depot(owner, pos)
+                {
+                    self.entities.get_mut(id).unwrap().home = Some(depot);
+                    return (pos, Order::Gather { pile, phase: GatherPhase::ToDepot { depot } });
+                }
+                if let Some(by) = self.waits_by(owner, pos) {
+                    let at = self.entities.get(by).unwrap().pos;
+                    let (p, there) = self.approach(id, at, self.touch(id, by) + WAITS_WITHIN, speed);
+                    if !there {
+                        return (p, wait);
+                    }
+                }
+                // Now and then it looks again, but only from there.
+                let looks = (self.tick + id.index).is_multiple_of(TICKS_PER_SECOND);
+                let empty = self.entities.get(id).unwrap().cargo == 0;
+                match self.pile_in_reach(owner, pos).filter(|_| looks && empty) {
+                    Some(pile) if self.find_depot(owner, pos).is_some() => {
+                        (pos, Order::Gather { pile, phase: GatherPhase::ToPile })
+                    }
+                    _ => (pos, wait),
+                }
+            }
             GatherPhase::ToPile => {
                 let (pile, ppos) = match live_pile(self, pile) {
                     Some(info) => (pile, info),
-                    None => match self.nearest_pile(pos) {
+                    None => match self.pile_in_reach(owner, pos) {
                         Some(next) => (next, live_pile(self, next).unwrap()),
-                        None => return (pos, Order::Idle),
+                        None => return (pos, wait),
                     },
                 };
                 let lane = self.find_depot(owner, ppos).and_then(|depot| self.haul(id, depot, pile, false, speed));
@@ -5069,6 +5141,12 @@ impl World {
                 pe.resource -= take;
                 let u = self.entities.get_mut(id).unwrap();
                 u.cargo += take;
+                if self.entities.get(pile).is_some_and(|p| p.resource <= 0) {
+                    let next = self.pile_in_reach(owner, pos).and_then(|p| self.entities.get(p));
+                    if next.is_none_or(|n| n.pos.distance(pos) > SCAN / Fx::from_int(4)) {
+                        self.events.push(Event::Depleted { player: owner, at: pos });
+                    }
+                }
                 // The nearest supply center, so a newer one closer to the pile takes over from the
                 // one the collector was trained at.
                 let depot = self.find_depot(owner, pos);
@@ -5077,7 +5155,7 @@ impl World {
                         self.entities.get_mut(id).unwrap().home = Some(depot);
                         (pos, Order::Gather { pile, phase: GatherPhase::ToDepot { depot } })
                     }
-                    None => (pos, Order::Idle),
+                    None => (pos, wait),
                 }
             }
             GatherPhase::ToDepot { depot } => match live_depot(self, depot) {
@@ -5086,7 +5164,7 @@ impl World {
                         self.entities.get_mut(id).unwrap().home = Some(next);
                         (pos, Order::Gather { pile, phase: GatherPhase::ToDepot { depot: next } })
                     }
-                    None => (pos, Order::Idle),
+                    None => (pos, wait),
                 },
                 Some(dpos) => {
                     let (p, arrived) = match self.haul(id, depot, pile, true, speed) {

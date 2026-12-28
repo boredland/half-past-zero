@@ -161,12 +161,12 @@ starts of the 33 two-player maps (66 matches a pairing and level; won-lost, the 
 
 | | APA-EU | APA-GLA | EU-GLA |
 |---|---|---|---|
-| Hard | 27-22, 55% | 6-54, 10% | 7-56, 11% |
-| Normal | 51-10, 84% | 1-64, 2% | 0-59, 0% |
+| Hard | 27-26, 51% | 8-51, 14% | 6-57, 10% |
+| Normal | 53-10, 84% | 1-64, 2% | 0-59, 0% |
 
-That is with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time and units that each go at their own pace (December 2026). Over its three pairings, the
-AntiOrcCoalition included, the APA wins 31% (Hard) and 39% (Normal), the EU 26 and 20%, the GLA 76 and 96%, the AntiOrcCoalition
-61 and 40%. While every group kept to its slowest's pace it was 38, 25, 77 and 57% on Hard and 40, 21, 95 and 41% on Normal. Before buildings blocked shots it was 44, 29, 75 and 48% on Hard and 41, 26, 94 and 35% on Normal. Before poison and fire it was 29, 32, 80 and 58% on Hard and 28, 30, 95 and 44% on Normal: the APA,
+That is with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace and collectors that keep near home (December 2026). Over its three pairings, the
+AntiOrcCoalition included, the APA wins 30% (Hard) and 39% (Normal), the EU 28 and 20%, the GLA 77 and 97%, the AntiOrcCoalition
+61 and 41%. While every group kept to its slowest's pace it was 38, 25, 77 and 57% on Hard and 40, 21, 95 and 41% on Normal. Before buildings blocked shots it was 44, 29, 75 and 48% on Hard and 41, 26, 94 and 35% on Normal. Before poison and fire it was 29, 32, 80 and 58% on Hard and 28, 30, 95 and 44% on Normal: the APA,
 whose shells and missiles burn, gained most. Before holes and salvage it was 36, 34, 63 and 66% on Hard and 29, 32, 89 and 48% on Normal: a GLA
 building has to be destroyed twice, and whoever loses tanks to the GLA arms it. With an army that weighed its chances, before the scripts, it was 36, 33, 83 and 44% on Hard and 28,
 38, 78 and 54% on Normal. The money Hard is given evens the sides out, as the GLA gets less of it; Normal has none.

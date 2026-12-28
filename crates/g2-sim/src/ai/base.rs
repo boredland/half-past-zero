@@ -1,16 +1,21 @@
 //! How the AI runs its base: its economy, what it builds and trains, what its general's points buy
 //! and what it does with them. How its army fights is in `super`.
 
+use std::collections::BTreeMap;
+
 use super::{Ai, find_spot, find_spot_toward, near_base, other_starts, roles, squads, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
     AbilityKind, Act, Blast, BuildingRole, Cargo, Class, Def, DefId, Fitting, Origin, Power, PowerKind, Rules,
     ScienceId, UpgradeId, Weapon,
 };
-use crate::entity::{Entity, EntityId, FlightPhase, Order};
+use crate::entity::{Entity, EntityId, FlightPhase, GatherPhase, Order};
 use crate::fixed::{Fx, Vec2};
 use crate::map::AiLevel;
 use crate::world::{TICKS_PER_SECOND, World};
+
+/// What a pile has to hold for a supply center of its own.
+const WORTH: i64 = 3_000;
 
 /// Credits it keeps when it buys what it could do without.
 const RESERVE: i64 = 2_000;
@@ -242,14 +247,19 @@ fn supplied(world: &World, c: &Entity) -> bool {
 }
 
 /// Whether money still comes in: something that earns by itself, a collector while there is a
-/// pile left, or a supply center at a pile and the price of a collector for it.
+/// pile left in its reach or the price of a supply center at another, or a supply center at a pile and
+/// the price of a collector for it.
 pub(super) fn earning(world: &World, player: crate::entity::PlayerId, mine: &[&Entity]) -> bool {
     let rules = world.rules;
-    let piles = world.entities().any(|p| matches!(rules.def(p.def).class, Class::SupplyPile) && p.resource > 0);
+    let far = || world.entities().any(|p| matches!(rules.def(p.def).class, Class::SupplyPile) && p.resource >= WORTH);
+    let center = world.cost_of(rules.supply_center(world.player(player).faction)).credits;
+    let another = world.player(player).credits >= center && far();
+    let near = |p: Vec2| world.pile_within(player, p, true).is_some();
+    let piles = another || mine.iter().any(|c| is_supply(rules.def(c.def)) && c.is_complete() && near(c.pos));
     mine.iter().any(|e| {
         let d = rules.def(e.def);
         let collector = d.produces.iter().map(|&u| rules.def(u)).find(|u| u.collector().is_some());
-        (d.collector().is_some() && (piles || e.cargo > 0))
+        (d.collector().is_some() && (piles || e.cargo > 0 || near(e.pos)))
             || d.income.is_some()
             || collector
                 .is_some_and(|u| is_supply(d) && world.player(player).credits >= u.cost.credits && supplied(world, e))
@@ -323,18 +333,26 @@ impl Ai {
         at_it.extend(self.navy(&look, out));
         at_it.extend(self.finders(&look, out));
         self.planes(&look, out);
-        // Idle collectors back to work.
-        let idle: Vec<EntityId> = mine
+        // Collectors with nothing to do back to work: at the pile they stand by, else at the nearest that one
+        // of its supply centers has.
+        let free = |e: &Entity| matches!(e.order, Order::Idle | Order::Gather { phase: GatherPhase::Waiting, .. });
+        let centers: Vec<Vec2> =
+            mine.iter().filter(|e| e.is_complete() && is_supply(world.rules.def(e.def))).map(|e| e.pos).collect();
+        let idle = mine
             .iter()
-            .filter(|e| world.rules.def(e.def).collector().is_some() && e.order == Order::Idle)
-            .filter(|e| !fleeing.contains(&e.id) && !busy.contains(&e.id))
-            .map(|e| e.id)
-            .collect();
-        if let Some(pile) = idle.first().and_then(|&i| world.nearest_pile(world.entity(i)?.pos))
-            && mine.iter().any(|e| e.is_complete() && is_supply(world.rules.def(e.def)))
-        {
-            out.push(CommandKind::Gather { units: idle, pile });
+            .filter(|e| world.rules.def(e.def).collector().is_some() && free(e))
+            .filter(|e| !fleeing.contains(&e.id) && !busy.contains(&e.id) && !centers.is_empty());
+        let mut sent: BTreeMap<EntityId, Vec<EntityId>> = BTreeMap::new();
+        for e in idle {
+            let far = |p: &EntityId| world.entity(*p).map_or(Fx::ZERO, |p| p.pos.distance(e.pos));
+            let by_a_center = || centers.iter().filter_map(|&c| world.pile_within(self.player, c, true));
+            let pile =
+                world.pile_within(self.player, e.pos, true).or_else(|| by_a_center().min_by_key(|p| (far(p), *p)));
+            if let Some(pile) = pile {
+                sent.entry(pile).or_default().push(e.id);
+            }
         }
+        out.extend(sent.into_iter().map(|(pile, units)| CommandKind::Gather { units, pile }));
         at_it
     }
 
@@ -729,7 +747,7 @@ impl Ai {
             // It has to pay for the center several times over, with what lies beside it.
             .filter(|p| {
                 let beside = piles().filter(|q| q.pos.distance(p.pos) <= SUPPLY_REACH);
-                p.resource >= 3_000 && beside.map(|q| q.resource).sum::<i64>() >= 7_000
+                p.resource >= WORTH && beside.map(|q| q.resource).sum::<i64>() >= 7_000
             })
             .filter(|p| {
                 !world.entities().any(|c| {

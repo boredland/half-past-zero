@@ -157,6 +157,9 @@ impl World {
         let mut wanted: Vec<(RoadId, EntityId)> = Vec::new();
         for e in self.entities.iter() {
             let Order::Gather { pile, phase } = e.order else { continue };
+            if phase == GatherPhase::Waiting {
+                continue;
+            }
             let Some(owner) = e.owner else { continue };
             let depot = match phase {
                 GatherPhase::ToDepot { depot } | GatherPhase::Unloading { depot, .. } => Some(depot),
