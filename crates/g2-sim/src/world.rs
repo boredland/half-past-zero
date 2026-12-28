@@ -221,6 +221,11 @@ pub enum Event {
         def: DefId,
         at: Vec2,
     },
+    /// `unit` is what the building `from` made (one `Produced` each). Output only.
+    RolledOut {
+        unit: EntityId,
+        from: EntityId,
+    },
     /// `player` finished constructing a `def` building at `at`. Output only.
     Completed {
         player: PlayerId,
@@ -2707,6 +2712,7 @@ impl World {
                 self.promote(unit, ud.veteran as u8 + self.trained(owner, def) as u8);
                 self.stats[owner.0 as usize].units_built += 1;
                 self.events.push(Event::Produced { player: owner, def, at: spawn_at });
+                self.events.push(Event::RolledOut { unit, from: id });
                 if let Some((rider, count)) = ud.payload {
                     for _ in 0..count {
                         let rider = self.spawn_owned(rider, owner, spawn_at);

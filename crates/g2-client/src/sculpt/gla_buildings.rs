@@ -671,27 +671,42 @@ pub(super) fn war_factory(c: &mut Clay) -> Finish {
         }
         c.team().cuboid(v(0.0, 0.0, 0.16), v(3.4, 0.6, 0.06));
     });
-    // Inside: a tank's hull up on blocks, its turret on a chain, lamps, a bench.
-    c.paint(sand()).slab(-2.3, 0.3, &[(-2.4, 1.1), (2.0, 1.1), (2.6, 1.5), (1.4, 1.95), (-2.4, 1.9)]);
+    // Beside the way out: a tank's hull up on blocks, its turret on a chain, lamps, a bench.
+    c.paint(sand()).slab(1.35, 3.95, &[(-2.4, 1.1), (2.0, 1.1), (2.6, 1.5), (1.4, 1.95), (-2.4, 1.9)]);
     c.matte(wood());
     for z in [-1.6, 1.2] {
-        c.cuboid(v(-1.0, G + 0.35, z), v(2.9, 0.75, 0.35));
+        c.cuboid(v(2.65, G + 0.35, z), v(2.9, 0.75, 0.35));
     }
     c.paint(rust());
-    for x in [-2.6, 0.6] {
+    for x in [1.05, 4.25] {
         for k in 0..5 {
             c.turned(v(x - 0.15, 1.15, -1.9 + k as f32 * 0.95), Vec3::X, &[(0.0, 0.4), (0.3, 0.4)], 12);
         }
     }
-    c.metal(rgb(0.13, 0.12, 0.11)).rod(v(-1.0, 5.3, -0.3), v(-1.0, 3.7, -0.3), 0.04, 4);
-    c.paint(green()).turned(v(-1.0, 3.0, -0.3), Vec3::Y, &[(0.0, 0.9), (0.5, 0.7), (0.7, 0.3)], 12);
-    gunmetal(c).rod(v(-1.0, 3.3, 0.4), v(-1.0, 3.4, 2.7), 0.1, 8);
+    c.metal(rgb(0.13, 0.12, 0.11)).rod(v(2.65, 5.3, -0.3), v(2.65, 3.7, -0.3), 0.04, 4);
+    c.paint(green()).turned(v(2.65, 3.0, -0.3), Vec3::Y, &[(0.0, 0.9), (0.5, 0.7), (0.7, 0.3)], 12);
+    gunmetal(c).rod(v(2.65, 3.3, 0.4), v(2.65, 3.4, 2.7), 0.1, 8);
     c.glow();
     for x in [-5.0, 2.6] {
         c.cuboid(v(x, 4.3, 1.8), v(0.9, 0.1, 0.24));
     }
     c.matte(wood()).cuboid(v(-5.6, G + 0.8, -0.2), v(1.0, 0.14, 3.4));
     goods(c, v(-5.6, G + 0.86, -0.2), 4, 47);
+    // The way out: two leaves of odd sheets that slide apart before the bays at the sides.
+    for s in [-1.0f32, 1.0] {
+        c.sliding(0, Vec3::X * s * 1.8, 1.0, |c| {
+            for k in 0..3u32 {
+                let x = -1.05 + s * (0.32 + 0.62 * k as f32);
+                let h = 3.75 - 0.12 * scatter(k + 170);
+                c.paint(scrap(k + if s < 0.0 { 160 } else { 164 }));
+                c.cuboid(v(x, G + 0.05 + h / 2.0, 3.16 + 0.03 * (k % 2) as f32), v(0.66, h, 0.07));
+            }
+            c.matte(wood());
+            for y in [1.0, 3.2] {
+                c.cuboid(v(-1.05 + s * 0.94, y, 3.25), v(1.8, 0.2, 0.08));
+            }
+        });
+    }
     // Chimneys, an oil tank, the scrap heap.
     stack(c, v(4.9, low, -6.0), 0.36, 4.2, rust(), sand());
     stack(c, v(3.4, low, -6.0), 0.3, 3.4, rust(), sand());

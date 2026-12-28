@@ -56,7 +56,7 @@ pub(super) fn command_center(c: &mut Clay) -> Finish {
     let low = block(c, hall, 1.7, G, 4.3, 0.12, dark(), pale());
     trim(c, hall, 1.7, low);
     wall(c, hall, 0, |c, _| {
-        gate(c, 4.6, 4.2, 2.7, pale(), slate());
+        bay_gate(c, 4.6, 4.2, 2.7, pale(), pale(), orange());
         c.paint(grey());
         c.set(v(-2.9, 0.0, 0.0), FLAT, |c| ribs(c, 7.0, G, 3.9, 5, 0.4, 0.5));
         panes(c, -6.2, 0.4, 2.9, 0.75, 7, 3);
@@ -115,7 +115,7 @@ pub(super) fn command_center(c: &mut Clay) -> Finish {
     c.paint(slate()).cuboid(v(5.4, low + 0.3, -6.4), v(3.4, 0.5, 0.6));
     rail(c, &[v(1.9, low, 4.8), v(7.8, low, 4.8), v(7.8, low, 1.2)], 0.8);
     flag(c, v(-8.4, G, 7.6), 6.0);
-    lamp(c, v(1.2, G, 8.0), 3.2);
+    lamp(c, v(-0.9, G, 8.3), 3.2);
     lamp(c, v(8.2, G, 7.4), 3.2);
     crate_(c, v(-5.9, G, 7.2), 0.15, 1.1, rgb(0.30, 0.34, 0.30));
     crate_(c, v(-4.6, G, 7.7), -0.1, 0.9, rgb(0.42, 0.40, 0.33));
@@ -783,7 +783,7 @@ fn tanker(c: &mut Clay, at: Vec3, yaw: f32) {
     });
 }
 
-/// The airfield: four bays under one folded roof, their doors run up, a line out of each to the
+/// The airfield: four bays under one folded roof behind folding doors, a line out of each to the
 /// runway; the terminal and its tower, a fuel yard, and what serves the planes.
 pub(super) fn airfield(c: &mut Clay) -> Finish {
     apron(c, [-14.2, 14.2, -8.6, 8.6], 0.9);
@@ -837,7 +837,7 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
                     ]);
                 }
             });
-            // The mouth: a deep frame, and the door folded up over it like a peak.
+            // The mouth: a deep frame, and the door that folds up over it like a peak.
             c.bevel = 0.05;
             c.paint(slate());
             let edge = [(half, 0.0), (half, 2.58), (1.55, 3.72), (-1.55, 3.72), (-half, 2.58), (-half, 0.0)];
@@ -852,15 +852,31 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
             for j in 0..5 {
                 super::factory::bay(c, -3.3, -2.9, &[edge[j], edge[j + 1], hole[j + 1], hole[j]]);
             }
-            c.paint(pale()).set(v(0.0, 3.5, -2.55), turn(0.0, 0.16, 0.0), |c| {
-                c.cuboid(Vec3::ZERO, v(2.9, 0.1, 0.8));
-                c.paint(grey()).cuboid(v(0.0, -0.13, 0.05), v(2.8, 0.1, 0.74));
-                c.paint(orange()).cuboid(v(0.0, -0.03, 0.42), v(2.9, 0.16, 0.06));
-                c.set(v(0.0, 0.055, 0.0), FLAT, |c| {
+            let (top, fold, side) = (3.38, 1.69, half - 0.3);
+            let hinge = v(0.0, top, -2.86);
+            c.bevel = 0.0;
+            c.folding(k, hinge, fold, false, |c| {
+                c.paint(pale());
+                let sides = [(-side, fold), (side, fold), (side, 2.38), (1.38, top), (-1.38, top), (-side, 2.38)];
+                super::factory::bay(c, -2.89, -2.81, &sides);
+                c.paint(grey());
+                for x in [-1.1, 1.1] {
+                    c.cuboid(v(x, 2.4, -2.79), v(0.12, 1.3, 0.05));
+                }
+                c.set(v(0.0, 2.55, -2.8), turn(0.0, PI / 2.0, 0.0), |c| {
                     c.paint(dark());
-                    c.stencil(["1", "2", "3", "4"][k], 0.62);
+                    c.stencil(["1", "2", "3", "4"][k], 0.8);
                 });
             });
+            c.folding(k, hinge, fold, true, |c| {
+                c.paint(pale() * 0.94).cuboid(v(0.0, fold / 2.0 + 0.02, -2.85), v(side * 2.0, fold - 0.06, 0.08));
+                c.paint(grey());
+                for x in [-1.1, 1.1] {
+                    c.cuboid(v(x, 0.9, -2.79), v(0.12, 1.3, 0.05));
+                }
+                c.paint(orange()).cuboid(v(0.0, 0.14, -2.79), v(side * 2.0, 0.2, 0.05));
+            });
+            c.bevel = 0.05;
             c.glow().cuboid(v(0.0, 3.3, -2.88), v(2.2, 0.06, 0.06));
             // The way out: a line that bends to join the runway, a box round the stand.
             c.set(v(0.0, 0.04, 0.0), FLAT, |c| {
@@ -899,8 +915,7 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
     let roof = G + 3.65;
     c.bevel = 0.04;
     chiller(c, v(bays[1] - 0.7, roof, -4.1), v(1.1, 0.6, 0.8), grey());
-    ventilator(c, v(bays[2] + 0.5, roof, -4.1), 0.46, slate());
-    ventilator(c, v(bays[2] - 0.6, roof, -4.1), 0.46, slate());
+    ventilator(c, v(bays[2], roof, -4.1), 0.55, slate());
     dish(c, v(bays[0], roof, -4.0), 0.55, pale(), -0.8);
     aerial(c, v(bays[3] + 0.9, roof, -4.0), 1.9);
     for x in [-0.6, 0.0, 0.6] {

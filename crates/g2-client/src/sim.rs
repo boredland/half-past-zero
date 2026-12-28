@@ -42,6 +42,8 @@ pub struct Sim {
     pub selling: Option<g2_sim::EntityId>,
     /// The sheet generals' points are spent on is open.
     pub points_open: bool,
+    /// Vehicles coming out of their factories.
+    pub exits: crate::leave::Exits,
 }
 
 /// The replay behind a match being watched.
@@ -103,7 +105,14 @@ impl Sim {
             playback: None,
             selling: None,
             points_open: false,
+            exits: default(),
         }
+    }
+
+    /// One tick of the world, with what the picture keeps of it.
+    pub fn step(&mut self) {
+        self.world.step();
+        self.exits.observe(&self.world);
     }
 
     /// Whether the replay being watched has been shown to its end (or has gone astray).
@@ -578,7 +587,7 @@ fn step_sim(
         if !sim.may_step(i == 0) {
             break;
         }
-        sim.world.step();
+        sim.step();
         // Beaten online, with nobody left on the own side to tell, one sees the rest of the match.
         if sim.online.is_some() && sim.fog && side_beaten(&sim.world, me) {
             sim.fog = false;

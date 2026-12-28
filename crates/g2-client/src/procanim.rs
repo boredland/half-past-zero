@@ -15,12 +15,12 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use g2_sim::entity::DeployState;
+use g2_sim::entity::{DeployState, FlightPhase};
 use g2_sim::{EntityId, Order};
 
 use crate::alpha::Action;
 use crate::haul::Haul;
-use crate::models::{Gear, Limb, Motion, Rig, SOLDIER_HIP};
+use crate::models::{Gear, Leaf, Limb, Motion, Rig, SOLDIER_HIP};
 use crate::sim::{Sim, to_world};
 use crate::surface::{TREAD_PHASES, TREAD_PITCH};
 use crate::view::SimRef;
@@ -194,6 +194,46 @@ pub struct Pose {
     pub prone: bool,
     /// What it carries, or what is left of a pile.
     pub haul: Haul,
+    /// How far open the doors of its bays are, 0 to 1.
+    pub doors: [f32; BAYS],
+}
+
+/// How many doors a building has at most: one a stand of an airfield.
+const BAYS: usize = 4;
+
+/// How far a folding door swings up, radians: not quite level.
+const FOLDED: f32 = 1.45;
+
+/// How far open a door is `secs` into the match, whose unit comes or last came out at the tick `at`.
+fn swung(door: &g2_sim::defs::Door, at: u32, secs: f32) -> f32 {
+    let ticks = secs * g2_sim::TICKS_PER_SECOND as f32 - at as f32;
+    let opening = 1.0 + ticks / door.opens.max(1) as f32;
+    let closing = 1.0 - (ticks - door.stays as f32) / door.closes.max(1) as f32;
+    opening.min(closing).clamp(0.0, 1.0)
+}
+
+/// Whether each of the doors of `e` is open, or on its way to be. A factory's opens for a unit about
+/// to come out and stays open for a while after it. A plane's bay is open while it is on the ground
+/// or coming down, and for one about to be put on its stand.
+fn open_doors(world: &g2_sim::World, e: &g2_sim::Entity) -> [bool; BAYS] {
+    let def = world.rules.def(e.def);
+    let calls = def.door.zip(e.door).is_some_and(|(d, at)| {
+        let tick = world.tick();
+        (at.saturating_sub(d.opens)..=at + d.stays).contains(&tick)
+    });
+    let Some(hangar) = def.hangar else { return [calls; BAYS] };
+    // Once out, a plane holds its own bay open, and not the next.
+    let calls = calls && e.door.is_some_and(|at| world.tick() <= at);
+    let mut open = [false; BAYS];
+    let mut taken = [false; BAYS];
+    for f in world.entities().filter(|p| p.hp > 0).filter_map(|p| p.flight).filter(|f| f.field == Some(e.id)) {
+        taken[f.stand as usize] = true;
+        open[f.stand as usize] = !matches!(f.phase, FlightPhase::Aloft { .. });
+    }
+    if let Some(next) = (0..hangar.stands as usize).find(|&k| !taken[k]) {
+        open[next] = calls;
+    }
+    open
 }
 
 /// How many people the model of a crowd shows, however many it stands for (`Def::crowd`).
@@ -355,6 +395,21 @@ pub fn drive(
         let (want, by) = if turned < SPIN_HOLD { (SPIN, SPIN_UP) } else { (0.0, SPIN_DOWN) };
         d.spin += (want - d.spin).clamp(-by * secs, by * secs);
         let spun = (d.pose.spun + d.spin * secs).rem_euclid(TAU);
+        // Doors go at the rules' speed; one seen for the first time is where it is going.
+        let mut doors = d.pose.doors;
+        if let Some(door) = def.door {
+            for (at, open) in doors.iter_mut().zip(open_doors(world, e)) {
+                let ticks = if open { door.opens } else { door.closes };
+                *at = match (d.seen, e.door) {
+                    (Some(then), _) => {
+                        let step = (now - then).max(0.0) / (ticks.max(1) as f32 * tick_secs);
+                        (*at + if open { step } else { -step }).clamp(0.0, 1.0)
+                    }
+                    (None, Some(tick)) if def.hangar.is_none() => swung(&door, tick, now),
+                    (None, _) => f32::from(open),
+                };
+            }
+        }
         d.seen = Some(now);
         let (pace, aiming) = if def.is_unit() {
             let moved = prev.as_ref().and_then(|p| p.0.get(&r.0)).map(|&b| (to_world(e.pos) - to_world(b)).length());
@@ -389,6 +444,7 @@ pub fn drive(
             spun,
             travel: d.pose.travel + travel,
             unit: def.is_unit(),
+            doors,
             working,
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
@@ -490,6 +546,7 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         }
         Motion::Soldier { k, feet, hip, limb } => soldier(rest, k, feet, hip, limb, p),
         Motion::Haul(gear) => haul(rest, gear, p),
+        Motion::Door { bay, leaf } => door(rest, leaf, p.doors[bay as usize]),
     }
 }
 
@@ -552,6 +609,30 @@ fn haul(rest: &Transform, gear: Gear, p: &Pose) -> Transform {
 
 /// How far below the top of its line, reeled in, the middle of what hangs on the lifter's hook is.
 pub const SLING: f32 = 0.7;
+
+/// Part of a door that is `open` of the way open, 0 to 1.
+fn door(rest: &Transform, leaf: Leaf, open: f32) -> Transform {
+    if open <= 0.0 {
+        return *rest;
+    }
+    match leaf {
+        Leaf::Slide { by, full } => {
+            Transform { translation: rest.translation + by * (open / full.max(1e-3)).min(1.0), ..*rest }
+        }
+        Leaf::Fold { hinge, half, lower } => {
+            let up = FOLDED * open;
+            if !lower {
+                return turn(rest, hinge, Quat::from_rotation_x(-up));
+            }
+            // Its top goes out with the upper's foot, its own foot straight up the mouth.
+            let (sin, cos) = up.sin_cos();
+            let foot = hinge - Vec3::Y * half;
+            let shut = turn(rest, foot, Quat::from_rotation_x(up));
+            let by = Vec3::new(0.0, half * (1.0 - cos), half * sin);
+            Transform { translation: shut.translation + by, ..shut }
+        }
+    }
+}
 
 /// `tf` turned by `q` about `pivot`. No turn leaves it exactly as it is, so a part at rest
 /// keeps its rest transform to the bit and `pose_parts` doesn't touch it.
@@ -1065,6 +1146,140 @@ mod tests {
             // 9 radians a second on a swing of 0.34, and a little for the sag.
             assert!((0.01..0.07).contains(&turn), "{turn} radians a frame from {from} s");
         }
+    }
+
+    /// A shutter's slats run up behind each other into the lintel, and the halves of a folding door
+    /// stay joined, the lower's foot in the mouth, until it lies over it.
+    #[test]
+    fn doors_open_all_the_way() {
+        let slat = |k: f32| Leaf::Slide { by: Vec3::Y * (5.0 - k), full: (5.0 - k) / 4.5 };
+        let up = |k: f32, open| door(&Transform::from_xyz(0.0, k, 0.0), slat(k), open).translation.y;
+        assert_eq!([up(0.5, 0.0), up(0.5, 1.0), up(3.5, 1.0)], [0.5, 5.0, 5.0]);
+        assert!((up(0.5, 0.2) - 1.4).abs() < 1e-4 && (up(3.5, 0.2) - 4.4).abs() < 1e-4, "they rise together");
+        let (hinge, half) = (Vec3::new(1.0, 3.0, 2.0), 1.4);
+        for open in [0.0, 0.3, 0.7, 1.0] {
+            let end = |lower, y: f32| {
+                let tf = Transform::from_translation(hinge - Vec3::Y * half * (0.5 + f32::from(lower)));
+                door(&tf, Leaf::Fold { hinge, half, lower }, open).transform_point(Vec3::Y * half * y)
+            };
+            assert!(end(false, 0.5).distance(hinge) < 1e-4);
+            assert!(end(false, -0.5).distance(end(true, 0.5)) < 1e-4, "joined at {open}");
+            let foot = end(true, -0.5);
+            assert!((foot.z - hinge.z).abs() < 1e-4, "{foot}");
+            assert!(open < 1.0 || foot.y > hinge.y - 0.4, "{foot}");
+        }
+    }
+
+    /// Every building whose units wait for its door has one to show, but for the drones' field.
+    #[test]
+    fn doors_are_where_the_rules_have_them() {
+        for d in g2_rules::rules().defs.iter().filter(|d| d.is_building()) {
+            let parts = crate::models::parts_for(d);
+            let bays: std::collections::BTreeSet<u8> = parts
+                .iter()
+                .filter_map(|p| if let Motion::Door { bay, .. } = p.motion { Some(bay) } else { None })
+                .collect();
+            let want = match (d.door, d.hangar) {
+                _ if d.name == "AOC Drone Meadow" => 0,
+                (None, _) => 0,
+                (Some(_), None) => 1,
+                (Some(_), Some(h)) => h.stands,
+            };
+            assert_eq!(bays, (0..want).collect(), "{}", d.name);
+        }
+    }
+
+    /// A factory's door is shut until a unit is about to come out, open as it does, and shut again
+    /// after. Of an airfield's, each is open while its plane is on the ground.
+    #[test]
+    fn doors_open_for_who_comes_out() {
+        use g2_rules::ids::*;
+        use g2_sim::mission::{Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
+        use g2_sim::{CommandKind, Faction, PlayerId, Rules};
+        let side = |faction| Side { faction, credits: 50_000, ai: None, general: None, builds: None };
+        let forces = vec![
+            Force::new(0, EU_CC, 60, 60),
+            Force::new(0, EU_POWER, 60, 110),
+            Force::new(0, EU_POWER, 90, 110),
+            Force::new(0, EU_FACTORY, 120, 60),
+            Force::new(0, EU_AIRFIELD, 180, 60),
+            Force::new(1, GLA_CC, 340, 340),
+        ];
+        let mission = Mission {
+            key: "test",
+            name: "Test",
+            map: "Crater Ridge",
+            briefing: "",
+            sides: Box::leak(Box::new([side(Faction::Eu), side(Faction::Gla)])),
+            forces: Box::leak(forces.into_boxed_slice()),
+            objectives: Box::leak(Box::new([Objective { text: "", goal: Goal::Survive { ticks: 100_000 } }])),
+            triggers: &[],
+        };
+        let rules: &'static Rules =
+            Box::leak(Box::new(Rules { missions: Box::leak(Box::new([mission])), ..*g2_rules::rules() }));
+        let setup = rules.missions[0].setup(g2_rules::crater_ridge(), 1, None);
+        let world = g2_sim::World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
+        let players = Sim::players([Faction::Eu, Faction::Gla], false).map(|p| g2_sim::PlayerSetup { ai: None, ..p });
+        let mut sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
+        (sim.world, sim.fog, sim.speed) = (world, false, 0);
+        let find = |sim: &Sim, def| sim.world.entities().find(|e| e.def == def).unwrap().id;
+        let (factory, field) = (find(&sim, EU_FACTORY), find(&sim, EU_AIRFIELD));
+        let jet = rules.find("EU Fighter").unwrap();
+        for (producer, def) in [(factory, EU_AEGIS), (field, jet)] {
+            sim.world.submit(PlayerId(0), CommandKind::Train { producer, def });
+        }
+        let mut app = App::new();
+        app.insert_resource(sim).init_resource::<Time<Fixed>>().add_systems(Update, drive);
+        let roots =
+            [factory, field].map(|id| app.world_mut().spawn((SimRef(id), Transform::default(), Drive::new(id))).id());
+        let step = |app: &mut App| {
+            app.world_mut().resource_mut::<Sim>().world.step();
+            app.update();
+            roots.map(|r| app.world().get::<Drive>(r).unwrap().pose.doors)
+        };
+        let there = |app: &App, def| app.world().resource::<Sim>().world.entities().any(|e| e.def == def);
+        let opens = |def| rules.def(def).door.unwrap();
+        // Until something comes out, and how long before that its door began to move.
+        for (which, def, building) in [(0, EU_AEGIS, EU_FACTORY), (1, jet, EU_AIRFIELD)] {
+            let mut moving = 0;
+            let mut was = 0.0;
+            for t in 0.. {
+                assert!(t < 3000, "{} never comes", rules.def(def).name);
+                let doors = step(&mut app)[which];
+                assert!(doors[0] >= was, "it only opens");
+                assert!(which == 0 || doors[1..] == [0.0; 3], "{doors:?}");
+                moving += u32::from(doors[0] > 0.0);
+                was = doors[0];
+                if there(&app, def) {
+                    break;
+                }
+            }
+            assert!(was > 0.99, "open as it comes out: {was}");
+            assert!(which == 1 || moving.abs_diff(opens(building).opens) <= 2, "{moving}");
+            // The factory's comes first, and its door shuts while the airfield's opens.
+            if which == 0 {
+                let d = opens(building);
+                for _ in 0..d.stays + d.closes / 2 {
+                    step(&mut app);
+                }
+                let half = step(&mut app)[0][0];
+                assert!((0.4..0.6).contains(&half), "{half}");
+                for _ in 0..d.closes / 2 + 2 {
+                    step(&mut app);
+                }
+                assert_eq!(step(&mut app)[0], [0.0; BAYS]);
+            }
+        }
+        // The plane keeps its door open for as long as it stands there.
+        for _ in 0..600 {
+            assert_eq!(step(&mut app)[1], [1.0, 0.0, 0.0, 0.0]);
+        }
+        let plane = find(app.world().resource::<Sim>(), jet);
+        let target = g2_sim::Vec2::from_int(240, 240);
+        let order = CommandKind::Move { units: vec![plane], target };
+        app.world_mut().resource_mut::<Sim>().world.submit(PlayerId(0), order);
+        let gone = (0..900).any(|_| step(&mut app)[1] == [0.0; BAYS]);
+        assert!(gone, "shut while it is away");
     }
 
     /// The mirror of a match at one tick shows every moving part in the same place however
