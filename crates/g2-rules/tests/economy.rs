@@ -246,3 +246,28 @@ fn a_collector_loads_box_by_box() {
     assert_eq!(w.entity(truck).unwrap().cargo, 200);
     assert!(w.entity(pile).is_none() && !loads(&w, truck));
 }
+
+/// A Worker, whose time doesn't come out even in boxes, takes all of it.
+#[test]
+fn a_worker_loads_as_long_as_he_should() {
+    let all = vec![
+        Force::new(1, EU_CC, 370, 370),
+        Force::new(0, GLA_CC, 60, 330),
+        Force::new(0, GLA_STASH, 40, 200),
+        Force::new(0, GLA_WORKER, 60, 170),
+    ];
+    let mut map = g2_rules::crater_ridge();
+    map.supply_piles = vec![(Vec2::from_int(115, 200), 6_000)];
+    let mut w = stage_on(map, &[Faction::Gla, Faction::Eu], &[], all).w;
+    let worker = w.entities().find(|e| e.def == GLA_WORKER).unwrap().id;
+    let pile = w.nearest_pile(Vec2::from_int(40, 200)).unwrap();
+    assert_eq!(common::order(&mut w, P0, CommandKind::Gather { units: vec![worker], pile }), vec![]);
+    let loads =
+        |w: &World| matches!(w.entity(worker).unwrap().order, Order::Gather { phase: GatherPhase::Loading { .. }, .. });
+    until(&mut w, 60 * S, "his turn", loads);
+    let from = w.tick();
+    until(&mut w, 10 * S, "off with it", |w| !loads(w));
+    assert_eq!(w.entity(worker).unwrap().cargo, 75);
+    let whole = w.rules.def(GLA_WORKER).collector().unwrap().load_ticks;
+    assert!((w.tick() - from).abs_diff(whole) <= 1, "{} of {whole}", w.tick() - from);
+}

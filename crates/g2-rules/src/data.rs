@@ -12,11 +12,12 @@ use std::ops::Range;
 use std::path::Path;
 
 use g2_sim::defs::{
-    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, BuildingRole, Cargo, Class, Clip, CollectorSpec, Cost, Crew,
-    DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Gains, Garrison, Gear, General, GeneralId,
-    Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer, Plan, Power, PowerKind, Rebuilt,
-    Residue, Resists, Rules, Science, ScienceId, Shell, Spares, Spin, Squad, StatusEffect, StatusKind, Storm,
-    StrikesBack, Taps, Targets, Task, Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, BuildingRole, Cargo, Cause, Class, Clip, CollectorSpec, Cost,
+    Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Gains, Garrison, Gear, General,
+    GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer, Plan, Power, PowerKind,
+    Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin, Squad, StatusEffect, StatusKind,
+    Storm, StrikesBack, Taps, Targets, Task, Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves,
+    Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -179,19 +180,27 @@ pub fn parse(files: Files) -> Res<Rules> {
         .map(|mut e| Ok((e.need("faction", Val::faction)?, power(e, &ids)?)))
         .collect::<Res<Vec<_>>>()?;
 
-    let easy = list(opponent, d_opponent, "easy", &["timing", "normal", "hard"])?
+    let easy = list(opponent, d_opponent, "easy", &["timing", "normal", "hard", "answers"])?
         .into_iter()
         .map(|e| easy_teams(e, &ids, &defs, &generals))
         .collect::<Res<Vec<_>>>()?;
     let timing = d_opponent.get("timing").ok_or_else(|| opponent.err(&(0..0), "timing", "missing"))?;
     let mut timing = Val { file: opponent, path: "timing".to_owned(), v: timing }.table()?;
-    let mut level = |name: &'static str, others: [&'static str; 3]| {
+    let answers = list(opponent, d_opponent, "answers", &["timing", "easy", "normal", "hard"])?
+        .into_iter()
+        .map(|e| answers(e, &ids, &defs, &generals))
+        .collect::<Res<Vec<_>>>()?;
+    let mut level = |name: &'static str, others: [&'static str; 4]| {
         let timing = timing.need(name, wave_timing)?;
         let all = list(opponent, d_opponent, name, &others)?;
-        let all = all.into_iter().map(|e| waves(e, &timing, &ids, &defs, &generals)).collect::<Res<Vec<_>>>()?;
+        let all =
+            all.into_iter().map(|e| waves(e, &timing, &answers, &ids, &defs, &generals)).collect::<Res<Vec<_>>>()?;
         Ok((timing, leak(all)))
     };
-    let waves = [level("normal", ["timing", "easy", "hard"])?, level("hard", ["timing", "easy", "normal"])?];
+    let waves = [
+        level("normal", ["timing", "easy", "hard", "answers"])?,
+        level("hard", ["timing", "easy", "normal", "answers"])?,
+    ];
     timing.done()?;
 
     Ok(Rules {
@@ -1715,7 +1724,6 @@ fn wave_timing(v: &Val) -> Res<Timing> {
         strict: t.or("strict", false, Val::bool)?,
         tech: t.need("tech", Val::time)?,
         weapon: t.need("weapon", Val::time)?,
-        expands: t.need("expands", Val::time)?,
     };
     t.done()?;
     Ok(timing)
@@ -1732,15 +1740,89 @@ fn whose(t: &mut Entry, ids: &Ids, generals: &[General]) -> Res<(Faction, &'stat
     Ok((faction, whose))
 }
 
-/// An entry of `[[normal]]` or `[[hard]]`.
-fn waves(mut t: Entry, timing: &Timing, ids: &Ids, defs: &[Def], generals: &[General]) -> Res<Waves> {
+/// The squads of a side, or of some of its generals, that answer what the enemy does.
+type Answers = (Faction, &'static [GeneralId], Vec<Squad>);
+
+/// An entry of `[[answers]]`.
+fn answers(mut t: Entry, ids: &Ids, defs: &[Def], generals: &[General]) -> Res<Answers> {
     let (faction, whose) = whose(&mut t, ids, generals)?;
-    // The side's own, by its id as a key.
-    let own = |v: &Val, key: &str| match ids.defs.get(key) {
+    let mut squads = Vec::new();
+    t.need("teams", |v| {
+        for v in v.array()? {
+            let mut s = v.table()?;
+            let sort = s.need("to", |v| {
+                v.pick(&[
+                    ("soldiers", Sort::Soldiers),
+                    ("tanks", Sort::Tanks),
+                    ("vehicles", Sort::Vehicles),
+                    ("aircraft", Sort::Aircraft),
+                    ("defences", Sort::Defences),
+                ])
+            })?;
+            let cause = match (s.get("inside", Val::int)?, s.get("has", Val::int)?) {
+                (Some(n), None) => Cause::Invaded(sort, n),
+                (None, Some(n)) => Cause::Has(sort, n),
+                _ => return Err(v.err("needs how many it `has` or are `inside`")),
+            };
+            let task = s.need("task", |v| v.pick(&[("guard", Task::Guard), ("join", Task::Join)]))?;
+            let many = s.or("many", 1, Val::int::<usize>)?;
+            let wait = s.or("wait", 0, Val::time)?;
+            let refills = s.or("refills", false, Val::bool)?;
+            let units = s.need("units", |v| squad_units(v, faction, ids, defs))?;
+            s.done()?;
+            squads.extend(std::iter::repeat_n(Squad { cause, task, side: None, wait, refills, units }, many));
+        }
+        Ok(())
+    })?;
+    t.done()?;
+    Ok((faction, whose, squads))
+}
+
+/// Of which units a squad is made: how many, or the fewest and the most.
+fn squad_units(v: &Val, faction: Faction, ids: &Ids, defs: &[Def]) -> Res<&'static [(DefId, u32, u32)]> {
+    let table = v.table()?;
+    let (file, path) = (table.file, table.path.clone());
+    let mut units = Vec::new();
+    for (key, n) in table.fields {
+        let n = Val { file, path: join(&path, key), v: n };
+        let def = own_def(&n, key, faction, ids, defs)?;
+        if !defs[def.0 as usize].is_unit() {
+            return Err(n.err("isn't a unit"));
+        }
+        let [least, most] = match n.int() {
+            Ok(k) => [k, k],
+            Err(_) => n.ints()?,
+        };
+        if most == 0 || least > most {
+            return Err(n.err("expected how many, or the fewest and the most"));
+        }
+        units.push((def, least, most));
+    }
+    Ok(leak(units))
+}
+
+/// A side's own, by its id as a key.
+fn own_def(v: &Val, key: &str, faction: Faction, ids: &Ids, defs: &[Def]) -> Res<DefId> {
+    match ids.defs.get(key) {
         Some(&d) if defs[d.0 as usize].faction == Some(faction) => Ok(d),
         Some(_) => Err(v.err("isn't of this side")),
         None => Err(v.err(format!("no unit or building {key:?}"))),
-    };
+    }
+}
+
+/// An entry of `[[normal]]` or `[[hard]]`.
+fn waves(
+    mut t: Entry,
+    timing: &Timing,
+    answers: &[Answers],
+    ids: &Ids,
+    defs: &[Def],
+    generals: &[General],
+) -> Res<Waves> {
+    let (faction, whose) = whose(&mut t, ids, generals)?;
+    let own = |v: &Val, key: &str| own_def(v, key, faction, ids, defs);
+    let theirs = answers.iter().find(|a| a.0 == faction && whose.iter().any(|g| a.1.contains(g)));
+    let theirs = theirs.or_else(|| answers.iter().find(|a| a.0 == faction && a.1.is_empty()));
     let waves = Waves {
         faction,
         generals: whose,
@@ -1749,6 +1831,11 @@ fn waves(mut t: Entry, timing: &Timing, ids: &Ids, defs: &[Def], generals: &[Gen
             _ => Err(v.err("needs a time for each wave, more than 0")),
         })?,
         expansion: t.need("expansion", Val::int)?,
+        expands: t.need("expands", Val::time)?,
+        income: t.or("income", 100, |v| match v.int()? {
+            n if (1..=100).contains(&n) => Ok(n),
+            _ => Err(v.err("a share from 1 to 100")),
+        })?,
         gifts: t.or("gifts", &[][..], |v| {
             let gift = |v: &Val| match &v.array()?[..] {
                 [at, credits] => Ok((at.time()?, credits.int()?)),
@@ -1769,8 +1856,8 @@ fn waves(mut t: Entry, timing: &Timing, ids: &Ids, defs: &[Def], generals: &[Gen
             let squad = |v: &Val| {
                 let mut s = v.table()?;
                 let squad = Squad {
-                    wave: s.need("wave", |v| match v.int::<u8>()? {
-                        n if n >= 1 && n as usize <= timing.leaves.len() => Ok(n - 1),
+                    cause: s.need("wave", |v| match v.int::<u8>()? {
+                        n if n >= 1 && n as usize <= timing.leaves.len() => Ok(Cause::Wave(n - 1)),
                         _ => Err(v.err("no such wave")),
                     })?,
                     task: s.need("task", |v| {
@@ -1785,32 +1872,15 @@ fn waves(mut t: Entry, timing: &Timing, ids: &Ids, defs: &[Def], generals: &[Gen
                         v.pick(&[("center", Side::Center), ("flank", Side::Flank), ("back", Side::Back)])
                     })?,
                     wait: s.or("wait", 100 * TICKS_PER_SECOND, Val::time)?,
-                    units: s.need("units", |v| {
-                        let table = v.table()?;
-                        let (file, path) = (table.file, table.path.clone());
-                        let mut units = Vec::new();
-                        for (key, n) in table.fields {
-                            let n = Val { file, path: join(&path, key), v: n };
-                            let def = own(&n, key)?;
-                            if !defs[def.0 as usize].is_unit() {
-                                return Err(n.err("isn't a unit"));
-                            }
-                            let [least, most] = match n.int() {
-                                Ok(k) => [k, k],
-                                Err(_) => n.ints()?,
-                            };
-                            if most == 0 || least > most {
-                                return Err(n.err("expected how many, or the fewest and the most"));
-                            }
-                            units.push((def, least, most));
-                        }
-                        Ok(leak(units))
-                    })?,
+                    refills: false,
+                    units: s.need("units", |v| squad_units(v, faction, ids, defs))?,
                 };
                 s.done()?;
                 Ok(squad)
             };
-            Ok(leak(v.array()?.iter().map(squad).collect::<Res<_>>()?))
+            let mut squads = v.array()?.iter().map(squad).collect::<Res<Vec<_>>>()?;
+            squads.extend(theirs.iter().flat_map(|a| &a.2));
+            Ok(leak(squads))
         })?,
     };
     t.done()?;
