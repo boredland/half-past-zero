@@ -175,17 +175,17 @@ minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 po
 
 | | APA-EU | APA-GLA | EU-GLA | GLA's share |
 |---|---|---|---|---|
-| Hard | 32-22 | 12-34 | 31-30 | 60% |
-| Normal | 19-38 | 5-32 | 35-18 | 56% |
+| Hard | 37-19 | 18-37 | 33-27 | 56% |
+| Normal | 21-25 | 13-26 | 30-20 | 52% |
 
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
-| Hard | 22-36 | 20-38 | 57-8 |
-| Normal | 7-53 | 24-31 | 11-31 |
+| Hard | 22-35 | 22-36 | 55-10 |
+| Normal | 6-53 | 31-26 | 13-32 |
 
-Over its three pairings the EU wins 51% on Hard and 74% on Normal, the APA 51 and 36%, the GLA 41 and 61%, the
-AntiOrcCoalition 54 and 26%. The computer holds one derrick on average as the EU, and a little over half of one as the
-others. Before there were oil derricks the GLA's share was 67% (Hard) and 72% (Normal), and the AntiOrcCoalition won 60%
+Over its three pairings the EU wins 50% on Hard and 69% on Normal, the APA 53 and 42%, the GLA 41 and 58%, the
+AntiOrcCoalition 55 and 31%. The computer holds one derrick on average, whichever side it plays. While it could only
+send men to derricks in sight, the EU held twice as many as the others and won 74% on Normal. Before there were oil derricks the GLA's share was 67% (Hard) and 72% (Normal), and the AntiOrcCoalition won 60%
 on Hard. The rest of this section was measured without them.
 
 With all its money the GLA won 96% on Hard (123 of 128) and 94% on Normal (109 of 116), and still lost most to the

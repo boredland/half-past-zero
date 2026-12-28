@@ -906,10 +906,11 @@ fn give_orders(
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
-        // Who can capture a derrick nobody holds does; the rest move there.
+        // Who can capture a derrick nobody holds does, if it is in sight; the rest move there.
         Some(t)
             if !attack_move
                 && sim.world.up_for_grabs(t.id)
+                && sim.world.sees(me, t)
                 && let Some((slot, who)) = captors(sim, &units) =>
         {
             let others: Vec<_> = units.into_iter().filter(|u| !who.contains(u)).collect();
@@ -1627,9 +1628,18 @@ mod tests {
         let upgrade = sim.world.rules.def(EU_RANGER).abilities[0].needs.unwrap();
         sim.order(CommandKind::Research { producer: barracks, upgrade });
         (0..70 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
+        // From afar it is out of sight, and the click a walk there.
+        sim.order(CommandKind::Move { units: vec![man], target: g2_sim::Vec2::from_int(60, 290) });
+        (0..30 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
+        assert!(!sim.world.sees(sim.local, sim.world.entity(derrick).unwrap()));
+        assert!(matches!(click(&mut sim), g2_sim::Order::Move { .. }));
+        while !sim.world.sees(sim.local, sim.world.entity(derrick).unwrap()) {
+            assert!(sim.world.tick() < 200 * g2_sim::TICKS_PER_SECOND);
+            sim.world.step();
+        }
         let aim = g2_sim::command::Aim::Unit(derrick);
         assert_eq!(click(&mut sim), g2_sim::Order::Cast { slot: 0, aim });
-        (0..40 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
+        (0..70 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
         assert_eq!(sim.world.entity(derrick).unwrap().owner, Some(sim.local));
     }
 

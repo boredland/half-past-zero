@@ -93,7 +93,10 @@ impl World {
             match (kind.aim(), aim) {
                 (AbilityAim::Here, Aim::Here) => true,
                 (AbilityAim::Do(_, act), Aim::Unit(t)) if w.unowned_too(act, t) => {
-                    let seen = w.entity(t).is_some_and(|t| t.id != u && w.sees(player, t));
+                    // The computer needs no sight of a derrick to send somebody to it, a person does.
+                    // src: Zero Hour's `ActionManager::isObjectShroudedForAction`.
+                    let knows = act == Act::Capture && w.is_ai(player);
+                    let seen = w.entity(t).is_some_and(|t| t.id != u && (knows || w.sees(player, t)));
                     seen && w.can_do(act, t) && w.open_to(act, player, t)
                 }
                 (AbilityAim::Do(_, act), Aim::Unit(t)) => w.attackable(player, t) && w.can_do(act, t),

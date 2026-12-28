@@ -10,7 +10,7 @@ use g2_sim::command::{Aim, Reject};
 use g2_sim::defs::{HP_SCALE, UpgradeId};
 use g2_sim::mission::Force;
 use g2_sim::world::Event;
-use g2_sim::{AiLevel, Angle, CommandKind, EntityId, Faction, PlayerId, Vec2, World};
+use g2_sim::{AiLevel, Angle, CommandKind, EntityId, Faction, Order, PlayerId, Vec2, World};
 
 /// The EU against the GLA with one derrick in the middle, and a man of each side's beside it.
 fn field() -> World {
@@ -109,6 +109,29 @@ fn a_free_derrick_is_shot_only_on_orders() {
     assert_eq!(order(&mut w, P0, CommandKind::Attack { units: vec![man], target: derrick }), vec![]);
     run(&mut w, 20 * S);
     assert!(w.entity(derrick).unwrap().hp < 2_000 * HP_SCALE);
+}
+
+/// A person's man goes only for one in sight, the computer's for any.
+#[test]
+fn the_computer_needs_no_sight_of_a_derrick() {
+    // Easy sends nobody itself.
+    for (ai, goes) in [(None, false), (Some(AiLevel::Easy), true)] {
+        let mut map = crater_ridge();
+        map.derricks = vec![(Vec2::from_int(60, 350), Angle(0))];
+        let forces = vec![
+            Force::new(1, rules().command_center(Faction::Eu), 60, 60),
+            Force::new(1, EU_BARRACKS, 60, 120),
+            Force::new(1, EU_RANGER, 60, 170),
+            Force::new(0, rules().command_center(Faction::Gla), 340, 340),
+        ];
+        let mut w = seated(map, &[(Faction::Gla, None), (Faction::Eu, ai)], forces).w;
+        learn(&mut w, P1, "Capture Building");
+        let (derrick, man) = (first(&w, None, DERRICK), first(&w, P1, EU_RANGER));
+        assert!(!w.sees(P1, w.entity(derrick).unwrap()));
+        capture(&mut w, P1, man, derrick);
+        let sent = Order::Cast { slot: 0, aim: Aim::Unit(derrick) };
+        assert_eq!(w.entity(man).unwrap().order == sent, goes, "{ai:?}");
+    }
 }
 
 /// The computer has its riflemen capture those on its side of the map, Easy excepted.
