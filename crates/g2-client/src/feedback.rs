@@ -100,8 +100,8 @@ fn draw(mut gizmos: Gizmos, sim: Res<Sim>, time: Res<Time>, mut marks: ResMut<Ma
                 if flash_on(m.age) {
                     let own = sim.world.rules.def(e.def).radius.to_f32();
                     let r = crate::view::house(&sim, e).map_or(own, |h| h.half().max_element()) + 1.5;
-                    gizmos.circle(flat(sim.to_world(e.pos)), r, c);
-                    gizmos.circle(flat(sim.to_world(e.pos)), r + 0.4, c);
+                    gizmos.circle(flat(crate::view::drawn_at(&sim, e)), r, c);
+                    gizmos.circle(flat(crate::view::drawn_at(&sim, e)), r + 0.4, c);
                 }
             }
             None => {

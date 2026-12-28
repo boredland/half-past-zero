@@ -1283,6 +1283,14 @@ fn way_height(sim: &Sim, e: &g2_sim::Entity, at: Vec3) -> Option<f32> {
     Some(cruise(sim.world.rules.def(e.def), e.id).min(1.0 + far(to) * 0.5).min(from))
 }
 
+/// Where `e` is drawn: up in the air for what flies, over its dock for a lifter.
+pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
+    let def = sim.world.rules.def(e.def);
+    // The collector's model hovers of itself.
+    let hovers = if def.flies() && def.collector().is_some() { cruise(def, e.id) } else { 0.0 };
+    sim.to_world(e.pos) + crate::haul::berth(sim, e, 1.0) + Vec3::Y * (flight_height(sim, e) + hovers)
+}
+
 /// How high `e` is above the ground: `FLIGHT_HEIGHT` for aircraft, 0 for ground units, and for a
 /// plane in between as it comes in to land. The collector's model hovers of itself; this is how
 /// much higher it goes.
