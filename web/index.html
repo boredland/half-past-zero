@@ -42,6 +42,8 @@
   #tube header { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; font-size: 13px;
     color: #a4b0bb; cursor: move; touch-action: none; }
   #tube.folded { height: 32px; }
+  /* The menus keep the right end of their title line free for it. */
+  #tube.menu { top: calc(10px + env(safe-area-inset-top)); }
   #tube header { height: 32px; }
   #tube header span { flex: 1; }
   #tube svg { display: block; width: 14px; height: 14px; fill: currentColor; }
@@ -117,7 +119,8 @@
   // The soundtrack from YouTube, loaded once the game runs with its music turned up. The game's own
   // plays until the player is ready, and again should it fail or be closed, which lasts until the
   // page is next opened.
-  const tube = { on: true, player: null, ready: false, pool: null, rested: false, resting: false, failures: 0, volume: 0 };
+  const tube = { on: true, player: null, ready: false, pool: null, rested: false, resting: false, failures: 0, volume: 0,
+    menu: false, spot: ['', ''] };
   // The playlist's pieces by our side, whose part theirs plays, and the menus' (""); without its
   // half-hour medleys of the same. The AntiOrcCoalition plays nobody's part, and has the game's own
   // music.
@@ -187,7 +190,7 @@
   const tubeMusic = (side, volume) => {
     if (tube.resting) {
       tube.resting = false;
-      fold(keptFolded());
+      fold(tube.menu || keptFolded());
     }
     if (!tube.player) tubeOpen();
     if (!tube.ready) return false;
@@ -233,11 +236,23 @@
   };
   const keptFolded = () => { try { return localStorage.getItem('youtube-folded') === 'yes'; } catch { return false; } };
   fold(keptFolded());
+  // In the menus it is only its bar, in the corner they leave free. A match has it as it was left
+  // there; where it is dragged to counts for the one of the two it was dragged in.
+  const tubePlace = (menu) => {
+    if (menu === tube.menu) return;
+    const { style } = $('tube'), spot = tube.spot;
+    tube.spot = [style.left, style.top];
+    [style.left, style.top] = spot;
+    style.right = spot[0] && 'auto';
+    tube.menu = menu;
+    $('tube').classList.toggle('menu', menu);
+    fold(menu || tube.resting || keptFolded());
+  };
   $('fold').onclick = () => {
     const folded = !$('tube').classList.contains('folded');
     fold(folded);
-    // Folded or not while it rests says nothing about when it plays.
-    if (!tube.resting) try { localStorage.setItem('youtube-folded', folded ? 'yes' : 'no'); } catch {}
+    // Folded or not in the menus, or while it rests, says nothing about a match where it plays.
+    if (!tube.resting && !tube.menu) try { localStorage.setItem('youtube-folded', folded ? 'yes' : 'no'); } catch {}
     if (started) $('game').focus();
   };
   // The title bar's own controls, for while it is folded.
@@ -259,7 +274,10 @@
     };
   };
   // The game asks about once a second, and whenever the volume or the side changes.
-  window.pageMusic = (side, volume) => tube.on && (!!tube.player || volume > 0) && (side in SONGS ? tubeMusic(side, volume) : tubeRest(volume));
+  window.pageMusic = (side, volume) => {
+    tubePlace(side === '');
+    return tube.on && (!!tube.player || volume > 0) && (side in SONGS ? tubeMusic(side, volume) : tubeRest(volume));
+  };
   // What stopped the game goes on the page: a phone has no console to look in.
   const fail = (why, detail = '') => {
     $('cover').style.display = 'flex'; $('turn').classList.remove('ready');
