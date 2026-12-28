@@ -117,6 +117,9 @@ pub struct Stats {
     pub defeated_at: Option<u32>,
 }
 
+/// How long a constructor stands idle before it looks for something to do, and how far around it.
+const BORED: u32 = 5 * TICKS_PER_SECOND;
+const LOOKS_FOR_WORK: Fx = Fx::from_ratio(150, 4);
 /// How far a person's collector looks for a pile, middle to middle: Zero Hour's 700.
 const SCAN: Fx = Fx::from_int(175);
 /// How near a building's wall a collector with nothing to do waits.
@@ -819,6 +822,7 @@ impl World {
             passing: None,
             deploy: DeployState::Packed,
             last_hit: None,
+            idle: 0,
             experience: 0,
             inside: None,
             revealed_until: None,
@@ -2365,6 +2369,41 @@ impl World {
             || (u.hp < self.max_hp(u) && self.offers_of(owner, t.def).contains(&u.def))
     }
 
+    /// A constructor with nothing to do for `BORED` looks around: it repairs the nearest damaged building of
+    /// its player's within `LOOKS_FOR_WORK`, else it clears the nearest of the enemy's mines in view there. If
+    /// there is neither, it looks again after as long.
+    ///
+    /// src: Zero Hour's `DozerPrimaryIdleState::update`, `BoredTime` and `BoredRange`, which counts twice for
+    /// the computer (`AIDozerBoredRadiusModifier`).
+    fn look_for_work(&mut self, id: EntityId) {
+        let e = self.entities.get(id).unwrap();
+        let d = self.rules.def(e.def);
+        if !d.is_constructor() {
+            return;
+        }
+        let bored = if e.order == Order::Idle && e.steps.is_empty() && e.inside.is_none() { e.idle + 1 } else { 0 };
+        self.entities.get_mut(id).unwrap().idle = if bored > BORED { 0 } else { bored };
+        if bored <= BORED {
+            return;
+        }
+        let e = self.entities.get(id).unwrap();
+        let (pos, owner) = (e.pos, e.owner.unwrap());
+        let computer = self.ai.get(owner.0 as usize).is_some_and(Option::is_some);
+        let far = LOOKS_FOR_WORK * Fx::from_int(1 + computer as i64);
+        // Not to be repaired itself where it was built: nobody does that unasked.
+        let hurt = |b: &Entity| b.hp < self.max_hp(b) && b.pos.distance(pos) <= far && self.repairs_at(id, b.id);
+        if let Some(target) = self.nearest(pos, hurt) {
+            return self.give(id, Order::Repair { target });
+        }
+        let clears = |a: &crate::defs::Ability| matches!(a.kind, crate::defs::AbilityKind::Clear { .. });
+        let Some(slot) = d.abilities.iter().position(clears) else { return };
+        let seen = |m: &Vec2| self.vision(owner).is_visible(*m);
+        let mines = self.laid(owner, pos, far).into_iter().filter(seen);
+        if let Some(at) = mines.min_by_key(|m| (m.distance(pos), m.x, m.y)) {
+            self.give(id, Order::Cast { slot: slot as u8, aim: Aim::Point(at) });
+        }
+    }
+
     /// Repairs by order (`Order::Repair`), once a second: each damaged building one of its
     /// constructors stands at mends at the dozer's rate, however many work on it, and a unit
     /// standing at a building that trains its kind mends itself.
@@ -3319,6 +3358,7 @@ impl World {
             return;
         }
         self.next_step(id);
+        self.look_for_work(id);
         let e = self.entities.get(id).unwrap();
         if let Order::Sortie { aim, exit, slot, dropped } = e.order {
             self.fly_sortie(id, aim, exit, slot, dropped);

@@ -324,6 +324,7 @@ impl World {
                 h.i64(r.y.0);
             }
             h.u64(e.last_hit.map_or(u64::MAX, u64::from));
+            h.u64(e.idle as u64);
             h.u64(match e.deploy {
                 crate::entity::DeployState::Packed => 0,
                 crate::entity::DeployState::Deploying(t) => 1 << 32 | t as u64,

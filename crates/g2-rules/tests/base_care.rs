@@ -6,6 +6,7 @@ mod common;
 use common::*;
 use g2_rules::ids::*;
 use g2_rules::rules;
+use g2_sim::command::Aim;
 use g2_sim::mission::Force;
 use g2_sim::sale::SALE_TICKS;
 use g2_sim::world::SELL_PERCENT;
@@ -113,6 +114,83 @@ fn a_constructor_mends_a_damaged_building() {
     until(&mut w, 1_500, "whole again", |w| w.entity(post).unwrap().hp == max);
     w.step();
     assert!(cranes.iter().all(|&c| w.entity(c).unwrap().order == Order::Idle), "done");
+}
+
+/// A constructor with nothing to do for five seconds mends a damaged building within 37 of it by itself,
+/// but none farther away, and none while it holds its ground.
+#[test]
+fn an_idle_constructor_mends_what_is_near() {
+    for (faction, def, post) in [(Faction::Eu, EU_DOZER, EU_BARRACKS), (Faction::Gla, GLA_WORKER, GLA_BARRACKS)] {
+        let forces = vec![
+            Force::new(0, post, 80, 80),
+            Force::new(0, def, 80, 180),
+            Force::new(1, GLA_CC, 320, 320),
+            Force::new(1, GLA_SHRAPNEL_TANK, 280, 280),
+        ];
+        let mut s = stage(&[faction, Faction::Gla], forces);
+        let w = &mut s.w;
+        let (post, dozer) = (first(w, P0, post), first(w, P0, def));
+        let max = w.max_hp(w.entity(post).unwrap());
+        let tank = first(w, P1, GLA_SHRAPNEL_TANK);
+        wound(w, tank, post, max / 2);
+        walk(w, dozer, Vec2::from_int(80, 125));
+        run(w, 12 * S);
+        assert_eq!(w.entity(dozer).unwrap().order, Order::Idle, "too far away");
+        walk(w, dozer, Vec2::from_int(80, 112));
+        order(w, P0, CommandKind::Hold { units: vec![dozer] });
+        run(w, 12 * S);
+        assert!(!matches!(w.entity(dozer).unwrap().order, Order::Repair { .. }), "told to stay");
+        order(w, P0, CommandKind::Stop { units: vec![dozer] });
+        run(w, 4 * S);
+        assert_eq!(w.entity(dozer).unwrap().order, Order::Idle, "not at once");
+        run(w, 2 * S);
+        assert_eq!(w.entity(dozer).unwrap().order, Order::Repair { target: post });
+        until(w, 90 * S, "whole again", |w| w.entity(post).unwrap().hp == max);
+        s.replays();
+    }
+}
+
+/// A damaged one doesn't go to be repaired unasked: only a building's damage is work.
+#[test]
+fn an_idle_constructor_leaves_its_own_damage() {
+    let forces = vec![
+        Force::new(0, EU_CC, 80, 80),
+        Force::new(0, EU_DOZER, 80, 112),
+        Force::new(1, GLA_CC, 320, 320),
+        Force::new(1, GLA_SHRAPNEL_TANK, 280, 280),
+    ];
+    let mut w = stage(&[Faction::Eu, Faction::Gla], forces).w;
+    let (dozer, tank) = (first(&w, P0, EU_DOZER), first(&w, P1, GLA_SHRAPNEL_TANK));
+    let (max, at) = (w.max_hp(w.entity(dozer).unwrap()), w.entity(dozer).unwrap().pos);
+    wound(&mut w, tank, dozer, max);
+    run(&mut w, 12 * S);
+    let e = w.entity(dozer).unwrap();
+    assert!(e.hp < max);
+    assert_eq!((e.pos, e.order), (at, Order::Idle));
+}
+
+/// With nothing to mend it clears the enemy's mines, once its side sees them, and comes to no harm.
+#[test]
+fn an_idle_constructor_clears_mines() {
+    let forces = vec![
+        Force::new(0, EU_CC, 40, 40),
+        Force::new(0, EU_DOZER, 200, 100),
+        Force::new(1, AOC_CC, 370, 370),
+        Force::new(1, AOC_BABUSHKA, 200, 240),
+    ];
+    let mut s = stage(&[Faction::Eu, Faction::Aoc], forces);
+    let w = &mut s.w;
+    let (dozer, drone) = (first(w, P0, EU_DOZER), first(w, P1, AOC_BABUSHKA));
+    let slot = rules().def(AOC_BABUSHKA).abilities.iter().position(|a| a.name == "Lay Mines").unwrap() as u8;
+    let aim = Aim::Point(Vec2::from_int(200, 200));
+    assert_eq!(order(w, P1, CommandKind::Ability { units: vec![drone], slot, aim }), vec![]);
+    until(w, 10 * S, "mines", |w| !w.mines().is_empty());
+    walk(w, drone, Vec2::from_int(340, 340));
+    walk(w, dozer, Vec2::from_int(200, 170));
+    let full = w.entity(dozer).unwrap().hp;
+    until(w, 60 * S, "the mines cleared", |w| w.mines().is_empty());
+    assert_eq!(w.entity(dozer).unwrap().hp, full);
+    s.replays();
 }
 
 /// A damaged tank mends in about 5 s at a war factory, and nowhere else.

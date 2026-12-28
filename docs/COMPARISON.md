@@ -232,7 +232,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | A building site | Starts at one hit point and gains as it is built | **Done.** Nor does anybody learn from knocking one down |
 | Building without a power plant | Half speed, the GLA all game (measured) | **Done** |
 | Selling | About 6 s, the money at the end | **Done:** it can be shot down meanwhile, and then pays nothing |
-| Idle bulldozers | Repair what is damaged within 150 after 5 s | Wait for an order |
+| Idle bulldozers | Repair what is damaged within 150 (the computer's 300) after 5 s, or clear mines there | **Done**, the GLA's workers too. Told to hold their position they stay |
 | Collectors whose yard is empty | Look within 700 (the computer's 1400) of where they stand, a person's only at docks already seen, then wait by a supply center and look again. One they are sent to may lie anywhere | **Done**, with a notice when a dock runs dry. A collector whose supply center is gone waits with its load for the next |
 | Placing a building | Only in sight, on level ground, clear of enemies | Anywhere free, seen or not |
 
@@ -267,7 +267,7 @@ Each step is its own change, with the AI surveys run again after it.
    until told, and strike back together (`avenge.rs`). The computer's are as they were, but for one thing: turrets and
    houses with riflemen in them now count as much to them as units do.
 4. **Done. Economy:** acceleration (`pace.rs`), the collector's whole trip, doors, selling (`sale.rs`), and half speed
-   without power, timed in the original first. Collectors whose dock is empty came later. Left in the table above: idle bulldozers and where a
+   without power, timed in the original first. Collectors whose dock is empty and idle bulldozers came later. Left in the table above: where a
    building may be placed. The GLA's computer won four games in five after
    it, as only the other sides' trips were too short ("Balance" in [ZERO_HOUR.md](ZERO_HOUR.md)).
 5. **Done. The GLA:** holes (`holes.rs`) and salvage (`salvage.rs`), each step of gear with its own look, and the Battle
