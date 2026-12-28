@@ -513,6 +513,27 @@ fn superweapons_each_have_a_timer() {
     assert!(left(&w)[0] >= 299, "{:?}", left(&w));
 }
 
+/// Nothing keeps a player from two: each has its own time, and a strike takes only the one that fires.
+#[test]
+fn two_superweapons_strike_one_after_the_other() {
+    let mut w = scene(GE, &[(0, "GLA Scud Storm", 200, 200), (0, "GLA Scud Storm", 200, 260)]);
+    run(&mut w, 100 * S);
+    let slot = power(&w, P0, "Scud Storm");
+    let left = |w: &World| w.launchers(P0, slot).iter().map(|l| l.1 / S).collect::<Vec<_>>();
+    assert_eq!(left(&w), vec![200, 200]);
+    until(&mut w, 201 * S, "both", |w| left(w) == vec![0, 0]);
+    run(&mut w, S);
+    let target = Vec2::from_int(350, 200);
+    let fire = |w: &mut World| order(w, P0, CommandKind::Power { slot, at: target });
+    assert_eq!(fire(&mut w), vec![]);
+    let mut now = left(&w);
+    now.sort();
+    assert!(now[0] == 0 && now[1] >= 299, "{now:?}");
+    assert_eq!(fire(&mut w), vec![], "the other");
+    assert!(left(&w).iter().all(|&l| l >= 290), "{:?}", left(&w));
+    assert_eq!(fire(&mut w).len(), 1, "neither is ready");
+}
+
 /// The pods' twenty rockets fall around a spot of bare ground.
 #[test]
 fn rocket_pods() {

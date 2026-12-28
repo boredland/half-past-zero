@@ -190,7 +190,7 @@ fn a_loaded_collector_waits_for_a_supply_center() {
     let (truck, depot) = (all_of(&w)[0], first(&w, P0, EU_SUPPLY));
     let pile = w.nearest_pile(Vec2::from_int(40, 200)).unwrap();
     assert_eq!(common::order(&mut w, P0, CommandKind::Gather { units: vec![truck], pile }), vec![]);
-    until(&mut w, 60 * S, "a load", |w| w.entity(truck).unwrap().cargo > 0);
+    until(&mut w, 60 * S, "a load", |w| w.entity(truck).unwrap().cargo == 600);
     assert_eq!(common::order(&mut w, P0, CommandKind::Sell { building: depot }), vec![]);
     let (sum, order) = brings(&mut w, 30);
     assert_eq!((sum, WAITS(order)), (0, true), "{order:?}");
@@ -199,4 +199,50 @@ fn a_loaded_collector_waits_for_a_supply_center() {
     let build = CommandKind::Build { builder, def: EU_SUPPLY, pos, facing: g2_sim::Angle(0) };
     assert_eq!(common::order(&mut w, P0, build), vec![]);
     assert!(brings(&mut w, 90).0 > 0);
+}
+
+/// Supplies come a box of 75 at a time, one every 1.2 s for the Harvester, which stands there as long again after the
+/// last. Called away it keeps what it has, and with the last box of a pile it leaves at once.
+#[test]
+fn a_collector_loads_box_by_box() {
+    let at = |credits| {
+        let all = vec![
+            Force::new(1, EU_CC, 370, 370),
+            Force::new(0, EU_CC, 60, 330),
+            Force::new(0, EU_SUPPLY, 40, 200),
+            Force::new(0, EU_HARVESTER, 60, 170),
+        ];
+        let mut map = g2_rules::crater_ridge();
+        map.supply_piles = vec![(Vec2::from_int(115, 200), credits)];
+        let mut w = stage_on(map, &[Faction::Eu; 2], &[], all).w;
+        let truck = all_of(&w)[0];
+        let pile = w.nearest_pile(Vec2::from_int(40, 200)).unwrap();
+        assert_eq!(common::order(&mut w, P0, CommandKind::Gather { units: vec![truck], pile }), vec![]);
+        until(&mut w, 60 * S, "the first box", |w| w.entity(truck).unwrap().cargo > 0);
+        (w, truck, pile)
+    };
+    let loads = |w: &World, truck| {
+        matches!(w.entity(truck).unwrap().order, Order::Gather { phase: GatherPhase::Loading { .. }, .. })
+    };
+    let (mut w, truck, pile) = at(6_000);
+    for boxes in 1..=8 {
+        assert!(loads(&w, truck));
+        assert_eq!(
+            (w.entity(truck).unwrap().cargo, w.entity(pile).unwrap().resource),
+            (75 * boxes, 6_000 - 75 * boxes)
+        );
+        run(&mut w, 36);
+    }
+    assert!(w.entity(truck).unwrap().cargo == 600 && !loads(&w, truck), "off with it");
+
+    let (mut w, truck, _) = at(6_000);
+    run(&mut w, 40);
+    common::order(&mut w, P0, CommandKind::Stop { units: vec![truck] });
+    run(&mut w, 5 * S);
+    assert_eq!(w.entity(truck).unwrap().cargo, 150);
+
+    let (mut w, truck, pile) = at(200);
+    run(&mut w, 72);
+    assert_eq!(w.entity(truck).unwrap().cargo, 200);
+    assert!(w.entity(pile).is_none() && !loads(&w, truck));
 }

@@ -5256,27 +5256,37 @@ impl World {
             {
                 (pos, Order::Gather { pile, phase })
             }
-            GatherPhase::Loading { ticks_left } if ticks_left > 1 => {
-                (pos, Order::Gather { pile, phase: GatherPhase::Loading { ticks_left: ticks_left - 1 } })
-            }
-            GatherPhase::Loading { .. } => {
-                let Some(pe) = self.entities.get_mut(pile).filter(|e| e.resource > 0) else {
-                    return (pos, Order::Gather { pile, phase: GatherPhase::ToPile });
-                };
-                let take = spec.capacity.min(pe.resource);
-                pe.resource -= take;
-                let u = self.entities.get_mut(id).unwrap();
-                u.cargo += take;
-                if self.entities.get(pile).is_some_and(|p| p.resource <= 0) {
-                    let next = self.pile_in_reach(owner, pos).and_then(|p| self.entities.get(p));
-                    if next.is_none_or(|n| n.pos.distance(pos) > SCAN / Fx::from_int(4)) {
-                        self.events.push(Event::Depleted { player: owner, at: pos });
+            // Box by box, so one called away takes along what it has.
+            GatherPhase::Loading { ticks_left } => {
+                let left = ticks_left.saturating_sub(1);
+                let cargo = self.entities.get(id).map_or(0, |u| u.cargo);
+                let on = Order::Gather { pile, phase: GatherPhase::Loading { ticks_left: left } };
+                let there = self.entities.get(pile).map_or(0, |p| p.resource);
+                let mut gone = there <= 0 || left == 0;
+                if !gone {
+                    if left % spec.box_ticks() != 0 {
+                        return (pos, on);
                     }
+                    let take = crate::defs::BOX.min(there).min(spec.capacity - cargo).max(0);
+                    self.entities.get_mut(pile).unwrap().resource -= take;
+                    self.entities.get_mut(id).unwrap().cargo += take;
+                    if take == there {
+                        let next = self.pile_in_reach(owner, pos).and_then(|p| self.entities.get(p));
+                        if next.is_none_or(|n| n.pos.distance(pos) > SCAN / Fx::from_int(4)) {
+                            self.events.push(Event::Depleted { player: owner, at: pos });
+                        }
+                    }
+                    gone = take == 0 || take == there;
+                }
+                if !gone {
+                    return (pos, on);
+                }
+                if self.entities.get(id).is_none_or(|u| u.cargo == 0) {
+                    return (pos, Order::Gather { pile, phase: GatherPhase::ToPile });
                 }
                 // The nearest supply center, so a newer one closer to the pile takes over from the
                 // one the collector was trained at.
-                let depot = self.find_depot(owner, pos);
-                match depot {
+                match self.find_depot(owner, pos) {
                     Some(depot) => {
                         self.entities.get_mut(id).unwrap().home = Some(depot);
                         (pos, Order::Gather { pile, phase: GatherPhase::ToDepot { depot } })
