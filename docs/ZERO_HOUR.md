@@ -155,27 +155,27 @@ In the order they were built.
 
 ## Balance
 
-Every price and figure is Zero Hour's; those of our own that once evened out the computer's games are
-gone. So the sides are as far apart as its figures and this AI put them. Each against each other from both
-starts of the 33 two-player maps (66 matches a pairing and level; won-lost, the rest undecided, and the first side's share of those decided):
-
-| | APA-EU | APA-GLA | EU-GLA |
-|---|---|---|---|
-| Hard | 36-22, 62% | 9-51, 15% | 1-60, 2% |
-| Normal | 44-18, 71% | 0-61, 0% | 2-59, 3% |
-
-That was before the teams that answer what the enemy does, targets by the original's priorities, supply centers only
-where it is safe and Workers' trips timed anew. With those, on 13 of the original's maps (26 matches a pairing and level,
-at most 25 minutes, December 2026; a share may be off by 20 points):
+Every price and figure of a unit is Zero Hour's. One of our own evens out the computer's games: in a skirmish the
+computer's GLA is paid 65% of what its Workers bring on Normal, and on Hard 55% of that and of the money Hard is given
+(`income` in `opponent.toml`). A person's GLA is paid in full, and so is the computer's with only other GLA against it.
+Each side against each other from both starts of the 33 two-player maps (66 matches a pairing and level, at most 30
+minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 points):
 
 | | APA-EU | APA-GLA | EU-GLA | GLA's share |
 |---|---|---|---|---|
-| Hard | 12-5 | 0-20 | 3-21 | 93% |
-| Normal | 8-12 | 1-19 | 3-16 | 90% |
+| Hard | 32-24 | 10-40 | 25-33 | 68% |
+| Normal | 24-30 | 8-31 | 21-34 | 69% |
 
-The original's GLA has 86% on Normal (below) and 87% on Hard. The table above is still to be measured again.
+| | AOC-EU | AOC-APA | AOC-GLA |
+|---|---|---|---|
+| Hard | 41-12 | 44-17 | 64-2 |
+| Normal | 7-46 | 37-19 | 18-26 |
 
-The table was made with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target, bulldozers that find work of their own, building sites on level ground and supplies that are loaded box by box (December 2026). Over its three pairings, the
+With all its money the GLA won 96% on Hard (123 of 128) and 94% on Normal (109 of 116), and still lost most to the
+AntiOrcCoalition on Hard (23-42), which gains most from the cut. The original's GLA has 86% on Normal (below) and 87%
+on Hard. The rest of this section was measured before the cut.
+
+Earlier tables were made with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target, bulldozers that find work of their own, building sites on level ground and supplies that are loaded box by box (December 2026). Over its three pairings, the
 AntiOrcCoalition included, the APA wins 39% (Hard) and 34% (Normal), the EU 25 and 30%, the GLA 77 and 94%, the AntiOrcCoalition
 55 and 40%. While collectors took their whole load at the end it was 41, 23, 77 and 54% on Hard and 32, 29, 96 and 41% on Normal. While they built on any slope it was 34, 25, 77 and 59% on Hard and 36, 24, 96 and 41% on Normal. While idle bulldozers waited for an order it was 36, 17, 79 and 63% on Hard and 35, 23, 95 and 44% on Normal. While columns queued behind their first it was 30, 28, 77 and 61% on Hard and 39, 20, 97 and 41% on Normal. While every group kept to its slowest's pace it was 38, 25, 77 and 57% on Hard and 40, 21, 95 and 41% on Normal. Before buildings blocked shots it was 44, 29, 75 and 48% on Hard and 41, 26, 94 and 35% on Normal. Before poison and fire it was 29, 32, 80 and 58% on Hard and 28, 30, 95 and 44% on Normal: the APA,
 whose shells and missiles burn, gained most. Before holes and salvage it was 36, 34, 63 and 66% on Hard and 29, 32, 89 and 48% on Normal: a GLA
@@ -241,7 +241,7 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
   and some towards its laboratories. Both get about 4,000 for each new supply center.
 - An enemy with a technology building, and again one with a superweapon, brings the later waves on sooner.
 - No supply center is begun with an enemy within 75 of it, seen or not (the original's 300), but for one that builds,
-  gathers or hides.
+  gathers or hides. Ours: other buildings outside the base keep to that as well, those inside it go up whatever is near.
 - As the APA, Hard builds a bunker after its first Gatling gun, a second at 3:10 and two more at 6:30 if it has $6,000
   to spare, and keeps five Tank Hunters in each. As the EU it builds two Cannon Turrets at 6:30, on the same terms, and
   keeps three men with rockets and a rifleman in each. Normal builds one Cannon Turret at 1:30 and leaves it empty. In
@@ -255,6 +255,7 @@ edge, as the missions were measured with that. Hard builds and fills two bunkers
 Turrets there once its army is big enough to spare the men: manned from the first minute they cost it a mission.
 
 What is ours:
+- The computer's GLA is paid only part of its money (`income`, above).
 - A new supply center goes where three collectors can be on their way at once.
   Nothing else is built beside a pile that has no center yet.
 - Without a supply center or the money for one, it sells what it can do without to build another. The original sells all it

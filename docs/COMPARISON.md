@@ -251,7 +251,7 @@ The original's is a set of scripts, which we read from the game's own file.
 | Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | **Done:** teams of the original's make-up, five waves on Hard and four on Normal, at its times. Missions keep the old army |
 | Ways in | Middle, flank and back, by team | **Done**, along the paths the maps' authors drew (all 85 of the original's skirmish maps have them) |
 | Harassing | Hard sends teams after supply trucks | **Done** |
-| Sight | Sees everything | **Done** for teams on the attack. Whether a place is safe for a supply center it tells unseen as well; powers still go only where it has been |
+| Sight | Sees everything | **Done** for teams on the attack. Whether a place is safe for a supply center or another building outside the base it tells unseen as well; powers still go only where it has been |
 | Powers on Easy | Superweapons only | **Done** |
 | Easy's handicap | None in a skirmish; 80% rate of fire and 150% health for the player only in the campaign | **Done**, removed |
 
