@@ -115,7 +115,7 @@ pub(super) fn command_center(c: &mut Clay) -> Finish {
     c.paint(slate()).cuboid(v(5.4, low + 0.3, -6.4), v(3.4, 0.5, 0.6));
     rail(c, &[v(1.9, low, 4.8), v(7.8, low, 4.8), v(7.8, low, 1.2)], 0.8);
     flag(c, v(-8.4, G, 7.6), 6.0);
-    lamp(c, v(1.2, G, 8.0), 3.2);
+    lamp(c, v(-0.9, G, 8.3), 3.2);
     lamp(c, v(8.2, G, 7.4), 3.2);
     crate_(c, v(-5.9, G, 7.2), 0.15, 1.1, rgb(0.30, 0.34, 0.30));
     crate_(c, v(-4.6, G, 7.7), -0.1, 0.9, rgb(0.42, 0.40, 0.33));
