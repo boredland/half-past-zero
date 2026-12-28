@@ -1280,8 +1280,6 @@ pub struct Timing {
     /// How far an enemy's first technology building and first superweapon put its clock forward.
     pub tech: u32,
     pub weapon: u32,
-    /// How long after one new supply center the next may come.
-    pub expands: u32,
 }
 
 /// What `Normal` or `Hard` of a side, or of some of its generals, sends and is given.
@@ -1292,8 +1290,9 @@ pub struct Waves {
     pub generals: &'static [GeneralId],
     /// Of each wave, how far apart the signals are at which its squads leave.
     pub every: &'static [u32],
-    /// Money for each new supply center.
+    /// Money for each new supply center, and how long after one the next may come.
     pub expansion: i64,
+    pub expands: u32,
     /// Money it is given, and when.
     pub gifts: &'static [(u32, i64)],
     /// Money towards its first, second, ... of a building, as it comes to build it.
@@ -1304,15 +1303,38 @@ pub struct Waves {
 /// Units trained together, who act together and are only replaced once all of them are dead.
 #[derive(Clone, Copy, Debug)]
 pub struct Squad {
-    /// Of which wave, the first being 0.
-    pub wave: u8,
+    pub cause: Cause,
     pub task: Task,
     /// Which way it goes to the enemy; straight if none.
     pub side: Option<crate::map::Side>,
     /// How long it waits for the last of them once it has the fewest it goes with.
     pub wait: u32,
+    /// Each it loses is replaced at once.
+    pub refills: bool,
     /// Of which units (the side's defs) how many at least, and how many it wants.
     pub units: &'static [(DefId, u32, u32)],
+}
+
+/// What a squad is trained for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// For this wave, the first being 0.
+    Wave(u8),
+    /// So many of the enemy's are in its base.
+    Invaded(Sort, u32),
+    /// The enemy has so many. Of these squads there is one at a time.
+    Has(Sort, u32),
+}
+
+/// What kind of the enemy's a squad is the answer to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Soldiers,
+    Tanks,
+    /// The lighter ones, and those that hit aircraft.
+    Vehicles,
+    Aircraft,
+    Defences,
 }
 
 /// What a squad is for.
@@ -1326,6 +1348,8 @@ pub enum Task {
     Raid,
     /// Stays and defends.
     Guard,
+    /// Goes along with the next that attacks.
+    Join,
 }
 
 /// A power a player uses from the points sheet or a superweapon. Aimed at a point the player has

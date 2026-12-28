@@ -10,11 +10,10 @@
 
 # Normal and Hard attack in waves. `trains`: from when on each wave's teams are trained, `leaves`: when
 # it begins; `strict`: none ahead for the next. An enemy's first technology building and first
-# superweapon put this clock forward (`tech`, `weapon`). `expands`: how long until the next new supply
-# center.
+# superweapon put this clock forward (`tech`, `weapon`).
 [timing]
-normal = { trains = [40, 190, 490, 790], leaves = [140, 490, 740, 990], tech = 200, weapon = 300, expands = 600 }
-hard = { trains = [0, 140, 240, 390, 590], leaves = [0, 140, 240, 390, 590], strict = true, tech = 300, weapon = 500, expands = 150 }
+normal = { trains = [40, 190, 490, 790], leaves = [140, 490, 740, 990], tech = 200, weapon = 300 }
+hard = { trains = [0, 140, 240, 390, 590], leaves = [0, 140, 240, 390, 590], strict = true, tech = 300, weapon = 500 }
 
 # Easy's few small teams, each trained from `from` seconds on and again once it has losses. The signal comes
 # every `every` seconds, the first time at seven or eight minutes. An enemy with a technology building brings
@@ -145,12 +144,14 @@ teams = [
 # those it waits for the rest, `wait` seconds (100). `task`: "attack" leaves at the signal, "rush" as soon as it
 # is complete, "raid" for the enemy's collectors, "guard" stays. `way`: which of the map's ways to the enemy it goes.
 # `gifts`: money out of nowhere, [when, how much]; `pays`: the same as it comes to build its first, second, ... of a
-# building; `expansion`: and a new supply center.
+# building; `expansion`: and a new supply center, `expands`: how long until the next one (Hard's GLA takes 45 to 90
+# seconds, this is the middle).
 
 [[normal]]
 faction = "eu"
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { eu_sentry = 1, eu_ranger = 2 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_ranger = 3 } },
@@ -173,6 +174,7 @@ faction = "eu"
 generals = ["zenith"]
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { eu_sentry = 1, eu_ranger = 2 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_ranger = 3 } },
@@ -192,6 +194,7 @@ faction = "eu"
 generals = ["prism"]
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { eu_sentry = 1, eu_ranger = 2 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_ranger = 3 } },
@@ -212,6 +215,7 @@ faction = "eu"
 generals = ["skyhammer"]
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { eu_stealth = 1 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_ranger = 3 } },
@@ -233,6 +237,7 @@ teams = [
 faction = "apa"
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { apa_troop_carrier = 1 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { apa_red_guard = 4 } },
@@ -255,6 +260,7 @@ faction = "apa"
 generals = ["iron_tide"]
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { apa_troop_carrier = 1 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { apa_warlord = 2 } },
@@ -277,6 +283,7 @@ faction = "apa"
 generals = ["ten_thousand"]
 every = [90, 90, 60, 60]
 expansion = 4000
+expands = 600
 teams = [
     { wave = 1, task = "guard", units = { apa_tank_hunter = 1 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { apa_red_guard = 4 } },
@@ -298,6 +305,7 @@ teams = [
 faction = "gla"
 every = [90, 90, 60, 60]
 expansion = 3500
+expands = 500
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { gla_scorpion = 2, gla_rpg = 2 } },
     { wave = 2, task = "guard", units = { gla_gun_truck = 1 } },
@@ -320,6 +328,7 @@ faction = "gla"
 generals = ["mirage"]
 every = [90, 90, 60, 60]
 expansion = 3500
+expands = 500
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { gla_bomb_truck = 2, gla_rpg = 2 } },
     { wave = 2, task = "guard", units = { gla_gun_truck = 1 } },
@@ -342,6 +351,7 @@ faction = "gla"
 generals = ["short_fuse"]
 every = [90, 90, 60, 60]
 expansion = 3500
+expands = 500
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { gla_scorpion = 2, gla_rpg = 2 } },
     { wave = 2, task = "guard", units = { gla_gun_truck = 1 } },
@@ -364,6 +374,7 @@ teams = [
 faction = "aoc"
 every = [90, 90, 60, 60]
 expansion = 3500
+expands = 500
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { aoc_hand_me_down = 2, aoc_can_opener = 2 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 1 } },
@@ -388,6 +399,7 @@ faction = "aoc"
 generals = ["hive_mind"]
 every = [90, 90, 60, 60]
 expansion = 3500
+expands = 500
 teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { aoc_gamer = 1, aoc_can_opener = [1, 3], aoc_doorstop = 1 } },
     { wave = 2, task = "guard", units = { aoc_doorstop = 1 } },
@@ -409,6 +421,7 @@ teams = [
 faction = "eu"
 every = [30, 30, 30, 45, 40]
 expansion = 4000
+expands = 150
 gifts = [[40, 10000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { eu_drop_zone = [2500, 2500, 2500, 2500], eu_orbital_cannon = [5000] }
 teams = [
@@ -445,6 +458,7 @@ faction = "eu"
 generals = ["zenith"]
 every = [30, 30, 30, 45, 40]
 expansion = 4000
+expands = 150
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { eu_tech_lab = [3000], eu_drop_zone = [3000] }
 teams = [
@@ -472,6 +486,7 @@ faction = "eu"
 generals = ["prism"]
 every = [30, 30, 30, 30, 30]
 expansion = 4000
+expands = 150
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { eu_tech_lab = [3000], eu_drop_zone = [2500, 2500, 2500, 2500], eu_orbital_cannon = [6000] }
 teams = [
@@ -504,6 +519,7 @@ faction = "eu"
 generals = ["skyhammer"]
 every = [30, 30, 30, 45, 40]
 expansion = 4000
+expands = 150
 gifts = [[90, 10000], [240, 10000], [490, 15000], [740, 20000]]
 pays = { eu_tech_lab = [3000], eu_drop_zone = [2500, 2500, 2500, 2500], eu_orbital_cannon = [6000] }
 teams = [
@@ -540,6 +556,7 @@ teams = [
 faction = "apa"
 every = [30, 30, 30, 30, 30]
 expansion = 4000
+expands = 150
 gifts = [[40, 10000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { apa_tech_lab = [4000], apa_network = [5000] }
 teams = [
@@ -581,6 +598,7 @@ faction = "apa"
 generals = ["iron_tide"]
 every = [30, 30, 30, 45, 30]
 expansion = 4000
+expands = 150
 gifts = [[40, 10000], [190, 10000], [390, 15000], [740, 20000]]
 teams = [
     { wave = 1, task = "rush", units = { apa_warlord = 3, apa_gatling = [1, 2], apa_dragon = [0, 1] } },
@@ -619,6 +637,7 @@ faction = "apa"
 generals = ["ten_thousand"]
 every = [30, 30, 30, 45, 40]
 expansion = 4000
+expands = 150
 gifts = [[40, 10000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { apa_tech_lab = [3000], apa_network = [3000], apa_silo = [6000] }
 teams = [
@@ -653,6 +672,7 @@ faction = "apa"
 generals = ["critical_mass"]
 every = [30, 30, 30, 45, 40]
 expansion = 4000
+expands = 150
 gifts = [[40, 10000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { apa_tech_lab = [3000], apa_network = [3000], apa_silo = [6000, 6000] }
 teams = [
@@ -692,6 +712,7 @@ teams = [
 faction = "gla"
 every = [30, 30, 30, 45, 40]
 expansion = 3500
+expands = 70
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { gla_tech_lab = [3000], gla_black_market = [3000, 3000, 3000, 3000], gla_scud = [6000] }
 teams = [
@@ -731,6 +752,7 @@ faction = "gla"
 generals = ["green_wind"]
 every = [30, 30, 30, 45, 40]
 expansion = 3500
+expands = 70
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { gla_tech_lab = [3000], gla_black_market = [3000, 3000, 3000], gla_scud = [6000] }
 teams = [
@@ -783,6 +805,7 @@ faction = "gla"
 generals = ["mirage"]
 every = [30, 30, 30, 45, 40]
 expansion = 3500
+expands = 70
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { gla_tech_lab = [3000], gla_black_market = [3000, 3000, 3000, 3000], gla_scud = [6000] }
 teams = [
@@ -826,6 +849,7 @@ faction = "gla"
 generals = ["short_fuse"]
 every = [30, 30, 30, 45, 40]
 expansion = 3500
+expands = 70
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { gla_tech_lab = [3000], gla_black_market = [3000], gla_scud = [6000] }
 teams = [
@@ -879,6 +903,7 @@ teams = [
 faction = "aoc"
 every = [30, 30, 30, 45, 40]
 expansion = 3500
+expands = 70
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { aoc_tech_lab = [3000], aoc_crowdfunder = [3000, 3000, 3000, 3000] }
 teams = [
@@ -920,6 +945,7 @@ faction = "aoc"
 generals = ["hive_mind"]
 every = [30, 30, 30, 45, 40]
 expansion = 3500
+expands = 70
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { aoc_tech_lab = [3000], aoc_crowdfunder = [3000, 3000, 3000, 3000] }
 teams = [
@@ -952,4 +978,165 @@ teams = [
     { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_delivery = [0, 2] } },
     { wave = 5, task = "guard", wait = 66, units = { aoc_doorstop = [0, 2] } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_gamer = [0, 2] } },
+]
+
+# Teams of Normal's and Hard's that answer what the enemy does, before any wave's: `inside`: once so many of a kind are in
+# the base, or `has`: once the enemy has so many. "guard" stays, "join" goes along with the next that attacks, and of
+# those there is one at a time. `many`: so many such teams at once; `refills`: each it loses is replaced at once.
+#
+# src: the "Alert Invasion", "Complimentary" and "Air Defender" teams in Zero Hour's SkirmishScripts.scb. Generals whose
+# teams differ in a unit or two share their side's. Those against stealth are left to the one that looks for it.
+
+[[answers]]
+faction = "eu"
+teams = [
+    { to = "tanks", inside = 3, task = "guard", many = 5, refills = true, wait = 6, units = { eu_rockets = [0, 2] } },
+    { to = "vehicles", inside = 3, task = "guard", many = 2, refills = true, wait = 6, units = { eu_rockets = [0, 1], eu_aegis = [0, 1] } },
+    { to = "soldiers", inside = 5, task = "guard", many = 5, refills = true, wait = 6, units = { eu_ranger = [0, 2] } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { eu_assault_apc = 2 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { eu_rockets = 5 } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { eu_assault_apc = [0, 1], eu_aegis = [0, 2] } },
+    { to = "defences", has = 6, task = "join", wait = 100, units = { eu_howitzer = [1, 2] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { eu_rockets = [0, 2], eu_aegis = [0, 2] } },
+    { to = "defences", has = 6, task = "join", wait = 16, units = { eu_laser = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { eu_rockets = [0, 3] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { eu_fox = [0, 1], eu_sniper = [0, 2], eu_ranger = [0, 2] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { eu_fox = [0, 2], eu_ranger = [0, 4] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { eu_assault_apc = [0, 1], eu_rockets = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { eu_rockets = [2, 4] } },
+]
+
+[[answers]]
+faction = "eu"
+generals = ["skyhammer"]
+teams = [
+    { to = "tanks", inside = 3, task = "guard", many = 5, refills = true, wait = 6, units = { eu_rockets = [0, 2] } },
+    { to = "vehicles", inside = 3, task = "guard", many = 2, refills = true, wait = 6, units = { eu_rockets = [0, 1], eu_fox = [0, 1] } },
+    { to = "soldiers", inside = 5, task = "guard", many = 5, refills = true, wait = 6, units = { eu_ranger = [0, 2] } },
+    { to = "aircraft", has = 12, task = "guard", wait = 100, units = { eu_assault_apc = 2 } },
+    { to = "aircraft", has = 12, task = "guard", wait = 100, units = { eu_rockets = 5 } },
+    { to = "tanks", has = 20, task = "join", wait = 166, units = { eu_assault_apc = [0, 1], eu_fox = [0, 2] } },
+    { to = "defences", has = 5, task = "join", wait = 100, units = { eu_howitzer = [1, 2] } },
+    { to = "tanks", has = 20, task = "join", wait = 166, units = { eu_rockets = [0, 2], eu_fox = [0, 2] } },
+    { to = "defences", has = 5, task = "join", wait = 16, units = { eu_fox = [1, 3] } },
+    { to = "tanks", has = 20, task = "join", wait = 166, units = { eu_rockets = [0, 3] } },
+    { to = "soldiers", has = 50, task = "join", wait = 166, units = { eu_fox = [0, 1], eu_sniper = [0, 2], eu_ranger = [0, 2] } },
+    { to = "soldiers", has = 50, task = "join", wait = 166, units = { eu_fox = [0, 2], eu_ranger = [0, 4] } },
+    { to = "aircraft", has = 12, task = "join", wait = 100, units = { eu_assault_apc = [0, 3], eu_rockets = [0, 2] } },
+    { to = "aircraft", has = 12, task = "join", wait = 100, units = { eu_rockets = [2, 4] } },
+]
+
+[[answers]]
+faction = "apa"
+teams = [
+    { to = "soldiers", inside = 5, task = "guard", many = 2, units = { apa_red_guard = 2 } },
+    { to = "tanks", inside = 3, task = "guard", units = { apa_tank_hunter = 2, apa_warlord = 1 } },
+    { to = "tanks", inside = 3, task = "guard", many = 2, units = { apa_tank_hunter = 2 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { apa_gatling = 3 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { apa_tank_hunter = 5 } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { apa_warlord = [0, 2], apa_heavy_tank = [0, 1] } },
+    { to = "defences", has = 5, task = "join", wait = 100, units = { apa_sunstorm = [1, 2] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { apa_tank_hunter = [0, 2], apa_warlord = [0, 2] } },
+    { to = "defences", has = 5, task = "join", wait = 16, units = { apa_thunderfist = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { apa_tank_hunter = [0, 3] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { apa_dragon = [0, 1], apa_gatling = [0, 1] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { apa_gatling = [0, 2], apa_red_guard = [0, 4] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { apa_gatling = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { apa_tank_hunter = [2, 4] } },
+]
+
+[[answers]]
+faction = "apa"
+generals = ["iron_tide"]
+teams = [
+    { to = "soldiers", inside = 5, task = "guard", many = 2, units = { apa_red_guard = 2 } },
+    { to = "tanks", inside = 3, task = "guard", units = { apa_tank_hunter = 2, apa_warlord = 1 } },
+    { to = "tanks", inside = 3, task = "guard", many = 2, units = { apa_tank_hunter = 2 } },
+    { to = "aircraft", has = 4, task = "guard", wait = 100, units = { apa_gatling = 2 } },
+    { to = "aircraft", has = 4, task = "join", wait = 100, units = { apa_gatling = [0, 2] } },
+    { to = "defences", has = 5, task = "join", wait = 100, units = { apa_heavy_tank = [1, 2] } },
+    { to = "aircraft", has = 4, task = "join", wait = 100, units = { apa_tank_hunter = [2, 4] } },
+    { to = "tanks", has = 8, task = "join", wait = 166, units = { apa_warlord = [0, 1] } },
+    { to = "defences", has = 5, task = "join", wait = 16, units = { apa_warlord = [1, 3] } },
+    { to = "tanks", has = 8, task = "join", wait = 166, units = { apa_tank_hunter = [0, 2] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { apa_dragon = [0, 1], apa_gatling = [0, 1] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { apa_gatling = [0, 2] } },
+]
+
+[[answers]]
+faction = "apa"
+generals = ["ten_thousand"]
+teams = [
+    { to = "soldiers", inside = 1, task = "guard", many = 2, units = { apa_red_guard = 2 } },
+    { to = "tanks", inside = 1, task = "guard", units = { apa_tank_hunter = 3 } },
+    { to = "tanks", inside = 1, task = "guard", many = 2, units = { apa_tank_hunter = 2 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { apa_gatling = 2 } },
+    { to = "defences", has = 5, task = "join", wait = 100, units = { apa_troop_carrier = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { apa_tank_hunter = [0, 4], apa_troop_carrier = [0, 1] } },
+    { to = "defences", has = 5, task = "join", wait = 16, units = { apa_sunstorm = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { apa_tank_hunter = [0, 3] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { apa_dragon = [0, 1], apa_troop_carrier = [0, 2] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { apa_red_guard = [0, 4], apa_troop_carrier = [0, 1] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { apa_red_guard = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { apa_tank_hunter = [2, 4] } },
+]
+
+[[answers]]
+faction = "gla"
+teams = [
+    { to = "tanks", inside = 1, task = "guard", many = 2, units = { gla_rpg = 2 } },
+    { to = "vehicles", inside = 1, task = "guard", units = { gla_rpg = 2, gla_scorpion = 1 } },
+    { to = "soldiers", inside = 1, task = "guard", units = { gla_mobile_chemist = 2, gla_rebel = 2 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { gla_gun_truck = 3 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { gla_rpg = 5 } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { gla_scorpion = [0, 4], gla_rocket_buggy = [0, 1] } },
+    { to = "defences", has = 6, task = "join", wait = 100, units = { gla_rocket_buggy = [1, 2] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { gla_rpg = [0, 2], gla_scorpion = [0, 2] } },
+    { to = "defences", has = 6, task = "join", wait = 16, units = { gla_rocket_buggy = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { gla_rpg = [0, 3], gla_terrorist = [0, 2] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { gla_gun_truck = [0, 1], gla_technical = [0, 1] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { gla_rebel = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { gla_gun_truck = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { gla_rpg = [2, 4] } },
+]
+
+# Ours, after the GLA's.
+[[answers]]
+faction = "aoc"
+teams = [
+    { to = "tanks", inside = 1, task = "guard", many = 2, units = { aoc_can_opener = 2 } },
+    { to = "vehicles", inside = 1, task = "guard", units = { aoc_can_opener = 2, aoc_hand_me_down = 1 } },
+    { to = "soldiers", inside = 1, task = "guard", units = { aoc_beekeeper = 2, aoc_volunteer = 2 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { aoc_doorstop = 3 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { aoc_can_opener = 5 } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { aoc_hand_me_down = [0, 4], aoc_budget_cruise = [0, 1] } },
+    { to = "defences", has = 6, task = "join", wait = 100, units = { aoc_budget_cruise = [1, 2] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { aoc_can_opener = [0, 2], aoc_hand_me_down = [0, 2] } },
+    { to = "defences", has = 6, task = "join", wait = 16, units = { aoc_budget_cruise = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { aoc_can_opener = [0, 3] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { aoc_doorstop = [0, 2] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { aoc_volunteer = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { aoc_doorstop = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { aoc_can_opener = [2, 4] } },
+]
+
+# He has no Hand-Me-Downs: Doorstops.
+[[answers]]
+faction = "aoc"
+generals = ["hive_mind"]
+teams = [
+    { to = "tanks", inside = 1, task = "guard", many = 2, units = { aoc_can_opener = 2 } },
+    { to = "vehicles", inside = 1, task = "guard", units = { aoc_can_opener = 2, aoc_doorstop = 1 } },
+    { to = "soldiers", inside = 1, task = "guard", units = { aoc_beekeeper = 2, aoc_volunteer = 2 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { aoc_doorstop = 3 } },
+    { to = "aircraft", has = 5, task = "guard", wait = 100, units = { aoc_can_opener = 5 } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { aoc_doorstop = [0, 4], aoc_budget_cruise = [0, 1] } },
+    { to = "defences", has = 6, task = "join", wait = 100, units = { aoc_budget_cruise = [1, 2] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { aoc_can_opener = [0, 2], aoc_doorstop = [0, 2] } },
+    { to = "defences", has = 6, task = "join", wait = 16, units = { aoc_budget_cruise = [1, 3] } },
+    { to = "tanks", has = 15, task = "join", wait = 166, units = { aoc_can_opener = [0, 3] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { aoc_doorstop = [0, 2] } },
+    { to = "soldiers", has = 25, task = "join", wait = 166, units = { aoc_volunteer = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { aoc_doorstop = [0, 2] } },
+    { to = "aircraft", has = 5, task = "join", wait = 100, units = { aoc_can_opener = [2, 4] } },
 ]

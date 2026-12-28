@@ -164,7 +164,18 @@ starts of the 33 two-player maps (66 matches a pairing and level; won-lost, the 
 | Hard | 31-17, 65% | 10-51, 16% | 7-56, 11% |
 | Normal | 49-15, 77% | 2-64, 3% | 1-61, 2% |
 
-That is with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target and bulldozers that find work of their own (December 2026). Over its three pairings, the
+That was before the teams that answer what the enemy does, targets by the original's priorities, supply centers only
+where it is safe and Workers' trips timed anew. With those, on 13 of the original's maps (26 matches a pairing and level,
+at most 25 minutes, December 2026; a share may be off by 20 points):
+
+| | APA-EU | APA-GLA | EU-GLA | GLA's share |
+|---|---|---|---|---|
+| Hard | 14-6 | 3-19 | 3-18 | 86% |
+| Normal | 12-7 | 0-17 | 3-16 | 92% |
+
+The original's GLA has 86% on Normal (below). The table above is still to be measured again.
+
+The table was made with Zero Hour's economy, its scripts for Normal and Hard, the GLA's holes and salvage, its poison and fire, buildings that block shots, houses that can be shot down, fog that takes its time, units that each go at their own pace, collectors that keep near home, columns that draw up round their target and bulldozers that find work of their own (December 2026). Over its three pairings, the
 AntiOrcCoalition included, the APA wins 34% (Hard) and 36% (Normal), the EU 25 and 24%, the GLA 77 and 96%, the AntiOrcCoalition
 59 and 41%. While idle bulldozers waited for an order it was 36, 17, 79 and 63% on Hard and 35, 23, 95 and 44% on Normal. While columns queued behind their first it was 30, 28, 77 and 61% on Hard and 39, 20, 97 and 41% on Normal. While every group kept to its slowest's pace it was 38, 25, 77 and 57% on Hard and 40, 21, 95 and 41% on Normal. Before buildings blocked shots it was 44, 29, 75 and 48% on Hard and 41, 26, 94 and 35% on Normal. Before poison and fire it was 29, 32, 80 and 58% on Hard and 28, 30, 95 and 44% on Normal: the APA,
 whose shells and missiles burn, gained most. Before holes and salvage it was 36, 34, 63 and 66% on Hard and 29, 32, 89 and 48% on Normal: a GLA
@@ -198,8 +209,8 @@ The AntiOrcCoalition's three pairings are in [AOC.md](AOC.md), section 8.
 Before turrets had to turn, shells to fly and hulls to keep apart, the EU won 67% (Hard) and 51% (Normal) against
 the GLA, and the APA 56 and 58%.
 
-A GLA Worker's time at a dock had to be ours from the start (it walks into Zero Hour's); 1 s to
-load, after the walk up to the pile, makes its income fit. Timed in the original since, one Worker and six come within
+A GLA Worker's time at a dock had to be ours from the start (it walks into Zero Hour's); 1.3 s to
+load and 0.5 s to unload, after the walk up to the pile, make its income fit. Timed in the original since, one Worker and six come within
 6% of ours (`docs/COMPARISON.md`, "Income is probably too fast").
 
 The generals, Hard against each side without one, from both starts of eight maps (64 matches each,
@@ -218,11 +229,19 @@ Prism stays the weakest. The AntiOrcCoalition's: Hive Mind 22-33, Long Shot 30-2
 In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squads.rs`):
 - Normal and Hard train teams of fixed make-up in waves, each team for a task: to attack, to go after collectors, or to
   guard. A team leaves at the wave's signal, three minutes in at first, on Hard some at once. It goes by the middle, the
-  flank or the back as the map's author drew it, then for whatever is nearest, seen or not, until it is dead.
-  Neither level weighs its chances or retreats.
+  flank or the back as the map's author drew it, then for what the original's lists of priorities name first (guns and
+  tanks before other buildings, a supply center last), seen or not, until it is dead. Neither level weighs its chances
+  or retreats. A team is trained again once the last of it is dead; one that guards stays at home, its planes and
+  its carrier as well.
+- Teams answer what the enemy does (`[[answers]]`): some are trained once so many of its tanks, soldiers or lighter
+  vehicles are in the base, others once it has many soldiers, tanks, aircraft or guns, and those go along with the
+  next that attacks.
+- A building is wanted from its time in the scripts on, once there was the money to spare the scripts ask for.
 - Hard is given money: $10,000 at 0:40 (the GLA and two of the EU's generals 5,000) and at 3:10, 15,000 at 6:30, 20,000 at 12:20,
   and some towards its laboratories. Both get about 4,000 for each new supply center.
 - An enemy with a technology building, and again one with a superweapon, brings the later waves on sooner.
+- No supply center is begun with an enemy within 75 of it, seen or not (the original's 300), but for one that builds,
+  gathers or hides.
 - As the APA, Hard builds a bunker after its first Gatling gun, a second at 3:10 and two more at 6:30 if it has $6,000
   to spare, and keeps five Tank Hunters in each. As the EU it builds two Cannon Turrets at 6:30, on the same terms, and
   keeps three men with rockets and a rifleman in each. Normal builds one Cannon Turret at 1:30 and leaves it empty. In
@@ -236,8 +255,10 @@ edge, as the missions were measured with that. Hard builds and fills two bunkers
 Turrets there once its army is big enough to spare the men: manned from the first minute they cost it a mission.
 
 What is ours:
-- Beside its teams, Normal and Hard keep up to eight units picked against what the enemy has; they leave with
-  the next team.
+- A new supply center goes where three collectors can be on their way at once.
+  Nothing else is built beside a pile that has no center yet.
+- Without a supply center or the money for one, it sells what it can do without to build another. The original sells all it
+  has and attacks.
 - It looks for the enemy at the starts first, not at every supply pile round its own base.
 - A longer reach counts for more when it picks units, by its square, but only that of the gun it would use on
   each enemy: a Gatling Tank's gun against aircraft used to make it the answer to everything on the ground.

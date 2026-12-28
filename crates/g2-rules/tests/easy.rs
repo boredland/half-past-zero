@@ -125,27 +125,29 @@ fn easy_uses_no_generals_powers() {
 #[test]
 fn easy_has_no_handicap() {
     let r = rules();
-    let rebel = r.find("GLA Rebel").unwrap();
-    // What a green Rebel's shot takes from a building, whichever it is.
+    // What a green unit's shot takes from what, by who shot at what.
     let hits = |level: AiLevel| {
         let mut s = setup((Faction::Gla, None), Some(AiLevel::Normal));
         s.players[1].ai = Some(level);
         let mut w = World::new(&s, r);
-        let mut hits = BTreeSet::new();
+        let mut hits: BTreeMap<(DefId, DefId), i32> = BTreeMap::new();
         while w.winner().is_none() && w.tick() < 20 * 60 * S {
             w.step();
             for e in w.events() {
-                if let Event::Hit { shooter, victim: Some(US), damage, target_def, .. } = *e
-                    && w.entity(shooter).is_some_and(|s| s.def == rebel && s.experience == 0)
-                    && r.def(target_def).is_building()
+                if let Event::Hit {
+                    shooter, victim: Some(US), damage, target_def, splash: false, killed: false, ..
+                } = *e
+                    && let Some(by) = w.entity(shooter).filter(|s| s.experience == 0)
                 {
-                    hits.insert(damage);
+                    let most = hits.entry((by.def, target_def)).or_default();
+                    *most = damage.max(*most);
                 }
             }
         }
         hits
     };
     let (easy, normal) = (hits(AiLevel::Easy), hits(AiLevel::Normal));
-    assert_eq!(easy.len(), 1, "{easy:?}");
-    assert_eq!(easy, normal);
+    let both: Vec<_> = easy.iter().filter_map(|(k, d)| Some((k, d, normal.get(k)?))).collect();
+    assert!(!both.is_empty(), "{easy:?} {normal:?}");
+    assert!(both.iter().all(|(_, a, b)| a == b), "{both:?}");
 }

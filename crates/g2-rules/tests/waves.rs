@@ -1,8 +1,8 @@
 //! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
 
-use g2_rules::ids::{APA_BUNKER, EU_CANNON_TURRET};
+use g2_rules::ids::{APA_BUNKER, APA_FIGHTER, APA_TANK_HUNTER, APA_TROOP_CARRIER, EU_CANNON_TURRET};
 use g2_rules::{crater_ridge, rules};
-use g2_sim::defs::{GeneralId, Task};
+use g2_sim::defs::{Cause, GeneralId, Task};
 use g2_sim::map::{Side, Way};
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Vec2, World};
@@ -33,7 +33,7 @@ fn every_side_can_train_its_squads() {
             let (timing, waves) = r.waves_of(hard, f, g).unwrap();
             // Zenith's first two on Hard only guard.
             for w in if g.is_some() { 2 } else { 0 }..timing.leaves.len() {
-                let of = |s: &&g2_sim::defs::Squad| s.wave as usize == w && s.task != Task::Guard;
+                let of = |s: &&g2_sim::defs::Squad| s.cause == Cause::Wave(w as u8) && s.task != Task::Guard;
                 assert!(waves.squads.iter().filter(of).count() > 0, "{f:?} {g:?} hard {hard}: none in wave {}", w + 1);
             }
             for &(def, least, _) in waves.squads.iter().flat_map(|s| s.units) {
@@ -117,6 +117,44 @@ fn squads_go_the_maps_ways() {
     assert!(passes(&s) >= 3, "{}", passes(&s));
     s.map.ways.clear();
     assert_eq!(passes(&s), 0);
+}
+
+/// A squad that guards stays: the carrier storms nobody across the map, and no fighter flies there. Its men
+/// don't go along with those who attack.
+#[test]
+fn guards_stay_at_home() {
+    let s = setup(Faction::Apa, None, AiLevel::Normal);
+    let (us, them) = (s.map.spawns[0], s.map.spawns[1]);
+    let mut w = World::new(&s, rules());
+    let (mut carriers, mut fighters) = (0, 0);
+    while w.winner().is_none() && w.tick() < 10 * 60 * S {
+        w.step();
+        for e in w.entities().filter(|e| e.owner == Some(FOE) && [APA_TROOP_CARRIER, APA_FIGHTER].contains(&e.def)) {
+            *if e.def == APA_FIGHTER { &mut fighters } else { &mut carriers } += 1;
+            let at = format!("{} at {} s", rules().def(e.def).name, w.tick() / S);
+            assert!(e.pos.distance(them) < e.pos.distance(us), "{at}");
+        }
+    }
+    assert!(carriers > 0 && fighters > 0, "{carriers} {fighters}");
+}
+
+/// Tank Hunters are trained when there are tanks in the base, and for nothing else.
+#[test]
+fn an_alarm_is_answered() {
+    let hunters = |foe: Option<AiLevel>| {
+        let mut s = setup(Faction::Apa, None, AiLevel::Normal);
+        (s.players[0].faction, s.players[0].ai) = (Faction::Gla, foe);
+        let mut w = World::new(&s, rules());
+        while w.winner().is_none() && w.tick() < 15 * 60 * S {
+            w.step();
+            if w.entities().any(|e| e.owner == Some(FOE) && e.def == APA_TANK_HUNTER) {
+                return Some(w.tick() / S);
+            }
+        }
+        None
+    };
+    assert_eq!(hunters(None), None);
+    assert!(hunters(Some(AiLevel::Hard)).is_some());
 }
 
 /// In a skirmish Hard has its bunkers early and its cannon turrets after the money at 6:30, and

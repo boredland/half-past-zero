@@ -10,7 +10,7 @@
 //! guns at the far end of their band and route constructors home around enemies.
 
 use crate::command::CommandKind;
-use crate::defs::{BuildingRole, Class, DefId};
+use crate::defs::{BuildingRole, Class, Def, DefId};
 use crate::entity::{DeployState, Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Angle, Fx, Vec2};
 use crate::map::AiLevel;
@@ -1000,6 +1000,37 @@ fn narrows(world: &World, def: crate::defs::DefId, pos: Vec2) -> bool {
     if world.roads.values().any(|r| r.crosses(pos, clear)) {
         return true;
     }
+    // Nor where a supply center belongs: around a pile that has none yet.
+    let supplies = |d: &Def| base::is_supply(d);
+    let around = Fx::from_int(55);
+    let bare = |p: &Entity| {
+        matches!(world.rules.def(p.def).class, Class::SupplyPile)
+            && p.resource > 0
+            && p.pos.distance(pos) < around
+            && !world.entities().any(|c| {
+                let d = world.rules.def(c.def);
+                supplies(d) && c.pos.distance(p.pos) <= base::SUPPLY_REACH + d.radius
+            })
+    };
+    if !supplies(world.rules.def(def)) && world.entities().any(bare) {
+        return true;
+    }
+    // Nor on one they will, from a new center to its pile.
+    let to_come = |c: &Entity| {
+        let wide = half.map(|h| h + LANE);
+        let reach = base::SUPPLY_REACH + world.rules.def(c.def).radius;
+        let pile = world.nearest_pile(c.pos).and_then(|p| world.entity(p)).filter(|p| p.pos.distance(c.pos) <= reach);
+        pile.is_some_and(|p| {
+            let long = p.pos.distance(c.pos).floor_int();
+            (0..=long).any(|k| {
+                let off = c.pos.step_toward(p.pos, Fx::from_int(k)) - pos;
+                off.x.abs() < wide[0] && off.y.abs() < wide[1]
+            })
+        })
+    };
+    if world.entities().any(|c| supplies(world.rules.def(c.def)) && world.road_room(c.id).is_none() && to_come(c)) {
+        return true;
+    }
     world.entities().filter(|e| !world.rules.def(e.def).is_unit()).any(|e| {
         let other = crate::nav::span(world.walls(e), e.hull);
         let gap = |apart: Fx, k: usize| apart.abs() - half[k] - other[k];
@@ -1023,6 +1054,40 @@ pub(crate) fn find_spot(world: &World, def: crate::defs::DefId, around: Vec2) ->
         }
     }
     None
+}
+
+/// The spot closest to the supply pile nearest `near` where supply center `def` fits and three of its collectors
+/// can be on their way at once, on the side of `home` if it can be. Zero Hour's computer looks for the closest as
+/// well: the shorter the trips, the more they bring. Nowhere that isn't `safe`.
+pub(crate) fn find_spot_beside(
+    world: &World,
+    def: crate::defs::DefId,
+    near: Vec2,
+    home: Vec2,
+    safe: impl Fn(Vec2) -> bool,
+) -> Option<Vec2> {
+    let Some(pile) = world.nearest_pile(near).and_then(|p| world.entity(p)) else {
+        return find_spot(world, def, near);
+    };
+    let step = Fx::from_int(4);
+    let collector = world.rules.def(def).produces.iter().copied().find(|&u| world.rules.def(u).collector().is_some());
+    let nearest = |roomy: bool| {
+        (3..25i64).find_map(|ring| {
+            let cells = (0..8 * ring).map(|k| spiral_cell(world, pile.pos, step, ring, k));
+            let mut free: Vec<Vec2> = cells
+                .filter(|&pos| {
+                    world.check_placement(def, pos, Angle(0)).is_ok()
+                        && !world.on_railway(def, pos)
+                        && !blocks_exit(world, def, pos)
+                        && !narrows(world, def, pos)
+                        && safe(pos)
+                })
+                .collect();
+            free.sort_by_key(|p| p.distance(home));
+            free.into_iter().find(|&p| !roomy || collector.is_none_or(|c| world.leaves_room(c, def, p, pile.id)))
+        })
+    };
+    nearest(true).or_else(|| nearest(false))
 }
 
 /// The valid foundation spot nearest `toward` among the spiral's first rings around
