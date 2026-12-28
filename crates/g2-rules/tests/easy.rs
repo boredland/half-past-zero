@@ -19,13 +19,20 @@ fn sides() -> Vec<(Faction, Option<GeneralId>)> {
 
 /// We play the EU, `ai` or nobody, against Easy.
 fn setup((faction, general): (Faction, Option<GeneralId>), ai: Option<AiLevel>) -> MatchSetup {
-    let seat = |faction, ai, general| PlayerSetup { faction, starting_credits: 10_000, ai, general, team: 0 };
+    let seat = |faction, ai, general| PlayerSetup {
+        faction,
+        starting_credits: 10_000,
+        ai,
+        general,
+        team: 0,
+        start: None,
+        colour: None,
+    };
     MatchSetup {
         map: crater_ridge(),
         seed: 1,
         players: vec![seat(Faction::Eu, ai, None), seat(faction, Some(AiLevel::Easy), general)],
-        outages: true,
-        limit_superweapons: false,
+        options: Default::default(),
     }
 }
 

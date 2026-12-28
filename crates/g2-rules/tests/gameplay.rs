@@ -317,14 +317,21 @@ fn the_rules_are_whole() {
 
 /// Both sides' real start, with its $10,000.
 fn skirmish(f: Faction) -> World {
-    let seat = |faction| PlayerSetup { faction, starting_credits: 10_000, ai: None, general: None, team: 0 };
+    let seat = |faction| PlayerSetup {
+        faction,
+        starting_credits: 10_000,
+        ai: None,
+        general: None,
+        team: 0,
+        start: None,
+        colour: None,
+    };
     World::new(
         &MatchSetup {
             map: crater_ridge(),
             seed: 1,
             players: vec![seat(f), seat(Faction::Gla)],
-            outages: true,
-            limit_superweapons: false,
+            options: Default::default(),
         },
         rules(),
     )

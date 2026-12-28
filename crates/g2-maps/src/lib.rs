@@ -1840,10 +1840,17 @@ mod tests {
                 map: def,
                 seed: 1,
                 players: [Faction::Eu, Faction::Gla]
-                    .map(|faction| PlayerSetup { faction, starting_credits: 10_000, ai: None, general: None, team: 0 })
+                    .map(|faction| PlayerSetup {
+                        faction,
+                        starting_credits: 10_000,
+                        ai: None,
+                        general: None,
+                        team: 0,
+                        start: None,
+                        colour: None,
+                    })
                     .to_vec(),
-                outages: true,
-                limit_superweapons: false,
+                options: Default::default(),
             };
             World::new(&setup, g2_rules::rules())
         };
@@ -1887,10 +1894,11 @@ mod tests {
                     ai: Some(g2_sim::AiLevel::Easy),
                     general: None,
                     team: 0,
+                    start: None,
+                    colour: None,
                 })
                 .to_vec(),
-            outages: true,
-            limit_superweapons: false,
+            options: Default::default(),
         };
         let (world, replay) = record(World::new(&setup, g2_rules::rules()), &setup, 3_000, |_| {});
         let decoded = Replay::decode(&replay.encode()).unwrap();

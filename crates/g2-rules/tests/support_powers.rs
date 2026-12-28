@@ -677,9 +677,17 @@ fn a_replay_with_powers_holds() {
     let base = rules();
     let r: &'static Rules = Box::leak(Box::new(Rules { ranks: ALL, ..*base }));
     let players = [Faction::Apa, Faction::Eu]
-        .map(|faction| PlayerSetup { faction, starting_credits: 50_000, ai: None, general: None, team: 0 })
+        .map(|faction| PlayerSetup {
+            faction,
+            starting_credits: 50_000,
+            ai: None,
+            general: None,
+            team: 0,
+            start: None,
+            colour: None,
+        })
         .to_vec();
-    let setup = MatchSetup { map: crater_ridge(), seed: 7, players, outages: true, limit_superweapons: false };
+    let setup = MatchSetup { map: crater_ridge(), seed: 7, players, options: Default::default() };
     let mut w = World::new(&setup, r);
     let at = w.start(P0).unwrap() + Vec2::from_int(30, 0);
     let id = |n: &str| r.find_science(n).unwrap();

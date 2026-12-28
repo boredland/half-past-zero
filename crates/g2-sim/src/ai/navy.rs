@@ -120,7 +120,7 @@ impl Ai {
         let look_there = |u: &Entity| {
             let near = |p: Vec2| starts.iter().map(|s| s.distance(p)).min().unwrap_or(Fx::ZERO);
             let cells = |new: bool| {
-                let unseen = move |p: &Vec2| if new { !vision.is_explored(*p) } else { !vision.is_visible(*p) };
+                let unseen = move |p: &Vec2| if new { !vision.was_seen(*p) } else { !vision.is_visible(*p) };
                 world.sea_around(u.pos).filter(unseen).min_by_key(|&p| (near(p), p.x, p.y))
             };
             let target = cells(true).or_else(|| cells(false))?;

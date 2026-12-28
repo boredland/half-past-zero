@@ -367,13 +367,20 @@ pub const TEAM_PALETTE: [Color; 8] = [
     Color::srgb(0.16, 0.28, 0.80),
 ];
 
-/// Each player's index into `TEAM_PALETTE`: their faction's own colour unless an earlier
-/// player already holds it, else the first colour nobody holds. Two players never share one.
-pub fn team_slots(factions: &[Faction]) -> Vec<usize> {
+/// Each player's index into `TEAM_PALETTE`, by their faction and the colour they picked: that one,
+/// unless an earlier player picked it too; else their faction's own if nobody holds it, else the
+/// first colour nobody holds. Two players never share one.
+pub fn team_slots(players: impl IntoIterator<Item = (Faction, Option<u8>)>) -> Vec<usize> {
+    let mut players: Vec<_> = players.into_iter().collect();
+    crate::lots::untangle(players.iter_mut().map(|p| &mut p.1), TEAM_PALETTE.len());
     let mut taken = [false; TEAM_PALETTE.len()];
-    factions
+    players.iter().filter_map(|p| p.1).for_each(|c| taken[c as usize] = true);
+    players
         .iter()
-        .map(|&f| {
+        .map(|&(f, picked)| {
+            if let Some(c) = picked {
+                return c as usize;
+            }
             let own = f as usize;
             let i = if taken[own] { taken.iter().position(|&t| !t).unwrap_or(own) } else { own };
             taken[i] = true;

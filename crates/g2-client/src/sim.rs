@@ -57,11 +57,7 @@ pub struct Playback {
 
 impl Sim {
     pub fn new(map: MapDef, source: Option<MapFile>, seed: u64, players: impl Into<Vec<PlayerSetup>>) -> Sim {
-        Sim::start(
-            MatchSetup { map, seed, players: players.into(), outages: true, limit_superweapons: false },
-            source,
-            None,
-        )
+        Sim::start(MatchSetup { map, seed, players: players.into(), options: Default::default() }, source, None)
     }
 
     /// A match of mission `id` (`g2_sim::mission`) at `difficulty` on its own map, the local
@@ -87,14 +83,14 @@ impl Sim {
         source: Option<MapFile>,
         mission: Option<(g2_sim::MissionId, g2_sim::mission::Difficulty)>,
     ) -> Sim {
-        let teams = crate::models::team_slots(&setup.players.iter().map(|p| p.faction).collect::<Vec<_>>());
+        let teams = crate::models::team_slots(setup.players.iter().map(|p| (p.faction, p.colour)));
         Sim {
+            fog: setup.options.fog != g2_sim::Fog::Off,
             world: World::begin(&setup, rules(), mission),
             setup,
             speed: 1,
             town: crate::town::Town::of(source.as_ref()),
             source,
-            fog: true,
             teams,
             unheard_orders: 0,
             answering: None,
@@ -235,6 +231,8 @@ impl Sim {
                 ai: spectate.then_some(g2_sim::AiLevel::Easy),
                 general: None,
                 team: 0,
+                start: None,
+                colour: None,
             },
             PlayerSetup {
                 faction: factions[1],
@@ -242,6 +240,8 @@ impl Sim {
                 ai: Some(g2_sim::AiLevel::Easy),
                 general: None,
                 team: 0,
+                start: None,
+                colour: None,
             },
         ]
     }
@@ -547,7 +547,21 @@ impl Plugin for SimPlugin {
             .init_resource::<Fire>()
             .init_resource::<Heard>()
             .init_resource::<crate::alerts::Alerts>()
+            .add_systems(PreUpdate, keep_pace.run_if(resource_exists::<Sim>))
             .add_systems(FixedUpdate, step_sim);
+    }
+}
+
+/// How long a tick lasts in a match at `speed` percent.
+pub fn tick_time(speed: u8) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(100.0 / (TICKS_PER_SECOND * speed as u32) as f64)
+}
+
+/// The clock runs at the speed the match was set up with (`MatchOptions::speed`).
+fn keep_pace(sim: Res<Sim>, mut fixed: ResMut<Time<Fixed>>) {
+    let tick = tick_time(sim.setup.options.speed);
+    if fixed.timestep() != tick {
+        fixed.set_timestep(tick);
     }
 }
 

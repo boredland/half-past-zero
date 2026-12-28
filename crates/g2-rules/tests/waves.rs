@@ -13,13 +13,20 @@ const FOE: PlayerId = PlayerId(1);
 
 /// We are the EU and do nothing.
 fn setup(faction: Faction, general: Option<GeneralId>, level: AiLevel) -> MatchSetup {
-    let seat = |faction, ai, general| PlayerSetup { faction, starting_credits: 10_000, ai, general, team: 0 };
+    let seat = |faction, ai, general| PlayerSetup {
+        faction,
+        starting_credits: 10_000,
+        ai,
+        general,
+        team: 0,
+        start: None,
+        colour: None,
+    };
     MatchSetup {
         map: crater_ridge(),
         seed: 1,
         players: vec![seat(Faction::Eu, None, None), seat(faction, Some(level), general)],
-        outages: true,
-        limit_superweapons: false,
+        options: Default::default(),
     }
 }
 

@@ -864,8 +864,8 @@ impl Ai {
             let near_theirs = |p: Vec2| theirs.iter().map(|&s| s.distance(p)).min().unwrap_or(Fx::ZERO);
             // The starts come before the supply piles, which lie all round home: a whole army went
             // from one to the next for minutes.
-            nearest(&mut theirs.iter().copied().filter(|&p| !vision.is_explored(p)))
-                .or_else(|| nearest(&mut likely.iter().copied().filter(|&p| !vision.is_explored(p))))
+            nearest(&mut theirs.iter().copied().filter(|&p| !vision.was_seen(p)))
+                .or_else(|| nearest(&mut likely.iter().copied().filter(|&p| !vision.was_seen(p))))
                 .or_else(|| {
                     vision
                         .unexplored_centres()

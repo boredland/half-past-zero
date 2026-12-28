@@ -36,6 +36,10 @@ what does another job than in Zero Hour, unit by unit.
   up, minimum ranges, and veterans with more health, damage and rate of fire.
 - **Generals' points and powers**: kills raise a player's rank within a match, a rank brings points, and
   points buy units, training, airstrikes, drops, artillery and the like.
+- **Match setup**, alone and online: side (a random one too), colour, start on the map and team for every seat; starting money,
+  fog of war (full, with the map known, or off), superweapons (any number, one each, none) and game speed from half to double.
+  One button fills the free seats with random AIs, a list makes the teams, and you can let an AI play for you and watch. The last
+  setup is there again next time (`$G2_SETUP`, else `setup` in the game's data folder).
 - **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too.
 - **AI** in three levels. It builds and expands, picks units against what it has seen of the enemy's
   army, spends its points, uses its general's units, powers and superweapons, and retreats from a fight it is losing.
@@ -233,7 +237,7 @@ another free key; click one and press its new key. Two actions never share a key
 old key. Number keys, F1 to F10, the arrows, `+`/`-`, Esc, Enter and the modifiers stay as they are. The table above
 gives the usual ones, by their place on a US keyboard (`crates/g2-client/src/keys.rs`).
 
-The main menu and the pause menu open **Options**, OpenRA's camera and input settings on one page (`crates/g2-client/src/settings.rs`). A click on a setting opens its list of values (a slider's as 1 of 7 to 7 of 7); the one picked applies at once; Save keeps them (`$G2_SETTINGS`, else `settings` in the game's data folder; plain text), the way back leaves them as they were, Reset all resets them. Every field in the menus (skirmish seats, sides, teams, cash, fog, seed; the campaign's difficulty; the network side and mode) opens its list the same way; a click elsewhere or Esc closes it. Headless screenshots ignore the saved file and use the defaults, or `--camera close|medium|far` (or `closest`, Close zoomed in as far as the wheel goes).
+The main menu and the pause menu open **Options**, OpenRA's camera and input settings on one page (`crates/g2-client/src/settings.rs`). A click on a setting opens its list of values (a slider's as 1 of 7 to 7 of 7); the one picked applies at once; Save keeps them (`$G2_SETTINGS`, else `settings` in the game's data folder; plain text), the way back leaves them as they were, Reset all resets them. Every field in the menus (skirmish seats, colours, sides, starts, teams, cash, fog, superweapons, speed, seed; the campaign's difficulty; the network side and mode) opens its list the same way; a click elsewhere or Esc closes it. Headless screenshots ignore the saved file and use the defaults, or `--camera close|medium|far` (or `closest`, Close zoomed in as far as the wheel goes).
 
 | Setting | Values (default first), as OpenRA's |
 |---|---|

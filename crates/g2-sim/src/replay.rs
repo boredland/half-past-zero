@@ -6,16 +6,18 @@ use crate::command::{Aim, Command, CommandKind};
 use crate::defs::{DefId, Faction, ScienceId, UpgradeId};
 use crate::entity::{EntityId, PlayerId, Product};
 use crate::fixed::{Angle, Fx, Vec2};
-use crate::map::{AiLevel, PlayerSetup};
+use crate::map::{AiLevel, Fog, MatchOptions, PlayerSetup, SPEEDS, Superweapons};
 
 const MAGIC: &[u8; 4] = b"G2RP";
 /// Only this version decodes: a replay plays by the rules it was recorded with, and those of
 /// the versions before 23 are gone.
-pub const VERSION: u16 = 29;
+pub const VERSION: u16 = 30;
 /// Encodes "no general" .
 const NO_GENERAL: u16 = u16::MAX;
 /// Encodes "no mission" .
 const NO_MISSION: u16 = u16::MAX;
+/// Encodes a start or a colour nobody picked.
+const NOTHING: u8 = u8::MAX;
 /// The tag of `CommandKind::Queue`, whose command follows it.
 const QUEUED: u8 = 28;
 /// Hash checkpoint spacing in ticks.
@@ -28,10 +30,7 @@ pub struct Replay {
     pub map_fingerprint: u64,
     pub seed: u64,
     pub players: Vec<PlayerSetup>,
-    /// `MatchSetup::outages`.
-    pub outages: bool,
-    /// `MatchSetup::limit_superweapons`.
-    pub limit_superweapons: bool,
+    pub options: MatchOptions,
     pub length_ticks: u32,
     pub commands: Vec<Command>,
     /// `(tick, hash)` taken before stepping `tick`, every `HASH_INTERVAL` ticks.
@@ -69,9 +68,13 @@ impl Replay {
             }));
             w.u16(p.general.map_or(NO_GENERAL, |g| g.0));
             w.u8(p.team);
+            w.u8(p.start.unwrap_or(NOTHING));
+            w.u8(p.colour.unwrap_or(NOTHING));
         }
-        w.u8(self.outages as u8);
-        w.u8(self.limit_superweapons as u8);
+        w.u8(self.options.outages as u8);
+        w.u8(self.options.superweapons as u8);
+        w.u8(self.options.fog as u8);
+        w.u8(self.options.speed);
         w.u16(self.mission.map_or(NO_MISSION, |(m, _)| m.0));
         if let Some((_, d)) = self.mission {
             w.u8(d as u8);
@@ -116,10 +119,21 @@ impl Replay {
                 t => return Err(DecodeError::BadTag(t)),
             };
             let general = Some(r.u16()?).filter(|&g| g != NO_GENERAL).map(crate::defs::GeneralId);
-            players.push(PlayerSetup { faction, starting_credits, ai, general, team: r.u8()? });
+            let team = r.u8()?;
+            let mut picked = || Ok(Some(r.u8()?).filter(|&v| v != NOTHING));
+            let (start, colour) = (picked()?, picked()?);
+            players.push(PlayerSetup { faction, starting_credits, ai, general, team, start, colour });
         }
         let outages = r.u8()? != 0;
-        let limit_superweapons = r.u8()? != 0;
+        let tag = r.u8()?;
+        let superweapons = *Superweapons::ALL.get(tag as usize).ok_or(DecodeError::BadTag(tag))?;
+        let tag = r.u8()?;
+        let fog = *Fog::ALL.get(tag as usize).ok_or(DecodeError::BadTag(tag))?;
+        let speed = r.u8()?;
+        if !SPEEDS.contains(&speed) {
+            return Err(DecodeError::BadTag(speed));
+        }
+        let options = MatchOptions { outages, superweapons, fog, speed };
         let mission = match r.u16()? {
             NO_MISSION => None,
             id => {
@@ -142,18 +156,7 @@ impl Replay {
         if r.at != bytes.len() {
             return Err(DecodeError::Truncated);
         }
-        Ok(Replay {
-            map,
-            map_fingerprint,
-            seed,
-            players,
-            outages,
-            limit_superweapons,
-            length_ticks,
-            commands,
-            hashes,
-            mission,
-        })
+        Ok(Replay { map, map_fingerprint, seed, players, options, length_ticks, commands, hashes, mission })
     }
 }
 
@@ -172,9 +175,19 @@ impl Replay {
             ));
         }
         // The onslaught has no base, so it needs no start of its own (`World::start`).
+        for (i, p) in self.players.iter().enumerate() {
+            let Some(start) = p.start else { continue };
+            if start as usize >= map.spawns.len() {
+                return Err(format!("player {i} has start {start}: map {:?} has {}", self.map, map.spawns.len()));
+            }
+            if self.players[..i].iter().any(|q| q.start == p.start) {
+                return Err(format!("player {i} has start {start}, which is another player's"));
+            }
+        }
+        let starts = crate::map::starts(&self.players, map.spawns.len());
         let homeless =
-            self.players.iter().enumerate().skip(map.spawns.len()).find(|(_, p)| p.ai != Some(AiLevel::Onslaught));
-        if let Some((i, _)) = homeless {
+            self.players.iter().zip(starts).position(|(p, s)| s.is_none() && p.ai != Some(AiLevel::Onslaught));
+        if let Some(i) = homeless {
             return Err(format!("player {i} has no start: map {:?} has {}", self.map, map.spawns.len()));
         }
         for (i, p) in self.players.iter().enumerate() {

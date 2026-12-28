@@ -192,7 +192,15 @@ mod tests {
     /// A match under way in a room, and the seats both come back by.
     fn playing(delay_ms: u64) -> ([Sim; 2], [Kept; 2]) {
         let players: Vec<PlayerSetup> = [Faction::Apa, Faction::Eu]
-            .map(|faction| PlayerSetup { faction, starting_credits: 5_000, ai: None, general: None, team: 0 })
+            .map(|faction| PlayerSetup {
+                faction,
+                starting_credits: 5_000,
+                ai: None,
+                general: None,
+                team: 0,
+                start: None,
+                colour: None,
+            })
             .to_vec();
         let host = Sim::new(g2_rules::crater_ridge(), None, 5, players);
         let delay = Duration::from_millis(delay_ms);

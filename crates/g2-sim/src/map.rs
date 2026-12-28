@@ -204,6 +204,12 @@ pub struct PlayerSetup {
     /// splash each other, share their vision and win together); 0, the default, plays alone,
     /// as Generals' LAN lobby's "-" team.
     pub team: u8,
+    /// Which of the map's starts is theirs (`MapDef::spawns`); without one, the first nobody else
+    /// has, in the players' order.
+    pub start: Option<u8>,
+    /// The colour they are drawn in, by its number among the client's; without one, their side's
+    /// own if it is free. Nothing here depends on it.
+    pub colour: Option<u8>,
 }
 
 /// How strong the built-in AI plays. In a skirmish each plays as Zero Hour's scripts for that level do
@@ -260,10 +266,69 @@ pub struct MatchSetup {
     pub map: MapDef,
     pub seed: u64,
     pub players: Vec<PlayerSetup>,
+    pub options: MatchOptions,
+}
+
+impl MatchSetup {
+    /// The start each player has, as an index into the map's; `None` where they are used up, which
+    /// only the onslaught can do without.
+    pub fn starts(&self) -> Vec<Option<usize>> {
+        starts(&self.players, self.map.spawns.len())
+    }
+}
+
+/// `MatchSetup::starts` on a map with `n`.
+pub(crate) fn starts(players: &[PlayerSetup], n: usize) -> Vec<Option<usize>> {
+    let picked: Vec<usize> = players.iter().filter_map(|p| p.start).map(usize::from).collect();
+    let mut free = (0..n).filter(|i| !picked.contains(i));
+    players.iter().map(|p| p.start.map(usize::from).or_else(|| free.next())).collect()
+}
+
+/// What the players agree on before a match, besides the map and who plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchOptions {
     /// Whether the satellite link goes now and then (`crate::link`), which only the
     /// AntiOrcCoalition feels; without one of them in the match it makes no difference.
     pub outages: bool,
-    /// Whether each player may have only one superweapon at a time, whatever kind (Zero Hour's "Limit
-    /// Superweapons").
-    pub limit_superweapons: bool,
+    pub superweapons: Superweapons,
+    pub fog: Fog,
+    /// How fast time passes, in percent, one of `SPEEDS`. The driver's to keep to: a tick is a tick here.
+    pub speed: u8,
+}
+
+impl Default for MatchOptions {
+    fn default() -> Self {
+        MatchOptions { outages: true, superweapons: Superweapons::Any, fog: Fog::On, speed: 100 }
+    }
+}
+
+/// The speeds a match may run at, in percent.
+pub const SPEEDS: [u8; 6] = [50, 75, 100, 125, 150, 200];
+
+/// How many superweapons a player may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Superweapons {
+    Any,
+    /// One at a time, whatever kind (Zero Hour's "Limit Superweapons").
+    One,
+    None,
+}
+
+impl Superweapons {
+    pub const ALL: [Superweapons; 3] = [Superweapons::Any, Superweapons::One, Superweapons::None];
+}
+
+/// What the fog of war hides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fog {
+    /// The map until somebody was there, and the enemy wherever nobody looks.
+    On,
+    /// Only the enemy: everyone knows the map from the start.
+    Explored,
+    /// Nothing, for the people who watch or play. Units still see no further than they do.
+    Off,
+}
+
+impl Fog {
+    pub const ALL: [Fog; 3] = [Fog::On, Fog::Explored, Fog::Off];
 }
