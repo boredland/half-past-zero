@@ -2045,6 +2045,9 @@ fn update_fields(
                     {
                         s += if e.powered { "  ·  powered" } else { "  ·  no power" };
                     }
+                    if let Some(t) = world.next_supplies(e).filter(|_| e.owner == Some(sim.local)) {
+                        s += &format!("  ·  next drop {}", clock(t + TICKS_PER_SECOND - 1));
+                    }
                     if e.cargo > 0 {
                         s += &format!("  ·  carrying ${}", e.cargo);
                     }
