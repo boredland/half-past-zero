@@ -112,6 +112,7 @@ rank = 5
 [[support]]
 faction = "eu"
 name = "Spy Drone"
+circle = 250
 science = "eu_spy_drone"
 requires = "eu_cc"
 recharge = 90
@@ -123,6 +124,7 @@ count = 1
 [[support]]
 faction = "eu"
 name = "Paradrop"
+circle = 50
 science = "eu_paradrop_1"
 requires = "eu_cc"
 recharge = 240
@@ -159,6 +161,7 @@ cargo = { unit = "eu_ranger" }
 [[support]]
 faction = "eu"
 name = "Missile Strike"
+circle = 50
 science = "eu_strike_1"
 requires = "eu_cc"
 recharge = 240
@@ -195,6 +198,7 @@ cargo = { bomb = { damage = 200, kind = "explosion", radius = 50 } }
 [[support]]
 faction = "eu"
 name = "Emergency Repair"
+circle = 100
 science = "repair_1"
 requires = "eu_cc"
 recharge = 240
@@ -220,6 +224,7 @@ vehicles = true
 [[support]]
 faction = "eu"
 name = "Fuel Air Bomb"
+circle = 170
 science = "eu_fuel_air_bomb"
 requires = "eu_cc"
 recharge = 360
@@ -234,6 +239,7 @@ better = [{ upgrade = "moab", kind = "flyby", aircraft = "eu_cargo_plane", fall 
 [[support]]
 faction = "eu"
 name = "Leaflet Drop"
+circle = 110
 science = "eu_leaflets"
 requires = "eu_cc"
 recharge = 300
@@ -246,6 +252,7 @@ cargo = { field = { radius = 110, duration = 20, enemies = [{ status = "stun" }]
 [[support]]
 faction = "eu"
 name = "Gunship"
+circle = 200
 science = "eu_gunship"
 requires = "eu_cc"
 recharge = 240
@@ -261,6 +268,7 @@ speed = 120
 [[support]]
 faction = "eu"
 name = "Orbital Cannon"
+circle = 44
 requires = "eu_orbital_cannon"
 recharge = 240
 reveals = 30
@@ -395,6 +403,7 @@ rank = 5
 [[support]]
 faction = "apa"
 name = "Cluster Mines"
+circle = 100
 science = "apa_mines"
 requires = "apa_cc"
 recharge = 240
@@ -407,6 +416,7 @@ cargo = { mines = 56, spread = 100, trip = 5, blast = { damage = 50, kind = "min
 [[support]]
 faction = "apa"
 name = "Carpet Bombing"
+circle = 180
 science = "apa_carpet"
 requires = "apa_cc"
 recharge = 150
@@ -422,6 +432,7 @@ cargo = { bomb = { damage = 300, kind = "explosion", radius = 75 } }
 [[support]]
 faction = "apa"
 name = "Artillery Barrage"
+circle = 125
 science = "apa_barrage_1"
 requires = "apa_cc"
 recharge = 300
@@ -454,6 +465,7 @@ blast = { damage = 105, kind = "explosion", radius = 50 }
 [[support]]
 faction = "apa"
 name = "Cash Hack"
+circle = 30
 science = "apa_cash_hack_1"
 requires = "apa_cc"
 recharge = 240
@@ -473,6 +485,7 @@ credits = 4000
 [[support]]
 faction = "apa"
 name = "Emergency Repair"
+circle = 100
 science = "repair_1"
 requires = "apa_cc"
 recharge = 240
@@ -498,6 +511,7 @@ vehicles = true
 [[support]]
 faction = "apa"
 name = "Frenzy"
+circle = 200
 science = "apa_frenzy_1"
 requires = "apa_cc"
 recharge = 240
@@ -524,6 +538,7 @@ allies = [{ status = "damage", percent = 130 }]
 [[support]]
 faction = "apa"
 name = "Pulse Bomb"
+circle = 200
 science = "apa_emp"
 requires = "apa_cc"
 recharge = 360
@@ -537,6 +552,7 @@ cargo = { field = { radius = 200, duration = 30, emp = true } }
 [[support]]
 faction = "apa"
 name = "Nuclear Missile"
+circle = 210
 requires = "apa_silo"
 recharge = 360
 reveals = 40
@@ -650,6 +666,7 @@ rank = 5
 [[support]]
 faction = "gla"
 name = "Rebel Ambush"
+circle = 50
 science = "gla_ambush_1"
 requires = "gla_cc"
 recharge = 240
@@ -672,6 +689,7 @@ count = 16
 [[support]]
 faction = "gla"
 name = "Emergency Repair"
+circle = 100
 science = "repair_1"
 requires = "gla_cc"
 recharge = 240
@@ -697,6 +715,7 @@ vehicles = true
 [[support]]
 faction = "gla"
 name = "Toxin Bomb"
+circle = 200
 science = "gla_anthrax"
 requires = "gla_cc"
 recharge = 360
@@ -710,6 +729,7 @@ cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { rad
 [[support]]
 faction = "gla"
 name = "Sneak Attack"
+circle = 50
 science = "gla_sneak_attack"
 requires = "gla_cc"
 recharge = 150
@@ -720,6 +740,7 @@ delay = 5
 [[support]]
 faction = "gla"
 name = "GPS Scrambler"
+circle = 100
 science = "gla_scrambler"
 requires = "gla_cc"
 recharge = 240
@@ -729,6 +750,7 @@ radius = 100
 [[support]]
 faction = "gla"
 name = "Scud Storm"
+circle = 200
 requires = "gla_scud"
 recharge = 300
 reveals = 40
@@ -841,6 +863,7 @@ bounty = 20
 [[support]]
 faction = "aoc"
 name = "Neighbourhood Watch"
+circle = 250
 science = "aoc_watch"
 requires = "aoc_cc"
 recharge = 90
@@ -853,6 +876,7 @@ count = 1
 [[support]]
 faction = "aoc"
 name = "Attack 'Ems"
+circle = 85
 science = "aoc_attack_1"
 requires = "aoc_cc"
 recharge = 240
@@ -888,6 +912,7 @@ blast = { damage = 1200, kind = "explosion", radius = 50 }
 [[support]]
 faction = "aoc"
 name = "Torpedo Run"
+circle = 50
 science = "aoc_run"
 requires = "aoc_cc"
 recharge = 240
@@ -903,6 +928,7 @@ blast = { damage = 600, kind = "explosion", radius = 25, outer = { damage = 400,
 [[support]]
 faction = "aoc"
 name = "Cobweb"
+circle = 100
 science = "aoc_cobweb"
 requires = "aoc_cc"
 recharge = 300
@@ -919,6 +945,7 @@ blast = { damage = 250, kind = "jet_missile", radius = 5 }
 [[support]]
 faction = "aoc"
 name = "The Flamboyance"
+circle = 200
 requires = "aoc_pond"
 recharge = 300
 reveals = 40
@@ -935,6 +962,7 @@ blast = { damage = 500, kind = "explosion", radius = 50, outer = { damage = 150,
 [[support]]
 faction = "aoc"
 name = "Emergency Repair"
+circle = 100
 science = "repair_1"
 requires = "aoc_cc"
 recharge = 240
@@ -1011,6 +1039,7 @@ after = "eu_gunship_2"
 faction = "eu"
 generals = ["zenith"]
 name = "Gunship"
+circle = 200
 science = "eu_gunship_1"
 requires = "eu_cc"
 recharge = 240
@@ -1044,6 +1073,7 @@ speed = 120
 faction = "eu"
 generals = ["skyhammer"]
 name = "Gunship"
+circle = 200
 science = "eu_gunship_1"
 requires = "eu_cc"
 recharge = 180
@@ -1077,6 +1107,7 @@ speed = 120
 faction = "eu"
 generals = ["zenith"]
 name = "Orbital Cannon"
+circle = 44
 requires = "eu_orbital_cannon"
 recharge = 180
 reveals = 30
@@ -1097,6 +1128,7 @@ speed = 20
 faction = "eu"
 generals = ["skyhammer"]
 name = "Carpet Bombing"
+circle = 180
 requires = "eu_tech_lab"
 recharge = 240
 reveals = 40
@@ -1147,6 +1179,7 @@ after = "apa_tank_drop_2"
 faction = "apa"
 generals = ["iron_tide"]
 name = "Tank Drop"
+circle = 50
 science = "apa_tank_drop_1"
 requires = "apa_cc"
 recharge = 240
@@ -1210,6 +1243,7 @@ after = "apa_infantry_drop_2"
 faction = "apa"
 generals = ["ten_thousand"]
 name = "Infantry Drop"
+circle = 50
 science = "apa_infantry_drop_1"
 requires = "apa_cc"
 recharge = 240
@@ -1248,6 +1282,7 @@ cargo = { unit = "apa_red_guard" }
 faction = "apa"
 generals = ["critical_mass"]
 name = "Carpet Bombing"
+circle = 180
 science = "apa_carpet"
 requires = "apa_cc"
 recharge = 180
@@ -1264,6 +1299,7 @@ cargo = { bomb = { damage = 300, kind = "explosion", radius = 75, cloud = { radi
 faction = "apa"
 generals = ["critical_mass"]
 name = "Nuclear Missile"
+circle = 210
 requires = "apa_silo"
 recharge = 300
 reveals = 40
@@ -1277,6 +1313,7 @@ blast = { damage = 3500, kind = "explosion", radius = 60, outer = { damage = 300
 faction = "gla"
 generals = ["mirage"]
 name = "GPS Scrambler"
+circle = 100
 science = "gla_scrambler"
 requires = "gla_cc"
 recharge = 180
@@ -1287,6 +1324,7 @@ radius = 100
 faction = "gla"
 generals = ["green_wind"]
 name = "Toxin Bomb"
+circle = 200
 science = "gla_anthrax"
 requires = "gla_cc"
 recharge = 360
@@ -1300,6 +1338,7 @@ cargo = { bomb = { damage = 200, kind = "explosion", radius = 100, cloud = { rad
 faction = "gla"
 generals = ["green_wind"]
 name = "Scud Storm"
+circle = 200
 requires = "gla_scud"
 recharge = 300
 reveals = 40
@@ -1316,6 +1355,7 @@ blast = { damage = 550, kind = "explosion", radius = 50, outer = { damage = 200,
 faction = "gla"
 generals = ["short_fuse"]
 name = "Scud Storm"
+circle = 200
 requires = "gla_scud"
 recharge = 300
 reveals = 40
@@ -1333,6 +1373,7 @@ blast = { damage = 600, kind = "explosion", radius = 75, outer = { damage = 150,
 faction = "aoc"
 generals = ["hive_mind"]
 name = "Cobweb"
+circle = 100
 science = "aoc_cobweb"
 requires = "aoc_cc"
 recharge = 300
@@ -1350,6 +1391,7 @@ blast = { damage = 250, kind = "jet_missile", radius = 5 }
 faction = "aoc"
 generals = ["long_shot"]
 name = "The Flamboyance"
+circle = 200
 requires = "aoc_pond"
 recharge = 225
 reveals = 40
@@ -1376,6 +1418,7 @@ rank = 3
 faction = "aoc"
 generals = ["open_secret"]
 name = "Nobody Home"
+circle = 100
 science = "aoc_nobody"
 requires = "aoc_cc"
 recharge = 180

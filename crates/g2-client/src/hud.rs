@@ -2045,6 +2045,9 @@ fn update_fields(
                     {
                         s += if e.powered { "  ·  powered" } else { "  ·  no power" };
                     }
+                    if let Some(t) = world.next_supplies(e).filter(|_| e.owner == Some(sim.local)) {
+                        s += &format!("  ·  next drop {}", clock(t + TICKS_PER_SECOND - 1));
+                    }
                     if e.cargo > 0 {
                         s += &format!("  ·  carrying ${}", e.cargo);
                     }
@@ -2149,6 +2152,37 @@ fn update_fields(
     }
 }
 
+/// The minimap's fog layer as a picture, a pixel per cell.
+fn fog_picture(width: u32, height: u32, pixels: Vec<u8>) -> Image {
+    let mut image = Image::new(
+        bevy::render::render_resource::Extent3d { width, height, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        pixels,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::default(),
+    );
+    image.sampler = bevy::image::ImageSampler::linear();
+    image
+}
+
+/// Puts `pixels` in the picture `kept` from match to match. It is replaced whole, size included: the next
+/// map may be another size, and data that doesn't fill its picture stops the renderer for good.
+fn show_fog(
+    images: &mut Assets<Image>,
+    kept: &mut Option<Handle<Image>>,
+    size: UVec2,
+    pixels: Vec<u8>,
+) -> Handle<Image> {
+    if let Some(handle) = kept {
+        let same = |i: &Image| i.size() == size && i.data.as_deref() == Some(&pixels[..]);
+        if !images.get(&*handle).is_some_and(same) {
+            let _ = images.insert(&*handle, fog_picture(size.x, size.y, pixels));
+        }
+        return handle.clone();
+    }
+    kept.insert(images.add(fog_picture(size.x, size.y, pixels))).clone()
+}
+
 /// Minimap: a fog layer (the local player's cells: black unexplored, dimmed out of sight),
 /// then one dot per shown entity, team-coloured; resources neutral; refreshed every frame.
 #[allow(clippy::too_many_arguments)]
@@ -2172,24 +2206,7 @@ fn minimap(
     sim.fog_states(&mut states);
     let shade = [[0u8, 0, 0, 255], [0, 0, 0, 140], [0, 0, 0, 0]];
     let pixels: Vec<u8> = states.iter().flat_map(|&s| shade[s as usize]).collect();
-    let handle = fog_image.get_or_insert_with(|| {
-        let size =
-            bevy::render::render_resource::Extent3d { width: v.w as u32, height: v.h as u32, depth_or_array_layers: 1 };
-        let mut image = Image::new(
-            size,
-            bevy::render::render_resource::TextureDimension::D2,
-            pixels.clone(),
-            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-            bevy::asset::RenderAssetUsages::default(),
-        );
-        image.sampler = bevy::image::ImageSampler::linear();
-        images.add(image)
-    });
-    if let Some(mut image) = images.get_mut(&*handle)
-        && image.data.as_deref() != Some(&pixels[..])
-    {
-        image.data = Some(pixels);
-    }
+    let handle = show_fog(&mut images, &mut fog_image, UVec2::new(v.w as u32, v.h as u32), pixels);
     // The fog grid overshoots the map by part of a cell; scale it so cell edges line up.
     let cell = g2_sim::fog::CELL as f32;
     let (fw, fh) = (v.w as f32 * cell / w * side, v.h as f32 * cell / h * side);
@@ -2511,6 +2528,20 @@ fn cargo_pips(cargo: i64, capacity: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    /// A second match on a map of another size once stopped the game on its first frame.
+    #[test]
+    fn the_minimap_takes_the_next_maps_size() {
+        use bevy::prelude::*;
+        let (mut images, mut kept) = (Assets::<Image>::default(), None);
+        for (w, h) in [(51, 51), (42, 57), (60, 40)] {
+            let size = UVec2::new(w, h);
+            let handle = super::show_fog(&mut images, &mut kept, size, vec![7; (w * h * 4) as usize]);
+            let image = images.get(&handle).unwrap();
+            assert_eq!((image.size(), image.data.as_ref().unwrap().len()), (size, (w * h * 4) as usize));
+        }
+        assert_eq!(images.len(), 1);
+    }
+
     #[test]
     fn cargo_pips_round_up_and_cap_at_five() {
         let pips = [0, 1, 20, 21, 99, 100, 140].map(|c| super::cargo_pips(c, 100));

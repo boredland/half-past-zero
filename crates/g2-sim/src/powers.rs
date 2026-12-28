@@ -3,7 +3,7 @@
 //! in `world.rs`, whose `use_power` calls in here for these.
 
 use crate::command::Reject;
-use crate::defs::{BuildingRole, Cargo, DamageKind, DefId, Power, PowerKind, ScienceId, StatusKind};
+use crate::defs::{BuildingRole, Cargo, DamageKind, DefId, Origin, Power, PowerKind, ScienceId, StatusKind};
 use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
@@ -197,6 +197,64 @@ impl World {
         looks.chain(burning.map(|b| (b.owner, b.foot, BEAM_REVEALS)))
     }
 
+    /// Whether `player`'s power in `slot` can be used at `at` (or sent there while it is at work), were it ready.
+    pub fn may_aim(&self, player: PlayerId, slot: u8, at: Vec2) -> bool {
+        if !self.map.contains(at) {
+            return false;
+        }
+        if self.redirects(player, slot) {
+            return true;
+        }
+        let Some(power) = self.power_in(player, slot) else { return false };
+        if !power.blind && !self.vision(player).is_explored(at) {
+            return false;
+        }
+        match power.kind {
+            PowerKind::Volley { origin: Origin::Water, .. } => self.torpedo_run(player, at).is_some(),
+            // The point has to be open ground (walkable, no water, cliff or bridge deck within a
+            // unit's radius); the others stand as near as they can.
+            PowerKind::Ambush { def, .. } => {
+                let d = self.rules.def(def);
+                d.flies() || (self.map.walkable(at) && !self.map.terrain_within(at, d.radius))
+            }
+            PowerKind::Raise { def, .. } => self.may_build(player, None, def, at, crate::fixed::Angle(0)).is_ok(),
+            PowerKind::CashHack { .. } => self.hacked_at(player, at).is_some(),
+            _ => true,
+        }
+    }
+
+    /// Whose supply center a cash hack at `at` would empty.
+    fn hacked_at(&self, player: PlayerId, at: Vec2) -> Option<PlayerId> {
+        self.entities
+            .iter()
+            .filter(|e| {
+                let d = self.rules.def(e.def);
+                d.role() == Some(BuildingRole::SupplyCenter)
+                    && self.hostile(player, e.owner)
+                    && e.hp > 0
+                    && e.pos.distance(at) <= d.radius
+                    && self.sees(player, e)
+            })
+            .min_by_key(|e| (e.pos.distance(at), e.id))?
+            .owner
+    }
+
+    /// The way a beam from `player`'s power in `slot` would burn if it were aimed at `at` now, from its start to its
+    /// end; empty for a power without one.
+    pub fn beam_path(&self, player: PlayerId, slot: u8, at: Vec2) -> Vec<Vec2> {
+        const STEPS: i64 = 48;
+        if let Some(b) = self.beams.iter().find(|b| (b.owner, b.slot) == (player, slot)) {
+            return vec![b.foot, at];
+        }
+        let Some(power) = self.power_in(player, slot) else { return Vec::new() };
+        let (PowerKind::Beam { length, sway, .. }, Some((_, from))) = (power.kind, self.power_site(player, &power))
+        else {
+            return Vec::new();
+        };
+        let along = heading(from, at);
+        (0..=STEPS).map(|k| self.map.clamp(winding(at, along, Fx::from_ratio(k, STEPS), length, sway))).collect()
+    }
+
     /// Uses `power` (one of the kinds this file is for) in `slot` at `at`.
     pub(crate) fn call(&mut self, player: PlayerId, slot: u8, power: &Power, at: Vec2) -> Result<(), Reject> {
         let (tick, source) = (self.tick, ShellSource::Power { player, slot });
@@ -235,9 +293,7 @@ impl World {
             }
             PowerKind::Beam { delay_ticks, ticks, radius, length, .. } => {
                 let (site, from) = self.power_site(player, power).ok_or(Reject::PowerNotReady)?;
-                let line = at - from;
-                let along =
-                    if line.length() < Fx::ONE { Vec2::from_int(1, 0) } else { line.scale(Fx::ONE / line.length()) };
+                let along = heading(from, at);
                 self.beams.push(Beam {
                     owner: player,
                     slot,
@@ -257,20 +313,7 @@ impl World {
                 self.entities.get_mut(id).unwrap().order = Order::Orbit { at, aim: at, slot, until: 0 };
             }
             PowerKind::CashHack { credits } => {
-                let victim = self
-                    .entities
-                    .iter()
-                    .filter(|e| {
-                        let d = self.rules.def(e.def);
-                        d.role() == Some(BuildingRole::SupplyCenter)
-                            && self.hostile(player, e.owner)
-                            && e.hp > 0
-                            && e.pos.distance(at) <= d.radius
-                            && self.sees(player, e)
-                    })
-                    .min_by_key(|e| (e.pos.distance(at), e.id))
-                    .ok_or(Reject::InvalidTarget)?
-                    .owner;
+                let victim = Some(self.hacked_at(player, at).ok_or(Reject::InvalidTarget)?);
                 self.steal(player, victim, credits);
             }
             PowerKind::Raise { def, delay_ticks } => {
@@ -395,9 +438,7 @@ impl World {
                     Some(to) => b.foot.step_toward(to, speed),
                     None => {
                         let part = Fx::from_ratio(gone as i64, whole as i64);
-                        let ahead = length * (part - Fx::from_ratio(1, 2));
-                        let aside = perpendicular(b.along, sway * wave(part));
-                        self.map.clamp(b.at + b.along.scale(ahead) + aside)
+                        self.map.clamp(winding(b.at, b.along, part, length, sway))
                     }
                 };
                 // Its pulses, spread evenly over the ticks.
@@ -525,6 +566,17 @@ impl World {
     pub(crate) fn stealthy(&self, e: &Entity) -> bool {
         e.scrambled || self.rules.def(e.def).stealth
     }
+}
+
+/// The way from `from` to `at`, one long.
+fn heading(from: Vec2, at: Vec2) -> Vec2 {
+    let line = at - from;
+    if line.length() < Fx::ONE { Vec2::from_int(1, 0) } else { line.scale(Fx::ONE / line.length()) }
+}
+
+/// Where a beam is `part` of the way (0 to 1) along its S through `at`.
+fn winding(at: Vec2, along: Vec2, part: Fx, length: Fx, sway: Fx) -> Vec2 {
+    at + along.scale(length * (part - Fx::from_ratio(1, 2))) + perpendicular(along, sway * wave(part))
 }
 
 /// One turn of a sine over `t` from 0 to 1, starting downwards. Exact in fixed point, by

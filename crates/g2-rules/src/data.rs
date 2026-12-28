@@ -1004,6 +1004,7 @@ fn act(v: &Val) -> Res<Act> {
 
 fn power(mut t: Entry, ids: &Ids) -> Res<Power> {
     let name = t.need("name", Val::str)?;
+    let circle = t.need("circle", Val::dist)?;
     let cooldown_ticks = t.need("recharge", Val::time)?;
     let science = t.get("science", |v| v.science(ids))?;
     let generals = t.or("generals", &[][..], |v| v.generals(ids))?;
@@ -1033,6 +1034,7 @@ fn power(mut t: Entry, ids: &Ids) -> Res<Power> {
     t.done()?;
     Ok(Power {
         name,
+        circle,
         kind,
         first_ticks,
         cooldown_ticks,

@@ -29,7 +29,7 @@ pub(crate) const ACQUIRE: Fx = Fx::from_int(15);
 pub(crate) const RAM_ACQUIRE: Fx = Fx::from_int(60);
 /// Who guards something goes for enemies this much further from it than their weapon reaches, and
 /// follows them for `GUARD_CHASE` more. Ours, as the next two.
-const GUARD: Fx = Fx::from_int(40);
+pub const GUARD: Fx = Fx::from_int(40);
 const GUARD_CHASE: Fx = Fx::from_int(30);
 /// How far from what it guards a lone unit stays, edge to edge.
 const GUARD_NEAR: Fx = Fx::from_int(8);
@@ -4946,12 +4946,7 @@ impl World {
         if self.power_wait(player, slot).is_none_or(|t| t > 0) {
             return Err(Reject::PowerNotReady);
         }
-        if !self.map.contains(at) || (!power.blind && !self.visions[player.0 as usize].is_explored(at)) {
-            return Err(Reject::InvalidTarget);
-        }
-        if matches!(power.kind, PowerKind::Volley { origin: crate::defs::Origin::Water, .. })
-            && self.torpedo_run(player, at).is_none()
-        {
+        if !self.may_aim(player, slot, at) {
             return Err(Reject::InvalidTarget);
         }
         match power.kind {
@@ -4962,11 +4957,6 @@ impl World {
             PowerKind::Ambush { def, count } => {
                 let r = self.rules.def(def).radius;
                 let flies = self.rules.def(def).flies();
-                // The point has to be open ground (walkable, no water, cliff or bridge deck within a
-                // unit's radius); the others stand as near as they can.
-                if !flies && (!self.map.walkable(at) || self.map.terrain_within(at, r)) {
-                    return Err(Reject::InvalidTarget);
-                }
                 let spread = r * Fx::from_int(2);
                 let spots: Vec<Vec2> =
                     (0..count).map(|k| if k == 0 { at } else { self.map.clamp(at + around(k - 1, spread)) }).collect();

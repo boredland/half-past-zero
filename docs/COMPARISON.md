@@ -238,6 +238,8 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Placing a building | Only in sight, on ground that varies by 10 at most, 30 from the map's edge, where the bulldozer can get to, clear of enemies and of who can't step aside. The computer needn't see the spot or get there, and takes a slope where nothing near is level | **Done** (`World::may_build`), with the reason when refused. An enemy one doesn't see doesn't count, where 1.04 gives it away |
 | Superweapons | As many as one pays for, each with a timer of its own, unless "Limit Superweapons" is ticked when the match is set up: then one a player, a hole of the Scud Storm's included | **Done**, for skirmishes and network games, off at first as there. The computer keeps to it |
 | What a strike shows | Who uses a power that strikes sees 250 around the point for 30 s, for the nuclear missile, the Scud Storm and carpet bombs 40 s, from the moment of the order. The particle cannon's beam clears 50 around itself on its way as well | **Done** (`reveals` in `powers.toml`), the AntiOrcCoalition's strikes too. Drops, ambushes, repairs and hacks show nothing, as there |
+| Aiming a power | A target on the ground under the pointer, as large as the power reaches, throbbing once a second, in the colour of the power | **Done** (`target.rs`, `circle` in `powers.toml`) at the original's sizes: red for harm, green for help, white for looking and guarding, gray where it can't be used. The orbital cannon also shows the way it will burn, which is ours |
+| Supply Drop Zone | Selected, it counts down to the next drop | **Done**, with a bar over one's own as well |
 
 ### The computer opponent
 

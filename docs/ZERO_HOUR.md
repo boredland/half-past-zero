@@ -175,6 +175,19 @@ trips did that: a Worker's always took what it does in Zero Hour, while a Harves
 A match lasts under 15 minutes, half of the time.
 Hard now beats Normal in 30 of 32 matches where it was 19, and Normal beats Easy in 31 of 32.
 
+The original's own computer players on Normal (it calls them Medium) are lopsided as well, though less than ours. From both
+starts of its 23 two-player maps, with $10,000 and at most an hour (46 matches a pairing, December 2026):
+
+| | GLA-USA | GLA-China | USA-China |
+|---|---|---|---|
+| The original, Normal | 37-6, 86% | 38-6, 86% | 20-24, 45% |
+
+So most of the GLA's lead on Normal is Zero Hour's; that ours loses hardly a match is not. A share may be off by about 11 points
+(USA-China 15) either way, and ten of our 33 maps aren't among these. Half of its decided matches took over 20 minutes, ours take under 15. By 5:00
+the GLA had earned $11,700 to $12,800 there, the USA $10,800 to $11,400 and China $11,400. Only Normal was measured, without generals.
+The matches ran without a picture, in a private build of the community's source of the original with a printout added; the one
+match also played in the installed game had the same winner and nearly the same score.
+
 The APA used to win 18% (Hard) and 10% (Normal) against the GLA, whose Gun Trucks mowed down the soldiers its
 barracks went on training. The trucks are as they were, 10 damage a shot; the AI learnt (below). Staged,
 $11,200 of Warlords beat as much of Gun Trucks with two thirds of them left, Red Guards don't scratch them.
