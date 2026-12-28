@@ -734,7 +734,7 @@ fn terms(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, t: &Terms) {
 }
 
 /// The buttons over a setup page: computers for the free seats, more for all seats, and the way back
-/// to the defaults.
+/// to the defaults. The corner right of them stays free: a browser has the soundtrack's bar there.
 #[allow(clippy::too_many_arguments)]
 fn quick_setup(
     c: &mut ChildSpawnerCommands,
@@ -747,7 +747,7 @@ fn quick_setup(
     reset: Act,
 ) {
     if free {
-        let at = (452.0, 40.0, 640.0, 78.0);
+        let at = (324.0, 40.0, 480.0, 78.0);
         button(c, kit, "Add random AIs", act(Quick::Add(None)), Look::Button, rect(at.0, at.1, at.2, at.3), 15.0);
         tip(c, kit, "Puts a computer player on every free seat, each at a random level and with a random side.", at);
     }
@@ -766,10 +766,10 @@ fn quick_setup(
         add("People against AIs".to_owned(), Quick::Teams(Teams::Computers));
         add("Everyone alone".to_owned(), Quick::Teams(Teams::Alone));
     }
-    let at = (652.0, 40.0, 836.0, 78.0);
+    let at = (492.0, 40.0, 654.0, 78.0);
     combo(c, kit, ui, "All seats", Combo::Quick, choices, at);
     tip(c, kit, "Fills or clears the seats and makes the teams, for everyone at once.", at);
-    let at = (1022.0, 40.0, 1216.0, 78.0);
+    let at = (666.0, 40.0, 836.0, 78.0);
     button(c, kit, "Reset to defaults", reset, Look::Button, rect(at.0, at.1, at.2, at.3), 15.0);
     tip(c, kit, "Puts the settings back to how they were at first. The map stays.", at);
 }
