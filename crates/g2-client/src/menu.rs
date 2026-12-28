@@ -302,6 +302,8 @@ pub enum Screen {
     Files,
     /// A saved game on its way back (`saves::Loading`).
     Loading,
+    /// A match being set up (`curtain.rs`).
+    Starting,
 }
 
 /// One skirmish player: slot 0 is the human at the keyboard, or the side they watch through; the
@@ -500,6 +502,8 @@ pub struct Ui {
     pub speed: u32,
     /// Percent of a saved game played through so far, on the loading page.
     pub loading: u32,
+    /// What is being set up, on the page before a match.
+    pub starting: String,
     /// The last word on a save made from the in-game menu, until it closes.
     pub notice: Option<String>,
     /// The keys page: the action it wants a key for, and what became of the last one.
@@ -542,6 +546,7 @@ impl Default for Ui {
             files: Files::default(),
             speed: 1,
             loading: 0,
+            starting: String::new(),
             notice: None,
             listening: None,
             key_note: String::new(),
@@ -630,6 +635,9 @@ impl Plugin for MenuPlugin {
         if !app.world().contains_resource::<Memory>() {
             app.insert_resource(if self.blocking { Memory::default() } else { Memory::at(Memory::default_path()) });
         }
+        if !self.blocking {
+            app.init_resource::<crate::curtain::Curtain>();
+        }
         app.init_resource::<Ui>()
             .init_resource::<Pending>()
             .init_resource::<MatchEpoch>()
@@ -647,12 +655,14 @@ impl Plugin for MenuPlugin {
                     crate::lobby::type_text,
                     interact,
                     apply,
+                    crate::curtain::run,
                     crate::lobby::poll,
                     poll_loading,
                     saves::autosave,
                     watch_winner,
                     save_win,
                     pages::rebuild,
+                    crate::curtain::sweep,
                     pages::hover,
                     pages::tips,
                     pages::pictures,
@@ -735,6 +745,7 @@ fn interact(
         let aimed = aim.as_mut().is_some_and(|a| a.0.take().is_some());
         if !placed && !aimed {
             pending.0.push(match (ui.screen, ui.paused) {
+                (Screen::Starting, _) => return,
                 (Screen::Setup | Screen::NetGame, _) if ui.map_select.is_some() => Act::CancelMapList,
                 (Screen::Options, _) => Act::CancelOptions,
                 (Screen::Keys, _) => Act::OpenOptions,
@@ -791,7 +802,8 @@ fn hide_hud(ui: Res<Ui>, mut roots: Query<&mut Visibility, HudRoots>) {
         | Screen::Lobby
         | Screen::NetGame
         | Screen::Files
-        | Screen::Loading => true,
+        | Screen::Loading
+        | Screen::Starting => true,
     };
     for mut v in &mut roots {
         v.set_if_neq(if hidden { Visibility::Hidden } else { Visibility::Inherited });
@@ -803,10 +815,27 @@ fn hide_hud(ui: Res<Ui>, mut roots: Query<&mut Visibility, HudRoots>) {
 fn apply(world: &mut World) {
     let acts = core::mem::take(&mut world.resource_mut::<Pending>().0);
     for act in acts {
-        apply_one(world, act);
+        if !crate::curtain::raise(world, act) {
+            apply_one(world, act);
+        }
         if matches!(world.resource::<Ui>().screen, Screen::Setup | Screen::NetGame) {
             world.resource_scope(|world, mut memory: Mut<Memory>| memory.keep(world.resource::<Ui>()));
         }
+    }
+}
+
+/// Carries out an act that starts a match, whose loading page is up.
+pub(crate) fn start(world: &mut World, act: Act) {
+    apply_one(world, act);
+}
+
+/// What the page before a match says is being set up: where it is fought, or the mission.
+pub(crate) fn starting_title(ui: &Ui, act: Act) -> String {
+    match act {
+        Act::StartMission => g2_rules::rules().mission(ui.mission).name.to_owned(),
+        Act::StartBattle => map_title(ui.battle().map(g2_rules::rules())),
+        Act::StartTraining => "Training".to_owned(),
+        _ => map_title(&ui.config.map),
     }
 }
 
@@ -1538,6 +1567,64 @@ mod tests {
 
     fn scene_count(app: &mut App) -> usize {
         app.world_mut().query_filtered::<(), With<MatchEntity>>().iter(app.world()).count()
+    }
+
+    /// Start shows the loading page first; the match is made behind it, and its clock runs only
+    /// once frames come quickly again.
+    #[test]
+    fn a_match_starts_behind_the_loading_page() {
+        use bevy::time::TimeUpdateStrategy::ManualDuration;
+        use std::time::Duration;
+        let (mut app, _) = app();
+        app.init_resource::<crate::curtain::Curtain>().insert_resource(ManualDuration(Duration::from_millis(50)));
+        let epoch = |app: &App| app.world().resource::<MatchEpoch>().0;
+        act(&mut app, Act::OpenSetup);
+        let before = epoch(&app);
+        act(&mut app, Act::Start);
+        assert_eq!((screen(&app), epoch(&app)), (Screen::Starting, before), "the page comes first");
+        // A second press changes nothing.
+        act(&mut app, Act::Start);
+        for _ in 0..10 {
+            if epoch(&app) != before {
+                break;
+            }
+            app.update();
+        }
+        assert_eq!((screen(&app), epoch(&app)), (Screen::Starting, before + 1));
+        app.insert_resource(ManualDuration(Duration::from_millis(400)));
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!((screen(&app), app.world().resource::<Sim>().speed), (Screen::Starting, 0), "still stuttering");
+        app.insert_resource(ManualDuration(Duration::from_millis(16)));
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!((screen(&app), app.world().resource::<Sim>().speed), (Screen::Match, 1));
+        assert_eq!(epoch(&app), before + 1, "started once");
+        // However slow the machine, it starts.
+        app.insert_resource(ManualDuration(Duration::from_millis(400)));
+        act(&mut app, Act::Start);
+        for _ in 0..40 {
+            app.update();
+        }
+        assert_eq!((screen(&app), epoch(&app)), (Screen::Match, before + 2));
+    }
+
+    /// A match that can't start leads back to the page it was set up on, which says why.
+    #[test]
+    fn a_refused_start_leads_back_from_the_loading_page() {
+        let (mut app, _) = app();
+        app.init_resource::<crate::curtain::Curtain>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+        act(&mut app, Act::OpenSetup);
+        app.world_mut().resource_mut::<Ui>().config.slots.iter_mut().for_each(|s| s.team = 1);
+        act(&mut app, Act::Start);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(screen(&app), Screen::Setup);
+        assert!(app.world().resource::<Ui>().start_refused.is_some());
     }
 
     /// Starting a skirmish builds the configured match, replaces the old world and scene, and

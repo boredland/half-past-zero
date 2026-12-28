@@ -48,6 +48,15 @@
   #tube:not(.folded) .media, #pause.playing .play, #pause:not(.playing) .stop { display: none; }
   #tube button { padding: 4px 10px; color: #f0f4f7; background: none; border: 0; }
   #tube iframe { display: block; width: 240px; height: 200px; border: 0; }
+  /* Between Start and the match. Only `transform` moves: browsers animate that while the game holds the thread. */
+  #wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; background: #0a0e13; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
+  #wait.up { opacity: 1; visibility: visible; transition: none; }
+  #wait h2 { margin: 0; font-size: clamp(22px, 5vh, 54px); line-height: 1.3; }
+  #wait div { width: 25vw; min-width: 200px; height: 6px; margin-top: 22px; border-radius: 3px; overflow: hidden; background: #ffffff1a; }
+  #wait.up i { display: block; width: 30%; height: 100%; border-radius: 3px; background: #c8f356;
+    will-change: transform; animation: run 1.3s linear infinite; }
+  @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
   [hidden] { display: none !important; }
   @media (orientation: portrait) and (pointer: coarse) { #turn.ready { display: flex; } }
 </style>
@@ -67,6 +76,7 @@
   <button id="pause" class="media" aria-label="Play"><svg viewBox="0 0 14 14"><path class="play" d="M3 1l10 6-10 6z"/><path class="stop" d="M2 1h4v12H2zM8 1h4v12H8z"/></svg></button>
   <button id="next" class="media" aria-label="Next piece"><svg viewBox="0 0 14 14"><path d="M1 1l8 6-8 6zM10 1h3v12h-3z"/></svg></button>
   <button id="fold" aria-controls="video"></button><button id="untube" aria-label="Close the YouTube player">✕</button></header><div id="video"></div></div>
+<div id="wait" role="status"><h2></h2><p>Preparing the battlefield</p><div><i></i></div></div>
 <p id="note" hidden></p>
 <div id="turn"><h1>Half Past Zero</h1><p>Turn your device sideways to play.</p>
   <button onclick="this.parentNode.remove()">Play like this</button></div>
@@ -103,6 +113,11 @@
       await navigator.clipboard.writeText(url);
       note('The link is copied. Send it to whoever should join.');
     } catch (e) { if (e.name !== 'AbortError') prompt('Send this link to whoever should join:', url); }
+  };
+  // The page between Start and the match, named after what is being set up; "" takes it away.
+  window.curtain = (what) => {
+    if (what) $('wait').querySelector('h2').textContent = what;
+    $('wait').classList.toggle('up', !!what);
   };
   const note = (text) => {
     $('note').textContent = text; $('note').hidden = false;
@@ -262,6 +277,7 @@
   window.pageMusic = (side, volume) => tube.on && (!!tube.player || volume > 0) && (side in SONGS ? tubeMusic(side, volume) : tubeRest(volume));
   // What stopped the game goes on the page: a phone has no console to look in.
   const fail = (why, detail = '') => {
+    window.curtain('');
     $('cover').style.display = 'flex'; $('turn').classList.remove('ready');
     $('bar').hidden = true; $('play').hidden = $('credit').hidden = true;
     $('said').textContent = why; $('detail').textContent = detail && `${detail.slice(0, 400)} (${navigator.userAgent})`;
