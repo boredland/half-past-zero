@@ -40,9 +40,10 @@ what does another job than in Zero Hour, unit by unit.
   fog of war (full, with the map known, or off), superweapons (any number, one each, none) and game speed from half to double.
   One button fills the free seats with random AIs, a list makes the teams, and you can let an AI play for you and watch. The last
   setup is there again next time (`$G2_SETUP`, else `setup` in the game's data folder).
-- **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too.
-- **AI** in three levels. It builds and expands, picks units against what it has seen of the enemy's
-  army, spends its points, uses its general's units, powers and superweapons, and retreats from a fight it is losing.
+- **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too, but its attack teams know where to find the enemy, like the original's.
+- **AI** in three levels. Easy sends a few small teams. Normal and Hard attack in Zero Hour's waves, with teams that
+  answer what the enemy builds; they expand, spend their points and use their general's units, powers and
+  superweapons, and Hard is given extra money.
 - **Training** walks through a first match step by step. The **campaign** opens a mission with each one
   won; the Normal AI wins every one of them on Easy and Normal in a test. The **Challenge** is one
   general against the eleven others in turn. **Onslaught** is ten waves
