@@ -345,7 +345,7 @@ impl Mission {
                 }
             })
             .collect();
-        MatchSetup { map, seed, players, outages: true }
+        MatchSetup { map, seed, players, outages: true, limit_superweapons: false }
     }
 
     /// Whether `setup` seats this mission's sides: one player per side, of its faction.

@@ -34,7 +34,7 @@ fn setup(n: usize) -> MatchSetup {
         Vec2::new(a.x, (a.y + b.y) / g2_sim::Fx::from_int(2)),
     ]);
     map.spawns.truncate(n.max(2));
-    MatchSetup { map, seed: 7, players, outages: true }
+    MatchSetup { map, seed: 7, players, outages: true, limit_superweapons: false }
 }
 
 fn new_world(n: usize) -> World {

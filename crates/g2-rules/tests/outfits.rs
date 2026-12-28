@@ -7,7 +7,7 @@ use common::*;
 use g2_rules::rules;
 use g2_sim::command::{Aim, Reject};
 use g2_sim::defs::{HP_SCALE, Plan};
-use g2_sim::mission::Force;
+use g2_sim::mission::{Difficulty, Force, MissionId};
 use g2_sim::world::Event;
 use g2_sim::{CommandKind, DefId, EntityId, Faction, Fx, Order, PlayerId, Vec2, World};
 
@@ -532,6 +532,36 @@ fn two_superweapons_strike_one_after_the_other() {
     assert_eq!(fire(&mut w), vec![], "the other");
     assert!(left(&w).iter().all(|&l| l >= 290), "{:?}", left(&w));
     assert_eq!(fire(&mut w).len(), 1, "neither is ready");
+}
+
+/// With "Limit superweapons" on nobody builds a second while they have one, standing or going up; with it off they may.
+#[test]
+fn superweapons_can_be_limited_to_one() {
+    for limit in [true, false] {
+        let mut stage =
+            staged(GE, &[(0, "GLA Tech Lab", 100, 330), (0, "GLA Worker", 200, 230), (0, "GLA Worker", 204, 230)]);
+        stage.setup.limit_superweapons = limit;
+        stage.w = World::with_mission(&stage.setup, stage.rules, MissionId(0), Difficulty::Normal);
+        let w = &mut stage.w;
+        let storm = def("GLA Scud Storm");
+        let men = all(w, P0, def("GLA Worker"));
+        let build = |k: usize, x: i64| {
+            let facing = g2_sim::Angle(0);
+            CommandKind::Build { builder: men[k], def: storm, pos: Vec2::from_int(x, 200), facing }
+        };
+        assert_eq!(order(w, P0, build(0, 200)), vec![]);
+        let want = if limit { vec![Reject::LimitReached] } else { vec![] };
+        assert_eq!(order(w, P0, build(1, 240)), want, "one is going up");
+        if limit {
+            let first = the(w, P0, "GLA Scud Storm");
+            until(w, 200 * S, "it stands", |w| w.entity(first).unwrap().is_complete());
+            assert_eq!(order(w, P0, build(1, 240)), want, "one stands");
+            order(w, P0, CommandKind::Sell { building: first });
+            until(w, 20 * S, "sold", |w| w.entity(first).is_none());
+            assert_eq!(order(w, P0, build(1, 240)), vec![], "none left");
+        }
+        stage.replays();
+    }
 }
 
 /// The pods' twenty rockets fall around a spot of bare ground.

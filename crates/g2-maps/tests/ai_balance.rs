@@ -15,7 +15,7 @@ fn seat(faction: Faction, level: AiLevel) -> PlayerSetup {
 
 fn setup(map: &str, seats: [(Faction, AiLevel); 2]) -> MatchSetup {
     let players = seats.map(|(f, l)| seat(f, l)).to_vec();
-    MatchSetup { map: g2_maps::resolve(map).unwrap(), seed: 1, players, outages: true }
+    MatchSetup { map: g2_maps::resolve(map).unwrap(), seed: 1, players, outages: true, limit_superweapons: false }
 }
 
 fn game(map: &str, seats: [(Faction, AiLevel); 2]) -> World {
@@ -155,6 +155,7 @@ fn easy_and_normal_give_a_new_player_time() {
                     PlayerSetup { team: 1, ..seat(f, level) },
                 ],
                 outages: true,
+                limit_superweapons: false,
             };
             let mut w = World::new(&s, r);
             let mut first_hit = None;

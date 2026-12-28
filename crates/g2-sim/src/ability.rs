@@ -45,6 +45,15 @@ impl World {
             .any(|e| (e.def == def && e.hp > 0) || e.queue.iter().any(|q| q.item == Product::Unit(def)))
     }
 
+    /// Whether `player` has as many of `def` as they may: of a unique one, and of superweapons where the match
+    /// limits them. There all kinds count as one, those going up and holes of theirs too.
+    pub fn limit_reached(&self, player: PlayerId, def: DefId) -> bool {
+        let superweapon = |d: DefId| self.rules.def(d).role() == Some(crate::defs::BuildingRole::Superweapon);
+        let has_one = || self.entities.iter().any(|e| e.owner == Some(player) && superweapon(e.def));
+        (self.rules.def(def).unique && self.has_or_trains(player, def))
+            || (self.limit_superweapons && superweapon(def) && has_one())
+    }
+
     /// `CommandKind::Ability`: the units with ability `slot` ready use it at once, or, for one
     /// aimed elsewhere, are sent to (`Order::Cast`). The target must be an
     /// enemy the player may attack and the ability can be done to. Units whose ability
