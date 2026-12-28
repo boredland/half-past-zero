@@ -126,6 +126,8 @@ struct Args {
     models: Vec<String>,
     /// The stages of construction to show them at, 0 to 1.
     built: Vec<f32>,
+    /// How far open their doors are, 0 to 1.
+    doors: Vec<f32>,
     pitch: f32,
     zoom: f32,
     far: bool,
@@ -176,6 +178,7 @@ fn parse_args() -> Result<Args, String> {
         points: false,
         models: Vec::new(),
         built: Vec::new(),
+        doors: Vec::new(),
         pitch: 40.0,
         zoom: 1.0,
         far: false,
@@ -301,6 +304,12 @@ fn parse_args() -> Result<Args, String> {
                     |s: &str| s.trim().parse().map_err(|_| format!("--built needs numbers from 0 to 1, got {v:?}"));
                 a.built = v.split(',').map(share).collect::<Result<_, _>>()?;
             }
+            "--doors" => {
+                let v = it.next().ok_or("--doors needs shares of the way open, separated by commas")?;
+                let share =
+                    |s: &str| s.trim().parse().map_err(|_| format!("--doors needs numbers from 0 to 1, got {v:?}"));
+                a.doors = v.split(',').map(share).collect::<Result<_, _>>()?;
+            }
             "--pitch" => a.pitch = it.next().and_then(|v| v.parse().ok()).ok_or("--pitch needs degrees")?,
             "--zoom" => a.zoom = it.next().and_then(|v| v.parse().ok()).ok_or("--zoom needs a number")?,
             "--far" => a.far = true,
@@ -401,6 +410,7 @@ fn main() -> AppExit {
                 far: args.far,
                 snow: args.snow,
                 built: args.built,
+                doors: args.doors,
             },
             path,
         ),

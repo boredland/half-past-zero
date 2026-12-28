@@ -117,8 +117,18 @@ pub(super) fn dugout(c: &mut Clay) -> Finish {
     }
     logs(c, v(-1.1, 3.35, 2.4), v(-1.1, 3.35, 5.4), Vec3::X, 3.4, 0.2, 29);
     c.matte(rgb(0.05, 0.05, 0.04)).cuboid(v(-1.1, 1.6, 3.5), v(2.2, 2.7, 0.3));
-    c.matte(sunflower()).cuboid(v(-1.1, 1.45, 3.7), v(1.2, 2.2, 0.12));
-    c.matte(loam()).turned(v(-0.7, 1.4, 3.75), Vec3::Z, &[(0.0, 0.08), (0.08, 0.07)], 8);
+    c.glow().cuboid(v(-1.1, 2.5, 3.62), v(0.9, 0.14, 0.1));
+    // Two leaves that slide apart behind the log walls.
+    for s in [-1.0f32, 1.0] {
+        c.sliding(0, Vec3::X * s * 1.1, 1.0, |c| {
+            for k in 0..3 {
+                c.matte(sunflower() * if k == 1 { 0.9 } else { 1.0 });
+                c.cuboid(v(-1.1 + s * (0.2 + 0.37 * k as f32), 1.72, 3.75), v(0.35, 2.76, 0.1));
+            }
+            c.matte(loam()).cuboid(v(-1.1 + s * 0.56, 1.2, 3.82), v(1.04, 0.16, 0.06));
+            c.cuboid(v(-1.1 + s * 0.16, 1.7, 3.84), v(0.08, 0.5, 0.08));
+        });
+    }
     c.matte(rgb(0.42, 0.29, 0.15)).cuboid(v(-1.1, G + 0.05, 5.4), v(1.5, 0.08, 0.9));
     for x in [-6.2, 0.9] {
         let big = Affine3A::from_scale_rotation_translation(Vec3::splat(2.0), Quat::IDENTITY, v(x, G, 5.7));

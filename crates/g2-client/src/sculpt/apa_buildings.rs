@@ -80,7 +80,7 @@ pub(super) fn command_center(c: &mut Clay) -> Finish {
     let base = [-7.6, 7.6, -7.6, 5.9];
     let low = bastion(c, base, 1.2, G, 4.4, 0.35);
     wall(c, base, 0, |c, _| {
-        c.set(v(0.0, 0.0, -0.05), FLAT, |c| gate(c, 0.0, 3.9, 2.9, deep(), red()));
+        c.set(v(0.0, 0.0, -0.05), FLAT, |c| bay_gate(c, 0.0, 3.9, 2.9, deep(), steel(), red()));
         for s in [-1.0, 1.0] {
             banner(c, s * 3.6, 0.9, 4.0, 1.2, 0.12);
         }
@@ -877,7 +877,7 @@ pub(super) fn war_factory(c: &mut Clay) -> Finish {
             }
         });
     }
-    // The gatehouse: slab-sided piers, a lintel with the owner's colour, leaves half drawn up.
+    // The gatehouse: slab-sided piers, a lintel with the owner's colour, a roller door.
     for x in [-7.2, 2.0] {
         c.paint(deep());
         c.tapered(G, [x - 1.1, x + 1.1, 2.9, 5.4], 6.0, [x - 0.85, x + 0.85, 2.9, 4.8]);
@@ -890,15 +890,8 @@ pub(super) fn war_factory(c: &mut Clay) -> Finish {
     c.paint(steel()).slab(-6.4, 1.2, &[(3.2, 4.3), (4.7, 4.3), (5.0, 4.6), (4.7, 5.8), (3.2, 5.8)]);
     c.team();
     c.set(v(-2.6, 5.2, 4.9), turn(0.0, -0.24, 0.0), |c| c.cuboid(Vec3::ZERO, v(6.4, 0.85, 0.12)));
-    c.matte(rgb(0.05, 0.05, 0.05)).cuboid(v(-2.6, 1.9, 3.62), v(7.2, 3.2, 0.1));
-    for k in 0..4 {
-        c.paint(if k == 0 { red() } else { brick() * 0.9 });
-        c.cuboid(v(-2.6, 3.0 + k as f32 * 0.4, 4.0), v(7.4, 0.36, 0.16));
-    }
-    c.glow();
-    for x in [-5.0, -2.6, -0.2] {
-        c.cuboid(v(x, 1.9, 3.7), v(1.3, 0.2, 0.08));
-    }
+    dark_bay(c, [-6.2, 1.0], 4.3, 3.62);
+    roller(c, [-6.3, 1.1], 4.3, 5.05, 4.45, 5, steel(), red());
     stack(c, v(-7.4, 4.5, -7.2), 0.62, 5.2, brick(), red());
     stack(c, v(-5.4, 4.5, -7.2), 0.62, 4.6, brick(), red());
     // The yard: rails, a travelling gantry, a hull and its turret, plate and drums.
@@ -1056,8 +1049,8 @@ pub(super) fn tech_lab(c: &mut Clay) -> Finish {
     done(finish())
 }
 
-/// The airfield: four shelters sunk in one bank of earth behind heavy portals, blast doors run
-/// back between them, a control tower under two swept roofs, the runway in front.
+/// The airfield: four shelters sunk in one bank of earth behind heavy portals, blast doors that
+/// sink into the ground, a control tower under two swept roofs, the runway in front.
 pub(super) fn airfield(c: &mut Clay) -> Finish {
     apron(c, [-12.6, 12.6, -8.3, 8.3], 0.8);
     runway(c, [-11.9, 11.9, 3.6, 7.4], bone());
@@ -1154,6 +1147,21 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
                 c.paint(bone());
                 c.stencil(["1", "2", "3", "4"][k], 0.5);
             });
+            // The blast door: a slab in the arch, banded, its top edge striped.
+            c.bevel = 0.0;
+            c.sliding(k, Vec3::NEG_Y * 3.2, 1.0, |c| {
+                c.paint(steel() * 0.9);
+                let slab: Vec<_> = (0..=n).map(|j| vault(j, 2.15, 2.98)).collect();
+                super::factory::bay(c, -3.3, -3.05, &slab);
+                c.paint(deep());
+                for y in [0.45, 1.3] {
+                    c.cuboid(v(0.0, y, -3.02), v(4.0, 0.22, 0.12));
+                }
+                for x in [-1.2, 1.2] {
+                    c.cuboid(v(x, 1.05, -3.02), v(0.2, 1.9, 0.1));
+                }
+                c.paint(red()).cuboid(v(0.0, 2.1, -3.02), v(3.4, 0.24, 0.1));
+            });
             // The line out to the runway, and where to stop.
             c.set(v(0.0, 0.04, 0.0), FLAT, |c| {
                 c.paint(red());
@@ -1180,7 +1188,7 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
             14,
         );
     }
-    // Between the portals: buttresses, and the blast doors run back flat against them.
+    // Between the portals: buttresses.
     for k in 0..5 {
         let x = bays[0] - half + 4.7 * k as f32;
         c.bevel = 0.06;

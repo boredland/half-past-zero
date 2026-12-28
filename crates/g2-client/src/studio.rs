@@ -27,6 +27,15 @@ pub struct Sheet {
     /// Show buildings going up, once at each of these shares of the work, instead of the finished
     /// model from two sides.
     pub built: Vec<f32>,
+    /// Show buildings with their doors open, once at each of these shares of the way.
+    pub doors: Vec<f32>,
+}
+
+impl Sheet {
+    /// The stages each model is shown at; none for its front and its back.
+    fn stages(&self) -> &[f32] {
+        if self.built.is_empty() { &self.doors } else { &self.built }
+    }
 }
 
 pub fn run(sheet: Sheet, path: String) -> AppExit {
@@ -113,7 +122,7 @@ fn row(sheet: &Sheet) -> (f32, Vec<(usize, usize, f32)>) {
                 (Some(d), _) => d.radius.to_f32() * if d.is_building() { 1.45 } else { 1.75 },
                 _ => crate::sculpt::model_of(name).map_or(5.0, crate::sculpt::radius) * 1.4,
             };
-        for copy in 0..if sheet.built.is_empty() { 2 } else { sheet.built.len() } {
+        for copy in 0..if sheet.stages().is_empty() { 2 } else { sheet.stages().len() } {
             out.push((k, copy, x + r));
             x += 2.0 * r;
         }
@@ -171,9 +180,17 @@ fn stand(
         let team = faction.map_or(0, |f| f as usize);
         let snow = crate::sculpt::snow_for(def.name, def.radius.to_f32()).filter(|_| sheet.snow);
         let mut model = crate::view::still_model(&assets, def, faction, team);
+        let open = sheet.doors.get(copy).copied();
+        let pose = crate::procanim::Pose { doors: [open.unwrap_or(0.0); 4], ..default() };
+        let shown = crate::models::parts_for(def).into_iter().filter(|p| !p.motion.out_of_sight());
+        for (part, (.., tf)) in shown.zip(&mut model) {
+            if matches!(part.motion, crate::models::Motion::Door { .. }) {
+                *tf = crate::procanim::place(part.motion, tf, &pose);
+            }
+        }
         model.extend(crate::view::still_parts(&assets, snow.as_slice(), faction, team, false));
         let done = sheet.built.get(copy).copied();
-        let back = done.is_none() && copy == 1;
+        let back = sheet.stages().is_empty() && copy == 1;
         let yaw = if back { std::f32::consts::PI + 0.65 } else { 0.6 };
         let yaw = if def.is_building() { yaw * 0.6 + if back { 1.9 } else { 0.0 } } else { yaw };
         // What flies is brought down to where the camera looks.
