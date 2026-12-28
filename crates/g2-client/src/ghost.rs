@@ -2,7 +2,7 @@
 //! takes, filled green where it may go up and red (model and all) where it may not, with the
 //! ground its neighbours take outlined around it, so what is in the way shows, and an arrow where its
 //! units will come out. What is
-//! drawn are the boxes and circles the sim keeps apart (`World::check_placement`).
+//! drawn are the boxes and circles the sim keeps apart (`World::may_build`).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
@@ -53,7 +53,7 @@ const LIFT: f32 = 1.2;
 fn hold(
     mut commands: Commands,
     sim: Res<Sim>,
-    (placing, turning): (Res<Placement>, Option<Res<Turning>>),
+    (placing, turning, sel): (Res<Placement>, Option<Res<Turning>>, Option<Res<crate::input::Selection>>),
     ui: Option<Res<crate::menu::Ui>>,
     held: Option<Res<HeldAt>>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -88,7 +88,8 @@ fn hold(
     let facing = d.faces(turning.map_or(Angle(0), |t| t.facing));
     let turned = if d.shore { sim.quay(d, spot) } else { Quat::from_rotation_y(radians(facing)) };
     let at = sim.to_world(spot);
-    let ok = world.check_placement(def, spot, facing).is_ok();
+    let builder = sel.and_then(|s| crate::input::selected_constructor(&sim, &s));
+    let ok = world.may_build(sim.local, builder, def, spot, facing).is_ok();
     let color = if ok { GOOD } else { BAD };
 
     if let Ok((_, g, mut tf)) = ghosts.single_mut()

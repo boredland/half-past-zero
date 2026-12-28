@@ -117,6 +117,11 @@ pub struct Stats {
     pub defeated_at: Option<u32>,
 }
 
+/// How uneven the ground under a building may be, and how near the map's edge one may stand.
+///
+/// src: Zero Hour's `AllowedHeightVariationForBuilding` 10 and `MinDistFromEdgeOfMapForBuild` 30.
+const UNEVEN: Fx = Fx::from_ratio(10, 4);
+const EDGE: Fx = Fx::from_ratio(30, 4);
 /// How long a constructor stands idle before it looks for something to do, and how far around it.
 const BORED: u32 = 5 * TICKS_PER_SECOND;
 const LOOKS_FOR_WORK: Fx = Fx::from_ratio(150, 4);
@@ -1357,17 +1362,30 @@ impl World {
 
     /// Whether a building of `def` that faces `facing` may stand at `pos`: as in Zero Hour the boxes
     /// they stand on may touch but not overlap, and nothing stands in the way out of another.
+    /// The ground has to be level enough.
     pub fn check_placement(&self, def: DefId, pos: Vec2, facing: Angle) -> Result<(), Reject> {
+        self.fits(def, pos, facing)?;
+        if self.level(def, pos, facing) { Ok(()) } else { Err(Reject::TooSteep) }
+    }
+
+    /// Whether the ground under a building of `def` at `pos` is level enough. A shore never is.
+    pub(crate) fn level(&self, def: DefId, pos: Vec2, facing: Angle) -> bool {
+        let d = self.rules.def(def);
+        d.shore || self.map.heights.level(pos, d.body.unwrap_or([d.radius; 2]), d.faces(facing), UNEVEN)
+    }
+
+    /// `check_placement`, but for how level the ground is.
+    pub(crate) fn fits(&self, def: DefId, pos: Vec2, facing: Angle) -> Result<(), Reject> {
         let d = self.rules.def(def);
         if d.role().is_none() {
             return Err(Reject::CannotBuild);
         }
         let facing = d.faces(facing);
         let [across, down] = d.body.map_or([d.radius; 2], |b| crate::nav::span(b, facing));
-        let inside = pos.x - across >= Fx::ZERO
-            && pos.y - down >= Fx::ZERO
-            && pos.x + across <= self.map.width
-            && pos.y + down <= self.map.height;
+        let inside = pos.x - across >= EDGE
+            && pos.y - down >= EDGE
+            && pos.x + across <= self.map.width - EDGE
+            && pos.y + down <= self.map.height - EDGE;
         let bad_ground = match d.body {
             Some(half) => self.map.terrain_in_box(pos, half, facing),
             None => self.map.terrain_within(pos, d.radius),
@@ -1377,6 +1395,65 @@ impl World {
             return Err(Reject::InvalidPlacement);
         }
         Ok(())
+    }
+
+    /// Whether `player` may put up a building of `def` at `pos` now, by `builder` if it takes one:
+    /// `check_placement`, and nobody stands there who won't step aside. A person has to see the spot, and the
+    /// builder to get to it.
+    ///
+    /// src: Zero Hour's `BuildAssistant::isLocationLegalToBuild`, and what `DozerAIUpdate::construct` asks of
+    /// the computer.
+    pub fn may_build(
+        &self,
+        player: PlayerId,
+        builder: Option<EntityId>,
+        def: DefId,
+        pos: Vec2,
+        facing: Angle,
+    ) -> Result<(), Reject> {
+        let computer = self.is_ai(player);
+        // First of all, or the other answers would tell what lies there.
+        if !computer && !self.vision(player).is_visible(pos) {
+            return Err(Reject::OutOfSight);
+        }
+        // The computer has looked for level ground, and builds on what there is.
+        if computer {
+            self.fits(def, pos, facing)?
+        } else {
+            self.check_placement(def, pos, facing)?
+        }
+        if self.held_up(player, computer, def, pos, facing) {
+            return Err(Reject::InvalidPlacement);
+        }
+        if let Some(b) = builder.and_then(|b| self.entities.get(b)).filter(|_| !computer) {
+            // It works from beside the site.
+            let [across, down] = footprint(self.rules.def(def));
+            let beside = across.max(down) + self.rules.def(b.def).radius + Fx::from_int(crate::nav::CELL * 2);
+            if self.nav.reachable_point(pos, b.pos).distance(pos) > beside {
+                return Err(Reject::NoWayThere);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a unit that won't make room stands where `player` wants a building: an enemy's, or one of its own
+    /// side's that can't move or is busy with an ability. A person isn't told of an enemy they don't see; a
+    /// `computer` is.
+    pub(crate) fn held_up(&self, player: PlayerId, computer: bool, def: DefId, pos: Vec2, facing: Angle) -> bool {
+        let d = self.rules.def(def);
+        let site = Plot::of(d.body, d.radius, pos, d.faces(facing));
+        self.entities.iter().any(|e| {
+            let ud = self.rules.def(e.def);
+            if !ud.is_unit() || ud.flies() || e.hp <= 0 || e.inside.is_some() {
+                return false;
+            }
+            let stays = if self.hostile(player, e.owner) {
+                computer || self.sees(player, e)
+            } else {
+                e.stunned() || matches!(e.order, Order::Cast { .. }) && e.busy_until > self.tick
+            };
+            stays && Plot::of(ud.body, ud.radius, e.pos, e.hull).meets(&site)
+        })
     }
 
     /// Whether `e` is in the way of a building of `def` at `pos` that faces `facing`, or that would
@@ -1809,7 +1886,7 @@ impl World {
                 }
                 let pos = *pos;
                 let facing = self.rules.def(*def).faces(*facing);
-                self.check_placement(*def, pos, facing)?;
+                self.may_build(player, Some(*builder), *def, pos, facing)?;
                 self.afford(player, Product::Unit(*def))?;
                 self.pay(player, Product::Unit(*def), 1);
                 let site = self.spawn_owned(*def, player, pos);

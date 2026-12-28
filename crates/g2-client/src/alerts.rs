@@ -37,12 +37,17 @@ pub enum Kind {
     Money,
     /// A pile is used up and no other lies close by.
     Depleted,
+    /// Why a building can't stand where it was put.
+    Taken,
+    Unseen,
+    Steep,
+    CutOff,
     Rank,
 }
 
 impl Kind {
     /// The more urgent first.
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 16] = [
         Kind::Launch,
         Kind::Outage,
         Kind::Restored,
@@ -54,6 +59,10 @@ impl Kind {
         Kind::Power,
         Kind::Money,
         Kind::Depleted,
+        Kind::Taken,
+        Kind::Unseen,
+        Kind::Steep,
+        Kind::CutOff,
         Kind::Rank,
     ];
 
@@ -69,6 +78,7 @@ impl Kind {
         let secs = match self {
             Kind::Base | Kind::Collector => 30,
             Kind::Unit | Kind::Money | Kind::Depleted => 10,
+            Kind::Taken | Kind::Unseen | Kind::Steep | Kind::CutOff => 4,
             Kind::Power => 60,
             Kind::Launch | Kind::Outage | Kind::Restored | Kind::Threat | Kind::Armed | Kind::Rank => 1,
         };
@@ -89,6 +99,10 @@ impl Kind {
             Kind::Power => "power",
             Kind::Money => "money",
             Kind::Depleted => "depleted",
+            Kind::Taken => "taken",
+            Kind::Unseen => "unseen",
+            Kind::Steep => "steep",
+            Kind::CutOff => "cutoff",
             Kind::Rank => "rank",
         }
     }
@@ -106,6 +120,10 @@ impl Kind {
             Kind::Power => "Power is low: building slows down",
             Kind::Money => "Not enough money",
             Kind::Depleted => "A supply pile is used up",
+            Kind::Taken => "Can't build there",
+            Kind::Unseen => "Can't build there: out of sight",
+            Kind::Steep => "Can't build there: the ground is too uneven",
+            Kind::CutOff => "Can't build there: no way to get to it",
             Kind::Rank => "New rank: a general's point to spend",
         }
     }
@@ -119,15 +137,21 @@ impl Kind {
         matches!(self, Kind::Outage | Kind::Restored)
     }
 
+    /// Why a building can't stand somewhere.
+    fn of_a_site(self) -> bool {
+        matches!(self, Kind::Taken | Kind::Unseen | Kind::Steep | Kind::CutOff)
+    }
+
     /// Nobody has recorded it yet: it is read, with a tone.
     pub fn unvoiced(self) -> bool {
-        self == Kind::Depleted
+        self == Kind::Depleted || self.of_a_site()
     }
 
     /// The order was already refused with a buzz of its own.
     fn cue(self) -> Option<Cue> {
         match self {
             Kind::Money => None,
+            k if k.of_a_site() => None,
             k if k.good() => Some(Cue::News),
             _ => Some(Cue::Alert),
         }
@@ -219,6 +243,16 @@ impl Alerts {
                 }
                 Event::Rejected { player, reason: g2_sim::Reject::InsufficientFunds } if player == me => {
                     self.notice(Kind::Money, None, tick);
+                }
+                Event::Rejected { player, reason } if player == me => {
+                    let why = match reason {
+                        g2_sim::Reject::InvalidPlacement => Kind::Taken,
+                        g2_sim::Reject::OutOfSight => Kind::Unseen,
+                        g2_sim::Reject::TooSteep => Kind::Steep,
+                        g2_sim::Reject::NoWayThere => Kind::CutOff,
+                        _ => continue,
+                    };
+                    self.notice(why, None, tick);
                 }
                 Event::Depleted { player, at } if player == me => self.notice(Kind::Depleted, Some(at), tick),
                 Event::Ranked { player, .. } if player == me => self.notice(Kind::Rank, None, tick),

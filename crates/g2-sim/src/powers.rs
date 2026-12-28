@@ -254,7 +254,7 @@ impl World {
                 self.steal(player, victim, credits);
             }
             PowerKind::Raise { def, delay_ticks } => {
-                self.check_placement(def, at, crate::fixed::Angle(0)).map_err(|_| Reject::InvalidTarget)?;
+                self.may_build(player, None, def, at, crate::fixed::Angle(0)).map_err(|_| Reject::InvalidTarget)?;
                 let lands = tick + delay_ticks;
                 self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo: Cargo::Unit(def) });
             }

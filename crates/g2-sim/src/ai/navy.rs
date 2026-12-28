@@ -77,6 +77,7 @@ impl Ai {
         shores.dedup();
         let good = |p: Vec2| {
             world.check_placement(def, p, crate::fixed::Angle(0)).is_ok()
+                && !world.held_up(self.player, true, def, p, crate::fixed::Angle(0))
                 && world.nav.same_area(p, builder)
                 && !narrows(world, def, p)
                 && world.slipway(d, p).is_some_and(|w| marks.iter().any(|m| world.joined(w, m.water)))
@@ -95,10 +96,13 @@ impl Ai {
     pub(super) fn boats_wanted(&self, look: &Look, d: &Def) -> usize {
         let Some(w) = d.weapon() else { return 0 };
         let world = look.world;
-        let of_theirs = |s: &crate::fog::Seen| world.hostile(self.player, Some(s.owner));
-        let none_left = || !world.vision(self.player).memory.values().any(of_theirs);
-        let any = || !self.waterside(world, w.range).is_empty() || none_left();
+        let any = || !self.waterside(world, w.range).is_empty() || self.none_left(world);
         if self.level != AiLevel::Easy && any() { BOATS } else { 0 }
+    }
+
+    /// Whether it knows of no building of the enemy's any more.
+    pub(super) fn none_left(&self, world: &World) -> bool {
+        !world.vision(self.player).memory.values().any(|s| world.hostile(self.player, Some(s.owner)))
     }
 
     /// Sends the boats: ducks at the dearest building in reach that no other is under way to, the

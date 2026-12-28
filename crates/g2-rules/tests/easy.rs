@@ -128,7 +128,8 @@ fn easy_has_no_handicap() {
     let rebel = r.find("GLA Rebel").unwrap();
     // What a green Rebel's shot takes from a building, whichever it is.
     let hits = |level: AiLevel| {
-        let mut s = setup((Faction::Gla, None), Some(AiLevel::Normal));
+        // Nobody in Easy's way, or its few men don't get to the buildings.
+        let mut s = setup((Faction::Gla, None), (level != AiLevel::Easy).then_some(AiLevel::Normal));
         s.players[1].ai = Some(level);
         let mut w = World::new(&s, r);
         let mut hits = BTreeSet::new();

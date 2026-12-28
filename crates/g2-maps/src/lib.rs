@@ -1856,8 +1856,10 @@ mod tests {
             for end in [b.a, b.b] {
                 let (x, z) = map.to_world(end.0, end.1);
                 let at = Vec2::new(fx(x), fx(z));
-                assert!(
-                    bare.check_placement(plant, at, g2_sim::Angle(0)).is_ok(),
+                // The bank may be too steep; that is told apart.
+                assert_ne!(
+                    bare.check_placement(plant, at, g2_sim::Angle(0)).err(),
+                    Some(Reject::InvalidPlacement),
                     "{at:?}: blocked without the deck mask"
                 );
                 assert_eq!(

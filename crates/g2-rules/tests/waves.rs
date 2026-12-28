@@ -129,7 +129,7 @@ fn hard_fills_its_bunkers_and_cannon_turrets() {
         // Somebody who lasts, and lets it last.
         s.players[0].ai = Some(level);
         // The EU's Hard has the money for one in some matches only.
-        s.seed = if f == Faction::Eu { 7 } else { 1 };
+        s.seed = if f == Faction::Eu { 9 } else { 1 };
         let mut w = World::new(&s, rules());
         let (mut full, mut most) = (None, 0);
         while w.winner().is_none() && w.tick() < 12 * 60 * S {

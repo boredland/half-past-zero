@@ -70,6 +70,43 @@ impl Heights {
         self.z[(y * self.w as i64 + x) as usize]
     }
 
+    /// Ground height at `p` between the samples around it.
+    fn between(&self, p: Vec2) -> Fx {
+        let split = |v: Fx, n: u32| {
+            let i = (v.0 / self.step.0).clamp(0, (n as i64 - 2).max(0));
+            (i, ((v - Fx(i * self.step.0)) / self.step).max(Fx::ZERO).min(Fx::ONE))
+        };
+        let ((x, tx), (y, ty)) = (split(p.x, self.w), split(p.y, self.h));
+        let at =
+            |x: i64, y: i64| self.z[(y.min(self.h as i64 - 1) * self.w as i64 + x.min(self.w as i64 - 1)) as usize];
+        let along = |y: i64| at(x, y) + (at(x + 1, y) - at(x, y)) * tx;
+        along(y) + (along(y + 1) - along(y)) * ty
+    }
+
+    /// Whether the ground under a box of `half` its width and length about `c`, facing `facing`, is no
+    /// more uneven than `most` from its lowest to its highest point.
+    pub(crate) fn level(&self, c: Vec2, half: [Fx; 2], facing: crate::fixed::Angle, most: Fx) -> bool {
+        if self.z.is_empty() {
+            return true;
+        }
+        // Every step from one edge on, and the other edge itself.
+        let steps = |half: Fx| {
+            let n = ((half + half).0 / self.step.0) + 1;
+            (0..=n).map(move |k| (Fx(self.step.0 * k) - half).min(half))
+        };
+        let (mut low, mut high) = (Fx::from_int(i32::MAX as i64), Fx::from_int(i32::MIN as i64));
+        for y in steps(half[1]) {
+            for x in steps(half[0]) {
+                let z = self.between(c + Vec2::new(x, y).turned(facing));
+                (low, high) = (low.min(z), high.max(z));
+                if high - low > most {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// Whether the straight line from `from` at height `z0` to `to` at height `z1` clears the
     /// ground, as Zero Hour's Bresenham walk tests it.
     pub fn clear(&self, from: Vec2, z0: Fx, to: Vec2, z1: Fx) -> bool {
