@@ -1,7 +1,7 @@
 //! Factories. Modelled at the size they are drawn, front toward `+Z`.
 //!
 //! * EU war factory: an assembly hall on portal frames that show outside, a deep lit bay with
-//!   its door half up, a control tower at the back corner and a yard with a jib crane.
+//!   its roller door shut, a control tower at the back corner and a yard with a jib crane.
 
 use super::*;
 
@@ -265,7 +265,7 @@ pub(super) fn eu_war_factory(c: &mut Clay) -> Finish {
         c.paint(orange * 1.1);
         c.turned(v(x, 7.44, 4.9), Vec3::Y, &[(0.0, 0.15), (0.2, 0.14), (0.28, 0.06), (0.28, 0.0)], 12);
     }
-    // Inside: a back wall with racks and light, the floor, and the door's slats rolled half up.
+    // Inside: a back wall with racks and light, the floor, and the roller door.
     c.bevel = 0.03;
     c.paint(dark * 1.6);
     c.cuboid(v(-2.0, 2.9, 2.98), v(8.0, 5.2, 0.2));
@@ -277,10 +277,7 @@ pub(super) fn eu_war_factory(c: &mut Clay) -> Finish {
         c.metal(rgb(0.3, 0.3, 0.31));
         c.cuboid(v(x, 1.88, 3.27), v(1.7, 0.08, 0.55));
     }
-    for k in 0..4 {
-        c.paint(if k == 0 { orange } else { grey * 0.8 });
-        c.cuboid(v(-2.0, 3.98 + k as f32 * 0.42, 4.05), v(8.0, 0.38, 0.14));
-    }
+    super::yard::roller(c, [-6.0, 2.0], 5.5, 6.2, 5.1, 6, pale, orange);
 
     // Roof plant on the hall: ventilators along the middle, a catwalk, ducts, chillers.
     for z in [-6.1, -3.7, -1.3] {

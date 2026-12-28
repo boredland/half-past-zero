@@ -692,6 +692,21 @@ pub(super) fn war_factory(c: &mut Clay) -> Finish {
     }
     c.matte(wood()).cuboid(v(-5.6, G + 0.8, -0.2), v(1.0, 0.14, 3.4));
     goods(c, v(-5.6, G + 0.86, -0.2), 4, 47);
+    // The way out: two leaves of odd sheets that slide apart before the bays at the sides.
+    for s in [-1.0f32, 1.0] {
+        c.sliding(0, Vec3::X * s * 1.8, 1.0, |c| {
+            for k in 0..3u32 {
+                let x = -1.05 + s * (0.32 + 0.62 * k as f32);
+                let h = 3.75 - 0.12 * scatter(k + 170);
+                c.paint(scrap(k + if s < 0.0 { 160 } else { 164 }));
+                c.cuboid(v(x, G + 0.05 + h / 2.0, 3.16 + 0.03 * (k % 2) as f32), v(0.66, h, 0.07));
+            }
+            c.matte(wood());
+            for y in [1.0, 3.2] {
+                c.cuboid(v(-1.05 + s * 0.94, y, 3.25), v(1.8, 0.2, 0.08));
+            }
+        });
+    }
     // Chimneys, an oil tank, the scrap heap.
     stack(c, v(4.9, low, -6.0), 0.36, 4.2, rust(), sand());
     stack(c, v(3.4, low, -6.0), 0.3, 3.4, rust(), sand());
