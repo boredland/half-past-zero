@@ -3188,6 +3188,14 @@ impl World {
     /// that can make way counts as going four times as far, as in Zero Hour (`examineNeighboringCells`
     /// adds three diagonals a cell), past anyone else as twenty times.
     fn way_round(&self, id: EntityId, pos: Vec2, stop: Vec2, reach: Fx, target: Vec2) -> Option<Vec<Vec2>> {
+        let grid = self.grid_of(self.rules.def(self.entities.get(id).unwrap().def)).0;
+        let (w, toll) = (grid.w, self.tolls(id, stop));
+        let way = grid.search(pos, stop, |c| c.distance(target) <= reach, |c| toll[(c.1 * w + c.0) as usize]);
+        way.map(|(way, _)| way)
+    }
+
+    /// How many times as far each cell counts for vehicle `id` on its way to `stop`, for what is parked.
+    pub(crate) fn tolls(&self, id: EntityId, stop: Vec2) -> Vec<i32> {
         let e = self.entities.get(id).unwrap();
         let d = self.rules.def(e.def);
         let grid = self.grid_of(d).0;
@@ -3220,9 +3228,7 @@ impl World {
                 }
             }
         }
-        let (w, toll) = (grid.w, &toll);
-        let way = grid.search(pos, stop, |c| c.distance(target) <= reach, |c| toll[(c.1 * w + c.0) as usize]);
-        way.map(|(way, _)| way)
+        toll
     }
 
     /// Those asked to make way drive to the nearest spot clear of the way they stand in and of
@@ -4128,6 +4134,9 @@ impl World {
         if gap > range {
             if deployed {
                 return pos;
+            }
+            if let Some(to) = self.fan_out(id, target, w, tr, speed) {
+                return to;
             }
             // Close to a point just inside range, so separation can't push it back out.
             return self.approach(id, tpos, (tr + range - SLACK).max(Fx::ZERO), speed).0;

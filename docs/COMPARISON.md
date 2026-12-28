@@ -213,6 +213,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Hidden units | Rebel, Commando, Agent and Sentry Drone hold their fire while hidden | **Done** |
 | Buildings in the line of fire | Block direct shots, whosever they are and however low | **Done** (`sight.rs`), for base defences and those inside something too. Shells, planes and what is fired at them go over; a target right behind a wall can still be hit. Who is blocked drives to the nearest spot with a clear view |
 | Fog | Closes 5 s after the last look | **Done** |
+| A column that attacks | Each unit goes to the nearest spot in range where no other stands or is going to | **Done** (`World::fan_out`). Before, they drove straight at the target and queued behind the first to fire: of 12 tanks in a file 7 fired before a command center fell, now 11 do |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A formation goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | **Done**, with the formation (Y; the original's Ctrl+F), which keeps its shape on an attack-move too. The computer's teams keep together on their way to the enemy and hunt each at its own pace, as the original's scripts have them do |

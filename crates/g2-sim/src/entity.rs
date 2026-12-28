@@ -311,8 +311,8 @@ pub struct Entity {
     pub formation: Option<(u32, Vec2)>,
     /// A vehicle's: where it last got ahead, and since when it has been no further while it drives.
     pub stuck: (Vec2, u32),
-    /// While something is between it and its target: whom it wants to see, from where, and when it
-    /// looked for that spot (`World::close_in`).
+    /// On its way to a spot to fire from: at whom, where, and when it
+    /// looked for that spot (`World::fan_out`, `World::close_in`).
     pub spot: Option<(EntityId, Vec2, u32)>,
     /// Timed changes from powers and abilities (`Status`), at most one raising and one
     /// lowering entry per kind, in `(kind, raising)` order. Every entry is active: an entry
