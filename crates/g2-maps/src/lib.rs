@@ -16,6 +16,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use g2_sim::defs::Tech;
+use g2_sim::map::TechSite;
 use g2_sim::{Fx, MapDef, Vec2};
 
 /// SAGE units per world unit. The retail command center's footprint (about 65 SAGE units in
@@ -105,6 +107,19 @@ pub struct Train {
     pub cars: Vec<(&'static str, Footprint)>,
     /// The line, in SAGE units, back to where it began, and whether each stretch is in a tunnel.
     pub line: Vec<(f32, f32, bool)>,
+}
+
+/// What the capturable building of that name is.
+fn tech_kind(template: &str) -> Option<Tech> {
+    Some(match template {
+        "TechOilDerrick" => Tech::Derrick,
+        "TechOilRefinery" => Tech::Refinery,
+        "TechHospital" => Tech::Hospital,
+        "TechRepairbay" => Tech::RepairBay,
+        "TechArtilleryPlatform" => Tech::Artillery,
+        "TechReinforcementPad" => Tech::Pad,
+        _ => return None,
+    })
 }
 
 /// The way `o` faces: a map's angles turn from east to north, the sim's from the map's +y (south) to
@@ -414,7 +429,7 @@ impl MapFile {
         self.texture_class(i, j)
     }
 
-    /// The parts of the map the sim needs: player starts, supply piles, derricks and the
+    /// The parts of the map the sim needs: player starts, supply piles, derricks and their like, and the
     /// civilian buildings infantry can garrison. `name` is the caller's (the map folder);
     /// `WorldInfo` only holds a localisation key.
     ///
@@ -432,7 +447,7 @@ impl MapFile {
         let inside = |p: Vec2| p.x >= Fx::ZERO && p.y >= Fx::ZERO && p.x <= width && p.y <= height;
         let mut starts: Vec<(i32, &MapObject)> = Vec::new();
         let mut supply_piles = Vec::new();
-        let mut derricks = Vec::new();
+        let mut tech = Vec::new();
         for o in &self.objects {
             if let Some(Value::Str(w)) = o.props.get("waypointName") {
                 let n = w.strip_prefix("Player_").and_then(|r| r.strip_suffix("_Start"));
@@ -459,8 +474,8 @@ impl MapFile {
             }
             if let Some(amount) = supply {
                 supply_piles.push((p, amount));
-            } else if template == "TechOilDerrick" {
-                derricks.push((p, facing(o)));
+            } else if let Some(kind) = tech_kind(template) {
+                tech.push(TechSite { kind, at: p, facing: facing(o) });
             }
         }
         starts.sort_by_key(|&(n, _)| n);
@@ -473,7 +488,7 @@ impl MapFile {
             height,
             spawns: starts.iter().map(|&(_, o)| at(o.x, o.y)).collect(),
             supply_piles,
-            derricks,
+            tech,
             terrain: raw.iter().enumerate().map(|(i, &r)| r && !decks.get(i).copied().unwrap_or(false)).collect(),
             water: self.water_nav_cells(width, height),
             decks,
@@ -1592,7 +1607,7 @@ mod tests {
             let map = load(&bytes).unwrap_or_else(|err| panic!("{}: {err}", e.name));
             let def = map.to_map_def(&e.name);
             assert!(def.width > Fx::ZERO && def.height > Fx::ZERO, "{}", e.name);
-            for p in def.supply_piles.iter().map(|p| p.0).chain(def.derricks.iter().map(|d| d.0)) {
+            for p in def.supply_piles.iter().map(|p| p.0).chain(def.tech.iter().map(|t| t.at)) {
                 assert!(def.contains(p), "{}: resource outside the map at {p:?}", e.name);
             }
             playable += usize::from(def.spawns.len() >= 2);
@@ -1650,7 +1665,7 @@ mod tests {
         let docks = def.supply_piles.iter().filter(|&&(_, a)| a == 30_000).count();
         let small = def.supply_piles.iter().filter(|&&(_, a)| a == 3_750).count();
         assert_eq!((docks, small, def.supply_piles.len()), (4, 12, 16));
-        assert_eq!(def.derricks.len(), 2);
+        assert_eq!(def.derricks().count(), 2);
         // Player_1_Start at SAGE (1005, 584), Player_2_Start at (1011, 2103); y is flipped.
         let near = |p: Vec2, x: f32, y: f32| (p.x.to_f32() - x).abs() < 0.2 && (p.y.to_f32() - y).abs() < 0.2;
         assert!(near(def.spawns[0], 1005.0 / 6.0, (2700.0 - 584.0) / 6.0), "{:?}", def.spawns[0]);

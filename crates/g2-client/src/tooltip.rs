@@ -260,6 +260,21 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
     }
 }
 
+/// What one of the map's own buildings does for whoever holds it.
+pub fn tech_effect(def: &g2_sim::Def) -> Option<String> {
+    use g2_sim::defs::{BuildingRole, HP_SCALE, Tech};
+    let Some(BuildingRole::Tech(kind)) = def.role() else { return None };
+    let every = seconds(def.pays_every().unwrap_or(0));
+    Some(match kind {
+        Tech::Derrick => format!("pays ${} every {every}", def.income?.0),
+        Tech::Refinery => format!("vehicles and aircraft cost {}% less", def.saves),
+        Tech::Hospital => format!("heals all infantry, {} a second", def.tends[0] / HP_SCALE),
+        Tech::RepairBay => format!("mends all vehicles, {} a second", def.tends[1] / HP_SCALE),
+        Tech::Artillery => "shells who comes near".into(),
+        Tech::Pad => format!("a vehicle by plane every {every}"),
+    })
+}
+
 /// The tooltip of build-grid `slot` for the local player and the selection.
 pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
     let world = &sim.world;
@@ -267,7 +282,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
     let me = sim.local;
     let mut out = vec![Line::Title(slot.name(rules).to_owned())];
     let (cost, ticks) = match slot {
-        Slot::Def(d) => (world.cost_of(d).credits, world.build_ticks_of(d)),
+        Slot::Def(d) => (world.price(me, d), world.build_ticks_of(d)),
         Slot::Upgrade(u) => (rules.upgrade(u).cost.credits, rules.upgrade(u).research_ticks.max(1)),
         Slot::Ability(d, n) => {
             let a = rules.def(d).abilities[n as usize];

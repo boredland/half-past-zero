@@ -12,12 +12,12 @@ use std::ops::Range;
 use std::path::Path;
 
 use g2_sim::defs::{
-    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, BuildingRole, Cargo, Cause, Class, Clip, CollectorSpec, Cost,
-    Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Gains, Garrison, Gear, General,
-    GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer, Plan, Power, PowerKind,
-    Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin, Squad, StatusEffect, StatusKind,
-    Storm, StrikesBack, Taps, Targets, Task, Teams, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves,
-    Weapon,
+    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
+    CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
+    Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer,
+    Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin, Squad,
+    StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked, Upgrade,
+    UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -1197,6 +1197,29 @@ fn turret(v: &Val) -> Res<Turret> {
 }
 
 /// `{ credits, every }`.
+fn brings(v: &Val, ids: &Ids) -> Res<Brings> {
+    let mut b = v.table()?;
+    let mut loads = Vec::new();
+    for (key, side) in [("eu", Faction::Eu), ("apa", Faction::Apa), ("gla", Faction::Gla), ("aoc", Faction::Aoc)] {
+        loads.push((side, b.need(key, |v| by_plane(v, ids))?));
+    }
+    let brings = Brings { every: b.need("every", Val::time)?, loads: leak(loads) };
+    b.done()?;
+    Ok(brings)
+}
+
+/// A load that comes by plane.
+fn by_plane(v: &Val, ids: &Ids) -> Res<Flown> {
+    let mut f = v.table()?;
+    let load = Flown {
+        plane: f.need("plane", |v| v.def(ids))?,
+        unit: f.need("unit", |v| v.def(ids))?,
+        count: f.or("count", 1, Val::int)?,
+    };
+    f.done()?;
+    Ok(load)
+}
+
 fn income(v: &Val) -> Res<(i64, u32)> {
     let mut i = v.table()?;
     let income = (i.need("credits", Val::int)?, i.need("every", Val::time)?);
@@ -1265,7 +1288,12 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 ("superweapon", Some(BuildingRole::Superweapon)),
                 ("bunker", Some(BuildingRole::Bunker)),
                 ("tunnel", Some(BuildingRole::Tunnel)),
-                ("derrick", Some(BuildingRole::Derrick)),
+                ("derrick", Some(BuildingRole::Tech(Tech::Derrick))),
+                ("refinery", Some(BuildingRole::Tech(Tech::Refinery))),
+                ("hospital", Some(BuildingRole::Tech(Tech::Hospital))),
+                ("repair_bay", Some(BuildingRole::Tech(Tech::RepairBay))),
+                ("artillery", Some(BuildingRole::Tech(Tech::Artillery))),
+                ("pad", Some(BuildingRole::Tech(Tech::Pad))),
                 // Placed by the map, never built or owned.
                 ("supply_pile", None),
             ])
@@ -1356,6 +1384,15 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         regen: t.or("regen", 0, Val::int)?,
         income: t.get("income", income)?,
         bonus: t.or("bonus", 0, Val::int)?,
+        saves: t.or("saves", 0, Val::int)?,
+        tends: t.or("tends", [0; 2], |v| {
+            let mut w = v.table()?;
+            let tends = [w.or("infantry", 0, Val::points)?, w.or("vehicles", 0, Val::points)?];
+            w.done()?;
+            Ok(tends)
+        })?,
+        brings: t.get("brings", |v| brings(v, ids))?,
+        flat: t.or("flat", false, Val::bool)?,
         second: t.get("second_weapon", |v| weapon(v, ids))?,
         still: t.or("still", false, Val::bool)?,
         quiet: t.or("quiet", false, Val::bool)?,
@@ -1714,6 +1751,7 @@ fn general<'a>(mut t: Entry<'a>, ids: &Ids, bases: &[(&str, bool, Fields<'a>)], 
             };
             Ok(leak(table.fields.into_iter().map(rank).collect::<Res<_>>()?))
         })?,
+        flown_in: t.get("flown_in", |v| by_plane(v, ids))?,
     };
     t.done()?;
     Ok(g)

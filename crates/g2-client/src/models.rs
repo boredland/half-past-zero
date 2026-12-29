@@ -481,8 +481,10 @@ mod tests {
             let reach_limit = if def.is_unit() && def.armour != g2_sim::Armour::Infantry { 2.0 } else { 1.3 };
             for p in &parts {
                 let reach = Vec2::new(p.at.x, p.at.z).length() - p.size.x.max(p.size.z) / 2.0;
-                // A ship is far longer than the circle it keeps clear.
-                let limit = (r * reach_limit).max(def.body.filter(|_| def.floats).map_or(0.0, |b| b[1].to_f32()));
+                // A ship is far longer than the circle it keeps clear, and what the map comes with
+                // may be: it reaches to the corners of its box.
+                let long = def.body.filter(|_| def.floats || def.is_local());
+                let limit = (r * reach_limit).max(long.map_or(0.0, |b| b[0].to_f32().hypot(b[1].to_f32())));
                 assert!(reach <= limit, "{} part at {:?} pokes out of its {r} footprint", def.name, p.at);
             }
         }

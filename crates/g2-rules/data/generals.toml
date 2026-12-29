@@ -2,7 +2,8 @@
 # under names of our own. The AntiOrcCoalition's three are ours, made of the same kinds of change.
 #
 # `without` are the units and buildings of the side they do without, `without_sciences` what they
-# can't buy, `ranks` the sciences they get at another rank. `change` holds their own version of a
+# can't buy, `ranks` the sciences they get at another rank, `flown_in` what a reinforcement pad brings them
+# in place of their side's (buildings.toml). `change` holds their own version of a
 # unit or building, by the id of the side's: the fields that are different (any of units.toml's or
 # buildings.toml's), and in `drop` those it doesn't have. Everything that names the side's counts
 # for theirs as well: what needs it, trains it or improves it. One with a `name` of its own has a
@@ -17,6 +18,7 @@ id = "zenith"
 name = "Zenith"
 faction = "eu"
 text = "Superweapons: a cheap, quick Orbital Cannon behind turrets that stop vehicles dead"
+flown_in = { plane = "eu_cargo_plane", unit = "eu_howitzer" }
 without = ["eu_aegis", "eu_laser"]
 without_sciences = ["eu_laser", "eu_gunship"]
 ranks = { eu_leaflets = 3 }
@@ -51,6 +53,7 @@ id = "skyhammer"
 name = "Skyhammer"
 faction = "eu"
 text = "Air power: cheaper, tougher planes with lasers of their own against missiles"
+flown_in = { plane = "eu_cargo_plane", unit = "eu_fox" }
 without = ["eu_aegis", "eu_laser"]
 without_sciences = ["eu_laser", "eu_stealth", "eu_gunship"]
 ranks = { repair_1 = 1 }
@@ -98,6 +101,7 @@ id = "ten_thousand"
 name = "Ten Thousand"
 faction = "apa"
 text = "Infantry: Minigunners by the squad, tougher and trained, in carriers they fire from"
+flown_in = { plane = "apa_cargo_plane", unit = "apa_troop_carrier" }
 without = ["apa_warlord", "apa_heavy_tank", "apa_gatling"]
 without_sciences = ["apa_cash_hack_1", "apa_cash_hack_2", "apa_cash_hack_3"]
 ranks = { apa_frenzy_1 = 1 }
@@ -150,6 +154,7 @@ id = "green_wind"
 name = "Green Wind"
 faction = "gla"
 text = "Toxins: poison in every rifle, shell, trap and tunnel"
+flown_in = { plane = "gla_cargo_plane", unit = "gla_mobile_chemist" }
 without = ["gla_hijacker", "gla_saboteur"]
 without_sciences = ["gla_hijacker", "gla_artillery", "gla_scrambler"]
 change.gla_tech_lab = { researches = ["strong_toxins", "arm_the_mob", "fortified_structures"] }
@@ -173,6 +178,7 @@ id = "mirage"
 name = "Mirage"
 faction = "gla"
 text = "Stealth: men, rockets and tunnels nobody sees until they fire, and in the end the whole base"
+flown_in = { plane = "gla_cargo_plane", unit = "gla_gun_truck" }
 without = ["gla_scorpion", "gla_shrapnel_tank", "gla_artillery"]
 without_sciences = ["gla_shrapnel_tank", "gla_artillery", "gla_hijacker"]
 ranks = { repair_1 = 1, gla_scrambler = 3 }
@@ -196,6 +202,7 @@ id = "short_fuse"
 name = "Short Fuse"
 faction = "gla"
 text = "Demolition: cheap traps at once, and every one of theirs a bomb on its last legs"
+flown_in = { plane = "gla_cargo_plane", unit = "gla_cycle", count = 2 }
 without = ["gla_hijacker", "gla_saboteur"]
 without_sciences = ["gla_hijacker", "gla_scrambler"]
 change.gla_tech_lab = { researches = ["demolitions", "anthrax_beta", "trap_explosives", "scorpion_rocket", "arm_the_mob", "fortified_structures"] }
@@ -225,6 +232,7 @@ id = "hive_mind"
 name = "Hive Mind"
 faction = "aoc"
 text = "Drones: more of them, sooner and for less, on a thread that never runs short, and no tanks"
+flown_in = { plane = "gla_cargo_plane", unit = "aoc_doorstop" }
 without = ["aoc_hand_me_down", "aoc_loaner"]
 without_sciences = ["aoc_loaner"]
 change.aoc_gamer = { name = "AOC Pro Gamer", weapon = { damage = 100, kind = "jet_missile", splash = 5, range = 300, cooldown = 0.5, clip = { shots = 3, reload = 8 }, sends = "aoc_fpv" } }

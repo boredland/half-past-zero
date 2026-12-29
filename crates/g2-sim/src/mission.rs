@@ -712,12 +712,12 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
         Action::Spawn { forces, .. } => *forces,
         _ => &[],
     }));
-    // What stands on the map from the start: supply piles and derricks, and houses.
+    // What stands on the map from the start: supply piles, derricks and their like, and houses.
     let statics: Vec<(Vec2, Fx)> = map
         .supply_piles
         .iter()
         .map(|&(p, _)| (p, rules.def(rules.supply_pile()).radius))
-        .chain(map.derricks.iter().map(|&(p, _)| (p, rules.def(rules.derrick()).radius)))
+        .chain(map.tech.iter().map(|t| (t.at, rules.def(rules.tech(t.kind)).radius)))
         .collect();
     let clear = |p: Vec2, r: Fx, of: &[(Vec2, Fx)]| of.iter().all(|&(q, qr)| q.distance(p) >= qr + r);
     let off_houses = |p: Vec2, r: Fx| map.civilians.iter().all(|h| h.distance(p) >= r);

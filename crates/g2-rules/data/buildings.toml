@@ -37,6 +37,92 @@ bonus = 1000
 burns = 25
 experience = 0
 
+# The other buildings a map may come with that whoever captures them has the use of. `saves`: percent
+# off the price of its holder's vehicles and aircraft; a second one takes off no more. `tends`: what
+# all of its holder's infantry, or their vehicles on the ground, get back a second, wherever they are.
+# `brings`: what is flown in for each side, one load every so often (a general's own: `flown_in` in
+# generals.toml). `flat`: it stands in nobody's way.
+# src: Zero Hour's `TechOilRefinery`, `TechHospital`, `TechRepairbay`, `TechArtilleryPlatform` and
+# `TechReinforcementPad`.
+
+[[building]]
+id = "refinery"
+name = "Oil Refinery"
+role = "refinery"
+hp = 2000
+resists = "structure"
+radius = 37
+sight = 100
+body = [80, 74]
+saves = 10
+burns = 25
+experience = 0
+
+[[building]]
+id = "hospital"
+name = "Hospital"
+role = "hospital"
+hp = 2000
+resists = "structure"
+radius = 35
+sight = 100
+body = [116, 70]
+tends = { infantry = 2 }
+burns = 25
+experience = 0
+
+[[building]]
+id = "repair_bay"
+name = "Repair Bay"
+role = "repair_bay"
+hp = 1000
+resists = "structure"
+radius = 27
+sight = 200
+body = [54, 54]
+flat = true
+tends = { vehicles = 2 }
+regen = 3
+burns = 5
+experience = 200
+
+[[building]]
+id = "artillery_platform"
+name = "Artillery Platform"
+role = "artillery"
+weapon = { damage = 100, kind = "explosion", range = 350, min_range = 50, cooldown = 7, scatter = 15, scatter_infantry = 15, shell = { radius = 10, speed = 150 } }
+hp = 2000
+resists = "structure"
+radius = 21
+sight = 360
+body = [42, 46]
+turret = 180
+regen = 3
+burns = 25
+experience = 0
+
+# The AntiOrcCoalition isn't Zero Hour's: ours, what the GLA gets, a tank from somebody's shed.
+[[building]]
+id = "reinforcement_pad"
+name = "Reinforcement Pad"
+role = "pad"
+hp = 1000
+resists = "structure"
+radius = 35
+sight = 200
+body = [104, 70]
+flat = true
+regen = 3
+burns = 5
+experience = 200
+
+[building.brings]
+every = 120
+eu = { plane = "eu_cargo_plane", unit = "eu_aegis" }
+apa = { plane = "apa_cargo_plane", unit = "apa_warlord" }
+gla = { plane = "gla_cargo_plane", unit = "gla_scorpion" }
+aoc = { plane = "gla_cargo_plane", unit = "aoc_hand_me_down" }
+
 # ---- EU ---------------------------------------------------------------------------------
 
 [[building]]

@@ -1,6 +1,8 @@
 use crate::ai::Ai;
 use crate::command::{Aim, Command, CommandKind, Reject};
-use crate::defs::{BuildingRole, Class, DefId, Effect, Faction, PowerKind, Rules, ScienceId, StatusKind, UpgradeId};
+use crate::defs::{
+    BuildingRole, Class, DefId, Effect, Faction, PowerKind, Rules, ScienceId, StatusKind, Tech, UpgradeId,
+};
 use crate::entity::{
     DeployState, Entities, Entity, EntityId, GatherPhase, Order, PlayerId, Product, Production, Route,
 };
@@ -761,9 +763,10 @@ impl World {
         for &(pos, amount) in &setup.map.supply_piles {
             world.spawn_neutral(rules.supply_pile(), pos, amount);
         }
-        for &(pos, facing) in &setup.map.derricks {
-            let id = world.spawn_neutral(rules.derrick(), pos, rules.def(rules.derrick()).bonus);
-            world.entities.get_mut(id).unwrap().hull = facing;
+        for t in &setup.map.tech {
+            let def = rules.tech(t.kind);
+            let id = world.spawn_neutral(def, t.at, rules.def(def).bonus);
+            world.entities.get_mut(id).unwrap().hull = t.facing;
         }
         for house in &setup.map.civilians {
             if let Some(def) = rules.civilian_for(house.radius) {
@@ -1808,7 +1811,7 @@ impl World {
         }
     }
 
-    /// What `def` costs to build or train.
+    /// What `def` costs to build or train by the list (`World::price` is what a player pays).
     pub fn cost_of(&self, def: DefId) -> crate::defs::Cost {
         self.rules.def(def).cost
     }
@@ -1818,11 +1821,11 @@ impl World {
         self.rules.def(def).build_ticks.max(1)
     }
 
-    /// What a queue item costs `player`: a unit after their general's modifiers, a research
-    /// at its listed price.
-    pub fn item_cost(&self, item: Product) -> i64 {
+    /// What a queue item costs `player`: a unit after what their buildings take off its price, a
+    /// research at its listed price.
+    pub fn item_cost(&self, player: PlayerId, item: Product) -> i64 {
         match item {
-            Product::Unit(d) => self.cost_of(d).credits,
+            Product::Unit(d) => self.price(player, d),
             Product::Upgrade(u) => self.rules.upgrade(u).cost.credits,
         }
     }
@@ -1836,14 +1839,14 @@ impl World {
     }
 
     fn afford(&self, player: PlayerId, item: Product) -> Result<(), Reject> {
-        if self.player(player).credits < self.item_cost(item) {
+        if self.player(player).credits < self.item_cost(player, item) {
             return Err(Reject::InsufficientFunds);
         }
         Ok(())
     }
 
     pub(crate) fn pay(&mut self, player: PlayerId, item: Product, sign: i64) {
-        let cost = self.item_cost(item);
+        let cost = self.item_cost(player, item);
         let p = &mut self.players[player.0 as usize];
         p.credits -= sign * cost;
         self.stats[player.0 as usize].spent += sign * cost;
@@ -2714,13 +2717,7 @@ impl World {
                 self.stats[owner.0 as usize].units_built += 1;
                 self.events.push(Event::Produced { player: owner, def, at: spawn_at });
                 self.events.push(Event::RolledOut { unit, from: id });
-                if let Some((rider, count)) = ud.payload {
-                    for _ in 0..count {
-                        let rider = self.spawn_owned(rider, owner, spawn_at);
-                        self.entities.get_mut(rider).unwrap().inside = Some(unit);
-                        self.stats[owner.0 as usize].units_built += 1;
-                    }
-                }
+                self.man(unit, owner);
                 if is_depot
                     && ud.collector().is_some()
                     && let Some(pile) = self.pile_in_reach(owner, pos)
@@ -2825,6 +2822,15 @@ impl World {
             .filter_map(|e| Some((e.id, e.owner?, e.pos, self.aura_of(e)?)))
             .collect();
         let tick = self.tick;
+        // What a hospital or a repair bay gives back to all of its holder's; two give twice as much.
+        let mut wards = vec![[0; 2]; self.players.len()];
+        for e in self.entities.iter().filter(|e| e.hp > 0) {
+            if let Some(o) = e.owner {
+                let [men, vehicles] = self.rules.def(e.def).tends;
+                let ward = &mut wards[o.0 as usize];
+                *ward = [ward[0] + men, ward[1] + vehicles];
+            }
+        }
         for id in self.entities.ids() {
             let e = self.entities.get(id).unwrap();
             let (Some(owner), true, true) = (e.owner, e.hp > 0, e.is_complete()) else { continue };
@@ -2867,7 +2873,12 @@ impl World {
             } else {
                 0
             };
-            let heal = tended + own + self.mending(e) + seasoned.map_or(0, |v| v.gains.heal) + mend;
+            let ward = match d.armour {
+                _ if !d.is_unit() || d.flies() => 0,
+                crate::defs::Armour::Infantry => wards[owner.0 as usize][0],
+                _ => wards[owner.0 as usize][1],
+            };
+            let heal = tended + ward + own + self.mending(e) + seasoned.map_or(0, |v| v.gains.heal) + mend;
             let e = self.entities.get_mut(id).unwrap();
             if heal > 0 && e.hp < max {
                 e.hp = (e.hp + heal).min(max);
@@ -2926,6 +2937,17 @@ impl World {
                     }
                 }
             }
+        }
+    }
+
+    /// Who is inside a new `unit` of `owner`'s from the start (`Def::payload`).
+    pub(crate) fn man(&mut self, unit: EntityId, owner: PlayerId) {
+        let e = self.entities.get(unit).unwrap();
+        let (at, Some((rider, count))) = (e.pos, self.rules.def(e.def).payload) else { return };
+        for _ in 0..count {
+            let rider = self.spawn_owned(rider, owner, at);
+            self.entities.get_mut(rider).unwrap().inside = Some(unit);
+            self.stats[owner.0 as usize].units_built += 1;
         }
     }
 
@@ -2990,7 +3012,7 @@ impl World {
             .entities
             .iter()
             .map(|e| (e, self.rules.def(e.def)))
-            .filter(|(_, d)| !d.is_unit())
+            .filter(|(_, d)| !d.is_unit() && !d.flat)
             .map(|(e, d)| crate::nav::Obstacle {
                 at: e.pos,
                 radius: d.radius,
@@ -4848,7 +4870,7 @@ impl World {
 
     /// Unit `id` gains `ranks` veterancy ranks, as far as rank 3: its experience rises to the
     /// new rank's threshold.
-    fn promote(&mut self, id: EntityId, ranks: u8) {
+    pub(crate) fn promote(&mut self, id: EntityId, ranks: u8) {
         let e = self.entities.get(id).unwrap();
         let Some(v) = self.rules.def(e.def).veterancy.filter(|_| ranks > 0) else { return };
         let before = self.rank(e);
@@ -5025,8 +5047,10 @@ impl World {
             let next = pos.step_toward(aim, speed);
             self.entities.get_mut(id).unwrap().pos = next;
             if next == aim {
-                if slot == crate::outfit::SUPPLIES {
-                    self.drop_supplies(owner, aim);
+                match slot {
+                    crate::outfit::SUPPLIES => self.drop_supplies(owner, aim),
+                    crate::outfit::FLOWN_IN => self.drop_in(owner, aim, exit),
+                    _ => {}
                 }
                 let kind = self.power_in(owner, slot).map(|p| p.kind);
                 if let Some(kind @ PowerKind::Flyby { .. }) = kind {
@@ -5423,6 +5447,9 @@ impl World {
                 course: Course::Fixed,
                 step: Fx::ZERO,
             };
+            if d.flat {
+                continue;
+            }
             if !d.is_unit() {
                 walls.push(hull);
                 continue;
@@ -5662,7 +5689,7 @@ impl World {
             .filter_map(|&id| {
                 let e = self.entities.get(id).unwrap();
                 let d = self.rules.def(e.def);
-                (!d.is_unit()).then_some((e.pos, d.radius))
+                (!d.is_unit() && !d.flat).then_some((e.pos, d.radius))
             })
             .collect();
         // Positions and radii copied out so the pair loop touches no entity: pairs still run
@@ -5750,24 +5777,27 @@ impl World {
         }
     }
 
-    /// Buildings that earn by themselves (`Def::income`) pay their owner.
+    /// Buildings that earn by themselves (`Def::income`) pay their owner, or have something flown in.
     fn update_income(&mut self) {
         for id in self.entities.ids() {
             let e = self.entities.get(id).unwrap();
             let d = self.rules.def(e.def);
-            let (Some((credits, every)), Some(owner), true) = (d.income, e.owner, e.is_complete() && !e.stunned())
-            else {
+            let (Some(every), Some(owner), true) = (d.pays_every(), e.owner, e.is_complete() && !e.stunned()) else {
                 continue;
             };
             let e = self.entities.get_mut(id).unwrap();
             e.income_ticks += 1;
             if e.income_ticks >= every {
                 e.income_ticks = 0;
+                if let Some(load) = d.brings.and_then(|b| self.flown_in(owner, b)) {
+                    self.fly_in(id, owner, load);
+                }
+                let Some((credits, _)) = d.income else { continue };
                 if let Some(plane) = d.supplied_by {
                     self.send_supplies(id, owner, plane);
                     continue;
                 }
-                if d.role() == Some(BuildingRole::Derrick) {
+                if d.role() == Some(BuildingRole::Tech(Tech::Derrick)) {
                     let bonus = self.bonus_load(self.entities.get(id).unwrap());
                     self.pump(id, owner, credits + bonus);
                     continue;
@@ -5787,13 +5817,13 @@ impl World {
         self.events.push(Event::Pumped { player: owner, derrick: id, credits });
     }
 
-    /// `owner` has just captured building `id`: a derrick pays the first who does for it, and from now
-    /// on starts over.
+    /// `owner` has just captured building `id`: a derrick pays the first who does for it, and it or a pad
+    /// starts over from now on.
     ///
     /// src: Zero Hour's `AutoDepositUpdate::awardInitialCaptureBonus`.
     pub(crate) fn took(&mut self, id: EntityId, owner: PlayerId) {
         let e = self.entities.get_mut(id).unwrap();
-        if self.rules.def(e.def).role() != Some(BuildingRole::Derrick) {
+        if !matches!(self.rules.def(e.def).role(), Some(BuildingRole::Tech(_))) {
             return;
         }
         e.income_ticks = 0;
@@ -6280,8 +6310,13 @@ impl Rules {
         self.single(|d| matches!(d.class, Class::SupplyPile), "supply pile")
     }
 
+    /// The building of a map's own of that kind.
+    pub fn tech(&self, kind: Tech) -> DefId {
+        self.single(|d| d.role() == Some(BuildingRole::Tech(kind)), "tech building of a kind")
+    }
+
     pub fn derrick(&self) -> DefId {
-        self.single(|d| d.role() == Some(BuildingRole::Derrick), "oil derrick")
+        self.tech(Tech::Derrick)
     }
 
     pub fn command_center(&self, faction: Faction) -> DefId {

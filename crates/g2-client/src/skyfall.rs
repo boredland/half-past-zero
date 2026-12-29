@@ -1,5 +1,5 @@
 //! What generals' powers bring down from the sky and the simulation keeps (`World::drops`,
-//! `World::blasts`, `World::beams`): soldiers on parachutes, bombs falling, mines on their way,
+//! `World::blasts`, `World::beams`): soldiers and tanks on parachutes, bombs falling, mines on their way,
 //! and the orbital cannon's beam; and the lights on charges stuck to something, and the
 //! ring round a spot looked at from above. Each is drawn from the simulation's own state every
 //! frame, so nothing here can drift from it.
@@ -132,6 +132,8 @@ struct Falling {
     chute: bool,
     /// Crates, not a man, under the parachute.
     goods: bool,
+    /// The vehicle under it, and whose.
+    vehicle: Option<(g2_sim::DefId, g2_sim::PlayerId)>,
 }
 
 /// How long a thing is seen falling.
@@ -159,12 +161,20 @@ fn in_the_air(sim: &Sim) -> Vec<Falling> {
         Cargo::Unit(def) if w.rules.def(def).is_building() => None,
         cargo => {
             let goods = matches!(cargo, Cargo::Supplies(_));
-            Some(Falling { at: d.at, lands: d.lands, chute: goods || matches!(cargo, Cargo::Unit(_)), goods })
+            let vehicle = match cargo {
+                Cargo::Unit(def) => {
+                    let def = w.rules.own(w.player(d.owner).general, def);
+                    (w.rules.def(def).armour != g2_sim::Armour::Infantry).then_some((def, d.owner))
+                }
+                _ => None,
+            };
+            let chute = goods || matches!(cargo, Cargo::Unit(_));
+            Some(Falling { at: d.at, lands: d.lands, chute, goods, vehicle })
         }
     });
     // A blast with a flight of its own is drawn as the shell it is (`Event::Fired`).
     let bombs = w.blasts().iter().filter(|b| b.launch.is_none() && b.shooter == g2_sim::world::POWER_SOURCE);
-    let bombs = bombs.map(|b| Falling { at: b.at, lands: b.lands, chute: false, goods: false });
+    let bombs = bombs.map(|b| Falling { at: b.at, lands: b.lands, chute: false, goods: false, vehicle: None });
     drops.chain(bombs).filter(near).collect()
 }
 
@@ -177,6 +187,7 @@ fn falling(
     mut commands: Commands,
     sim: Res<Sim>,
     kit: Option<Res<Kit>>,
+    assets: Option<Res<crate::view::Assets3d>>,
     fixed: Res<Time<Fixed>>,
     mut drawn: Query<(Entity, &Falling, &mut Transform)>,
 ) {
@@ -204,14 +215,17 @@ fn falling(
                 c.spawn((Mesh3d(kit.bomb.clone()), MeshMaterial3d(kit.dark.clone())));
                 return;
             }
+            // A vehicle hangs from the middle of its roof on one three times as wide.
+            let (wide, hook) = if f.vehicle.is_some() { (3.0, 2.4) } else { (1.0, 1.5) };
+            let over = hook + 2.1 * wide;
             c.spawn((
                 Mesh3d(kit.canopy.clone()),
                 MeshMaterial3d(cloth.clone()),
-                Transform::from_xyz(0.0, 3.6, 0.0).with_scale(Vec3::splat(2.0)),
+                Transform::from_xyz(0.0, over, 0.0).with_scale(Vec3::splat(2.0 * wide)),
             ));
             for k in 0..4 {
                 let a = (k as f32 + 0.5) * std::f32::consts::FRAC_PI_2;
-                let (rim, man) = (Vec3::new(a.sin() * 1.85, 3.7, a.cos() * 1.85), Vec3::Y * 1.5);
+                let (rim, man) = (Vec3::new(a.sin() * wide * 1.85, over + 0.1, a.cos() * wide * 1.85), Vec3::Y * hook);
                 c.spawn((
                     Mesh3d(kit.cylinder.clone()),
                     MeshMaterial3d(kit.dark.clone()),
@@ -220,6 +234,14 @@ fn falling(
                         .with_rotation(Quat::from_rotation_arc(Vec3::Y, (rim - man).normalize()))
                         .with_scale(Vec3::new(0.025, rim.distance(man), 0.025)),
                 ));
+            }
+            if let Some((def, owner)) = f.vehicle {
+                let Some(assets) = &assets else { return };
+                let (def, side) = (sim.world.rules.def(def), sim.world.player(owner).faction);
+                for part in crate::view::still_model(assets, def, Some(side), sim.teams[owner.0 as usize]) {
+                    c.spawn(part);
+                }
+                return;
             }
             if f.goods {
                 let at = Transform::from_xyz(0.0, 0.75, 0.0).with_rotation(Quat::from_rotation_y(0.4));

@@ -1,4 +1,4 @@
-use crate::defs::Faction;
+use crate::defs::{Faction, Tech};
 use crate::fixed::{Angle, Fx, Vec2};
 
 #[derive(Clone, Debug)]
@@ -9,8 +9,8 @@ pub struct MapDef {
     pub height: Fx,
     pub spawns: Vec<Vec2>,
     pub supply_piles: Vec<(Vec2, i64)>,
-    /// Oil derricks, nobody's until somebody captures them, and the way each faces.
-    pub derricks: Vec<(Vec2, Angle)>,
+    /// Oil derricks and the like: nobody's until somebody captures them.
+    pub tech: Vec<TechSite>,
     /// Cells ground units can't enter (cliffs, water), laid out like `nav::Grid`. Empty means
     /// open ground everywhere.
     pub terrain: Vec<bool>,
@@ -30,6 +30,14 @@ pub struct MapDef {
     pub trains: Vec<crate::train::TrainDef>,
     /// The ways its author laid to each start, which the computer's armies come by (`ai::squads`).
     pub ways: Vec<Way>,
+}
+
+/// A building of a map's own that whoever captures it has the use of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TechSite {
+    pub kind: Tech,
+    pub at: Vec2,
+    pub facing: Angle,
 }
 
 /// One of the ways to a start.
@@ -137,7 +145,11 @@ impl BridgeDef {
 impl MapDef {
     /// Where there is money to be had: its supply piles, then its derricks.
     pub fn resources(&self) -> impl Iterator<Item = Vec2> + '_ {
-        self.supply_piles.iter().map(|p| p.0).chain(self.derricks.iter().map(|d| d.0))
+        self.supply_piles.iter().map(|p| p.0).chain(self.derricks())
+    }
+
+    pub fn derricks(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.tech.iter().filter(|t| t.kind == Tech::Derrick).map(|t| t.at)
     }
 
     pub fn contains(&self, p: Vec2) -> bool {

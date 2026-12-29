@@ -31,6 +31,7 @@ pub mod site;
 mod snow;
 mod support;
 mod tanks;
+mod tech;
 mod town;
 mod yard;
 
@@ -97,7 +98,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 235] = [
+static MODELS: [Model; 240] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -334,6 +335,11 @@ static MODELS: [Model; 235] = [
     model("GLA Battle Bus Wreck +2", 4.53, salvage::wreck_2),
     model(HOLE, 6.25, salvage::hole),
     model(CRATE, 3.0, salvage::crate_of_parts),
+    model("Oil Refinery", 6.48, tech::refinery),
+    model("Hospital", 6.13, tech::hospital),
+    model("Repair Bay", 4.73, tech::repair_bay),
+    model("Artillery Platform", 3.68, tech::artillery_platform),
+    model("Reinforcement Pad", 6.13, tech::reinforcement_pad),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
@@ -484,6 +490,7 @@ pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
         "APA Power Plant" => &[[-1.9, 6.9, -1.9], [4.1, 5.9, 0.4]],
         "APA Breeder Reactor" => &[[-2.15, 7.5, -2.2], [4.35, 6.5, -0.35]],
         "APA War Factory" => &[[-7.4, 9.7, -7.2], [-5.4, 9.1, -7.2]],
+        "Oil Refinery" => &[[3.0, 10.4, -4.35]],
         "GLA War Factory" => &[[4.9, 8.5, -6.0], [3.4, 7.7, -6.0]],
         _ => &[],
     };

@@ -2,7 +2,8 @@
 //! and the built-in map.
 use std::sync::OnceLock;
 
-use g2_sim::defs::Rules;
+use g2_sim::defs::{Rules, Tech};
+use g2_sim::map::TechSite;
 use g2_sim::{Fx, MapDef, Vec2};
 
 pub mod data;
@@ -171,6 +172,11 @@ pub mod ids {
         AOC_BATHTUB = 145,
         AOC_DUCK = 146,
         APA_FLAGSHIP = 147,
+        REFINERY = 148,
+        HOSPITAL = 149,
+        REPAIR_BAY = 150,
+        ARTILLERY_PLATFORM = 151,
+        REINFORCEMENT_PAD = 152,
     });
 }
 
@@ -230,7 +236,9 @@ pub fn crater_ridge() -> MapDef {
         height: Fx::from_int(400),
         spawns: vec![v(80, 80), v(320, 320)],
         supply_piles: vec![(v(130, 60), near), (v(270, 340), near), (v(200, 140), middle), (v(200, 260), middle)],
-        derricks: [v(60, 150), v(340, 250), v(120, 280), v(280, 120)].map(|p| (p, g2_sim::Angle(0))).to_vec(),
+        tech: [v(60, 150), v(340, 250), v(120, 280), v(280, 120)]
+            .map(|at| TechSite { kind: Tech::Derrick, at, facing: g2_sim::Angle(0) })
+            .to_vec(),
         terrain: Vec::new(),
         water: Vec::new(),
         decks: Vec::new(),

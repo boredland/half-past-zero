@@ -163,7 +163,7 @@ impl World {
             } else if e.owner.is_some()
                 && !matches!(
                     d.role(),
-                    None | Some(BuildingRole::SupplyCenter | BuildingRole::Civilian | BuildingRole::Derrick)
+                    None | Some(BuildingRole::SupplyCenter | BuildingRole::Civilian | BuildingRole::Tech(_))
                 )
             {
                 dead.push(e.id);
