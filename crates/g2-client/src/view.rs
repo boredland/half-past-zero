@@ -1270,7 +1270,7 @@ fn launcher(sim: &Sim, e: &g2_sim::Entity, by: EntityId) -> Option<g2_sim::Vec2>
         PowerKind::Volley { def, origin: Origin::Site, .. } if def == e.def => p.requires,
         _ => None,
     })?;
-    let ours = sim.world.entities().filter(|b| b.owner == e.owner && b.def == site);
+    let ours = sim.world.entities().filter(|b| b.owner == e.owner && sim.world.rules.kind(b.def) == site);
     ours.map(|b| b.pos).min_by_key(|p| p.distance(e.pos))
 }
 
