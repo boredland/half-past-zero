@@ -282,15 +282,17 @@ fn hard_plays_the_whole_game() {
 }
 
 /// Hard uses what only the AntiOrcCoalition has, and the APA the Shadow Tank it has against it: a
-/// match on each of nine maps against each other side. That it tows empty vehicles is shown in `aoc.rs`
+/// match on each of ten maps against each other side. That it tows empty vehicles is shown in `aoc.rs`
 /// (`the_ai_spies_tows_and_rams`): a Beekeeper and a Tractor seldom meet over one. Torpedoes it buys only
-/// from what is left over, so on three maps against each it starts with plenty.
+/// from what is left over, so on three maps against each it starts with plenty. A Delivery disguises itself in
+/// one match of twelve, and on Tournament Plains against two of the three sides.
 #[test]
 fn hard_plays_the_drones_side() {
     use g2_rules::ids::*;
     let others = [Faction::Eu, Faction::Apa, Faction::Gla];
     let more = ["zh:Bitter Winter", "zh:Leipzig Lowlands", "gen:Final Crusade"];
-    let more = more.into_iter().chain(["gen:Heartland Shield", "zh:Sand Serpent", "zh:Silent River"]);
+    let more =
+        more.into_iter().chain(["gen:Heartland Shield", "zh:Sand Serpent", "zh:Silent River", "zh:Tournament Plains"]);
     let maps: Vec<&str> = MAPS.into_iter().chain(more).collect();
     let of = |maps: &[&'static str], extra: i64| -> Vec<_> {
         others.iter().flat_map(|&f| maps.iter().map(move |&m| (f, m, extra))).collect()

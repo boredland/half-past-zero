@@ -101,7 +101,7 @@ fn hard_is_given_money() {
         seen
     };
     assert_eq!(gifts(Faction::Eu, AiLevel::Hard), [(40, 10), (190, 10)]);
-    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 2), (190, 5)]);
+    assert_eq!(gifts(Faction::Gla, AiLevel::Hard), [(40, 3), (190, 6)]);
     assert_eq!(gifts(Faction::Eu, AiLevel::Normal), []);
 }
 

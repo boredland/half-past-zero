@@ -331,6 +331,7 @@ Each step ends with all tests green and something to play.
    Since the computer captures those out of sight too: 22-35, 22-36, 55-10 (Hard, 55%) and 6-53, 31-26, 13-32 (Normal, 31%).
    Since Normal's keeps eight units beside its teams, picked against the enemy: 15-36, 25-25, 26-22 (Normal, 44%).
    Since the maps' other buildings can be captured: 20-38, 22-38, 56-9 (Hard, 53%) and 17-32, 23-24, 27-20 (Normal, 46%).
+   Since Hard's GLA is paid 60% of its money and no longer 55%: 20-38, 22-38, 53-12 (Hard, 52%).
    Its own waves (`opponent.toml`) are the GLA's with units of its own in the same places.
    *Menus:* the side is in every list, plays co-op's waves when nobody else does, and brings the setting **Skylink outages** to the
    skirmish page and the lobby.
