@@ -162,7 +162,23 @@ are out of it. The computer goes for those no nearer to another start than to it
 the capturing once it has two factories and trains a rifleman for it if it has none; its
 derricks pay the same share as its collectors (below). `g2-rules/tests/derricks.rs` checks this.
 
-The maps' other buildings of that kind are still missing: refinery, hospital, repair bay, artillery platform and reinforcement pad.
+## The maps' other buildings to capture
+
+They are captured, held and lost as derricks are, and the computer goes for them by the same rule. What one does ends as it is
+destroyed or changes hands. `g2-rules/tests/tech_buildings.rs` checks this.
+
+| Building | Hit points | What it does for its holder |
+|---|---|---|
+| Oil Refinery | 2000 | Vehicles and aircraft cost 10% less. A second one takes off no more. What a building sells for and a bounty go by the full price |
+| Hospital | 2000 | All their infantry gets back 2 hit points a second, wherever it is. Two give 4 |
+| Repair Bay | 1000 | The same for all their vehicles on the ground. Units drive over it |
+| Artillery Platform | 2000 | Shells enemies up to 350 away, from 50 on: 100 damage within 10 of where it lands, up to 15 off, every 7 s. It leaves buildings that can't fight alone unless it is told to. It sees 360 far |
+| Reinforcement Pad | 1000 | Every two minutes after its capture a plane comes over the nearest edge of the map and drops a vehicle by parachute. Units drive over it |
+
+The pad brings the EU an Aegis Tank, the APA a Warlord Tank and the GLA a Scorpion Tank, of the general's own kind if they
+have one. Zenith gets a Howitzer, Skyhammer a Fox, Ten Thousand a Troop Carrier with its men, Green Wind a Mobile Chemist,
+Mirage a Gun Truck and Short Fuse two Combat Cycles. Ours: the AntiOrcCoalition gets a Hand-Me-Down and Hive Mind a
+Doorstop, and a parachute takes 4 s to the ground.
 
 ## Balance
 
@@ -177,16 +193,17 @@ minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 po
 
 | | APA-EU | APA-GLA | EU-GLA | GLA's share |
 |---|---|---|---|---|
-| Hard | 37-19 | 18-37 | 33-27 | 56% |
-| Normal | 21-25 | 13-26 | 30-20 | 52% |
+| Hard | 34-23 | 17-36 | 38-25 | 53% |
+| Normal | 22-26 | 14-20 | 26-16 | 47% |
 
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
-| Hard | 22-35 | 22-36 | 55-10 |
-| Normal | 15-36 | 25-25 | 26-22 |
+| Hard | 20-38 | 22-38 | 56-9 |
+| Normal | 17-32 | 23-24 | 27-20 |
 
-Over its three pairings the EU wins 50% on Hard and 61% on Normal, the APA 53 and 43%, the GLA 41 and 49%, the
-AntiOrcCoalition 55 and 44%. Without its extra units the AntiOrcCoalition won 31% on Normal (6-53, 31-26 and 13-32). The computer holds one derrick on average, whichever side it plays. While it could only
+Over its three pairings the EU wins 55% on Hard and 60% on Normal, the APA 52 and 46%, the GLA 38 and 45%, the
+AntiOrcCoalition 53 and 46%. Before the maps' other buildings could be captured it was 50 and 61, 53 and 43, 41 and 49, and
+55 and 44%. Without its extra units the AntiOrcCoalition won 31% on Normal (6-53, 31-26 and 13-32). The computer holds one derrick on average, whichever side it plays. While it could only
 send men to derricks in sight, the EU held twice as many as the others and won 74% on Normal. Before there were oil derricks the GLA's share was 67% (Hard) and 72% (Normal), and the AntiOrcCoalition won 60%
 on Hard. The rest of this section was measured without them.
 

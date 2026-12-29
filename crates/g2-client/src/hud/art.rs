@@ -5,7 +5,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use g2_sim::defs::{Armour, BuildingRole, Def, GeneralId, PowerKind};
+use g2_sim::defs::{Armour, BuildingRole, Def, GeneralId, PowerKind, Tech};
 use g2_sim::{Class, Faction};
 
 use crate::theme::{ACCENT, veil};
@@ -181,7 +181,10 @@ impl Icon {
                 BuildingRole::Lab => Icon::Lab,
                 BuildingRole::Defense => Icon::Defense,
                 BuildingRole::Superweapon => Icon::Missile,
-                BuildingRole::Derrick => Icon::Derrick,
+                BuildingRole::Tech(Tech::Derrick | Tech::Refinery) => Icon::Derrick,
+                BuildingRole::Tech(Tech::Hospital | Tech::RepairBay) => Icon::Repair,
+                BuildingRole::Tech(Tech::Artillery) => Icon::Defense,
+                BuildingRole::Tech(Tech::Pad) => Icon::Supply,
                 BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel => Icon::Building,
             },
             Class::SupplyPile => Icon::Supply,

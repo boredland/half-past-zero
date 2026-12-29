@@ -287,7 +287,7 @@ fn supplied(world: &World, c: &Entity) -> bool {
 pub(super) fn earning(world: &World, player: crate::entity::PlayerId, mine: &[&Entity]) -> bool {
     let rules = world.rules;
     let far = || world.entities().any(|p| matches!(rules.def(p.def).class, Class::SupplyPile) && p.resource >= WORTH);
-    let center = world.cost_of(rules.supply_center(world.player(player).faction)).credits;
+    let center = world.price(player, rules.supply_center(world.player(player).faction));
     let another = world.player(player).credits >= center && far();
     let near = |p: Vec2| world.pile_within(player, p, true).is_some();
     let piles = another || mine.iter().any(|c| is_supply(rules.def(c.def)) && c.is_complete() && near(c.pos));
@@ -530,7 +530,7 @@ impl Ai {
         }
         let plan = self.plan(look);
         let Some(def) = plan.want else { return (credits, busy) };
-        let price = world.cost_of(def).credits;
+        let price = world.price(me, def);
         if credits < price {
             return (if plan.first { 0 } else { credits }, busy);
         }
@@ -871,7 +871,7 @@ impl Ai {
     fn staff(&self, look: &Look, credits: &mut i64, out: &mut Vec<CommandKind>) {
         let (world, me, rules) = (look.world, self.player, look.world.rules);
         let mut train = |producer: &Entity, def: DefId| {
-            let price = world.cost_of(def).credits;
+            let price = world.price(me, def);
             // The first constructor and whoever earns come before everything saved for.
             let last = !look.mine.iter().any(|e| rules.def(e.def).is_constructor());
             let collects = rules.def(def).collector().is_some();
@@ -1056,7 +1056,7 @@ impl Ai {
             let can = |u: DefId| offers.contains(&u) && world.unlocked(me, u) && world.has_needs(me, u);
             let next = missing.iter_mut().filter(|m| m.1 > 0 && can(m.0)).max_by_key(|m| (m.2, std::cmp::Reverse(m.0)));
             let Some(m) = next else { continue };
-            let price = world.cost_of(m.0).credits;
+            let price = world.price(me, m.0);
             if credits >= price {
                 credits -= price;
                 m.1 -= rules.def(m.0).batch.max(1) as i64;
@@ -1088,7 +1088,7 @@ impl Ai {
                 rules.def(u).is_unit() && world.unlocked(me, u) && world.has_needs(me, u) && !rules.def(u).unique
             })
             .filter(|&u| guns(rules.def(u)).next().is_some() && !rules.def(u).floats)
-            .map(|u| (worth(rules, u, &foes), world.cost_of(u).credits))
+            .map(|u| (worth(rules, u, &foes), world.price(me, u)))
             .max()
             .unwrap_or((0, 0));
         let mut chosen: Vec<DefId> = Vec::new();
@@ -1139,7 +1139,7 @@ impl Ai {
                 oil > 0 && rules.def(u).abilities.iter().any(|a| a.needs.is_some_and(knows))
             });
             if let Some(u) = captor.filter(|&u| look.owned(u) == 0 && !chosen.contains(&u)) {
-                let price = world.cost_of(u).credits;
+                let price = world.price(me, u);
                 if credits >= price {
                     credits -= price;
                     chosen.push(u);
@@ -1167,7 +1167,7 @@ impl Ai {
                         _ if d.floats && self.none_left(world) => 0,
                         _ => RESERVE,
                     };
-                    return have < want && credits >= world.cost_of(u).credits + spare;
+                    return have < want && credits >= world.price(me, u) + spare;
                 }
                 let earns = d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }));
                 let hands =
@@ -1176,7 +1176,7 @@ impl Ai {
                 self.level != AiLevel::Easy
                     && d.weapon().is_none()
                     && look.owned(u) + chosen.iter().filter(|&&c| c == u).count() < most
-                    && credits >= world.cost_of(u).credits + RESERVE
+                    && credits >= world.price(me, u) + RESERVE
             });
             let fights = || {
                 offers
@@ -1203,7 +1203,7 @@ impl Ai {
             });
             let short = lacking.iter_mut().find(|l| !urgent && l.1 > 0 && offers.contains(&l.0));
             if let Some(l) = short {
-                let price = world.cost_of(l.0).credits;
+                let price = world.price(me, l.0);
                 if credits >= price {
                     credits -= price;
                     l.1 -= rules.def(l.0).batch.max(1) as i64;
@@ -1231,7 +1231,7 @@ impl Ai {
                 room.then(fights).flatten()
             });
             let Some(unit) = pick else { continue };
-            let price = world.cost_of(unit).credits;
+            let price = world.price(me, unit);
             // What does poorly against this enemy waits until the next two good ones are paid for.
             let poor = crew.is_none()
                 && guns(rules.def(unit)).next().is_some()
@@ -1377,17 +1377,19 @@ impl Ai {
         sent
     }
 
-    /// The derricks nobody holds on its own side of the map, no nearer to another's start than to home,
+    /// The derricks and their like that nobody holds on its own side of the map, no nearer to another's start than to home,
     /// that somebody at `from` can walk to, the nearest to him first.
     fn free_oil(&self, look: &Look, from: Vec2) -> Vec<EntityId> {
         let world = look.world;
         let starts = other_starts(world, self.player, look.home);
         let ours = |p: Vec2| starts.iter().all(|s| s.distance(p) >= look.home.distance(p));
-        let walks = |p: Vec2| {
-            let foot = stand_off(p, world.rules.def(world.rules.derrick()).radius, from);
+        let walks = |p: Vec2, radius: Fx| {
+            let foot = stand_off(p, radius, from);
             world.nav.same_area(world.nav.free_point(foot), world.nav.free_point(from))
         };
-        let free = world.entities().filter(|d| world.up_for_grabs(d.id) && ours(d.pos) && walks(d.pos));
+        let free = world
+            .entities()
+            .filter(|d| world.up_for_grabs(d.id) && ours(d.pos) && walks(d.pos, world.rules.def(d.def).radius));
         let mut near: Vec<_> = free.map(|d| (d.pos.distance(from), d.id)).collect();
         near.sort_unstable();
         near.into_iter().map(|d| d.1).collect()

@@ -7,7 +7,8 @@ use common::*;
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
 use g2_sim::command::{Aim, Reject};
-use g2_sim::defs::{HP_SCALE, UpgradeId};
+use g2_sim::defs::{HP_SCALE, Tech, UpgradeId};
+use g2_sim::map::TechSite;
 use g2_sim::mission::Force;
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, Angle, CommandKind, EntityId, Faction, Order, PlayerId, Vec2, World};
@@ -15,7 +16,7 @@ use g2_sim::{AiLevel, Angle, CommandKind, EntityId, Faction, Order, PlayerId, Ve
 /// The EU against the GLA with one derrick in the middle, and a man of each side's beside it.
 fn field() -> World {
     let mut map = crater_ridge();
-    map.derricks = vec![(Vec2::from_int(200, 200), Angle::degrees(30))];
+    map.tech = vec![TechSite { kind: Tech::Derrick, at: Vec2::from_int(200, 200), facing: Angle::degrees(30) }];
     let cc = |f| rules().command_center(f);
     let forces = vec![
         Force::new(0, cc(Faction::Eu), 60, 60),
@@ -117,7 +118,7 @@ fn the_computer_needs_no_sight_of_a_derrick() {
     // Easy sends nobody itself.
     for (ai, goes) in [(None, false), (Some(AiLevel::Easy), true)] {
         let mut map = crater_ridge();
-        map.derricks = vec![(Vec2::from_int(60, 350), Angle(0))];
+        map.tech = vec![TechSite { kind: Tech::Derrick, at: Vec2::from_int(60, 350), facing: Angle(0) }];
         let forces = vec![
             Force::new(1, rules().command_center(Faction::Eu), 60, 60),
             Force::new(1, EU_BARRACKS, 60, 120),

@@ -28,7 +28,7 @@ impl crate::map::MapDef {
         for list in [
             &self.spawns.iter().map(|&p| (p, 0)).collect::<Vec<_>>(),
             &self.supply_piles,
-            &self.derricks.iter().map(|&(p, facing)| (p, facing.0 as i64)).collect(),
+            &self.tech.iter().map(|t| (t.at, (t.kind as i64) << 32 | t.facing.0 as i64)).collect(),
         ] {
             h.u64(list.len() as u64);
             for &(p, amount) in list {

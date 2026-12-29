@@ -31,7 +31,8 @@ impl World {
     pub(crate) fn harmless(&self, e: &Entity) -> bool {
         let d = self.rules.def(e.def);
         d.is_building()
-            && !matches!(d.role(), Some(BuildingRole::Defense | BuildingRole::Tunnel))
+            && !d.is_battery()
+            && d.role() != Some(BuildingRole::Tunnel)
             && !(d.garrison.is_some_and(|g| g.fires) && self.occupants(e.id).into_iter().any(|u| self.armed(u)))
     }
 

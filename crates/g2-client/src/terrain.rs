@@ -26,6 +26,7 @@ use bevy::prelude::*;
 use g2_maps::MapFile;
 
 use crate::sim::{Sim, to_world};
+use g2_sim::defs::Tech;
 use plants::{Kind, Prop};
 use roads::Road;
 use shapes::{Clutter, Prims};
@@ -320,6 +321,14 @@ impl<'a> Layout<'a> {
             pads.push((p(pos), 16.0));
             sites.push((p(pos), RESOURCE_SITE));
             resources.push((p(pos), k >= map.supply_piles.len()));
+        }
+        // The other buildings to capture, as wide as they are.
+        for t in map.tech.iter().filter(|t| t.kind != Tech::Derrick) {
+            let def = sim.world.rules.def(sim.world.rules.tech(t.kind));
+            let reach = def.body.map_or(def.radius, |b| b[0].max(b[1])).to_f32();
+            clearings.push((p(t.at), reach + 1.0));
+            pads.push((p(t.at), reach + 5.0));
+            sites.push((p(t.at), reach + 3.0));
         }
         for h in &map.civilians {
             pads.push((p(h.at), h.reach().to_f32() + 3.0));

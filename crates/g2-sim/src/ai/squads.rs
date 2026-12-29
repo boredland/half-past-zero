@@ -655,11 +655,7 @@ fn is_of(rules: &Rules, def: DefId, sort: Sort) -> bool {
         Sort::Tanks => rolls && d.armour == Armour::Heavy,
         Sort::Vehicles => rolls && (d.armour == Armour::Light || shoots_up()),
         Sort::Aircraft => d.is_unit() && d.fights() && d.flies(),
-        Sort::Defences => match d.role() {
-            Some(BuildingRole::Tunnel) => true,
-            Some(BuildingRole::Defense) => d.blast.is_none(),
-            _ => false,
-        },
+        Sort::Defences => d.role() == Some(BuildingRole::Tunnel) || d.is_battery() && d.blast.is_none(),
     }
 }
 
@@ -681,7 +677,7 @@ fn prize(rules: &Rules, def: DefId) -> i64 {
             _ => 28,
         },
         Class::Building { role, .. } => match role {
-            BuildingRole::Defense if d.blast.is_none() => 29,
+            _ if d.is_battery() && d.blast.is_none() => 29,
             BuildingRole::Tunnel => 29,
             BuildingRole::SupplyCenter => 1,
             BuildingRole::Lab if !base::is_tech(rules, def) => 1,

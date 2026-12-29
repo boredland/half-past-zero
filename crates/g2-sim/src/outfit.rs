@@ -4,8 +4,8 @@
 
 use crate::command::Aim;
 use crate::defs::{
-    Ability, AbilityKind, Act, Blast, Cargo, DamageKind, Def, DefId, PLAN_CHANGE_TICKS, PLAN_TICKS, Plan, StatusEffect,
-    StatusKind, Targets, Weapon,
+    Ability, AbilityKind, Act, Blast, Brings, Cargo, DamageKind, Def, DefId, Flown, PLAN_CHANGE_TICKS, PLAN_TICKS,
+    Plan, StatusEffect, StatusKind, Targets, Weapon,
 };
 use crate::entity::{DeployState, Entity, EntityId, Order, PlayerId, Route};
 use crate::fire::Shot;
@@ -15,6 +15,12 @@ use crate::world::{Event, PendingBlast, SLACK, ShellSource, TICKS_PER_SECOND, Wo
 
 /// The slot of a plane that brings supplies (`Def::supplied_by`), and of its crates.
 pub const SUPPLIES: u8 = u8::MAX;
+/// The slot of a plane that brings vehicles to a pad (`Def::brings`), and of what hangs on the parachutes.
+pub const FLOWN_IN: u8 = SUPPLIES - 1;
+/// Ours: a parachute's time to the ground, as in powers.toml.
+const PARACHUTE: u32 = 4 * TICKS_PER_SECOND;
+/// How far apart several of one load come down.
+const APART: Fx = Fx::from_int(8);
 /// Ours: how long the crates take to come down.
 const CRATE_TICKS: u32 = 3 * TICKS_PER_SECOND;
 /// src: Zero Hour's `RevealDistanceFromTarget` (100 of its units).
@@ -124,7 +130,7 @@ impl World {
         } else if let Some((_, until)) = e.plan.filter(|p| p.1 > self.tick) {
             (until, crate::defs::PLAN_TICKS)
         } else if let Some(left) = self.next_supplies(e) {
-            (self.tick + left, self.rules.def(e.def).income?.1)
+            (self.tick + left, self.rules.def(e.def).pays_every()?)
         } else {
             let Order::Cast { slot, .. } = e.order else { return None };
             let whole = match kinds().nth(slot as usize)? {
@@ -136,11 +142,65 @@ impl World {
         (until > self.tick && whole > 0).then(|| ((until - self.tick).min(whole), whole))
     }
 
-    /// Ticks until the plane with the next supplies for `e` sets out (`Def::supplied_by`).
+    /// Ticks until the next plane for `e` sets out (`Def::supplied_by`, `Def::brings`).
     pub fn next_supplies(&self, e: &Entity) -> Option<u32> {
         let d = self.rules.def(e.def);
-        let (_, every) = d.income.filter(|_| d.supplied_by.is_some() && e.is_complete())?;
+        let flown = d.supplied_by.is_some() || d.brings.is_some() && e.owner.is_some();
+        let every = d.pays_every().filter(|_| flown && e.is_complete())?;
         Some(every.saturating_sub(e.income_ticks))
+    }
+
+    /// What a pad that brings `loads` has flown in for `player`.
+    pub fn flown_in(&self, player: PlayerId, loads: Brings) -> Option<Flown> {
+        let p = self.player(player);
+        let own = p.general.and_then(|g| self.rules.general(g).flown_in);
+        own.or_else(|| loads.loads.iter().find(|l| l.0 == p.faction).map(|l| l.1))
+    }
+
+    /// The plane with a vehicle or two for the pad `id` sets out, over the nearest edge of the map
+    /// and on across it.
+    pub(crate) fn fly_in(&mut self, id: EntityId, player: PlayerId, load: Flown) {
+        let at = self.entity(id).unwrap().pos;
+        let (left, up) = (at.x, at.y);
+        let (right, down) = (self.map.width - at.x, self.map.height - at.y);
+        let least = left.min(right).min(up).min(down);
+        let (near, far) = if least == left {
+            (Vec2::new(Fx::ZERO, at.y), Vec2::new(self.map.width, at.y))
+        } else if least == right {
+            (Vec2::new(self.map.width, at.y), Vec2::new(Fx::ZERO, at.y))
+        } else if least == up {
+            (Vec2::new(at.x, Fx::ZERO), Vec2::new(at.x, self.map.height))
+        } else {
+            (Vec2::new(at.x, self.map.height), Vec2::new(at.x, Fx::ZERO))
+        };
+        self.launch(load.plane, player, near, at, far, FLOWN_IN);
+    }
+
+    /// It is over `at`, and what it carries jumps, one behind the other on its way to `exit`.
+    pub(crate) fn drop_in(&mut self, player: PlayerId, at: Vec2, exit: Vec2) {
+        let pad =
+            self.entities.iter().find(|e| self.rules.def(e.def).brings.is_some() && e.pos.distance(at) <= Fx::ONE);
+        let brings = pad.and_then(|e| self.rules.def(e.def).brings);
+        let Some(load) = brings.and_then(|b| self.flown_in(player, b)) else { return };
+        for k in 0..load.count {
+            let at = at.step_toward(exit, APART * Fx::from_int(k as i64));
+            let lands = self.tick + PARACHUTE;
+            self.drops.push(PendingDrop { owner: player, slot: FLOWN_IN, at, lands, cargo: Cargo::Unit(load.unit) });
+        }
+    }
+
+    /// What `def` costs `player`: whoever holds a refinery pays less for what drives and flies.
+    ///
+    /// src: Zero Hour's `CostModifierUpgrade` with `EffectKindOf = VEHICLE`, which aircraft are too, and
+    /// `Player::getProductionCostChangeBasedOnKindOf`, which counts the same change once.
+    pub fn price(&self, player: PlayerId, def: DefId) -> i64 {
+        let (d, list) = (self.rules.def(def), self.cost_of(def).credits);
+        if !d.is_unit() || d.armour == crate::defs::Armour::Infantry {
+            return list;
+        }
+        let ours = self.entities.iter().filter(|e| e.owner == Some(player) && e.hp > 0);
+        let saves = ours.map(|e| self.rules.def(e.def).saves).max().unwrap_or(0);
+        list * (100 - saves) / 100
     }
 
     /// Whether unit `id` has something to attack with.

@@ -35,10 +35,10 @@ impl World {
         }
     }
 
-    /// Whether `building` is a derrick nobody holds, for whoever comes first.
+    /// Whether `building` is a derrick or the like that nobody holds, for whoever comes first.
     pub fn up_for_grabs(&self, building: EntityId) -> bool {
-        let derrick = |b: &crate::Entity| self.rules.def(b.def).role() == Some(BuildingRole::Derrick);
-        self.entities.get(building).is_some_and(|b| b.owner.is_none() && b.hp > 0 && derrick(b))
+        let tech = |b: &crate::Entity| matches!(self.rules.def(b.def).role(), Some(BuildingRole::Tech(_)));
+        self.entities.get(building).is_some_and(|b| b.owner.is_none() && b.hp > 0 && tech(b))
     }
 
     /// Whether `act` may be done to `target` though it is no enemy's (`open_to` says for whom).

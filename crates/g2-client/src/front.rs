@@ -134,7 +134,7 @@ fn sketch(map: &g2_sim::MapDef) -> Image {
             if map.supply_piles.iter().any(|&(p, _)| near(p, 6.0)) {
                 c = [0.85, 0.82, 0.70];
             }
-            if map.derricks.iter().any(|&(p, _)| near(p, 5.0)) {
+            if map.tech.iter().any(|t| near(t.at, 5.0)) {
                 c = [0.05, 0.05, 0.05];
             }
             if map.spawns.iter().any(|&p| near(p, 12.0) && !near(p, 9.0)) {

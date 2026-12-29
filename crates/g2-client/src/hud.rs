@@ -1831,7 +1831,7 @@ pub(crate) fn queued_here(building: &g2_sim::Entity, upgrade: g2_sim::defs::Upgr
 /// What a slot costs the local player (a cancel pays back instead: 0 here).
 fn slot_cost(sim: &Sim, slot: Slot) -> i64 {
     match slot {
-        Slot::Def(d) => sim.world.cost_of(d).credits,
+        Slot::Def(d) => sim.world.price(sim.local, d),
         Slot::Upgrade(u) => sim.world.rules.upgrade(u).cost.credits,
         Slot::Ability(d, n) => sim.world.rules.def(d).abilities[n as usize].kind.price(),
         Slot::Cancel | Slot::Sell => 0,
@@ -1921,7 +1921,7 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
         AbilityAim::At(_) => "the ground",
         AbilityAim::Down => "the ground or a house",
         AbilityAim::Do(_, act) if act.any_side() => "a vehicle",
-        AbilityAim::Do(_, g2_sim::defs::Act::Capture) => "an enemy building or an oil derrick",
+        AbilityAim::Do(_, g2_sim::defs::Act::Capture) => "an enemy building, or an oil derrick or the like",
         _ => "an enemy",
     };
     Some(format!("{}: click {at}", a.name))
@@ -2032,6 +2032,9 @@ fn update_fields(
                     let mut s = format!("{}/{}", shown(e.hp), shown(world.max_hp(e)));
                     if d.veterancy.is_some() {
                         s += &format!("  ·  {}", rank_label(world.rank(e)));
+                    }
+                    if let Some(does) = crate::tooltip::tech_effect(d) {
+                        s += &format!("  ·  {does}");
                     }
                     if e.massed {
                         s += "  ·  Horde";
@@ -2266,7 +2269,9 @@ fn minimap(
             let (color, size) = match (def.class, owner) {
                 // Resources in neutral greys, so they never read as a faction.
                 (Class::SupplyPile, _) => (Color::srgb(0.80, 0.80, 0.78), 4.0),
-                (_, None) if def.role() == Some(g2_sim::BuildingRole::Derrick) => (Color::srgb(0.35, 0.35, 0.35), 4.0),
+                (_, None) if matches!(def.role(), Some(g2_sim::BuildingRole::Tech(_))) => {
+                    (Color::srgb(0.35, 0.35, 0.35), 4.0)
+                }
                 (_, Some(o)) => {
                     // Same team colours as the match bar and the models.
                     (sim.team_color(o), if def.is_building() { 6.0 } else { 3.0 })

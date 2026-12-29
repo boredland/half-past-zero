@@ -21,7 +21,7 @@ fn ink() -> Vec3 {
 }
 
 /// One pane in a frame, sometimes lit, on a wall (`yard::wall`).
-fn pane(c: &mut Clay, x: f32, y: f32, w: f32, h: f32, frame: Vec3, seed: u32) {
+pub(super) fn pane(c: &mut Clay, x: f32, y: f32, w: f32, h: f32, frame: Vec3, seed: u32) {
     // Sharp edges: there are too many of them to round.
     let bevel = std::mem::take(&mut c.bevel);
     c.matte(frame).cuboid(v(x, y, 0.0), v(w + 0.16, h + 0.16, 0.12));
@@ -53,7 +53,7 @@ fn entry(c: &mut Clay, x: f32, w: f32, h: f32, frame: Vec3, leaf: Vec3) {
 }
 
 /// A plain block with its corners softened.
-fn body(c: &mut Clay, r: [f32; 4], y0: f32, y1: f32) {
+pub(super) fn body(c: &mut Clay, r: [f32; 4], y0: f32, y1: f32) {
     c.tapered(y0, r, y1, r);
 }
 

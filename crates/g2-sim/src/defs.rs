@@ -834,6 +834,44 @@ impl Blast {
     }
 }
 
+/// The buildings of a map's own that can be captured, Zero Hour's `TECH_BUILDING`s.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Tech {
+    /// Pays (`Def::income`, `Def::bonus`).
+    Derrick,
+    /// Makes vehicles cheaper (`Def::saves`).
+    Refinery,
+    /// Heals infantry, wherever it is (`Def::tends`).
+    Hospital,
+    /// Mends vehicles, wherever they are.
+    RepairBay,
+    /// Fires at whoever comes near.
+    Artillery,
+    /// Has a vehicle flown in now and then (`Def::brings`).
+    Pad,
+}
+
+impl Tech {
+    pub const ALL: [Tech; 6] =
+        [Tech::Derrick, Tech::Refinery, Tech::Hospital, Tech::RepairBay, Tech::Artillery, Tech::Pad];
+}
+
+/// What a building has flown in for whoever holds it, one load every `every` ticks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Brings {
+    pub every: u32,
+    /// Who gets what: a side, unless its general has something else (`General::flown_in`).
+    pub loads: &'static [(Faction, Flown)],
+}
+
+/// `count` of `unit`, hanging on parachutes from `plane`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Flown {
+    pub plane: DefId,
+    pub unit: DefId,
+    pub count: u32,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BuildingRole {
     CommandCenter,
@@ -846,9 +884,8 @@ pub enum BuildingRole {
     /// A neutral building on the map (houses, shops): no production and no power. Infantry may
     /// garrison it; while they do, it belongs to their player.
     Civilian,
-    /// An oil derrick of the map's: nobody's until it is captured, then it pays whoever holds it
-    /// (`Def::income`, `Def::bonus`).
-    Derrick,
+    /// One of the map's that is nobody's until it is captured, and then of use to whoever holds it.
+    Tech(Tech),
     /// A base defence: fires its weapon from where it stands, while powered.
     /// Without one of its own, those inside do the firing, or it does something else for them.
     Defense,
@@ -919,6 +956,15 @@ pub struct Def {
     pub income: Option<(i64, u32)>,
     /// What the first to capture it gets for it.
     pub bonus: i64,
+    /// By how many percent whoever holds it gets their vehicles and aircraft cheaper. A second
+    /// one takes off no more.
+    pub saves: i64,
+    /// Hit points a second it gives back to its holder's infantry and to their vehicles on the
+    /// ground, wherever they are.
+    pub tends: [i32; 2],
+    pub brings: Option<Brings>,
+    /// Flat ground: whoever likes may walk and drive over it.
+    pub flat: bool,
     /// A second weapon, used where the first can't be: the Assault APC's designator against
     /// what is on the ground.
     pub second: Option<Weapon>,
@@ -1169,9 +1215,9 @@ impl Def {
     }
 
     /// A building the map came with, which can change hands and is nobody's again once its holder is
-    /// defeated: a house or a derrick.
+    /// defeated: a house, a derrick or its like.
     pub fn is_local(&self) -> bool {
-        matches!(self.role(), Some(BuildingRole::Civilian | BuildingRole::Derrick))
+        matches!(self.role(), Some(BuildingRole::Civilian | BuildingRole::Tech(_)))
     }
 
     /// A building of a player's base: not one of the map's own held, nor a bunker a unit
@@ -1181,6 +1227,11 @@ impl Def {
         self.is_building() && !self.is_local() && self.role() != Some(BuildingRole::Bunker)
     }
 
+    /// How many ticks apart it pays or has something flown in.
+    pub fn pays_every(&self) -> Option<u32> {
+        self.income.map(|i| i.1).or(self.brings.map(|b| b.every))
+    }
+
     /// A building that keeps its player in a skirmish, Zero Hour's `MP_COUNT_FOR_VICTORY`: a
     /// base building, not a base defence or a tunnel (Zero Hour's Fire Base,
     /// Patriot, Gattling Cannon, Stinger Site and Tunnel Network don't count), and no unit, constructors included. Every skirmish there is lost with the last
@@ -1188,6 +1239,11 @@ impl Def {
     /// `VICTORY_NOBUILDINGS` that `GameLogic::startNewGame` sets), however many units are left.
     pub fn counts_for_victory(&self) -> bool {
         self.is_base() && !matches!(self.role(), Some(BuildingRole::Defense | BuildingRole::Tunnel))
+    }
+
+    /// What fires from where it stands: a base defence, or one of the map's own guns.
+    pub fn is_battery(&self) -> bool {
+        matches!(self.role(), Some(BuildingRole::Defense | BuildingRole::Tech(Tech::Artillery)))
     }
 
     pub fn is_unit(&self) -> bool {
@@ -1282,6 +1338,8 @@ pub struct General {
     pub shut: &'static [ScienceId],
     /// Sciences they get at another rank than their side.
     pub ranks: &'static [(ScienceId, u8)],
+    /// What a reinforcement pad brings them in place of what it brings their side.
+    pub flown_in: Option<Flown>,
 }
 
 /// What the Easy opponent of a side, or of some of its generals, has in the field in a skirmish.
