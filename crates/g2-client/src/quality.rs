@@ -20,25 +20,29 @@ use crate::settings::{Quality, Settings};
 pub enum Level {
     #[default]
     High,
-    /// Fewer puffs, the plainer models from nearer by, coarser shadows, and on a screen finer
-    /// than most a battlefield somewhat coarser than it.
+    /// Fewer puffs, coarser shadows, and on a screen finer than most a battlefield somewhat coarser
+    /// than it.
     Medium,
-    /// Fewer puffs still, and the battlefield at down to half the screen's height and width.
+    /// Fewer puffs still, the plainer models from nearer by, and the battlefield at down to half the screen's height and width.
     Low,
 }
 
 impl Level {
-    const ALL: [Level; 3] = [Level::High, Level::Medium, Level::Low];
+    pub const ALL: [Level; 3] = [Level::High, Level::Medium, Level::Low];
+
+    pub fn name(self) -> &'static str {
+        ["high", "medium", "low"][self as usize]
+    }
 
     /// How many of the ambient effects' puffs there may be at once.
     pub fn puffs(self) -> usize {
         crate::fx::AMBIENT_PUFFS / [1, 2, 4][self as usize]
     }
 
-    /// How far out the plainer models take over, as a share of where they do at High: at Medium
-    /// the default view has them, at Low all but the closest.
+    /// How far out the plainer models take over, as a share of where they do at High: at Low
+    /// all but the closest views have them, the default one too.
     pub fn detail(self) -> f32 {
-        [1.0, 0.7, 0.5][self as usize]
+        [1.0, 1.0, 0.5][self as usize]
     }
 
     /// The sun's shadow map is this many times smaller.
@@ -79,6 +83,8 @@ const GAIN: f32 = 0.9;
 const PATIENCE: (f32, f32) = (30.0, 4.0);
 /// Seconds without another way down once one was in vain, and how many times longer each time.
 const REST: (f32, f32) = (60.0, 4.0);
+/// Seconds at one level after which it is the one Automatic settled on.
+const SETTLED: f32 = 20.0;
 
 /// Where Automatic is and what it has seen. It knows nothing but how long frames took.
 #[derive(Resource, Debug)]
@@ -97,6 +103,13 @@ pub struct Auto {
     settle: f32,
     slow: u32,
     smooth: f32,
+    /// Seconds judged at this level.
+    stay: f32,
+    /// The level last held for `SETTLED` seconds: what the next visit starts at.
+    settled: Level,
+    /// High was drawn since the game started. Until then a level left from the last visit may be
+    /// lower than this one needs.
+    proven: bool,
     patience: f32,
     /// A higher level was tried, and nothing has gone wrong since.
     climbed: bool,
@@ -105,10 +118,11 @@ pub struct Auto {
 }
 
 impl Auto {
-    /// `display`: how long the display shows a frame, if that is known.
-    pub fn new(display: Option<f32>) -> Auto {
+    /// `display`: how long the display shows a frame, if that is known. `level`: where it settled
+    /// on the last visit.
+    pub fn new(display: Option<f32>, level: Level) -> Auto {
         Auto {
-            level: Level::High,
+            level,
             display: display.filter(|d| *d > 0.0).map_or(1.0 / 60.0, |d| d.min(SLOWEST)),
             floor: 0.0,
             rest: (0.0, REST.0),
@@ -117,6 +131,9 @@ impl Auto {
             settle: SETTLE.0,
             slow: 0,
             smooth: 0.0,
+            stay: 0.0,
+            settled: level,
+            proven: level == Level::High,
             patience: PATIENCE.0,
             climbed: false,
             from: None,
@@ -132,7 +149,8 @@ impl Auto {
 
     fn go(&mut self, level: Level) {
         self.level = level;
-        self.smooth = 0.0;
+        self.proven |= level == Level::High;
+        (self.smooth, self.stay) = (0.0, 0.0);
         self.pause(SETTLE.1);
     }
 
@@ -160,7 +178,16 @@ impl Auto {
     fn judge(&mut self, now: f32, secs: f32) {
         self.display = self.display.min(now);
         self.rest.0 -= secs;
+        self.stay += secs;
+        if self.stay >= SETTLED {
+            self.settled = self.level;
+        }
         let i = self.level as usize;
+        // Not smooth, at a level from the last visit: whether that helps at all shows only next to High.
+        if !self.proven && self.stay >= self.patience && now > SLACK * self.display {
+            (self.climbed, self.from, self.rest.0) = (true, None, 0.0);
+            return self.go(Level::High);
+        }
         if now <= TARGET.max(SLACK * self.display).max(SLACK * self.floor) {
             (self.slow, self.from) = (0, None);
             // A display that waits for its next turn hides how much room there is: a frame that
@@ -179,18 +206,17 @@ impl Auto {
         if std::mem::take(&mut self.climbed) {
             self.patience *= PATIENCE.1;
         }
-        let (began, then) = *self.from.get_or_insert((self.level, now));
         if self.level != Level::Low {
-            self.go(Level::ALL[i + 1]);
-        } else {
-            self.from = None;
-            if now > GAIN * then {
-                self.floor = self.floor.max(now);
-                self.rest = (self.rest.1, self.rest.1 * REST.1);
-                self.go(began);
-            } else {
-                self.slow = 0;
-            }
+            self.from.get_or_insert((self.level, now));
+            return self.go(Level::ALL[i + 1]);
+        }
+        self.slow = 0;
+        if let Some((began, then)) = self.from.take()
+            && now > GAIN * then
+        {
+            self.floor = self.floor.max(now);
+            self.rest = (self.rest.1, self.rest.1 * REST.1);
+            self.go(began);
         }
     }
 }
@@ -203,7 +229,8 @@ fn typical(frames: &mut [f32]) -> f32 {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Level>().insert_resource(Auto::new(crate::platform::pace())).add_systems(
+    let settled = app.world().get_resource::<Settings>().map_or(Level::High, |s| s.settled);
+    app.init_resource::<Level>().insert_resource(Auto::new(crate::platform::pace(), settled)).add_systems(
         Update,
         (choose, fit_shadows, fit_screen).chain().after(crate::menu::MenuSet).before(crate::view::ViewSet),
     );
@@ -213,7 +240,7 @@ pub fn plugin(app: &mut App) {
 /// at its own speed: not at the loading page, a menu, a film, a hidden tab or a fast-forward.
 #[allow(clippy::too_many_arguments)]
 fn choose(
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     mut auto: ResMut<Auto>,
     mut level: ResMut<Level>,
     time: Res<Time<Real>>,
@@ -233,7 +260,13 @@ fn choose(
         *seen = epoch;
         auto.pause(SETTLE.0);
     } else if watching {
+        let before = auto.settled;
         auto.frame(time.delta_secs());
+        // Kept for the next visit. No menu is open, so the player's settings are the saved ones.
+        if auto.settled != before {
+            settings.settled = auto.settled;
+            settings.save();
+        }
     } else {
         auto.pause(SETTLE.1);
     }
@@ -364,7 +397,7 @@ mod tests {
     #[test]
     fn a_steady_display_never_lowers_the_picture() {
         for hz in [24.0, 30.0, 40.0, 48.0, 50.0, 60.0, 75.0, 144.0] {
-            let mut auto = Auto::new(Some(1.0 / hz));
+            let mut auto = Auto::new(Some(1.0 / hz), Level::High);
             assert_eq!(play(&mut auto, 1800.0, 1.0 / hz, |_, _| 5.0 * MS), [], "{hz} Hz");
         }
     }
@@ -375,7 +408,7 @@ mod tests {
     #[test]
     fn what_no_level_helps_with_keeps_the_picture() {
         for (display, cost) in [(1.0 / 30.0, 5.0), (1.0 / 60.0, 70.0), (1.0 / 1000.0, 41.0)] {
-            let mut auto = Auto::new(Some(1.0 / 60.0));
+            let mut auto = Auto::new(Some(1.0 / 60.0), Level::High);
             let changes = play(&mut auto, 1800.0, display, |_, _| cost * MS);
             let levels: Vec<Level> = changes.iter().map(|c| c.1).collect();
             assert_eq!(levels, [Level::Medium, Level::Low, Level::High]);
@@ -386,7 +419,7 @@ mod tests {
     /// The same with other programs taking more and less of the machine: it doesn't try over and over.
     #[test]
     fn an_uneven_load_doesnt_have_it_try_over_and_over() {
-        let mut auto = Auto::new(Some(1.0 / 60.0));
+        let mut auto = Auto::new(Some(1.0 / 60.0), Level::High);
         let load = |t: f32| 1.0 + 0.5 * ((t / 7.0).floor() * 12.9898).sin();
         let changes = play(&mut auto, 1800.0, 1.0 / 60.0, |_, t| 120.0 * MS * load(t));
         assert!(changes.iter().filter(|c| c.0 < 60.0).count() <= 3, "{changes:?}");
@@ -403,7 +436,7 @@ mod tests {
             ([90.0, 70.0, 40.0], Level::Low),
             ([600.0, 400.0, 250.0], Level::Low),
         ] {
-            let mut auto = Auto::new(Some(1.0 / 60.0));
+            let mut auto = Auto::new(Some(1.0 / 60.0), Level::High);
             let changes = play(&mut auto, 1800.0, 1.0 / 60.0, |l, _| costs[l as usize] * MS);
             let there = changes.iter().find(|c| c.1 == settles).expect("gets there");
             assert!(there.0 < 30.0, "{costs:?}: {changes:?}");
@@ -419,7 +452,7 @@ mod tests {
     /// A pace a little uneven, right at the limit, doesn't have it hop between two levels.
     #[test]
     fn it_doesnt_hop_at_the_limit() {
-        let mut auto = Auto::new(Some(1.0 / 144.0));
+        let mut auto = Auto::new(Some(1.0 / 144.0), Level::High);
         let changes = play(&mut auto, 1800.0, 1.0 / 144.0, |l, t| {
             [23.0, 21.0, 12.0][l as usize] * MS * (1.0 + 0.15 * (t * 1.7).sin())
         });
@@ -429,7 +462,7 @@ mod tests {
     /// A long battle lowers it; once that is over the picture comes back, step by step.
     #[test]
     fn it_comes_back_after_a_battle() {
-        let mut auto = Auto::new(Some(1.0 / 60.0));
+        let mut auto = Auto::new(Some(1.0 / 60.0), Level::High);
         let battle = |l: Level, t: f32| [40.0, 25.0, 15.0][l as usize] * MS * if t < 60.0 { 1.0 } else { 0.3 };
         let changes = play(&mut auto, 60.0, 1.0 / 60.0, battle);
         assert_eq!(changes.iter().map(|c| c.1).collect::<Vec<_>>()[..2], [Level::Medium, Level::Low]);
@@ -437,10 +470,90 @@ mod tests {
         assert_eq!(auto.level, Level::High);
     }
 
+    /// The next visit starts where the last one settled. On the same slow machine it ends up there
+    /// again, having tried once whether there is room by now; tries are not what is remembered.
+    #[test]
+    fn the_next_visit_starts_where_the_last_settled() {
+        for (costs, settles) in [
+            ([30.0, 14.0, 9.0], Level::Medium),
+            ([40.0, 30.0, 14.0], Level::Low),
+            ([90.0, 70.0, 40.0], Level::Low),
+            ([70.0, 70.0, 70.0], Level::High),
+        ] {
+            let mut level = Level::High;
+            for visit in 0..4 {
+                let mut auto = Auto::new(Some(1.0 / 60.0), level);
+                let mut kept = Vec::new();
+                for _ in 0..60 {
+                    play(&mut auto, 5.0, 1.0 / 60.0, |l, _| costs[l as usize] * MS);
+                    kept.push(auto.settled);
+                }
+                kept.dedup();
+                assert_eq!(kept.last(), Some(&settles), "{costs:?}, visit {visit}");
+                assert!(visit == 0 || kept.len() == 1, "{costs:?}, visit {visit}: {kept:?}");
+                level = auto.settled;
+            }
+        }
+    }
+
+    /// One bad visit doesn't keep the picture low for good: the next climbs back to High within two
+    /// minutes, whether it runs smoothly or as slow as the machine is at any level.
+    #[test]
+    fn a_bad_visit_is_made_up_for() {
+        for left in [Level::Medium, Level::Low] {
+            for cost in [5.0, 21.5, 40.0, 70.0] {
+                let mut auto = Auto::new(Some(1.0 / 60.0), left);
+                // On a display that shows a frame whenever there is one, for the paces in between.
+                play(&mut auto, 120.0, 1.0 / 1000.0, |_, _| cost * MS);
+                assert_eq!((auto.level, auto.settled), (Level::High, Level::High), "{left:?}, {cost} ms");
+            }
+        }
+    }
+
+    /// Where it settled goes into the settings and their file, and what the player picked stays as
+    /// it is; a level picked by hand is drawn whatever Automatic has kept, which it leaves alone.
+    #[test]
+    fn what_it_settled_on_is_kept_apart_from_the_players_choice() {
+        let path = std::env::temp_dir().join(format!("g2-settled-{}", std::process::id())).join("settings");
+        let sim = || {
+            let players = crate::sim::Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Gla], true);
+            crate::sim::Sim::new(g2_rules::crater_ridge(), None, 1, players)
+        };
+        let run = |quality: Quality, settled: Level| {
+            let mut app = App::new();
+            app.insert_resource(Settings { quality, settled, path: Some(path.clone()), ..default() })
+                .insert_resource(sim())
+                .insert_resource(Auto::new(None, settled))
+                .init_resource::<Level>()
+                .init_resource::<Time<Real>>()
+                .add_systems(Update, choose);
+            app
+        };
+        let mut app = run(Quality::Automatic, Level::Low);
+        app.update();
+        assert_eq!(*app.world().resource::<Level>(), Level::Low, "starts where it settled");
+        assert!(!path.exists());
+        // A frame of its smooth second visit away from having settled on Medium.
+        let mut auto = Auto::new(None, Level::Low);
+        (auto.level, auto.settle, auto.stay, auto.secs) = (Level::Medium, 0.0, SETTLED, WINDOW.0);
+        auto.frames = vec![1.0 / 60.0; WINDOW.1];
+        app.insert_resource(auto);
+        app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_millis(16));
+        app.update();
+        let kept = Settings::load(Some(path.clone()));
+        assert_eq!((kept.quality, kept.settled), (Quality::Automatic, Level::Medium));
+
+        let mut app = run(Quality::High, Level::Low);
+        app.update();
+        assert_eq!(*app.world().resource::<Level>(), Level::High);
+        assert_eq!(app.world().resource::<Settings>().settled, Level::Low);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
     /// Hitches, a spell in the background and the first seconds of a match don't count.
     #[test]
     fn breaks_and_beginnings_dont_count() {
-        let mut auto = Auto::new(None);
+        let mut auto = Auto::new(None, Level::High);
         for k in 0..40_000 {
             // A second's hitch every ten, half a minute hidden now and then.
             let dt = if k % 600 == 0 { 1.0 } else { 1.0 / 60.0 };

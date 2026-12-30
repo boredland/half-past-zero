@@ -172,12 +172,13 @@ minimap, the build grid only while something that builds is selected, no portrai
 options makes it smaller or larger. The menus widen the same way. Fingers: see Touch.
 
 **Picture quality.** Automatic, the default, draws everything as long as that runs smoothly. When a match
-stays under 45 frames a second for four seconds it steps down, from High to Medium to Low, and tries the next
-level up after half a minute of smooth play, then ever more seldom. A display slower than that, a hidden tab,
-the loading page and the menus don't count, and when no level is quicker
-than High (something else holds the game up) it goes back there. High, Medium and Low in the options hold
-one level. `?density=1` at the end of the address still draws fewer pixels, the HUD's included, at every
-level.
+stays under 45 frames a second for four seconds it steps down, from High to Medium to Low, and tries the
+next level up after half a minute of smooth play, then ever more seldom. The next visit starts at the level
+it settled on (a line `settled` in the settings file, apart from the player's choice); if that isn't smooth,
+it compares it with High once. A display slower than that, a hidden tab, the loading page and the menus
+don't count, and when no level is quicker than High (something else holds the game up) it goes back there.
+High, Medium and Low in the options hold one level. `?density=1` at the end of the address still draws fewer
+pixels, the HUD's included, at every level.
 
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and
