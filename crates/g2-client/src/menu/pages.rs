@@ -1948,14 +1948,16 @@ fn generals(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui) {
     });
 }
 
-/// The campaign: the missions down the left, the picked one's map, briefing and objectives beside
-/// them, and the difficulty to play it at. A mission opens once the one before it is won.
+/// A campaign: its missions down the left, the picked one's map, briefing and objectives beside
+/// them, and the difficulty to play it at. A mission opens once the one before it is won. With
+/// more than one campaign to play, a field beside the title picks which.
 fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile, preview: Option<Handle<Image>>) {
     let rules = g2_rules::rules();
     let picked = rules.mission(ui.mission);
     header(c, kit, "Missions", Act::BackToMain);
-    let won = rules.missions.iter().filter(|m| profile.won(m.key)).count();
-    let count = format!("{won} of {} won", rules.missions.len());
+    let listed: Vec<_> = rules.campaign(picked.campaign).collect();
+    let won = listed.iter().filter(|(_, m)| profile.won(m.key)).count();
+    let count = format!("{won} of {} won", listed.len());
     c.spawn(Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::FlexEnd,
@@ -1963,10 +1965,10 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
     })
     .with_child(kit.text(&count, 16.0, MUTED, false));
     card(c, kit, rect(64.0, 100.0, 444.0, 628.0));
-    let pitch = (512.0 / rules.missions.len() as f32).min(64.0);
-    for (i, m) in rules.missions.iter().enumerate() {
+    let pitch = (512.0 / listed.len() as f32).min(64.0);
+    for (i, &(id, m)) in listed.iter().enumerate() {
         let y = 108.0 + pitch * i as f32;
-        let open = profile.unlocked(rules, i);
+        let open = profile.unlocked(rules, id.0 as usize);
         let won: Vec<&str> =
             Difficulty::ALL.into_iter().filter(|&d| profile.won_at(m.key, d)).map(|d| d.name()).collect();
         let state = match (won.is_empty(), open) {
@@ -1975,14 +1977,14 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
             (true, true) => faction_tag(m.sides[0].faction).to_owned(),
             (true, false) => "Locked".to_owned(),
         };
-        let on = i == ui.mission.0 as usize;
+        let on = id == ui.mission;
         let ink = if open { TEXT } else { FAINT };
         let node = Node {
             padding: UiRect::horizontal(kit.u(14.0)),
             column_gap: kit.u(14.0),
             ..rect(74.0, y, 434.0, y + pitch - 4.0)
         };
-        c.spawn(clickable(kit, Act::PickMission(i as u16), Look::Row { on }, node)).with_children(|r| {
+        c.spawn(clickable(kit, Act::PickMission(id.0), Look::Row { on }, node)).with_children(|r| {
             r.spawn(Node { width: kit.u(18.0), ..default() }).with_child(kit.text(
                 &(i + 1).to_string(),
                 20.0,
@@ -2039,6 +2041,13 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
         }
     } else {
         footnote(c, kit, "Win the mission before this one first.", MUTED);
+    }
+    let campaigns = rules.campaigns();
+    if campaigns.len() > 1 {
+        let choice =
+            |&k: &Campaign| (campaign_name(k), Act::PickMission(profile.next(rules, k).0), k == picked.campaign);
+        let choices = campaigns.iter().map(choice).collect();
+        combo(c, kit, ui, &campaign_name(picked.campaign), Combo::Campaign, choices, (460.0, 36.0, 760.0, 76.0));
     }
 }
 

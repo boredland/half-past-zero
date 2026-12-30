@@ -19,6 +19,7 @@ fn scene(forces: Vec<Force>) -> World {
     all.extend(forces);
     let objectives = vec![Objective { text: "", goal: Goal::Survive { ticks: 3_600 * S } }];
     let mission = Mission {
+        campaign: g2_sim::mission::Campaign::HalfPastZero,
         key: "test",
         name: "Test",
         map: "Crater Ridge",

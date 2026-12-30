@@ -1669,6 +1669,7 @@ mod tests {
         let base = g2_rules::rules();
         let side = |faction| Side { faction, credits: 2_000, ai: None, general: None, builds: None };
         let mission = Mission {
+            campaign: g2_sim::mission::Campaign::HalfPastZero,
             key: "test",
             name: "Test",
             map: "Crater Ridge",

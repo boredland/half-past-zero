@@ -17,6 +17,7 @@ const HILL: &[(i64, i64)] = &[(79, 123), (122, 122), (159, 122), (168, 146), (16
 /// foot) and what the original takes off the build lists.
 pub(super) const MIND_THE_GAP: Mission = Mission {
     key: "mind-the-gap",
+    campaign: Campaign::ZeroHour(Eu),
     name: "Mind the Gap",
     map: "zh:MD_USA01",
     briefing: "The GLA has moved into an old cosmodrome in the steppe and pointed its rockets at Europe. The \

@@ -50,6 +50,7 @@ pub fn stage_on(map: MapDef, sides: &[Faction], teams: &[u8], forces: Vec<Force>
 pub fn seated(map: MapDef, sides: &[(Faction, Option<g2_sim::AiLevel>)], forces: Vec<Force>) -> Stage {
     let sides = sides.iter().map(|&(faction, ai)| Side { faction, credits: 50_000, ai, general: None, builds: None });
     let mission = Mission {
+        campaign: g2_sim::mission::Campaign::HalfPastZero,
         key: "test",
         name: "Test",
         map: "Crater Ridge",

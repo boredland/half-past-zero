@@ -4,11 +4,15 @@
 //! the `Normal` AI in the player's seat wins every mission on Easy and Normal
 //! (`g2-maps/tests/campaign.rs`); the last four also until the `Easy` AI can't rush them on
 //! Normal. The difficulty scales them from `Difficulty`.
+//!
+//! A mission's place in the list is its id: new ones go at the end, whichever campaign they are of.
 
 use g2_sim::TICKS_PER_SECOND as S;
 use g2_sim::defs::Faction::{Aoc, Apa, Eu, Gla};
 use g2_sim::map::AiLevel::{Easy, Normal};
-use g2_sim::mission::{Action, Area, Force, Goal, Mission, NOBODY, Objective, Script, Side, Trigger, What, When};
+use g2_sim::mission::{
+    Action, Area, Campaign, Force, Goal, Mission, NOBODY, Objective, Script, Side, Trigger, What, When,
+};
 
 use crate::ids::*;
 use zero_hour_usa::*;
@@ -27,6 +31,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 1. EU: a small GLA cell, an Easy opponent, help on the way.
     Mission {
         key: "first-light",
+        campaign: Campaign::HalfPastZero,
         name: "First Light",
         map: "Crater Ridge",
         briefing: "Crater Ridge, 0600. A GLA cell has dug in on the far rim of the crater and is taxing \
@@ -94,6 +99,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 2. APA: hold a road against four GLA waves, with a depot to protect.
     Mission {
         key: "dust-line",
+        campaign: Campaign::HalfPastZero,
         name: "Dust Line",
         map: "zh:Tournament Desert",
         briefing: "The desert road is the only way APA supplies reach the coast, and the GLA means to cut \
@@ -184,6 +190,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 3. GLA: take the pass, then raze an EU firebase that plays from the start.
     Mission {
         key: "mountain-pass",
+        campaign: Campaign::HalfPastZero,
         name: "Mountain Pass",
         map: "gen:Alpine Assault",
         briefing: "The EU has built a firebase above the old mining town, and its guns cover the only \
@@ -265,6 +272,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 4. EU: an APA base that plays from the start, attack waves on top, and a command center to keep.
     Mission {
         key: "iron-dragon",
+        campaign: Campaign::HalfPastZero,
         name: "Iron Dragon",
         map: "zh:Tournament Desert",
         briefing: "The APA has moved a full armoured brigade into the desert under the Iron Dragon banner, \
@@ -385,6 +393,7 @@ pub static MISSIONS: [Mission; 14] = [
     //    rocket teams guarding the eastern pile, and raids while their headquarters stands.
     Mission {
         key: "frozen-watch",
+        campaign: Campaign::HalfPastZero,
         name: "Frozen Watch",
         map: "gen:Winter Wolf",
         briefing: "The pass at Winter Wolf freezes shut in a month, and a GLA cell has dug in on its \
@@ -466,6 +475,7 @@ pub static MISSIONS: [Mission; 14] = [
     //    player comes close or time runs out; then it plays, and its waves take the long road.
     Mission {
         key: "ash-road",
+        campaign: Campaign::HalfPastZero,
         name: "Ash Road",
         map: "zh:Leipzig Lowlands",
         briefing: "The lowlands east of the river are quiet, and quiet is what worries Brussels. A GLA \
@@ -577,6 +587,7 @@ pub static MISSIONS: [Mission; 14] = [
     //    it stands, a fresh patrol rolls out every few minutes.
     Mission {
         key: "burnt-orchards",
+        campaign: Campaign::HalfPastZero,
         name: "Burnt Orchards",
         map: "gen:Scorched Earth",
         briefing: "The EU has turned the orchards east of the village into a firebase, and every \
@@ -668,6 +679,7 @@ pub static MISSIONS: [Mission; 14] = [
     //    center to keep.
     Mission {
         key: "cold-front",
+        campaign: Campaign::HalfPastZero,
         name: "Cold Front",
         map: "gen:Tournament Tundra",
         briefing: "Two armies, one valley. The APA has a brigade camped in the south-east of the tundra \
@@ -801,6 +813,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 9. AOC: a flagship in its harbour, a landing on the far shore, and what the bathroom had to give.
     Mission {
         key: "bath-night",
+        campaign: Campaign::HalfPastZero,
         name: "Bath Night",
         map: "zh:Bombardment Beach",
         briefing: "The APA's flagship is moored in the bay: the pride of an invasion that was going to take \
@@ -907,6 +920,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 10. AOC: a mail room to get into, and a whole base that then stands still for a minute.
     Mission {
         key: "youve-got-mail",
+        campaign: Campaign::HalfPastZero,
         name: "You've Got Mail",
         map: "gen:Desert Fury",
         briefing: "Abu Discount's cell has given up telephones: too easy to listen to. It ordered five \
@@ -1047,6 +1061,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 11. AOC: bombers parked in rows far behind the lines, and vans nobody stops.
     Mission {
         key: "signed-for",
+        campaign: Campaign::HalfPastZero,
         name: "Signed For",
         map: "zh:Bitter Winter",
         briefing: "Marshal Shortly promised to win this war in three days. That was five years ago, and his \
@@ -1159,6 +1174,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 12. AOC: a strait with a toll on it, and a convoy that comes whether it is clear or not.
     Mission {
         key: "strait-talk",
+        campaign: Campaign::HalfPastZero,
         name: "Strait Talk",
         map: "zh:Tournament Island",
         briefing: "A man with more medals than boats has declared the northern strait his own. The Toll \
@@ -1299,6 +1315,7 @@ pub static MISSIONS: [Mission; 14] = [
     // 13. AOC: a gang that steals a town's food, the tunnels it hides in, and the way home for the bread.
     Mission {
         key: "aid-and-abet",
+        campaign: Campaign::HalfPastZero,
         name: "Aid and Abet",
         map: "zh:Cairo Commandos",
         briefing: "Flour, medicine and baby milk for a hungry town: we posted it, it arrived, and the town \

@@ -24,6 +24,7 @@ fn scene(general: GeneralId, enemy: Faction, forces: Vec<Force>) -> World {
         vec![Force::new(0, base.command_center(side), 30, 370), Force::new(1, base.command_center(enemy), 370, 30)];
     all.extend(forces);
     let mission = Mission {
+        campaign: g2_sim::mission::Campaign::HalfPastZero,
         key: "test",
         name: "Test",
         map: "Crater Ridge",

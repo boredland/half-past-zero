@@ -4,7 +4,8 @@
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
 use g2_sim::mission::{
-    Action, Area, Difficulty, Force, Goal, Mission, MissionId, Objective, Script, Side, Status, Trigger, What, When,
+    Action, Area, Campaign, Difficulty, Force, Goal, Mission, MissionId, Objective, Script, Side, Status, Trigger,
+    What, When,
 };
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, CommandKind, Faction, MatchSetup, PlayerId, Rules, World};
@@ -23,7 +24,17 @@ const SIDES: &[Side] = &[
 ];
 
 fn mission(forces: &'static [Force], objectives: &'static [Objective], triggers: &'static [Trigger]) -> Mission {
-    Mission { key: "test", name: "Test", map: "Crater Ridge", briefing: "", sides: SIDES, forces, objectives, triggers }
+    Mission {
+        key: "test",
+        campaign: Campaign::HalfPastZero,
+        name: "Test",
+        map: "Crater Ridge",
+        briefing: "",
+        sides: SIDES,
+        forces,
+        objectives,
+        triggers,
+    }
 }
 
 /// A world of the only mission in `r`, every seat idle (no AI anywhere: the player is a

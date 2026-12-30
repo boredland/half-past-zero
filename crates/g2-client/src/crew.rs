@@ -65,6 +65,7 @@ mod tests {
         ];
         let side = |faction| Side { faction, credits: 0, ai: None, general: None, builds: None };
         let mission = Mission {
+            campaign: g2_sim::mission::Campaign::HalfPastZero,
             key: "test",
             name: "Test",
             map: "Crater Ridge",
