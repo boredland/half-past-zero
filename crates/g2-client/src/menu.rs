@@ -276,6 +276,7 @@ pub enum Opt {
     ZoomSpeed,
     ZoomModifier,
     Fullscreen,
+    Quality,
     HudSize,
     Shake,
     Glide,
@@ -1398,7 +1399,7 @@ type Choice = (String, Act, bool);
 
 /// An options cell's choices in list order, and which of them the settings hold.
 fn option_choices(s: &Settings, opt: Opt) -> (Vec<String>, usize) {
-    use crate::settings::{Battlefield, HudSize, Modifier, PAN_SPEEDS, Pan, Scheme, VOLUMES, ZOOM_SPEEDS};
+    use crate::settings::{Battlefield, HudSize, Modifier, PAN_SPEEDS, Pan, Quality, Scheme, VOLUMES, ZOOM_SPEEDS};
     fn of<T: Copy + PartialEq>(all: &[T], v: T, name: fn(T) -> &'static str) -> (Vec<String>, usize) {
         (all.iter().map(|&x| name(x).to_owned()).collect(), all.iter().position(|&x| x == v).unwrap_or(0))
     }
@@ -1414,6 +1415,12 @@ fn option_choices(s: &Settings, opt: Opt) -> (Vec<String>, usize) {
     };
     match opt {
         Opt::Fullscreen => on(s.fullscreen),
+        Opt::Quality => of(&Quality::ALL, s.quality, |q| match q {
+            Quality::Automatic => "Automatic",
+            Quality::High => "High",
+            Quality::Medium => "Medium",
+            Quality::Low => "Low",
+        }),
         Opt::HudSize => of(&HudSize::ALL, s.hud, |h| match h {
             HudSize::Small => "Small",
             HudSize::Normal => "Normal",
@@ -1455,7 +1462,7 @@ fn option_choices(s: &Settings, opt: Opt) -> (Vec<String>, usize) {
 
 /// Sets option `opt` to its `i`th choice (`option_choices`' order).
 fn set_option(s: &mut Settings, opt: Opt, i: usize) {
-    use crate::settings::{Battlefield, HudSize, Modifier, PAN_SPEEDS, Pan, Scheme, VOLUMES, ZOOM_SPEEDS};
+    use crate::settings::{Battlefield, HudSize, Modifier, PAN_SPEEDS, Pan, Quality, Scheme, VOLUMES, ZOOM_SPEEDS};
     fn pick<T: Copy>(all: &[T], i: usize, v: &mut T) {
         if let Some(&x) = all.get(i) {
             *v = x;
@@ -1463,6 +1470,7 @@ fn set_option(s: &mut Settings, opt: Opt, i: usize) {
     }
     match opt {
         Opt::Fullscreen => s.fullscreen = i == 1,
+        Opt::Quality => pick(&Quality::ALL, i, &mut s.quality),
         Opt::HudSize => pick(&HudSize::ALL, i, &mut s.hud),
         Opt::Sound => pick(&VOLUMES, i, &mut s.sound),
         Opt::Music => pick(&VOLUMES, i, &mut s.music),

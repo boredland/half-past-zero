@@ -95,6 +95,7 @@ match has its one model where it stands:
 ```
 g2-client --screenshot shot.png --ticks 5400 --view base   # base|map|selected|at:X,Z; --reveal, --no-hud, --camera closest
 g2-client --screenshot shot.png --select "EU War Factory"  # select the first entity of that kind
+g2-client --screenshot shot.png --quality low              # high|medium|low, as in the options
 g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models
 g2-client --frames 900 --screenshot "clip/{}.png"          # a clip, one tick a frame, the camera drifting after the fighting
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json WGPU_BACKEND=vulkan g2-client --screenshot shot.png   # on the CPU
@@ -169,8 +170,16 @@ ambient occlusion, and online matches need the server below.
 **HUD size.** The HUD follows the screen: its scale comes from the window's height, and below 500
 pixels (a phone on its side) it switches to a compact layout with bigger touch targets: a small
 minimap, the build grid only while something that builds is selected, no portrait. Interface size in the
-options makes it smaller or larger. The menus widen the same way. On a slow phone, `?density=1` at the
-end of the address draws fewer pixels. Fingers: see Touch.
+options makes it smaller or larger. The menus widen the same way. Fingers: see Touch.
+
+**Picture quality.** Automatic, the default, draws everything as long as that runs smoothly. When a match
+stays under 45 frames a second for four seconds it steps down, from High to Medium to Low, and tries the
+next level up after half a minute of smooth play, then ever more seldom. The next visit starts at the level
+it settled on (a line `settled` in the settings file, apart from the player's choice); if that isn't smooth,
+it compares it with High once. A display slower than that, a hidden tab, the loading page and the menus
+don't count, and when no level is quicker than High (something else holds the game up) it goes back there.
+High, Medium and Low in the options hold one level. `?density=1` at the end of the address still draws fewer
+pixels, the HUD's included, at every level.
 
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and

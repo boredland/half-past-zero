@@ -1200,6 +1200,7 @@ fn options(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, s: &Settings) {
     header(c, kit, "Options", Act::CancelOptions);
     let screen = [
         ("Fullscreen", Opt::Fullscreen),
+        ("Picture quality", Opt::Quality),
         ("Interface size", Opt::HudSize),
         ("Sound volume", Opt::Sound),
         ("Music volume", Opt::Music),

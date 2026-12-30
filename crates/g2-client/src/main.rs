@@ -3,12 +3,13 @@
 //!   g2-client [--map NAME] [--faction eu|apa|gla|aoc] [--enemy eu|apa|gla|aoc] [--general NAME]
 //!             [--enemy-general NAME] [--seed N] [--spectate] [--reveal] [--record FILE]
 //!   g2-client [match flags] --teams 1122                    a team game: a team digit (0-4) per player
-//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [...]
+//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [--quality LEVEL] [...]
 //!             headless: simulate N ticks, render one frame (or, with --frames, a clip of frames
 //!             to a path holding {}, e.g. clip/{}.png); `--hover-slot N` shows the tooltip of
 //!             build-grid button N (from 0) as if hovered, for the `--select`ed building;
 //!             `--place DEF` holds a building over the middle of the view, about to be placed,
-//!             facing DEGREES counterclockwise from down the map
+//!             facing DEGREES counterclockwise from down the map; `--quality high|medium|low`
+//!             draws at that picture quality (High by default)
 //!
 //! `--mission N|KEY` plays a mission of the campaign (1-13, or its key, e.g. `first-light`) on
 //! its own map and forces instead of a skirmish, at `--difficulty easy|normal|hard` (Normal by
@@ -65,6 +66,7 @@ mod net;
 mod platform;
 mod procanim;
 mod profile;
+mod quality;
 mod rejoin;
 mod remember;
 mod rig;
@@ -144,6 +146,8 @@ struct Args {
     /// wheel goes (`--camera closest`: half of Close, where infantry poses can be read).
     battlefield: settings::Battlefield,
     closest: bool,
+    /// Headless only: the picture quality.
+    quality: settings::Quality,
     screenshot: Option<String>,
     record: Option<String>,
     ticks: u32,
@@ -191,6 +195,7 @@ fn parse_args() -> Result<Args, String> {
         snow: false,
         battlefield: settings::Battlefield::Close,
         closest: false,
+        quality: settings::Quality::High,
         screenshot: None,
         record: None,
         ticks: 900,
@@ -338,6 +343,13 @@ fn parse_args() -> Result<Args, String> {
                     other => return Err(format!("--camera expects closest|close|medium|far, got {other:?}")),
                 }
             }
+            "--quality" => {
+                let v = it.next().unwrap_or_default();
+                a.quality = settings::Quality::ALL
+                    .into_iter()
+                    .find(|q| *q != settings::Quality::Automatic && q.name() == v)
+                    .ok_or_else(|| format!("--quality expects high|medium|low, got {v:?}"))?;
+            }
             "--frames" => a.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--frames needs a count")?),
             "--size" => {
                 let v = it.next().ok_or("--size needs WxH")?;
@@ -477,6 +489,7 @@ fn main() -> AppExit {
                 no_hud: args.no_hud,
                 battlefield: args.battlefield,
                 closest: args.closest,
+                quality: args.quality,
             };
             headless::run(sim, ui, net, capture)
         }
@@ -604,6 +617,7 @@ fn windowed(
             (movie::MoviePlugin, film::FilmPlugin),
             rig::RigPlugin,
             touch::TouchPlugin,
+            quality::plugin,
         ))
         .add_systems(Startup, (spawn_camera, lobby::follow_invitation))
         .add_systems(Last, saves::autosave_on_exit)
@@ -671,6 +685,7 @@ mod headless {
         pub no_hud: bool,
         pub battlefield: crate::settings::Battlefield,
         pub closest: bool,
+        pub quality: crate::settings::Quality,
     }
 
     pub fn run(mut sim: Sim, ui: crate::menu::Ui, net: crate::lobby::Net, capture: Capture) -> AppExit {
@@ -688,6 +703,7 @@ mod headless {
             no_hud,
             battlefield,
             closest,
+            quality,
         } = capture;
         // The wheel zooms in to half the default view (`camera.rs`).
         let distance = battlefield.distance() * if closest { 0.5 } else { 1.0 };
@@ -782,7 +798,7 @@ mod headless {
         .insert_resource(ui)
         .insert_resource(net)
         // Shots look the same on every machine: the player's saved settings stay out of them.
-        .insert_resource(crate::settings::Settings::default())
+        .insert_resource(crate::settings::Settings { quality, ..Default::default() })
         .add_plugins((
             crate::sim::SimPlugin,
             crate::menu::MenuPlugin { blocking: true },
@@ -796,6 +812,7 @@ mod headless {
             crate::rig::RigPlugin,
             crate::ghost::GhostPlugin,
             crate::target::TargetPlugin,
+            crate::quality::plugin,
         ))
         .insert_resource(hits)
         .insert_resource(fire)
