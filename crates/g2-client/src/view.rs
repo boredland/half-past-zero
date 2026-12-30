@@ -682,11 +682,13 @@ const NEAR_IN: f32 = 125.0;
 
 fn choose_detail(
     cam: Query<&crate::camera::RtsCamera>,
+    level: Option<Res<crate::quality::Level>>,
     mut far: ResMut<FarView>,
     mut parts: Query<(Ref<Detail>, &mut Mesh3d)>,
 ) {
     let Ok(cam) = cam.single() else { return };
-    let want = cam.distance > if far.0 { NEAR_IN } else { FAR_OUT };
+    let share = level.map_or(1.0, |l| l.detail());
+    let want = cam.distance > share * if far.0 { NEAR_IN } else { FAR_OUT };
     let turned = want != far.0;
     if turned {
         far.0 = want;
@@ -1335,6 +1337,7 @@ fn spawn_effects(
     roots: Query<&Transform, With<SimRef>>,
     ambient: Query<(), With<crate::fx::Ambient>>,
     camera: Query<&crate::camera::RtsCamera>,
+    level: Option<Res<crate::quality::Level>>,
 ) {
     let (Some(palette), Some(mut living)) = (palette, living) else { return };
     if let Some(mut aftermath) = aftermath {
@@ -1351,6 +1354,7 @@ fn spawn_effects(
     let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() };
     let root =
         |id: EntityId| mirror.0.get(&id).and_then(|&e| roots.get(e).ok()).map(|tf| (tf.translation, tf.rotation));
+    let spared = level.map_or(0, |l| crate::fx::AMBIENT_PUFFS - l.puffs());
     crate::fx::live(
         &mut commands,
         &palette,
@@ -1360,7 +1364,7 @@ fn spawn_effects(
         frozen.is_some(),
         &|name| assets.alpha.contains_key(name),
         &root,
-        ambient.iter().count(),
+        ambient.iter().count() + spared,
         camera.iter().next().map(|c| c.pivot),
     );
 }

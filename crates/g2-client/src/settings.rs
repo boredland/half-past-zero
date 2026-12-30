@@ -76,6 +76,30 @@ impl HudSize {
     }
 }
 
+/// How much work goes into the picture (`quality.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Quality {
+    /// As much as runs smoothly.
+    #[default]
+    Automatic,
+    High,
+    Medium,
+    Low,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 4] = [Quality::Automatic, Quality::High, Quality::Medium, Quality::Low];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Automatic => "automatic",
+            Quality::High => "high",
+            Quality::Medium => "medium",
+            Quality::Low => "low",
+        }
+    }
+}
+
 /// OpenRA's Control Scheme. Its third, Other RTS, differs from Modern only in how order modes
 /// (attack-move or guard picked from a button, then aimed) are confirmed, and this game has
 /// none: attack-move is Ctrl + click.
@@ -175,6 +199,7 @@ pub struct Settings {
     pub zoom_modifier: Modifier,
     /// Fill the screen (a borderless window) instead of running in a window.
     pub fullscreen: bool,
+    pub quality: Quality,
     pub hud: HudSize,
     /// Whether big guns and blasts shake the view.
     pub shake: bool,
@@ -199,6 +224,7 @@ impl Default for Settings {
             zoom_speed: 0.04,
             zoom_modifier: Modifier::None,
             fullscreen: false,
+            quality: Quality::default(),
             hud: HudSize::default(),
             shake: true,
             sound: 100,
@@ -260,6 +286,11 @@ impl Settings {
                     }
                 }
                 "fullscreen" => s.fullscreen = on.unwrap_or(s.fullscreen),
+                "quality" => {
+                    if let Some(i) = pick(&Quality::ALL.map(Quality::name)) {
+                        s.quality = Quality::ALL[i];
+                    }
+                }
                 "hud" => {
                     if let Some(i) = pick(&HudSize::ALL.map(HudSize::name)) {
                         s.hud = HudSize::ALL[i];
@@ -284,7 +315,7 @@ impl Settings {
             Scheme::Modern => "modern",
         };
         let out = format!(
-            "camera {}\nscheme {scheme}\npan {}\nalternate-pan {}\nedge-pan {}\nlock-mouse {}\npan-speed {}\nzoom-speed {}\nzoom-modifier {}\nfullscreen {}\nhud {}\nshake {}\nsound {}\nmusic {}\n{}",
+            "camera {}\nscheme {scheme}\npan {}\nalternate-pan {}\nedge-pan {}\nlock-mouse {}\npan-speed {}\nzoom-speed {}\nzoom-modifier {}\nfullscreen {}\nquality {}\nhud {}\nshake {}\nsound {}\nmusic {}\n{}",
             self.camera.name(),
             self.pan.name(),
             on(self.alternate_pan),
@@ -294,6 +325,7 @@ impl Settings {
             self.zoom_speed,
             self.zoom_modifier.name(),
             on(self.fullscreen),
+            self.quality.name(),
             self.hud.name(),
             on(self.shake),
             self.sound,
@@ -365,6 +397,7 @@ mod tests {
             zoom_speed: ZOOM_SPEEDS[6],
             zoom_modifier: Modifier::Ctrl,
             fullscreen: true,
+            quality: Quality::Low,
             hud: HudSize::Large,
             shake: false,
             sound: 40,
@@ -376,7 +409,7 @@ mod tests {
         assert_eq!(Settings::load(Some(path.clone())), s);
         std::fs::write(
             &path,
-            "camera huge\npan-speed 900\nzoom-speed fast\nedge-pan maybe\nwhat ever\nsound 300\nmusic loud\nkey guard Escape\nkey fly KeyA\nscheme classic\n",
+            "camera huge\npan-speed 900\nzoom-speed fast\nedge-pan maybe\nwhat ever\nsound 300\nquality best\nmusic loud\nkey guard Escape\nkey fly KeyA\nscheme classic\n",
         )
         .unwrap();
         let junk = Settings::load(Some(path.clone()));

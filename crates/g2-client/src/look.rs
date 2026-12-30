@@ -112,6 +112,10 @@ pub fn offscreen() -> bevy::render::RenderPlugin {
     }
 }
 
+/// Twice the default texel density per cascade: the sun is the only shadow caster, so the extra
+/// memory buys clean shadows across the whole map.
+pub const SHADOW_MAP: usize = if crate::platform::WEB { 2048 } else { 4096 };
+
 /// The sun, and without a `sky` the light from all round.
 pub fn spawn_lights(commands: &mut Commands, sky: bool) {
     commands.spawn((
@@ -131,11 +135,7 @@ pub fn spawn_lights(commands: &mut Commands, sky: bool) {
         Transform::from_rotation(sun()),
         cascades(1.0).build(),
     ));
-    // Twice the default texel density per cascade: the sun is the only shadow caster, so the
-    // extra memory buys clean shadows across the whole map.
-    commands.insert_resource(bevy::light::DirectionalLightShadowMap {
-        size: if crate::platform::WEB { 2048 } else { 4096 },
-    });
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: SHADOW_MAP });
     commands.insert_resource(GlobalAmbientLight {
         color: LinearRgba::from_vec3(ambient_color()).into(),
         brightness: if sky { 0.0 } else { AMBIENT },

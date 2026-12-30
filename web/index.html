@@ -102,6 +102,20 @@
     delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
   }
 
+  // How long the display shows a frame, in milliseconds, while the page has nothing to do yet: the
+  // game's Automatic picture quality asks, so as not to take a 30 Hz display for a slow machine.
+  // The quickest quarter counts: loading holds some up.
+  const paces = [];
+  let shown = 0;
+  const pace = (t) => {
+    if (shown && t - shown < 1000) paces.push(t - shown);
+    shown = t;
+    if (!started && paces.length < 600) requestAnimationFrame(pace);
+  };
+  requestAnimationFrame(pace);
+  window.pace = () => paces.length < 20 ? 0 : paces.sort((a, b) => a - b)[paces.length >> 2];
+  window.unseen = () => document.hidden;
+
   // A browser starts sound only on a click or key; whatever audio the game opens is woken by the next one.
   const sounds = [];
   const Audio = window.AudioContext || window.webkitAudioContext;
