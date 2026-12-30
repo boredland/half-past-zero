@@ -1216,6 +1216,7 @@ fn options(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, s: &Settings) {
         ("Pan speed", Opt::PanSpeed),
         ("Zoom speed", Opt::ZoomSpeed),
         ("Zoom key", Opt::ZoomModifier),
+        ("Glide when zooming and jumping", Opt::Glide),
     ];
     let rows = |c: &mut ChildSpawnerCommands, name: &str, rows: &[(&str, Opt)], x: f32| {
         strong(c, kit, name, rect(x, 112.0, x + 460.0, 146.0), 20.0, TEXT);

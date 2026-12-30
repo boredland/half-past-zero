@@ -41,6 +41,7 @@ what does another job than in Zero Hour, unit by unit.
   One button fills the free seats with random AIs, a list makes the teams, and you can let an AI play for you and watch. The last
   setup is there again next time (`$G2_SETUP`, else `setup` in the game's data folder).
 - **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too, but its attack teams know where to find the enemy, like the original's.
+- **Behind buildings**: what a building hides of a unit you can see shows through it in its side's colour.
 - **AI** in three levels. Easy sends a few small teams. Normal and Hard attack in Zero Hour's waves, with teams that
   answer what the enemy builds; they expand, spend their points and use their general's units, powers and
   superweapons, and Hard is given extra money.
@@ -261,6 +262,7 @@ The main menu and the pause menu open **Options**, OpenRA's camera and input set
 | Zoom Speed | 3 of 7 (OpenRA's 0.04 on its 0.01-0.4 exponential slider): the zoom per wheel notch, compounded so in and out cancel |
 | Zoom Modifier | None, Alt, Ctrl, Meta, Shift: a key to hold for the wheel to zoom |
 | Fullscreen | Off, On (borderless) |
+| Glide when Zooming and Jumping | On, Off (as OpenRA: in one step). A zoom takes about 0.1 s and a jump of up to one and a half screens' widths about 0.2 s; further ones cut. Panning, dragging and pinching are always direct |
 | Sound Volume / Music Volume | 100% / 60%, down to off |
 
 ### Touch
