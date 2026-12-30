@@ -370,7 +370,7 @@ who = "penny"
 set = "platform"
 close = true
 does = "tilts her head and speaks with cheerful alarm"
-says = "The next train goes to an old rocket base in the steppe. The GLA has moved in, and it has a doctor. Refunds need a form, and nobody can find the form."
+says = "The next train goes to the steppe. An old base there has a new tenant, the GLA, and the GLA has a doctor. Refunds need a form, and nobody can find the form."
 [[film.shot]]
 who = "halitosis"
 set = "smellab"
@@ -392,7 +392,7 @@ map = "zh:MD_USA01"
 marks = [[355, 438], [150, 190], [110, 387]]
 labels = ["HALF PAST RAIL", "ON TIME, THIRTY MINUTES AGO"]
 says_by = "penny"
-says = "Take the depot, fill the train, and wreck the place from the inside. On the way there are five tanks nobody has locked."
+says = "The depot first, then all aboard. The tunnel ends right behind their front door. On the way there are five tanks, and nobody has locked them."
 [[film.shot]]
 who = "penny"
 set = "platform"
@@ -422,7 +422,7 @@ says = "Every meal is tested, Commander. For salt, for nuts, and for bottle caps
 [[film.shot]]
 who = "splash"
 set = "deck"
-does = "leans back against the railing with her arms crossed and smiles"
+does = "stands on the open deck with her arms crossed and smiles"
 says = "Five battleships, Commander, and very big guns. You point, I fire, and after twenty-five seconds I am ready again. My husband needs a week."
 [[film.shot]]
 who = "halitosis"

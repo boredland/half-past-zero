@@ -95,7 +95,7 @@ Exact lip sync, natural hands. Audio: only {their} voice and quiet sounds of the
 def ask(args):
     """Writes what to give the video model for each shot: a prompt, and which still goes with it."""
     (args.work / "ask").mkdir(exist_ok=True)
-    for name, shot, cast, _ in shots(args.only):
+    for name, shot, cast, films in shots(args.only):
         if "says" not in shot:
             continue
         they, their = ("she", "her") if cast["person"] == "woman" else ("he", "his")
@@ -105,7 +105,10 @@ def ask(args):
             person=cast["person"], voice=cast["voice"], does=does, says=shot["says"], after=shot.get("after", "holds the look for a moment"), they=they, their=their,
             They=they.capitalize(), pace=" and slowly" if len(shot["says"].split()) < 20 else " and at a lively pace",
         )  # fmt: skip
-        still = name if "who" in shot else name.rsplit("-", 1)[0] + "-0"
+        still, key = name, name.rsplit("-", 1)[0]
+        if "who" not in shot:
+            film = next(f for f in films["film"] if f["key"] == key)
+            still = f"{key}-{next(i for i, s in enumerate(film['shot']) if s.get('who') == shot['says_by'])}"
         (args.work / f"ask/{name}.txt").write_text(words)
         (args.work / f"ask/{name}.still").write_text(f"{still}.png")
 
@@ -242,7 +245,8 @@ def chart(shot, secs, mission):
                 if since < 0:
                     continue
                 r = 9 + 26 * ((since * 0.9) % 1)
-                px, py = seen(x / size[0], y / size[1], 0, t)
+                x, y = x / size[0], y / size[1]
+                px, py = seen(x, y, up[min(129, int(y * 130)), min(129, int(x * 130))], t)
                 d.ellipse([px - r, py - r * 0.6, px + r, py + r * 0.6], outline=tint, width=2)
                 d.polygon([(px, py - 4), (px - 9, py - 26), (px + 9, py - 26)], fill=tint)
         d.text((24, 20), head, font=font(17), fill=(255, 255, 255))
