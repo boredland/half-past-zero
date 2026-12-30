@@ -97,7 +97,7 @@ In the order they were built.
    no general has more than nine powers (F1 to F9).
 6. **AI, training, missions, menus and effects (done).** The AI (`g2-sim/src/ai.rs`, `ai/`) builds,
    expands, trains what works against its enemy, spends points, and uses powers, superweapons, planes and
-   specialists. A training course and fourteen missions, which the Normal AI wins in the player's seat on
+   specialists. A training course and eighteen missions, which the Normal AI wins in the player's seat on
    Easy and Normal (`g2-maps/tests/campaign.rs`). The points sheet (B), powers with their timers, every side's
    superweapon counted down at the top, what a grayed button waits for, and the powers' effects.
 7. **The nine other generals (done);** the AntiOrcCoalition's three are ours ([AOC.md](AOC.md)). `generals.toml` holds what each changes of their side; the
@@ -174,6 +174,7 @@ destroyed or changes hands. `g2-rules/tests/tech_buildings.rs` checks this.
 | Repair Bay | 1000 | The same for all their vehicles on the ground. Units drive over it |
 | Artillery Platform | 2000 | Shells enemies up to 350 away, from 50 on: 100 damage within 10 of where it lands, up to 15 off, every 7 s. It leaves buildings that can't fight alone unless it is told to. It sees 360 far |
 | Reinforcement Pad | 1000 | Every two minutes after its capture a plane comes over the nearest edge of the map and drops a vehicle by parachute. Units drive over it |
+| Rocket Silo | 2000 | Of missions alone (`BioRocketPad`): nobody's until somebody captures it, and then nothing but not launched. No unit fires at it by itself |
 
 The pad brings the EU an Aegis Tank, the APA a Warlord Tank and the GLA a Scorpion Tank, of the general's own kind if they
 have one. Zenith gets a Howitzer, Skyhammer a Fox, Ten Thousand a Troop Carrier with its men, Green Wind a Mobile Chemist,

@@ -27,7 +27,7 @@ const fn area(x: i64, y: i64, radius: i64) -> Area {
     Area { at: (x, y), radius }
 }
 
-pub static MISSIONS: [Mission; 14] = [
+pub static MISSIONS: [Mission; 18] = [
     // 1. EU: a small GLA cell, an Easy opponent, help on the way.
     Mission {
         key: "first-light",
@@ -1482,4 +1482,8 @@ pub static MISSIONS: [Mission; 14] = [
         ],
     },
     MIND_THE_GAP,
+    MEALS_ON_WHEELS,
+    SNOW_BUSINESS,
+    OILS_WELL,
+    FRESH_AIR,
 ];

@@ -2747,7 +2747,7 @@ impl World {
 
     /// Records the upgrade and gives entities the player already has the extra hit points of
     /// any health effect (Zero Hour's `ADD_CURRENT_HEALTH_TOO`: 400/500 becomes 500/600).
-    fn finish_research(&mut self, player: PlayerId, upgrade: UpgradeId) {
+    pub(crate) fn finish_research(&mut self, player: PlayerId, upgrade: UpgradeId) {
         let p = &mut self.players[player.0 as usize];
         let at = p.upgrades.binary_search(&upgrade).unwrap_or_else(|i| i);
         p.upgrades.insert(at, upgrade);

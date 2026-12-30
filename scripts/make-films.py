@@ -79,7 +79,9 @@ def comfy(graph, timeout=4 * 3600):
 
 
 # What is asked of the model that films a shot, with its still as the first picture.
-ASKED = """Create a 10-second video. Start from the attached image as the first frame and keep the {person}'s face, clothes and the place exactly as they are.
+ASKED = """This is a cutscene for a video game, a comedy strategy game. Everything in it is invented: the character, the armies, the places and the war. It shows no real person and no real event.
+
+Create a 10-second video. Start from the attached image as the first frame and keep the {person}'s face, clothes and the place exactly as they are.
 
 A live-action briefing cutscene from a campy, big-budget strategy game of the year 2000, played with a completely straight face. One continuous take on a locked camera, 16:9.
 
@@ -184,13 +186,13 @@ def font(size, style="Bold"):
     return ImageFont.truetype(found.stdout.decode(), size)
 
 
-def chart(name, secs, mission):
+def chart(shot, secs, mission):
     """A map as the command post's screen shows it: light blue contours drawn by a sweep, and where the
     mission's sides stand. Frames, as arrays."""
     from PIL import Image, ImageDraw, ImageFilter
 
     pgm = subprocess.run(
-        ["cargo", "run", "-q", "--release", "-p", "g2-tools", "--", "relief", name], cwd=ROOT, capture_output=True, check=True
+        ["cargo", "run", "-q", "--release", "-p", "g2-tools", "--", "relief", shot["map"]], cwd=ROOT, capture_output=True, check=True
     ).stdout
     relief = np.asarray(Image.open(io.BytesIO(pgm)), np.float32)
     # The view: over the map from the south, leaning back.
@@ -200,11 +202,13 @@ def chart(name, secs, mission):
     wet = np.asarray(Image.fromarray((relief == 0).astype(np.float32)).resize((130, 130), Image.BILINEAR)) > 0.5
     ground = np.median(land[~wet]) if (~wet).any() else 0
     up = np.where(wet, -6, np.clip(land - ground, -30, 60)) * 0.9
-    marks = []
-    text = (ROOT / "crates/g2-rules/src/missions.rs").read_text().split(f'key: "{mission}"')[1].split("objectives:")[0]
-    for owner, tint in (("0", (255, 220, 60)), ("1", (255, 70, 50))):
-        at = text.split(f"f({owner}, ")[1].split(")")[0].split(", ")[1:3]
-        marks.append((int(at[0]), int(at[1]), tint))
+    marks = [(x, y, tint) for (x, y), tint in zip(shot.get("marks", []), ((255, 220, 60), (255, 70, 50), (255, 70, 50)))]
+    if not marks:
+        text = (ROOT / "crates/g2-rules/src/missions.rs").read_text().split(f'key: "{mission}"')[1].split("objectives:")[0]
+        for owner, tint in (("0", (255, 220, 60)), ("1", (255, 70, 50))):
+            at = text.split(f"f({owner}, ")[1].split(")")[0].split(", ")[1:3]
+            marks.append((int(at[0]), int(at[1]), tint))
+    head, foot = shot.get("labels", ["POST OFFICE INTELLIGENCE", "EYES ONLY. NO JUNK MAIL."])
     size = extent(pgm)
 
     def seen(x, y, z, t):
@@ -241,8 +245,8 @@ def chart(name, secs, mission):
                 px, py = seen(x / size[0], y / size[1], 0, t)
                 d.ellipse([px - r, py - r * 0.6, px + r, py + r * 0.6], outline=tint, width=2)
                 d.polygon([(px, py - 4), (px - 9, py - 26), (px + 9, py - 26)], fill=tint)
-        d.text((24, 20), "POST OFFICE INTELLIGENCE", font=font(17), fill=(255, 255, 255))
-        d.text((24, 42), "EYES ONLY. NO JUNK MAIL.", font=font(13), fill=(255, 220, 60))
+        d.text((24, 20), head, font=font(17), fill=(255, 255, 255))
+        d.text((24, 42), foot, font=font(13), fill=(255, 220, 60))
         glow = image.filter(ImageFilter.GaussianBlur(4))
         yield np.clip(np.asarray(image, np.int32) + np.asarray(glow, np.int32), 0, 255).astype(np.uint8)
 
@@ -321,7 +325,7 @@ def cut(args):
             words, start, ends = spoken(args.work, name, shot.get("lead", LEAD), shot.get("tail", TAIL)) if "says" in shot else (np.zeros(int(SILENT * RATE), np.float32), 0, [])
             n = int(np.ceil(len(words) / RATE * FPS))
             if shot.get("show") == "map":
-                frames = chart(shot["map"], n / FPS, key)
+                frames = chart(shot, n / FPS, key)
             elif shot.get("show") == "papers":
                 frames = papers(args.work, shot["headlines"], n / FPS)
             else:

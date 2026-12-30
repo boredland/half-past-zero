@@ -457,3 +457,17 @@ cooldown = 60
 name = "Combat Drop"
 kind = "drop"
 cooldown = 0
+
+# ---- EU Battleship -----------------------------------------------------------------------
+# Three shells, anywhere on the map.
+# src: BattleshipUSSBenderGun, SpecialPowerBattleshipBombardment
+[naval_guns]
+name = "Naval Guns"
+kind = "salvo"
+range = 99999
+count = 3
+every = 0.75
+spread = 40
+speed = 400
+blast = { damage = 300, kind = "explosion", radius = 15 }
+cooldown = 25

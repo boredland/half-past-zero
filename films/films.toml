@@ -6,7 +6,8 @@
 #           sounds, in the same words for every shot, or X changes voice between them.
 # [set.X]   a room: `place` goes into every picture taken there.
 # [[film]]  `key` is the mission's (or "ending"). Each [[film.shot]]: who, on which set, `does` what, and
-#           `says` which lines, in other clothes than usual with `looks`; `after` is what X does when they are said; `lead` and `tail` are what to keep before and after them, in seconds; without `who` it is a cutaway: `show` names a picture or a clip.
+#           `says` which lines, in other clothes than usual with `looks`; `after` is what X does when they are said; `lead` and `tail` are what to keep before and after them, in seconds; without `who` it is a cutaway: `show` names a picture or a clip; a map's
+#           `marks` are where its pins go (else where the mission's sides stand) and `labels` its two lines.
 
 [cast.zlata]
 name = "Lt. Zlata Stamp"
@@ -43,6 +44,82 @@ name = "The Toll Admiral"
 person = "man"
 voice = "a high-strung, blustering, shouting voice with a thick made-up accent"
 looks = "a vain chubby pirate admiral aged 58 with a huge curly ginger beard, short ginger hair, freckles and round thick glasses, an enormous pirate hat with a pink ostrich feather, a turquoise satin pirate coat with shiny toy medals over a pink striped shirt, a ticket inspector's coin dispenser on his belt"
+
+[cast.penny]
+name = "Penny Halfpast"
+person = "woman"
+voice = "a smooth, bright, slightly breathless railway announcer's voice with a posh English accent"
+looks = "a glamorous confident woman railway announcer aged 35, sleek glossy black bob haircut with a fringe, plum lipstick, big round white earrings, a tight buttoned fuchsia pink blazer with a deep neckline and bare skin under it, a short white pencil skirt"
+
+[cast.formular]
+name = "General von Formular"
+person = "man"
+voice = "a clipped, precise, dry baritone voice with a strong German accent"
+looks = "a very tall skinny man aged 63 with a gigantic grey handlebar moustache, thin grey side-parted hair, small round reading glasses, a mustard yellow checked tweed suit, a turquoise bow tie, a row of ballpoint pens in his breast pocket"
+
+[cast.coupling]
+name = "Captain Colette Coupling"
+person = "woman"
+voice = "a low, smoky, teasing voice with a strong French accent"
+looks = "an athletic attractive woman train driver aged 32, long dark brown curls tied up with a sky blue scarf, clean face with freckles, blue and white striped dungarees with one strap undone over a tight white tank top, thick leather gloves tucked in her belt"
+
+[cast.halitosis]
+name = "Dr. Halitosis"
+person = "man"
+voice = "a shrill, wheezing, gleeful mad scientist's voice with an absurd made-up accent"
+looks = "a mad scientist aged 56 with wild frizzy pale green hair standing on end, big crooked yellow teeth, thick swimming goggles pushed up on his forehead, a stained lime green lab coat, a long string of garlic bulbs around his neck"
+
+[cast.splash]
+name = "Commodore van der Splash"
+person = "woman"
+voice = "a bright, brisk, flirtatious voice with a Dutch accent"
+looks = "a tall attractive woman naval officer aged 38, long straight platinum blonde ponytail blowing in the wind, tanned skin, coral lipstick, big mirrored aviator sunglasses pushed up on her head, a fitted white summer shirt with rolled up sleeves knotted at the waist, an orange neck scarf, white shorts, a brass telescope under her arm"
+
+[cast.brock]
+name = "Major Brock Biceps"
+person = "man"
+voice = "a deep, slow, self-satisfied action hero's voice with a heavy Dutch accent"
+looks = "a hugely muscular vain commando aged 41 with a perfect blond quiff, a chin with a deep dimple, very white teeth, a tight bright orange sleeveless vest, a pink knitted scarf, ski goggles pushed up on his forehead"
+
+[cast.peony]
+name = "Agent Peony"
+person = "woman"
+voice = "a cool, amused, velvety low voice with a light French accent"
+looks = "an elegant sharp-witted woman spy aged 36, long wavy chestnut brown hair, violet lipstick, a tight white ski suit unzipped at the collar, a violet beret, huge violet tinted sunglasses in her hand"
+
+[cast.dolly]
+name = "Dolly Derrick"
+person = "woman"
+voice = "a warm, husky, unhurried voice with a broad Scottish accent"
+looks = "a sturdy good-looking woman oil driller aged 44 with big curly copper red hair under a white hard hat, freckles, a smear of oil on one cheek, a knotted sky blue work shirt with rolled up sleeves over a white vest, an enormous spanner in her belt"
+
+[cast.kaboom]
+name = "Rocco Kaboom"
+person = "man"
+voice = "a booming, greasy, over-excited radio host's voice with an exaggerated American accent"
+looks = "a vain chubby radio host aged 52 with a towering orange-tanned quiff, a thin moustache, gold rimmed tinted glasses, huge silver headphones round his neck, a shiny purple satin shirt open at the chest, too many gold rings"
+
+[set.platform]
+place = "at the white and pink counter of a cheerful ticket office on the platform of a sunny old European railway station, an iron and glass roof, flower boxes with tulips, a big station clock and a blue express train behind, warm daylight"
+[set.registry]
+place = "standing behind a desk with neat towers of paper forms in a bright modern office with white filing cabinets up to the ceiling, large sunny windows, a potted cactus, sky blue and yellow accents"
+[set.engine]
+place = "leaning in the open door of a shiny cream and sky blue old railway engine at a sunny country station, flower baskets, white steam, blue summer sky"
+[set.smellab]
+place = "in a gaudy messy laboratory full of bubbling glass flasks with bright green liquid, strings of garlic and onions, stacks of smelly cheese, lime green and orange party lights, thin green vapour"
+
+[set.deck]
+place = "on the sunny deck of a big pale grey warship at sea, a huge gun turret behind, an orange sun lounger, a parasol, sparkling turquoise water, blue sky"
+
+[set.snow]
+place = "in front of an orange tent in a bright sunny snowy mountain clearing, fir trees, skis stuck in the snow, a small sentry robot wearing a bobble hat, blue sky"
+[set.gondola]
+place = "sitting in a bright modern glass cable car with violet cushions high above snowy mountains, a small table with a laptop and a cup of hot chocolate, sunshine"
+
+[set.oilfield]
+place = "in front of a nodding oil pump on a sunny dry plain by a blue river, orange pipes, a yellow pickup truck, a bright sky with small clouds"
+[set.radio]
+place = "behind the desk of a tacky little radio studio, a big silver microphone, coloured record sleeves on the walls, pink and turquoise neon tubes, a disco ball, a window with a sunny town behind"
 
 [set.office]
 place = "at a white counter in a bright modern parcel delivery office, sunlight through big windows, a conveyor belt with brown cardboard parcels, white shelves, a large blue touchscreen with a map, small white quadcopter drones, green houseplants and an espresso machine, airy daylight"
@@ -279,3 +356,215 @@ looks = "a glamorous confident woman aged 34, long honey blonde hair blowing in 
 close = true
 does = "holds up a small black pager that lights up, and laughs"
 says = "Relax. It is only the restaurant. Our table is ready."
+
+[[film]]
+key = "mind-the-gap"
+title = "Mind the Gap"
+[[film.shot]]
+who = "penny"
+set = "platform"
+does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+says = "Good morning, passengers. This is Half Past Rail, always thirty minutes late. I'm Penny Halfpast, and you should have left half an hour ago."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "tilts her head and speaks with cheerful alarm"
+says = "The next train goes to an old rocket base in the steppe. The GLA has moved in, and it has a doctor. Refunds need a form, and nobody can find the form."
+[[film.shot]]
+who = "halitosis"
+set = "smellab"
+does = "holds one clear plastic drinks bottle of green liquid upright, its small screw cap flipped open and still joined to the bottle neck by a thin plastic strap; it is the only bottle he ever touches, his left hand stays closed around it the whole time and his right hand stays flat on the table the whole time; he only moves his head: he laughs at the camera, then frowns down at the cap"
+says = "They laughed at my breath! Now I have bottled it, for my rockets! Breathe in, Europe! But this cap. Why does it not come off?"
+[[film.shot]]
+who = "formular"
+set = "registry"
+does = "stands stiffly with both hands flat on the desk and raises one eyebrow"
+says = "It is attached, Commander. That is the law. Now. Cliffs on all sides, no road. There is only the railway. And it runs on time, so it cannot be one of ours."
+[[film.shot]]
+who = "coupling"
+set = "engine"
+does = "leans in the door of the engine with her arms crossed and smiles slowly"
+says = "Two wagons, sixteen places, and one very tight tunnel. Do not worry, Commander. I always blow the whistle first."
+[[film.shot]]
+show = "map"
+map = "zh:MD_USA01"
+marks = [[355, 438], [150, 190], [110, 387]]
+labels = ["HALF PAST RAIL", "ON TIME, THIRTY MINUTES AGO"]
+says_by = "penny"
+says = "Take the depot, fill the train, and wreck the place from the inside. On the way there are five tanks nobody has locked."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "gives a slow, knowing smile"
+says = "Will it work? We shall know thirty minutes after you do. Stand clear of the doors, Commander. And of the doctor."
+
+[[film]]
+key = "meals-on-wheels"
+title = "Meals on Wheels"
+[[film.shot]]
+who = "penny"
+set = "platform"
+does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+says = "Good evening, passengers, this is the breakfast train. The rocket base is closed, and our experts say the GLA is finished."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "touches one white earring, listens, and keeps smiling"
+says = "I hear our experts have been captured. They were in a port town with nothing to eat. The dining car is full, so we are sending ten lorries of lunch."
+[[film.shot]]
+who = "formular"
+set = "registry"
+does = "holds a clear plastic water bottle upright in his right hand and points at its cap with his left"
+says = "Every meal is tested, Commander. For salt, for nuts, and for bottle caps. All of them are still attached. I have pulled each one personally."
+[[film.shot]]
+who = "splash"
+set = "deck"
+does = "leans back against the railing with her arms crossed and smiles"
+says = "Five battleships, Commander, and very big guns. You point, I fire, and after twenty-five seconds I am ready again. My husband needs a week."
+[[film.shot]]
+who = "halitosis"
+set = "smellab"
+does = "holds a big half-eaten garlic sandwich in both hands and cackles at the camera"
+says = "Lunch? For them? I have put a bomb in every street! And I have taken the mustard! Nobody eats before I do!"
+[[film.shot]]
+show = "map"
+map = "zh:MD_USA02"
+marks = [[111, 362], [350, 226], [500, 90]]
+labels = ["HALF PAST RAIL", "LUNCH: DELAYED"]
+says_by = "formular"
+says = "Clear the food store, sweep the road, and bring five lorries through. Only then may you build. I have the permit here. In triplicate."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "gives a slow, knowing smile"
+says = "Lunch is at half past twelve, so nobody expects it before one. Mind the bombs, Commander. And do bring back the mustard."
+
+[[film]]
+key = "snow-business"
+title = "Snow Business"
+[[film.shot]]
+who = "penny"
+set = "platform"
+does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+says = "Lost property, please. In the GLA's safe our soldiers found a map, a laboratory, and a packet of mints. Unopened."
+[[film.shot]]
+who = "formular"
+set = "registry"
+does = "stands stiffly with both hands flat on the desk and raises one eyebrow"
+says = "The laboratory is inside a mountain, Commander. A mountain without planning permission. I want it closed. The laboratory too."
+[[film.shot]]
+who = "brock"
+set = "snow"
+does = "stands with his arms crossed so that his muscles show and grins at the camera"
+says = "Minus twelve, Commander. I only wear the vest so the others can concentrate. Forty kilos of explosives, and that is just the left arm."
+[[film.shot]]
+who = "peony"
+set = "gondola"
+does = "sits with her legs crossed, both hands resting on her knee, and smiles thinly"
+says = "Agent Peony, from the other side of the river. The doctor's files are mine, the mountain is yours. Whoever comes last pays for dinner."
+[[film.shot]]
+who = "halitosis"
+set = "smellab"
+does = "leans towards the camera, looks left and right and whispers loudly, both hands flat on the table"
+says = "They will never find my laboratory! It is behind the cheese! And nobody has ever gone behind the cheese!"
+[[film.shot]]
+show = "map"
+map = "zh:MD_USA03"
+marks = [[195, 440], [257, 348], [290, 180]]
+labels = ["HALF PAST RAIL", "SNOW EXPECTED EARLIER"]
+says_by = "formular"
+says = "Two camps with our own men in them. Open both, and they fight for you. Then up to the ledge, light the fuse, and walk away briskly."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "gives a slow, knowing smile"
+says = "A word on the weather. Snow in the mountains, followed by the mountains. Wrap up warm, Commander, and mind the gap."
+
+[[film]]
+key = "oils-well"
+title = "All's Well That Oils Well"
+[[film.shot]]
+who = "penny"
+set = "platform"
+does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+says = "Good morning, passengers. The doctor's mountain is closed, but his wallet is not. He has twenty-two oil wells, and not one deodorant."
+[[film.shot]]
+who = "dolly"
+set = "oilfield"
+does = "stands with her thumbs in her belt and smiles at the camera"
+says = "Whoever holds a well gets paid, Commander, every twelve seconds. My first marriage worked just the same. It ran dry, too."
+[[film.shot]]
+who = "kaboom"
+set = "radio"
+does = "leans towards the microphone with both hands flat on the desk and grins at the camera"
+says = "You're listening to Radio Kaboom! All bombs, no adverts! This song goes out to Gary, in the big lorry. Put your foot down, Gary!"
+[[film.shot]]
+who = "formular"
+set = "registry"
+does = "stands stiffly with both hands flat on the desk and raises one eyebrow"
+says = "This station has no licence, Commander, and Gary has no parking permit. Switch it off. The paperwork is worse than the explosions."
+[[film.shot]]
+who = "halitosis"
+set = "smellab"
+does = "stands with both hands flat on the table and wails at the camera"
+says = "My oil! My rockets! Do you know what garlic costs these days? I had to sell the cheese! The cheese, Commander! We were close!"
+[[film.shot]]
+show = "map"
+map = "zh:MD_USA04"
+marks = [[296, 483], [290, 112], [84, 97]]
+labels = ["HALF PAST RAIL", "TODAY'S REQUEST: GARY"]
+says_by = "dolly"
+says = "Your airstrip is down here, the radio is up there, and his base is in the corner. Take the wells on the way. And wipe your boots."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "gives a slow, knowing smile"
+says = "Should you see a big lorry, please do not wave. Half Past Rail wishes you a pleasant journey, and a very quiet radio."
+
+[[film]]
+key = "fresh-air"
+title = "A Breath of Fresh Air"
+[[film.shot]]
+who = "penny"
+set = "platform"
+does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+says = "Final call, passengers. The doctor has filled four rockets with his breath, and for once he leaves on time. In thirty minutes."
+[[film.shot]]
+who = "halitosis"
+set = "smellab"
+does = "throws his head back and laughs, both hands flat on the table"
+says = "No money! No mountain! No mouthwash! But four rockets, and nobody can stop me! Open wide, Europe! Say aah! Aaah!"
+[[film.shot]]
+who = "formular"
+set = "registry"
+does = "stands stiffly with both hands flat on the desk and looks over his glasses"
+says = "Do not shoot at the rockets, Commander. Go in by the door, and sign for them. And leave the caps attached. This once, I beg you."
+[[film.shot]]
+who = "brock"
+set = "snow"
+does = "stands with his arms crossed so that his muscles show and grins at the camera"
+says = "I once held my breath for eleven minutes, Commander. For a photograph. Point me at the door. And tell me when to exhale."
+[[film.shot]]
+who = "peony"
+set = "gondola"
+does = "sits with her legs crossed, both hands resting on her knee, and smiles thinly"
+says = "I left a peppermint in his toothbrush glass. In the morning it was still there. So was the dust. There has never been a toothbrush."
+[[film.shot]]
+show = "map"
+map = "zh:MD_USA05"
+marks = [[540, 268], [334, 308], [546, 726]]
+labels = ["HALF PAST RAIL", "DEPARTURES: ONE, HOPEFULLY NONE"]
+says_by = "formular"
+says = "Two silos in the north-east, two in the north. And a village in the east that would like to move house. It is on our side. It has tanks."
+[[film.shot]]
+who = "penny"
+set = "platform"
+close = true
+does = "gives a slow, knowing smile"
+says = "If all goes well, expect fresh air in half an hour. If not, please close the windows. Goodbye, Commander. And mind the gap."

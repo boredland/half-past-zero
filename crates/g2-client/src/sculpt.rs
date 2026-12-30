@@ -98,7 +98,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 245] = [
+static MODELS: [Model; 248] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -273,6 +273,8 @@ static MODELS: [Model; 245] = [
     model("GLA Toll Boat", 3.5, boats::toll_boat),
     model("APA Parked Bomber", 4.1, aircraft::parked_bomber),
     model("EU Rail Wagon", 15.0 / 6.0 * 2.0, eu_buildings::loading_dock),
+    model("EU Battleship", 10.0, boats::battleship),
+    model("EU Aid Lorry", 3.5, eu_vehicles::aid_lorry),
     model(WIRED_FPV, 1.79, aoc::fpv_wired),
     // What stands for no def but for a building of a map's own.
     house("Timbered House", [4.20, 2.70, 8.30], town::timbered),
@@ -345,6 +347,7 @@ static MODELS: [Model; 245] = [
     model("Repair Bay", 4.73, tech::repair_bay),
     model("Artillery Platform", 3.68, tech::artillery_platform),
     model("Reinforcement Pad", 6.13, tech::reinforcement_pad),
+    model("Rocket Silo", 9.6, tech::rocket_silo),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left

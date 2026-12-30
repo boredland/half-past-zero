@@ -272,6 +272,7 @@ pub fn tech_effect(def: &g2_sim::Def) -> Option<String> {
         Tech::RepairBay => format!("mends all vehicles, {} a second", def.tends[1] / HP_SCALE),
         Tech::Artillery => "shells who comes near".into(),
         Tech::Pad => format!("a vehicle by plane every {every}"),
+        Tech::Silo => "a rocket nobody should launch".into(),
     })
 }
 

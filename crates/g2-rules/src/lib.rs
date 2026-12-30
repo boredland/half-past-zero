@@ -182,6 +182,9 @@ pub mod ids {
         GLA_TOLL_BOAT = 155,
         APA_PARKED_BOMBER = 156,
         EU_WAGON = 157,
+        EU_BATTLESHIP = 158,
+        EU_AID_LORRY = 159,
+        ROCKET_SILO = 160,
     });
 }
 

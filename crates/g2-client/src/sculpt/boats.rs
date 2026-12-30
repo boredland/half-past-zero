@@ -578,6 +578,80 @@ pub(super) fn flagship(c: &mut Clay) -> Finish {
     Finish { dusty: 0.35, dust: rgb(0.33, 0.17, 0.09), dust_height: 1.4, ..apa::finish() }
 }
 
+/// The EU's Battleship: a long clean grey hull with cut corners, orange lines, two big turrets ahead of
+/// a tall glazed bridge and one astern, a landing pad, and radar on everything.
+pub(super) fn battleship(c: &mut Clay) -> Finish {
+    use super::kit::eu;
+    c.speck = 0.2;
+    c.bevel = 0.06;
+    let line = [(0.12_f32, 16.4_f32), (1.45, 12.6), (2.7, 8.2), (3.45, 3.0), (3.5, -6.5), (3.3, -13.6), (2.9, -16.0)];
+    let wider = |k: f32| line.map(|(x, z)| (x + k * if x > 1.0 { 1.0 } else { 0.4 }, z));
+    c.paint(eu::slate() * 0.7).plan_both(-0.5, 0.5, 0.0, &wider(0.0));
+    c.bevel = 0.0;
+    c.paint(eu::orange()).plan_both(0.48, 0.62, 0.0, &wider(0.03));
+    c.bevel = 0.06;
+    c.paint(eu::grey()).plan_both(0.6, 2.35, -0.2, &wider(0.04));
+    c.matte(eu::slate()).plan_both(2.3, 2.42, 0.0, &wider(-0.04));
+    c.bevel = 0.06;
+    c.paint(eu::grey()).plan_both(2.35, 3.05, -0.1, &[(0.2, 16.6), (1.65, 12.7), (2.4, 10.4), (2.3, 10.2)]);
+    c.bevel = 0.0;
+    c.team();
+    c.both(|c| c.cuboid(v(3.52, 1.75, -2.5), v(0.1, 0.4, 7.0)));
+    // Two turrets ahead, the second a step higher, and one astern looking back.
+    let turret = |c: &mut Clay, at: Vec3, back: bool, guns: bool| {
+        let yaw = turn(if back { PI } else { 0.0 }, 0.0, 0.0);
+        c.paint(eu::dark()).turned(at - Vec3::Y * 0.3, Vec3::Y, &[(0.0, 1.62), (0.4, 1.55)], 12);
+        c.set(at, yaw, |c| {
+            c.bevel = 0.08;
+            c.paint(eu::pale()).plan_both(0.1, 1.15, 0.3, &[(0.9, 1.75), (1.6, 0.7), (1.6, -1.3), (1.1, -1.8)]);
+            c.bevel = 0.03;
+            c.team().cuboid(v(0.0, 1.17, -0.75), v(1.7, 0.06, 0.8));
+            for x in [-0.72f32, 0.0, 0.72] {
+                gunmetal(c);
+                c.turned(
+                    v(x, 0.62, 1.1),
+                    Vec3::Z,
+                    &[(0.0, 0.22), (0.72, 0.18), (0.75, 0.13), (3.2, 0.11), (3.2, 0.06)],
+                    6,
+                );
+            }
+        });
+        if guns {
+            c.muzzle(at + v(0.0, 0.62, 4.4));
+        }
+    };
+    turret(c, v(0.0, 3.4, 11.0), false, false);
+    c.paint(eu::grey()).plan_both(2.4, 4.0, 0.08, &[(1.5, 8.6), (2.1, 7.6), (2.1, 0.4), (1.7, 0.0)]);
+    turret(c, v(0.0, 4.3, 6.6), false, true);
+    turret(c, v(0.0, 2.75, -8.0), true, false);
+    // The bridge: three tiers with lit glass round the top, a mast of smooth faces.
+    c.bevel = 0.07;
+    c.paint(eu::pale()).plan_both(3.95, 5.6, 0.12, &[(1.3, 4.4), (2.0, 3.6), (2.0, -3.4), (1.5, -4.0)]);
+    glass(c).plan_both(5.55, 6.15, 0.0, &[(1.15, 4.1), (1.85, 3.4), (1.85, 1.0), (1.5, 0.6)]);
+    c.paint(eu::slate()).plan_both(6.1, 6.4, 0.0, &[(1.3, 4.4), (2.0, 3.6), (2.0, 0.8), (1.6, 0.4)]);
+    c.paint(eu::grey()).plan_both(6.35, 9.2, 0.5, &[(0.75, 2.9), (1.0, 2.5), (1.0, 1.1), (0.75, 0.8)]);
+    c.team().cuboid(v(0.0, 9.25, 1.85), v(0.9, 0.12, 1.0));
+    c.metal(eu::pale()).turned(v(0.0, 9.3, 1.85), Vec3::Y, &[(0.0, 0.5), (0.35, 0.55), (0.75, 0.3), (0.85, 0.0)], 10);
+    // Funnel, boats, and the pad astern.
+    c.paint(eu::grey()).plan_both(5.55, 7.3, 0.25, &[(0.7, -1.4), (0.95, -1.7), (0.95, -3.0), (0.7, -3.3)]);
+    c.matte(rubber_black()).cuboid(v(0.0, 7.3, -2.35), v(1.1, 0.1, 1.2));
+    c.both(|c| {
+        c.paint(eu::orange()).lump(v(2.65, 3.1, -2.4), FLAT, v(0.8, 0.7, 2.2), 8);
+        c.metal(eu::slate()).wire(&[v(2.1, 2.4, -1.6), v(2.2, 3.9, -1.6), v(2.65, 3.9, -1.6)], 0.06, 6);
+        c.wire(&[v(2.1, 2.4, -3.2), v(2.2, 3.9, -3.2), v(2.65, 3.9, -3.2)], 0.06, 6);
+    });
+    c.bevel = 0.0;
+    c.matte(eu::dark()).turned(v(0.0, 2.4, -13.0), Vec3::Y, &[(0.0, 2.3), (0.08, 2.3), (0.08, 0.0)], 18);
+    c.paint(eu::orange()).cuboid(v(0.0, 2.5, -13.0), v(1.6, 0.04, 0.3));
+    c.both(|c| c.cuboid(v(0.8, 2.5, -13.0), v(0.3, 0.04, 1.8)));
+    if !c.far {
+        aerial(c, v(0.6, 6.4, 0.9), 2.4);
+        aerial(c, v(-0.6, 6.4, 0.9), 2.0);
+    }
+    flag(c, v(0.0, 2.4, -15.6), 2.4);
+    Finish { dusty: 0.1, ..eu::finish() }
+}
+
 /// The Tanker: long, low and slow, pipes along the deck, a house at the stern with a kitchen window.
 pub(super) fn tanker(c: &mut Clay) -> Finish {
     c.speck = 0.45;

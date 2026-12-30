@@ -68,13 +68,23 @@ fn the_normal_ai_wins_every_mission() {
 /// idle straight at the enemy, wins none of them on Normal or Hard within ten minutes.
 #[test]
 fn a_rush_does_not_win_the_later_missions() {
-    let runs: Vec<_> = ["youve-got-mail", "signed-for", "strait-talk", "aid-and-abet", "mind-the-gap"]
-        .into_iter()
-        .flat_map(|key| {
-            [Difficulty::Normal, Difficulty::Hard]
-                .map(|d| (key, d, std::thread::spawn(move || play(key, d, AiLevel::Easy))))
-        })
-        .collect();
+    let runs: Vec<_> = [
+        "youve-got-mail",
+        "signed-for",
+        "strait-talk",
+        "aid-and-abet",
+        "mind-the-gap",
+        "meals-on-wheels",
+        "snow-business",
+        "oils-well",
+        "fresh-air",
+    ]
+    .into_iter()
+    .flat_map(|key| {
+        [Difficulty::Normal, Difficulty::Hard]
+            .map(|d| (key, d, std::thread::spawn(move || play(key, d, AiLevel::Easy))))
+    })
+    .collect();
     let mut won = Vec::new();
     for (key, d, run) in runs {
         let (result, secs) = run.join().unwrap();
