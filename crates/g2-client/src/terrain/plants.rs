@@ -80,7 +80,8 @@ impl Kind {
         Vec2::new(tall, wide)
     }
 
-    /// How far the top of its shapes gives to a full gust; 0 for what stands still.
+    /// How far its shapes give to a full gust at their top, out where their boughs end; right over
+    /// the trunk it is 0.6 of that. 0 for what stands still.
     fn gives(self) -> f32 {
         match self {
             Kind::Acacia => 0.4,
@@ -740,7 +741,8 @@ mod tests {
                 continue;
             }
             let tall = kind.size().x;
-            assert!((0.7..1.8).contains(&(most(&bare) / kind.gives())), "{kind:?} gives {}", most(&bare));
+            // The top may be right over the trunk, and shapes differ in height.
+            assert!((0.5..1.8).contains(&(most(&bare) / kind.gives())), "{kind:?} gives {}", most(&bare));
             assert!(most(&snowed) < most(&bare) * 0.7, "{kind:?} under snow gives {}", most(&snowed));
             let foot = bare.iter().filter(|g| g.0.y < tall * 0.15 && g.0.xz().length() < 1.0);
             let foot = foot.map(|g| g.1).fold(0.0, f32::max);
