@@ -438,7 +438,7 @@ mod tests {
     fn shown(app: &mut App, pivot: (i64, i64)) -> Vec<(&'static str, EntityId, Hidden)> {
         let pivot = Vec3::new(pivot.0 as f32, 0.0, pivot.1 as f32);
         let distance = crate::camera::DEFAULT_DISTANCE;
-        let view = RtsCamera { pivot, distance, yaw: crate::look::YAW, pitch: crate::look::PITCH };
+        let view = RtsCamera::new(pivot, distance);
         let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<RtsCamera>>().iter(app.world()).collect();
         old.into_iter().for_each(|e| assert!(app.world_mut().despawn(e)));
         app.world_mut().spawn(view);
