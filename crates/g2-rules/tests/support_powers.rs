@@ -30,6 +30,7 @@ fn scene(side: Faction, ranks: &'static [(u32, u32)], forces: &[(u8, &str, i64, 
         vec![Force::new(0, base.command_center(side), 30, 370), Force::new(1, base.command_center(other), 370, 30)];
     all.extend(forces.iter().map(|&(seat, name, x, y)| Force::new(seat, def(name), x, y)));
     let mission = Mission {
+        campaign: g2_sim::mission::Campaign::HalfPastZero,
         key: "test",
         name: "Test",
         map: "Crater Ridge",

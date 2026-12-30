@@ -817,6 +817,7 @@ fn movement_scenes() {
         forces.extend(s.groups.iter().flat_map(|&(d, at, n, _)| block(d, at, n)));
         let side = |faction| Side { faction, credits: 0, ai: None, general: None, builds: None };
         let mission = Mission {
+            campaign: g2_sim::mission::Campaign::HalfPastZero,
             key: "movement",
             name: "Movement",
             map: "Crater Ridge",

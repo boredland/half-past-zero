@@ -2667,6 +2667,7 @@ mod tests {
         static GOAL: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 1_000_000 } }];
         let start = |forces: &'static [Force]| {
             let m = Mission {
+                campaign: g2_sim::mission::Campaign::HalfPastZero,
                 key: "test",
                 name: "Test",
                 map: "Crater Ridge",

@@ -1787,6 +1787,26 @@ impl Rules {
         &self.missions[id.0 as usize]
     }
 
+    /// The missions of campaign `c`, in the order they are played.
+    pub fn campaign(
+        &self,
+        c: crate::mission::Campaign,
+    ) -> impl DoubleEndedIterator<Item = (crate::mission::MissionId, &'static crate::mission::Mission)> + use<> {
+        let all = self.missions.iter().enumerate();
+        all.filter(move |(_, m)| m.campaign == c).map(|(i, m)| (crate::mission::MissionId(i as u16), m))
+    }
+
+    /// The campaigns that have missions, in the order of their first.
+    pub fn campaigns(&self) -> Vec<crate::mission::Campaign> {
+        let mut out = Vec::new();
+        for m in self.missions {
+            if !out.contains(&m.campaign) {
+                out.push(m.campaign);
+            }
+        }
+        out
+    }
+
     pub fn find_mission(&self, key: &str) -> Option<crate::mission::MissionId> {
         self.missions.iter().position(|m| m.key == key).map(|i| crate::mission::MissionId(i as u16))
     }

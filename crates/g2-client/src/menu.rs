@@ -21,7 +21,7 @@ use std::sync::mpsc;
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use g2_sim::mission::Difficulty;
+use g2_sim::mission::{Campaign, Difficulty};
 use g2_sim::{AiLevel, CommandKind, Faction, GeneralId, MatchOptions, PlayerId, PlayerSetup};
 
 use crate::hud::clock;
@@ -251,6 +251,8 @@ pub enum Combo {
     Quick,
     Option(Opt),
     Difficulty,
+    /// The campaign page's, once there is more than one.
+    Campaign,
     Challenger,
     /// The lobby's and the game options' own side.
     NetSide,
@@ -1148,17 +1150,17 @@ fn apply_one(world: &mut World, act: Act) {
                 // From the in-game menu the match stays paused behind the page.
                 (ui.screen, ui.listening) = (Screen::Options, None);
             }
-            // Opens on the first mission not yet won, also from the end of a mission, so a win
-            // leads on to the next one.
+            // Opens on the first mission not yet won of the campaign played last, also from the end
+            // of a mission, so a win leads on to the next one.
             Act::OpenMissions => {
                 world.resource_mut::<Sim>().speed = 0;
                 let rules = g2_rules::rules();
                 let profile = world.resource::<Profile>();
-                let next = rules.missions.iter().position(|m| !profile.won(m.key)).unwrap_or(0);
+                let next = profile.next(rules, rules.mission(world.resource::<Ui>().mission).campaign);
                 let mut ui = world.resource_mut::<Ui>();
                 ui.screen = Screen::Missions;
                 ui.paused = false;
-                ui.mission = g2_sim::MissionId(next as u16);
+                ui.mission = next;
             }
             Act::OpenChallenge | Act::PickChallenger(_) => {
                 world.resource_mut::<Sim>().speed = 0;
@@ -1527,6 +1529,15 @@ fn faction_name(f: Faction) -> &'static str {
         Faction::Apa => "Asia-Pacific Alliance",
         Faction::Gla => "Global Liberation Army",
         Faction::Aoc => "AntiOrcCoalition",
+    }
+}
+
+/// A campaign, on the page to pick it from.
+fn campaign_name(c: Campaign) -> String {
+    match c {
+        Campaign::HalfPastZero => "Half Past Zero".to_owned(),
+        Campaign::Generals(f) => format!("Generals: {}", faction_tag(f)),
+        Campaign::ZeroHour(f) => format!("Zero Hour: {}", faction_tag(f)),
     }
 }
 

@@ -4,10 +4,11 @@
 //! Without a page there are none.
 
 use bevy::prelude::*;
+use g2_sim::mission::Campaign;
 
 use crate::menu::{Act, Pending};
 
-/// What comes after the last mission is won.
+/// What comes after the last mission of our own campaign is won.
 pub const ENDING: &str = "ending";
 
 /// Whether the mission `key` is briefed by a film.
@@ -15,9 +16,9 @@ pub fn briefs(key: &str) -> bool {
     matches!(key, "youve-got-mail" | "signed-for" | "strait-talk" | "aid-and-abet")
 }
 
-/// Whether the campaign ends with mission `key`, and its film follows.
+/// Whether our own campaign ends with mission `key`, and its film follows.
 pub fn ends(key: &str) -> bool {
-    g2_rules::rules().missions.last().is_some_and(|m| m.key == key)
+    g2_rules::rules().campaign(Campaign::HalfPastZero).next_back().is_some_and(|(_, m)| m.key == key)
 }
 
 /// A film is on, and what is to be done after it.
