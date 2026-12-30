@@ -128,6 +128,20 @@ impl Shape {
         self.indices.extend([0, 1, 2, 0, 2, 3].map(|k| base + k));
     }
 
+    /// How many points it has so far.
+    pub fn len(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Lets every point from the `from`th on give to the wind by `gives` of where it is: that
+    /// many units, about, in a full gust. It is kept in the colour's alpha, which is 1 for
+    /// whatever stands still (`sway.wesl`).
+    pub fn sway(&mut self, from: usize, gives: impl Fn(Vec3) -> f32) {
+        for (p, c) in self.positions[from..].iter().zip(&mut self.colors[from..]) {
+            c[3] = 1.0 - gives(Vec3::from(*p));
+        }
+    }
+
     pub fn mesh(self) -> Mesh {
         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions);

@@ -37,11 +37,23 @@ pub(super) struct Fogged {
     #[texture(101)]
     #[sampler(102)]
     dark: Handle<Image>,
+    /// What plants sway in (`sway.rs`).
+    #[texture(103, filterable = false, visibility(vertex))]
+    wind: Handle<Image>,
 }
 
 impl MaterialExtension for Fogged {
     fn fragment_shader() -> ShaderRef {
         SHADER.into()
+    }
+
+    fn vertex_shader() -> ShaderRef {
+        super::sway::SHADER.into()
+    }
+
+    // The shadow has to move with the plant.
+    fn prepass_vertex_shader() -> ShaderRef {
+        super::sway::SHADER.into()
     }
 }
 
@@ -54,7 +66,7 @@ pub(super) struct Fog {
 
 impl Fog {
     /// The fog of a new match, and the material extensions of its sheet and of what it darkens.
-    pub fn new(layout: &Layout, sim: &Sim, images: &mut Assets<Image>) -> (Fog, [Fogged; 2]) {
+    pub fn new(layout: &Layout, sim: &Sim, wind: &Handle<Image>, images: &mut Assets<Image>) -> (Fog, [Fogged; 2]) {
         let v = sim.world.vision(sim.local);
         let mut states = Vec::new();
         sim.fog_states(&mut states);
@@ -71,6 +83,7 @@ impl Fog {
             map: Vec4::new(layout.width, layout.height, from, to),
             cells: Vec4::new(v.w as f32 * cell, v.h as f32 * cell, sheet, 0.0),
             dark: image.clone(),
+            wind: wind.clone(),
         };
         let materials = [material(1.0), material(0.0)];
         (Fog { dark, image }, materials)

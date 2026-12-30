@@ -80,6 +80,19 @@ impl Kind {
         Vec2::new(tall, wide)
     }
 
+    /// How far the top of its shapes gives to a full gust; 0 for what stands still.
+    fn gives(self) -> f32 {
+        match self {
+            Kind::Acacia => 0.4,
+            Kind::Broadleaf | Kind::Autumn | Kind::Blossom => 0.45,
+            Kind::Birch | Kind::Willow => 0.55,
+            Kind::Conifer => 0.35,
+            Kind::Bamboo | Kind::Palm => 0.7,
+            Kind::Bush => 0.2,
+            Kind::Stump | Kind::Rock => 0.0,
+        }
+    }
+
     /// How far it reaches; a building this near hides it.
     pub fn reach(self) -> f32 {
         match self {
@@ -151,6 +164,21 @@ impl Prop {
         Some((Prop { kind, snow, stretch }, scale))
     }
 
+    /// How far the point `p` of its shape gives to a full gust. It goes by the place alone, so
+    /// that a clump stays on its limb: with the height squared, as a trunk bends, and more
+    /// toward the ends of the boughs.
+    fn gives(self, p: Vec3) -> f32 {
+        let size = self.kind.size();
+        let (up, out) = ((p.y / size.x).max(0.0), p.xz().length());
+        let mut much = up * up * (0.6 + 0.4 * (out / size.y).min(1.5));
+        if self.kind == Kind::Willow {
+            // The curtains swing from the crown's rim, their ends the most.
+            much += 0.5 * ((out - 1.2) / 1.2).clamp(0.0, 1.0) * ((4.0 - p.y) / 3.0).clamp(0.0, 1.0);
+        }
+        // Snow weighs on it.
+        self.kind.gives() * much * if self.snow { 0.5 } else { 1.0 }
+    }
+
     pub fn mesh(self, prims: &Prims, variant: u32) -> Mesh {
         let mut g =
             Grower { s: Shape::default(), prims, snow: self.snow, seed: variant * 7919 + self.kind as u32 * 131 };
@@ -167,6 +195,9 @@ impl Prop {
             Kind::Stump => g.stump(),
             Kind::Bush => g.bush(variant),
             Kind::Rock => g.rocks(),
+        }
+        if self.kind.gives() > 0.0 {
+            g.s.sway(0, |p| self.gives(p));
         }
         g.s.mesh()
     }
@@ -590,6 +621,7 @@ impl Grower<'_> {
 /// A patch of grass tufts about `place`, in the colour of the ground they grow from.
 pub(super) fn tufts(s: &mut Shape, place: Affine3A, seed: u32, ground: Vec3) {
     let r = |k: u32| hash(seed as i32, k as i32, 1305);
+    let from = s.len();
     for t in 0..5 + (r(0) * 4.0) as u32 {
         let a = r(10 + t) * TAU;
         let foot = Vec3::new(a.cos(), 0.0, a.sin()) * 2.0 * r(30 + t).sqrt();
@@ -607,11 +639,13 @@ pub(super) fn tufts(s: &mut Shape, place: Affine3A, seed: u32, ground: Vec3) {
             s.tri(p, [n; 3], [root.into(), root.into(), end.into()]);
         }
     }
+    sway_blades(s, from, place, 0.2);
 }
 
 /// A stand of reeds at the water's edge, a few with their brown heads.
 pub(super) fn reeds(s: &mut Shape, prims: &Prims, place: Affine3A, seed: u32) {
     let r = |k: u32| hash(seed as i32, k as i32, 1306);
+    let from = s.len();
     for k in 0..26 {
         let a = r(k) * TAU;
         let foot = Vec3::new(a.cos(), 0.0, a.sin()) * 1.5 * r(100 + k).sqrt() - Vec3::Y * 0.3;
@@ -633,6 +667,14 @@ pub(super) fn reeds(s: &mut Shape, prims: &Prims, place: Affine3A, seed: u32) {
             s.rod(prims, place, head - Vec3::Y * 0.3, head, 0.065, lin(0.30, 0.18, 0.10));
         }
     }
+    sway_blades(s, from, place, 0.13);
+}
+
+/// Lets the blades that stand about `place`, the points of `s` from the `from`th on, sway, each
+/// point by `gives` times the square of its height.
+fn sway_blades(s: &mut Shape, from: usize, place: Affine3A, gives: f32) {
+    let local = place.inverse();
+    s.sway(from, |p| gives * local.transform_point3(p).y.max(0.0).powi(2));
 }
 
 #[cfg(test)]
@@ -676,6 +718,41 @@ mod tests {
             println!("SIZE {kind:?} {mean:.2}");
             assert!((mean / kind.size() - 1.0).abs().max_element() < 0.05, "{kind:?} is {mean}");
         }
+    }
+
+    /// Plants give to the wind, more the higher up, and stay on their foot; under snow they give
+    /// less. Stumps and rocks stand still, and nothing gives so much that it comes apart.
+    #[test]
+    fn plants_sway_and_rocks_do_not() {
+        let prims = Prims::new();
+        let gives = |mesh: &Mesh| {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x4(c)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
+                panic!("no colours")
+            };
+            let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).expect("positions");
+            at.iter().zip(c).map(|(p, c)| (Vec3::from(*p), 1.0 - c[3])).collect::<Vec<_>>()
+        };
+        for kind in KINDS {
+            let [bare, snowed] = [false, true].map(|snow| gives(&Prop { snow, ..Prop::new(kind) }.mesh(&prims, 0)));
+            let most = |g: &[(Vec3, f32)]| g.iter().map(|g| g.1).fold(0.0, f32::max);
+            if matches!(kind, Kind::Stump | Kind::Rock) {
+                assert_eq!((most(&bare), most(&snowed)), (0.0, 0.0), "{kind:?} sways");
+                continue;
+            }
+            let tall = kind.size().x;
+            assert!((0.7..1.8).contains(&(most(&bare) / kind.gives())), "{kind:?} gives {}", most(&bare));
+            assert!(most(&snowed) < most(&bare) * 0.7, "{kind:?} under snow gives {}", most(&snowed));
+            let foot = bare.iter().filter(|g| g.0.y < tall * 0.15 && g.0.xz().length() < 1.0);
+            let foot = foot.map(|g| g.1).fold(0.0, f32::max);
+            assert!(foot < 0.02, "the foot of {kind:?} gives {foot}");
+        }
+        let mut s = Shape::default();
+        let place = Affine3A::from_translation(Vec3::new(40.0, 7.0, 30.0));
+        s.tri([Vec3::ZERO; 3], [Vec3::Y; 3], [[1.0; 4]; 3]);
+        reeds(&mut s, &prims, place, 1);
+        let g = gives(&s.mesh());
+        assert!(g[..3].iter().all(|g| g.1 == 0.0), "what was there before stands still");
+        assert!(g[3..].iter().all(|g| g.1 == 0.0 || g.0.y > 7.0) && g.iter().any(|g| g.1 > 0.3));
     }
 
     /// Every plant of the original's in the list has one of our shapes, about as large as it.
