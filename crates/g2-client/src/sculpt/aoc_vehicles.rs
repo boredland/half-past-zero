@@ -336,6 +336,44 @@ pub(super) fn swatter(c: &mut Clay) -> Finish {
     Finish { dusty: 0.08, grain: 0.7, reach: 0.8, ..finish() }
 }
 
+/// The Aid Truck: sacks of flour under half a cover, and a loaf on the roof so that nobody can say
+/// they didn't know.
+pub(super) fn aid_truck(c: &mut Clay) -> Finish {
+    for z in [2.0, -1.0, -2.05] {
+        axle(c, 1.2, z, 0.5, 0.36, sunflower());
+    }
+    c.bevel = 0.05;
+    c.paint(loam()).cuboid(v(0.0, 0.78, -0.1), v(1.2, 0.28, 5.9));
+    cab(c, 2.1, 1.0, 3.1, 0.78, 2.3, 0.62, chalk(), sunflower());
+    // The bed, its boards in the owner's colour, stacked with sacks.
+    c.matte(wood()).cuboid(v(0.0, 1.0, -1.1), v(2.4, 0.12, 3.9));
+    c.team();
+    c.both(|c| c.cuboid(v(1.19, 1.3, -1.1), v(0.07, 0.5, 3.9)));
+    c.cuboid(v(0.0, 1.3, -3.03), v(2.4, 0.5, 0.07));
+    for k in 0..if c.far { 9 } else { 18u32 } {
+        let (row, col, up) = (k % 3, (k / 3) % 3, k / 9);
+        let at = v(col as f32 * 0.74 - 0.74, 1.24 + 0.3 * up as f32, -0.1 - row as f32 * 1.05);
+        c.matte(chalk() * (0.76 + 0.2 * scatter(k)));
+        c.lump(at, turn(0.3 * (scatter(k + 40) - 0.5), 0.0, 0.0), v(0.78, 0.36, 1.05), 9);
+    }
+    // Hoops, and the cover rolled half back.
+    let arch = |a: f32, z: f32| v(a.cos() * 1.17, 1.55 + a.sin() * 1.05, z);
+    c.metal(tape());
+    for z in [0.72, -0.5, -1.75, -2.98] {
+        c.wire(&(0..=8).map(|k| arch(k as f32 * PI / 8.0, z)).collect::<Vec<_>>(), 0.035, 5);
+    }
+    c.matte(chalk()).sheet((12, 4), 0.05, |u, t| arch(u * PI, 0.74 - 1.9 * t) + Vec3::Y * 0.05);
+    // The loaf, scored thrice, and the emblem on the bonnet.
+    c.matte(rgb(0.62, 0.36, 0.13)).lump(v(0.0, 2.55, 1.6), FLAT, v(0.95, 0.6, 1.5), 14);
+    c.matte(rgb(0.86, 0.68, 0.40));
+    for z in [1.2, 1.6, 2.0] {
+        c.lump(v(0.0, 2.78, z), turn(0.5, 0.0, 0.0), v(0.55, 0.13, 0.13), 7);
+    }
+    c.paint(sunflower()).cuboid(v(0.0, 0.72, 3.13), v(2.2, 0.24, 0.12));
+    c.both(|c| headlight(c, v(0.78, 1.05, 3.13), 0.12, loam()));
+    finish()
+}
+
 /// The Special Delivery: a courier's lorry whose roof opens.
 pub(super) fn delivery(c: &mut Clay) -> Finish {
     for z in [2.05, -1.35, -2.25] {

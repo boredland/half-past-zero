@@ -9,7 +9,7 @@ The engine needs no game files. EA's GPL release of *Generals/Zero Hour* in `ven
 ## Status
 
 Playable now: a training match, skirmish for up to eight sides against three AI levels, Onslaught's
-waves, a campaign of nine missions, and up to eight people online. The rules are Zero Hour's
+waves, a campaign of thirteen missions, and up to eight people online. The rules are Zero Hour's
 (1.04), with the figures of our own that [docs/ZERO_HOUR.md](docs/ZERO_HOUR.md) lists; the same page says
 what does another job than in Zero Hour, unit by unit.
 
@@ -130,7 +130,7 @@ Rust 1.99+.
 cargo test --workspace                               # unit, economy, determinism, golden replay
 cargo run -p g2-client --release                     # main menu: Training, Missions, Skirmish, Onslaught, Online, Load game, Replays, Generals, Options...
 cargo run -p g2-client --release -- --general "Iron Tide" --enemy-general Mirage   # any match flag skips the menu
-cargo run -p g2-client --release -- --mission 2      # a mission of the campaign (1-9 or its key, e.g. dust-line; --difficulty easy|normal|hard); --spectate lets the Normal AI play it
+cargo run -p g2-client --release -- --mission 2      # a mission of the campaign (1-13 or its key, e.g. dust-line; --difficulty easy|normal|hard); --spectate lets the Normal AI play it
 cargo run -p g2-client --release -- --faction gla --enemy apa --seed 4
 cargo run -p g2-client --release -- --spectate       # AI vs AI
 cargo run -p g2-client --release -- --spectate --reveal   # AI vs AI without fog
@@ -288,7 +288,7 @@ The difference: Strong Hold reimplements an existing game and checks it against 
 
 The effects in `crates/g2-client/sound/effects.pack` are cut from recordings released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) on archive.org: the film sound effects of the USC Cinema and Sunset Editorial collections (*Red Library*, *Gold Tape* and *SSE Library*) and Still North Media's [firearm sound library](https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media). `crates/g2-client/sound/sounds.toml` names each one; the recordings themselves aren't in this repository.
 
-The voices in `crates/g2-client/voice/lines.pack` were spoken by two open text-to-speech models, [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) and [Chatterbox](https://huggingface.co/ResembleAI/chatterbox) (MIT, which marks its speech inaudibly as generated); the words are ours. Every voice was made up by VoxCPM2 from a description in words; none is a real person's (`crates/g2-client/voice/refs/` has a clip of each). The models aren't in this repository. None of EA's sounds are in this repository or on the server; the original soundtrack plays from YouTube, in YouTube's own player.
+The voices in `crates/g2-client/voice/lines.pack` were spoken by two open text-to-speech models, [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) and [Chatterbox](https://huggingface.co/ResembleAI/chatterbox) (MIT, which marks its speech inaudibly as generated); the words are ours. Every voice was made up by VoxCPM2 from a description in words; none is a real person's (`crates/g2-client/voice/refs/` has a clip of each). The models aren't in this repository. The briefing films in `crates/g2-client/film/` are generated as well: [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (Apache-2.0) drew the actors, and Google's Gemini made them move and speak (`scripts/make-films.py`, `films/films.toml`). Everybody in them is made up; the page says so while they play. None of EA's sounds are in this repository or on the server; the original soundtrack plays from YouTube, in YouTube's own player.
 
 `vendor/` contains GPL-3.0 code; the EA release carries GPL §7 additional terms (no trademark use, no claims of EA affiliation, modifications must be marked). No code from it is in `crates/`; `crates/g2-maps` is our own reader written from the file format. Imported map data is read from `vendor/ea/CnC_Modding_Support` (or `$G2_MAPS_DIR`, for a binary run outside this tree) at runtime and never copied into the repository. Everything under `archive/` (videos, Wayback captures, wiki text, press pages, concept art, and their manifests) is third-party material kept local-only: it is gitignored, has never been in this repository's history, and is never redistributed. Our own notes on that material stay outside the repository too.
 

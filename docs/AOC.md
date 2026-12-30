@@ -353,5 +353,12 @@ Each step ends with all tests green and something to play.
    take boxes and keep their exits free as well: 34-28, 26-34, 35-28, so the AOC wins 51%, the EU 56%, the APA 45%, the GLA 44%.
    *Bath Night*, the ninth mission: sink the APA's flagship and burn the depot on its quay before she sails at 8:00. The Normal AI wins it
    in the player's seat on every difficulty, mostly in six to nine minutes, also with somewhat more or less money (72 of 72 matches).
+   *Missions 10 to 13*, vaguely after the news: *You've Got Mail* (get into the mail room, and every building of the base stands still for a
+   minute, twice), *Signed For* (six bombers parked behind the lines, and vans nobody stops), *Strait Talk* (five tankers past a coast with a
+   toll on it, three have to get through), *Aid and Abet* (a gang's stolen flour, its tunnels, and the lorries home). New for them in
+   `mission.rs`: convoys that drive themselves, deliveries, several targets with a count, a stun, and triggers some time after a goal.
+   The aid truck, tanker, toll boat and parked bomber have figures of our own and stand in no menu.
+   *Films:* `films/films.toml` has their words, `scripts/make-films.py` makes them; the page plays each once before its mission, and on request.
+   The jokes are about vanity, greed and uniforms, never about faith or origin, and nobody in them is modelled on a real person.
    *Heard:* an outboard motor, a duck that quacks as it sets off; 20 lines for the two boats in voices of their own.
    *Generals:* section 4.1, six models of their own, on the ladder of the challenge, which has eleven battles now.

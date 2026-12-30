@@ -705,3 +705,40 @@ pub(super) fn apa_bomber(c: &mut Clay) -> Finish {
     gunmetal(c).rod(v(-0.05, 1.15, -3.3), v(-0.05, 1.18, -3.85), 0.035, 6);
     Finish { dusty: 0.14, grain: 1.0, ..finish() }
 }
+
+/// The same bomber left out on its stand: tyres on the wings against drones, chocks, a cover over
+/// the nose and a ladder nobody has put away.
+pub(super) fn parked_bomber(c: &mut Clay) -> Finish {
+    let f = apa_bomber(c);
+    c.bevel = 0.02;
+    c.both(|c| {
+        for (k, (x, z)) in
+            [(0.95, 0.35), (1.35, 0.0), (1.05, -0.45), (1.75, -0.35), (2.2, -0.75), (1.6, -0.85), (2.7, -1.1)]
+                .into_iter()
+                .enumerate()
+        {
+            let flat = 0.03 * scatter(k as u32);
+            c.matte(rgb(0.045, 0.045, 0.045));
+            c.turned(
+                v(x, 1.17 + flat, z),
+                Vec3::Y,
+                &[(0.0, 0.1), (0.0, 0.19), (0.05, 0.22), (0.1, 0.19), (0.1, 0.1), (0.0, 0.1)],
+                10,
+            );
+        }
+        c.matte(apa::bone() * 0.7);
+        c.cuboid(v(0.95, 0.06, 0.05), v(0.4, 0.12, 0.14));
+        c.cuboid(v(0.95, 0.06, -0.65), v(0.4, 0.12, 0.14));
+    });
+    c.matte(rgb(0.33, 0.35, 0.22));
+    c.turned(v(0.0, 1.15, 3.3), Vec3::NEG_Z, &[(0.0, 0.14), (0.12, 0.4), (0.6, 0.62), (0.95, 0.67), (0.96, 0.6)], 16);
+    c.paint(apa::red());
+    for x in [-0.95, -0.6] {
+        c.rod(v(x, 0.0, 2.0), v(x + 0.12, 1.75, 1.75), 0.03, 5);
+    }
+    for k in 1..6 {
+        let t = k as f32 / 6.0;
+        c.rod(v(-0.95 + 0.12 * t, 1.75 * t, 2.0 - 0.25 * t), v(-0.6 + 0.12 * t, 1.75 * t, 2.0 - 0.25 * t), 0.022, 4);
+    }
+    f
+}

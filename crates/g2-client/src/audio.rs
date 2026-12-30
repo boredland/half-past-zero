@@ -682,7 +682,7 @@ fn play_music(
     muted: Res<Muted>,
     settings: Option<Res<crate::settings::Settings>>,
     mut playing: Query<(Entity, &mut NowPlaying, Option<&mut AudioSink>)>,
-    movie: Option<Res<crate::movie::Playing>>,
+    (movie, film): (Option<Res<crate::movie::Playing>>, Option<Res<crate::film::Showing>>),
     (time, mood, floor): (Res<Time>, Res<Mood>, Res<Floor>),
     mut duck: Local<Option<f32>>,
     (sim, mut asked): (Option<Res<Sim>>, Local<Asked>),
@@ -703,14 +703,14 @@ fn play_music(
     let volume = settings.map_or(1.0, |s| f32::from(s.music) / 100.0);
     // The soundtrack the page plays, where it can: it steps back for a voice as ours does.
     let now = time.elapsed_secs();
-    let loud = if muted.0 { 0.0 } else { volume * if now < floor.0 { UNDER } else { 1.0 } };
+    let loud = if muted.0 || film.is_some() { 0.0 } else { volume * if now < floor.0 { UNDER } else { 1.0 } };
     let side = faction.filter(|_| !in_menu).map_or("", crate::voice::side_key);
     if asked.is_none_or(|(was, _, then)| was != (side, loud) || now - then >= ASK_AGAIN) {
         *asked = Some(((side, loud), crate::platform::page_music(side, loud), now));
     }
     let theirs = asked.is_some_and(|(_, theirs, _)| theirs);
-    // The intro movie has its own soundtrack; the music starts once it is over.
-    if theirs || muted.0 || movie.is_some() || volume <= 0.0 {
+    // The intro movie and the films have their own sound; the music starts once they are over.
+    if theirs || muted.0 || movie.is_some() || film.is_some() || volume <= 0.0 {
         playing.iter().for_each(|(e, ..)| commands.entity(e).despawn());
         return;
     }

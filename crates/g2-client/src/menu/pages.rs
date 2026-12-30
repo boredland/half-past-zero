@@ -1854,6 +1854,9 @@ fn end_screen(c: &mut ChildSpawnerCommands, kit: &Kit, sim: &Sim, ui: &Ui) {
     } else {
         (Act::Start, Act::ChangeSetup, "Change setup")
     };
+    if crate::platform::WEB && world.mission().is_some_and(|r| r.result == Some(true) && crate::film::ends(r.def.key)) {
+        button(c, kit, "Watch the ending", Act::Film(crate::film::ENDING), Look::Button, action(2), 18.0);
+    }
     button(c, kit, other_label, other, Look::Button, action(1), 18.0);
     button(c, kit, "Play again", again, Look::Primary, action(0), 18.0);
 }
@@ -1968,7 +1971,8 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
             Difficulty::ALL.into_iter().filter(|&d| profile.won_at(m.key, d)).map(|d| d.name()).collect();
         let state = match (won.is_empty(), open) {
             (false, _) => format!("Won on {}", won.join(", ").to_lowercase()),
-            (true, true) => faction_name(m.sides[0].faction).to_owned(),
+            // Short: the name stands on the same line.
+            (true, true) => faction_tag(m.sides[0].faction).to_owned(),
             (true, false) => "Locked".to_owned(),
         };
         let on = i == ui.mission.0 as usize;
@@ -1985,17 +1989,15 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
                 if on { ACCENT } else { FAINT },
                 true,
             ));
-            r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|t| {
-                t.spawn((kit.text(m.name, 17.0, ink, true), LineHeight::RelativeToFont(1.15)));
-                let ink = if !won.is_empty() {
-                    ACCENT
-                } else if open {
-                    MUTED
-                } else {
-                    FAINT
-                };
-                t.spawn((kit.text(&state, 13.0, ink, false), LineHeight::RelativeToFont(1.15)));
-            });
+            r.spawn(Node { flex_grow: 1.0, ..default() }).with_child(kit.text(m.name, 17.0, ink, true));
+            let ink = if !won.is_empty() {
+                ACCENT
+            } else if open {
+                MUTED
+            } else {
+                FAINT
+            };
+            r.spawn(kit.text(&state, 13.0, ink, false));
         });
     }
     // The picked mission: its map, briefing, objectives, and who fights.
@@ -2032,6 +2034,9 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
     combo(c, kit, ui, ui.difficulty.name(), Combo::Difficulty, levels, (964.0, 544.0, 1196.0, 584.0));
     if profile.unlocked(rules, ui.mission.0 as usize) {
         button(c, kit, "Start mission", Act::StartMission, Look::Primary, action(0), 18.0);
+        if crate::platform::WEB && crate::film::briefs(picked.key) {
+            button(c, kit, "Watch briefing", Act::Film(picked.key), Look::Button, action(1), 18.0);
+        }
     } else {
         footnote(c, kit, "Win the mission before this one first.", MUTED);
     }

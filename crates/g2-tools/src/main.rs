@@ -9,6 +9,7 @@
 //!   g2-tools summary <file.g2rp>                      print the final economy of a replay
 //!   g2-tools maps                                     list importable Generals / Zero Hour maps
 //!   g2-tools map-index                                the skirmish maps' names and starts, for the browser build (scripts/build-web.sh)
+//!   g2-tools relief NAME                              a map's heights as a PGM picture, water black (scripts/make-films.py)
 //!   g2-tools alpha DIR [import [OUT] [--wanted] | dump SUBSTR]   index a 2013 alpha install you own; import decodes it into the client cache, dump prints matching ebx assets' fields
 //!
 //! `--map` takes "Crater Ridge" (built in, the default) or `<gen|zh>:<name>` from `maps`.
@@ -43,6 +44,7 @@ fn main() -> ExitCode {
         Some("movement") => movement(&args[1..]),
         Some("maps") => maps(),
         Some("map-index") => map_index(),
+        Some("relief") => relief(&args[1..]),
         Some("alpha") => alpha(&args[1..]),
         _ => Err(USAGE.to_owned()),
     };
@@ -55,7 +57,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: g2-tools <verify FILE | record OUT [--ticks N] [--seed S] [--factions A,B] [--ai L] [--map NAME] | bench [--ticks N] [--ai L] [--map NAME] | survey A B [--side F] [--seeds N] [--map NAME] | generals [--general NAME] [--map NAME]... | artillery LEVEL [--map NAME] | movement [scenes | play [--map NAME]...] | summary FILE | maps | map-index | alpha DIR [import [OUT] [--wanted] | dump SUBSTRING]>";
+const USAGE: &str = "usage: g2-tools <verify FILE | record OUT [--ticks N] [--seed S] [--factions A,B] [--ai L] [--map NAME] | bench [--ticks N] [--ai L] [--map NAME] | survey A B [--side F] [--seeds N] [--map NAME] | generals [--general NAME] [--map NAME]... | artillery LEVEL [--map NAME] | movement [scenes | play [--map NAME]...] | summary FILE | maps | map-index | relief NAME | alpha DIR [import [OUT] [--wanted] | dump SUBSTRING]>";
 
 fn level(s: &str) -> Result<AiLevel, String> {
     match s.to_ascii_lowercase().as_str() {
@@ -306,6 +308,26 @@ fn maps() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Writes a picture of a map's heights to the standard output, 512 by 512: water black, the
+/// ground from 1 up in quarters of a world unit; its comment holds the map's size.
+fn relief(args: &[String]) -> Result<(), String> {
+    use std::io::Write;
+    const N: usize = 512;
+    let name = args.first().ok_or(USAGE)?;
+    let map = g2_maps::load_file_named(&g2_maps::vendored_root(), name)?;
+    let (w, h) = map.world_size();
+    let mut out = format!("P5\n# {w} {h}\n{N} {N}\n255\n").into_bytes();
+    for k in 0..N * N {
+        let at = |k: usize, size: f32| (k as f32 + 0.5) / N as f32 * size;
+        let (x, z) = (at(k % N, w), at(k / N, h));
+        out.push(match map.water_y(x, z) {
+            Some(_) => 0,
+            None => (128.0 + map.ground_y(x, z) * 4.0).clamp(1.0, 255.0) as u8,
+        });
+    }
+    std::io::stdout().write_all(&out).map_err(|e| e.to_string())
 }
 
 /// Indexes an alpha install and reports what it holds; `import [OUT]` decodes its sounds,

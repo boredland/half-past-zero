@@ -530,3 +530,120 @@ fn validation_covers_scripts() {
     }];
     assert!(check(&OK, &GATE).is_err(), "a gate tag that doesn't exist");
 }
+
+/// Destroy each: every tagged target has to go, and the count follows them.
+#[test]
+fn every_target_has_to_go() {
+    static FORCES: [Force; 4] = [
+        Force::new(0, EU_AEGIS, 200, 200).times(3),
+        Force::new(1, GLA_REBEL, 215, 200).tagged(7),
+        Force::new(1, GLA_REBEL, 185, 200).tagged(7),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::DestroyEach { tag: 7 } }];
+    let r = with(vec![mission(&FORCES, &OBJ, &[])]);
+    let (mut w, _) = start(r);
+    let mut counts = vec![w.objective_count(0)];
+    while w.tick() < 120 * S && w.winner().is_none() {
+        w.step();
+        if counts.last() != Some(&w.objective_count(0)) {
+            counts.push(w.objective_count(0));
+        }
+    }
+    assert_eq!(counts.first(), Some(&Some((0, 2))));
+    assert_eq!(counts.last(), Some(&Some((2, 2))));
+    assert_eq!(w.winner(), Some(ME));
+}
+
+const ROAD: &[(i64, i64)] = &[(150, 200), (200, 250), (250, 250)];
+const TOWN: Area = Area { at: (250, 250), radius: 30 };
+static LORRIES: [Force; 2] =
+    [Force::new(0, AOC_AID_TRUCK, 100, 150).times(4).tagged(3).convoy(ROAD), Force::new(1, GLA_CC, 340, 60)];
+static BRING: [Objective; 1] = [Objective { text: "", goal: Goal::Deliver { tag: 3, area: TOWN, need: 3 } }];
+
+/// The mission's sides with the coalition in the player's seat, whose convoys those are.
+fn coalition(forces: &'static [Force], triggers: &'static [Trigger]) -> Mission {
+    const SIDES: &[Side] = &[
+        Side { faction: Faction::Aoc, credits: 0, ai: None, general: None, builds: None },
+        Side { faction: Faction::Gla, credits: 0, ai: None, general: None, builds: None },
+    ];
+    Mission { sides: SIDES, ..mission(forces, &BRING, triggers) }
+}
+
+/// A convoy drives its road by itself, unarmed and the player's; enough of it there and it is
+/// delivered.
+#[test]
+fn a_convoy_delivers_itself() {
+    let r = with(vec![coalition(&LORRIES, &[])]);
+    assert_eq!(g2_sim::mission::validate(r, &r.missions[0], &crater_ridge()), Ok(()));
+    let (mut w, _) = start(r);
+    assert_eq!(w.objective_count(0), Some((0, 3)));
+    run_until(&mut w, 120 * S);
+    assert_eq!(status(&w), [Status::Done]);
+    assert_eq!(w.winner(), Some(ME));
+}
+
+/// With fewer left than are needed, it has failed.
+#[test]
+fn a_convoy_lost_fails() {
+    static FORCES: [Force; 3] = [LORRIES[0], LORRIES[1], Force::new(1, GLA_SCORPION, 200, 230).times(6)];
+    let r = with(vec![coalition(&FORCES, &[])]);
+    let (mut w, _) = start(r);
+    run_until(&mut w, 120 * S);
+    assert_eq!(status(&w), [Status::Failed]);
+    assert_eq!(w.mission().unwrap().result, Some(false));
+}
+
+/// A stun silences a seat's buildings, and no longer than it says; a trigger can come some time
+/// after an objective is done.
+#[test]
+fn a_stun_silences_the_defences() {
+    static FORCES: [Force; 3] =
+        [Force::new(0, EU_DOZER, 60, 60), Force::new(1, GLA_ROCKET_SITE, 200, 230), Force::new(1, GLA_CC, 340, 60)];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Survive { ticks: 2 * S } },
+        Objective { text: "", goal: Goal::Survive { ticks: 600 * S } },
+    ];
+    // The tank comes once the stun is on.
+    const TANK: Trigger = Trigger {
+        when: When::At(S),
+        then: &[Action::Spawn { forces: &[Force::new(0, EU_AEGIS, 200, 200)], route: &[] }],
+    };
+    static LOUD: [Trigger; 1] = [TANK];
+    static HUSH: [Trigger; 3] = [
+        TANK,
+        Trigger { when: When::At(0), then: &[Action::Stun { player: 1, ticks: 10 * S }] },
+        Trigger { when: When::After { done: 0, ticks: 3 * S }, then: &[Action::Say("beep")] },
+    ];
+    let hurt_at = |triggers: &'static [Trigger]| {
+        let r = with(vec![mission(&FORCES, &OBJ, triggers)]);
+        let (mut w, _) = start(r);
+        run_until(&mut w, S + 2);
+        let tank = w.entities().find(|e| e.def == EU_AEGIS).unwrap().id;
+        let whole = w.entity(tank).unwrap().hp;
+        while w.tick() < 60 * S && w.entity(tank).is_some_and(|e| e.hp == whole) {
+            w.step();
+        }
+        let said = w.mission().unwrap().said.first().map(|s| s.0);
+        (w.tick(), said)
+    };
+    let (loud, _) = hurt_at(&LOUD);
+    let (hushed, said) = hurt_at(&HUSH);
+    assert!(loud < 8 * S, "it fires at {loud}");
+    assert!((10 * S..60 * S).contains(&hushed), "held back until {hushed}");
+    assert!(said.is_some_and(|t| (5 * S..=5 * S + 1).contains(&t)), "{said:?}");
+}
+
+/// What a convoy, a delivery and a stun need of their mission.
+#[test]
+fn validation_covers_convoys() {
+    let check = |m: Mission| g2_sim::mission::validate(rules(), &m, &crater_ridge());
+    static FEW: [Force; 1] = [Force::new(0, AOC_AID_TRUCK, 100, 150).times(2).tagged(3).convoy(ROAD)];
+    assert!(check(coalition(&FEW, &[])).is_err(), "fewer set out than have to arrive");
+    static SHORT: [Force; 1] = [Force::new(0, AOC_AID_TRUCK, 100, 150).times(4).tagged(3).convoy(&[(150, 200)])];
+    assert!(check(coalition(&SHORT, &[])).is_err(), "it doesn't go there");
+    static NOBODY: [Trigger; 1] = [Trigger { when: When::At(S), then: &[Action::Stun { player: 5, ticks: S }] }];
+    assert!(check(coalition(&LORRIES, &NOBODY)).is_err(), "a stun for a seat that isn't there");
+    static LATE: [Trigger; 1] = [Trigger { when: When::After { done: 4, ticks: S }, then: &[Action::Say("late")] }];
+    assert!(check(coalition(&LORRIES, &LATE)).is_err(), "after an objective that isn't there");
+}

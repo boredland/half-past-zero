@@ -598,8 +598,12 @@ fn hash_script(h: &mut Fnv, s: crate::mission::Script) {
     use crate::mission::Script;
     match s {
         Script::Hold => h.u64(0),
-        Script::Patrol(p) | Script::Route(p) => {
-            h.u64(if matches!(s, Script::Patrol(_)) { 1 } else { 2 });
+        Script::Patrol(p) | Script::Route(p) | Script::Convoy(p) => {
+            h.u64(match s {
+                Script::Patrol(_) => 1,
+                Script::Route(_) => 2,
+                _ => 4,
+            });
             for &(x, y) in p {
                 h.i64(x);
                 h.i64(y);
