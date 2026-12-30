@@ -41,6 +41,7 @@ what does another job than in Zero Hour, unit by unit.
   One button fills the free seats with random AIs, a list makes the teams, and you can let an AI play for you and watch. The last
   setup is there again next time (`$G2_SETUP`, else `setup` in the game's data folder).
 - **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too, but its attack teams know where to find the enemy, like the original's.
+- **Behind buildings**: what a building hides of a unit you can see shows through it in its side's colour.
 - **AI** in three levels. Easy sends a few small teams. Normal and Hard attack in Zero Hour's waves, with teams that
   answer what the enemy builds; they expand, spend their points and use their general's units, powers and
   superweapons, and Hard is given extra money.
@@ -94,6 +95,7 @@ match has its one model where it stands:
 ```
 g2-client --screenshot shot.png --ticks 5400 --view base   # base|map|selected|at:X,Z; --reveal, --no-hud, --camera closest
 g2-client --screenshot shot.png --select "EU War Factory"  # select the first entity of that kind
+g2-client --screenshot shot.png --quality low              # high|medium|low, as in the options
 g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models
 g2-client --frames 900 --screenshot "clip/{}.png"          # a clip, one tick a frame, the camera drifting after the fighting
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json WGPU_BACKEND=vulkan g2-client --screenshot shot.png   # on the CPU
@@ -168,8 +170,16 @@ ambient occlusion, and online matches need the server below.
 **HUD size.** The HUD follows the screen: its scale comes from the window's height, and below 500
 pixels (a phone on its side) it switches to a compact layout with bigger touch targets: a small
 minimap, the build grid only while something that builds is selected, no portrait. Interface size in the
-options makes it smaller or larger. The menus widen the same way. On a slow phone, `?density=1` at the
-end of the address draws fewer pixels. Fingers: see Touch.
+options makes it smaller or larger. The menus widen the same way. Fingers: see Touch.
+
+**Picture quality.** Automatic, the default, draws everything as long as that runs smoothly. When a match
+stays under 45 frames a second for four seconds it steps down, from High to Medium to Low, and tries the
+next level up after half a minute of smooth play, then ever more seldom. The next visit starts at the level
+it settled on (a line `settled` in the settings file, apart from the player's choice); if that isn't smooth,
+it compares it with High once. A display slower than that, a hidden tab, the loading page and the menus
+don't count, and when no level is quicker than High (something else holds the game up) it goes back there.
+High, Medium and Low in the options hold one level. `?density=1` at the end of the address still draws fewer
+pixels, the HUD's included, at every level.
 
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and
@@ -252,6 +262,7 @@ The main menu and the pause menu open **Options**, OpenRA's camera and input set
 | Zoom Speed | 3 of 7 (OpenRA's 0.04 on its 0.01-0.4 exponential slider): the zoom per wheel notch, compounded so in and out cancel |
 | Zoom Modifier | None, Alt, Ctrl, Meta, Shift: a key to hold for the wheel to zoom |
 | Fullscreen | Off, On (borderless) |
+| Glide when Zooming and Jumping | On, Off (as OpenRA: in one step). A zoom takes about 0.1 s and a jump of up to one and a half screens' widths about 0.2 s; further ones cut. Panning, dragging and pinching are always direct |
 | Sound Volume / Music Volume | 100% / 60%, down to off |
 
 ### Touch

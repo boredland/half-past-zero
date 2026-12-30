@@ -165,7 +165,8 @@ pub(crate) fn centre_on(sim: &Sim, cam: &mut RtsCamera, ids: &[EntityId]) {
         return;
     }
     let mid = at.iter().sum::<Vec3>() / at.len() as f32;
-    cam.pivot = Vec3::new(mid.x, cam.pivot.y, mid.z);
+    let y = cam.pivot.y;
+    cam.jump(mid.with_y(y));
 }
 
 /// Own entities that `keep` accepts and whose centre is in the camera's view, in entity order.
@@ -326,12 +327,7 @@ pub(crate) mod tests {
     /// The in-game camera at `pivot` with its projection worked out for a 1280 × 720 target,
     /// as the render world would leave it.
     pub(crate) fn spawn_camera(world: &mut World, pivot: Vec3) {
-        let cam = RtsCamera {
-            pivot,
-            distance: crate::camera::DEFAULT_DISTANCE,
-            yaw: crate::look::YAW,
-            pitch: crate::look::PITCH,
-        };
+        let cam = RtsCamera::new(pivot, crate::camera::DEFAULT_DISTANCE);
         let mut camera = Camera::default();
         camera.computed.target_info =
             Some(bevy::camera::RenderTargetInfo { physical_size: UVec2::new(1280, 720), scale_factor: 1.0 });

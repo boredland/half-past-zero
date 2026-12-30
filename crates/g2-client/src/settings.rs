@@ -12,6 +12,8 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 
+use crate::quality::Level;
+
 /// OpenRA's Battlefield Camera: how much of the battlefield the default view shows. The
 /// wheel zooms in up to twice as close, and out to the same furthest view under each setting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -72,6 +74,30 @@ impl HudSize {
             HudSize::Small => "small",
             HudSize::Normal => "normal",
             HudSize::Large => "large",
+        }
+    }
+}
+
+/// How much work goes into the picture (`quality.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Quality {
+    /// As much as runs smoothly.
+    #[default]
+    Automatic,
+    High,
+    Medium,
+    Low,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 4] = [Quality::Automatic, Quality::High, Quality::Medium, Quality::Low];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Automatic => "automatic",
+            Quality::High => "high",
+            Quality::Medium => "medium",
+            Quality::Low => "low",
         }
     }
 }
@@ -175,9 +201,14 @@ pub struct Settings {
     pub zoom_modifier: Modifier,
     /// Fill the screen (a borderless window) instead of running in a window.
     pub fullscreen: bool,
+    pub quality: Quality,
+    /// Where Automatic settled last. No choice of the player's, so the options page doesn't show it.
+    pub settled: Level,
     pub hud: HudSize,
     /// Whether big guns and blasts shake the view.
     pub shake: bool,
+    /// Whether the view glides when it zooms or jumps a short way.
+    pub glide: bool,
     /// How loud the effects and voices, and the music, play, in percent.
     pub sound: u8,
     pub music: u8,
@@ -199,8 +230,11 @@ impl Default for Settings {
             zoom_speed: 0.04,
             zoom_modifier: Modifier::None,
             fullscreen: false,
+            quality: Quality::default(),
+            settled: Level::High,
             hud: HudSize::default(),
             shake: true,
+            glide: true,
             sound: 100,
             music: 60,
             keys: crate::keys::Keys::default(),
@@ -260,12 +294,23 @@ impl Settings {
                     }
                 }
                 "fullscreen" => s.fullscreen = on.unwrap_or(s.fullscreen),
+                "quality" => {
+                    if let Some(i) = pick(&Quality::ALL.map(Quality::name)) {
+                        s.quality = Quality::ALL[i];
+                    }
+                }
+                "settled" => {
+                    if let Some(i) = pick(&Level::ALL.map(Level::name)) {
+                        s.settled = Level::ALL[i];
+                    }
+                }
                 "hud" => {
                     if let Some(i) = pick(&HudSize::ALL.map(HudSize::name)) {
                         s.hud = HudSize::ALL[i];
                     }
                 }
                 "shake" => s.shake = on.unwrap_or(s.shake),
+                "glide" => s.glide = on.unwrap_or(s.glide),
                 "sound" => s.sound = volume.unwrap_or(s.sound),
                 "music" => s.music = volume.unwrap_or(s.music),
                 "key" => s.keys.load(value),
@@ -284,7 +329,7 @@ impl Settings {
             Scheme::Modern => "modern",
         };
         let out = format!(
-            "camera {}\nscheme {scheme}\npan {}\nalternate-pan {}\nedge-pan {}\nlock-mouse {}\npan-speed {}\nzoom-speed {}\nzoom-modifier {}\nfullscreen {}\nhud {}\nshake {}\nsound {}\nmusic {}\n{}",
+            "camera {}\nscheme {scheme}\npan {}\nalternate-pan {}\nedge-pan {}\nlock-mouse {}\npan-speed {}\nzoom-speed {}\nzoom-modifier {}\nfullscreen {}\nquality {}\nsettled {}\nhud {}\nshake {}\nglide {}\nsound {}\nmusic {}\n{}",
             self.camera.name(),
             self.pan.name(),
             on(self.alternate_pan),
@@ -294,8 +339,11 @@ impl Settings {
             self.zoom_speed,
             self.zoom_modifier.name(),
             on(self.fullscreen),
+            self.quality.name(),
+            self.settled.name(),
             self.hud.name(),
             on(self.shake),
+            on(self.glide),
             self.sound,
             self.music,
             self.keys.save(),
@@ -305,9 +353,10 @@ impl Settings {
         }
     }
 
-    /// The input settings back at their defaults; the file stays where it is.
+    /// The input settings back at their defaults; the file stays where it is, and so does what
+    /// Automatic found out.
     pub fn reset(&mut self) {
-        *self = Settings { path: self.path.take(), ..Settings::default() };
+        *self = Settings { path: self.path.take(), settled: self.settled, ..Settings::default() };
     }
 
     /// The button that pans: OpenRA's `MouseControlStyle == Classic ^ UseAlternateScrollButton`
@@ -365,8 +414,11 @@ mod tests {
             zoom_speed: ZOOM_SPEEDS[6],
             zoom_modifier: Modifier::Ctrl,
             fullscreen: true,
+            quality: Quality::Low,
+            settled: Level::Medium,
             hud: HudSize::Large,
             shake: false,
+            glide: false,
             sound: 40,
             music: 0,
             keys,
@@ -376,11 +428,34 @@ mod tests {
         assert_eq!(Settings::load(Some(path.clone())), s);
         std::fs::write(
             &path,
-            "camera huge\npan-speed 900\nzoom-speed fast\nedge-pan maybe\nwhat ever\nsound 300\nmusic loud\nkey guard Escape\nkey fly KeyA\nscheme classic\n",
+            "camera huge\npan-speed 900\nzoom-speed fast\nedge-pan maybe\nwhat ever\nsound 300\nquality best\nsettled automatic\nmusic loud\nkey guard Escape\nkey fly KeyA\nscheme classic\n",
         )
         .unwrap();
         let junk = Settings::load(Some(path.clone()));
         assert_eq!(junk, Settings { scheme: Scheme::Classic, path: Some(path), ..Settings::default() });
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A file from before the picture quality, or before Automatic kept its level, starts at High;
+    /// a kept level leaves the choice at Automatic, and resetting the options leaves it.
+    #[test]
+    fn old_files_start_at_high() {
+        let dir = std::env::temp_dir().join(format!("g2-settings-old-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = |text: &str| {
+            std::fs::write(dir.join("settings"), text).unwrap();
+            Settings::load(Some(dir.join("settings")))
+        };
+        for (text, quality, settled) in [
+            ("camera far\nfullscreen off\n", Quality::Automatic, Level::High),
+            ("fullscreen off\nquality low\n", Quality::Low, Level::High),
+            ("quality automatic\nsettled low\n", Quality::Automatic, Level::Low),
+        ] {
+            let mut s = read(text);
+            assert_eq!((s.quality, s.settled), (quality, settled), "{text}");
+            s.reset();
+            assert_eq!((s.quality, s.settled), (Quality::Automatic, settled), "{text}");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
