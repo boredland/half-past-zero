@@ -30,17 +30,20 @@ struct Glide {
     /// Whether jumps and zooms glide at all. Off until `control` finds it on in the settings, so a
     /// camera nobody drives (a headless shot's) is never caught between two places.
     on: bool,
+    /// Fingers drive the game: jumps take `TOUCH_HASTE`.
+    touch: bool,
     way: Vec2,
     speed: Vec2,
     zoom: Option<Zoom>,
 }
 
 /// A zoom under way: the distance it ends at, how fast it closes in (of the logarithm, so it looks
-/// the same at every distance), and the window point it holds the ground under, with the window's
-/// size.
+/// the same at every distance), how hard it is drawn there, and the window point it holds the ground
+/// under, with the window's size.
 struct Zoom {
     to: f32,
     speed: f32,
+    pull: f32,
     at: Option<(Vec2, Vec2)>,
 }
 
@@ -48,6 +51,12 @@ struct Zoom {
 /// after 3.9 / this, 0.1 s and 0.2 s.
 const ZOOM_PULL: f32 = 39.0;
 const JUMP_PULL: f32 = 19.5;
+/// A touchpad's zooms and jumps under fingers are over this many times sooner: a hand on the glass
+/// or the pad expects the view to stay with it.
+const TOUCH_HASTE: f32 = 2.0;
+/// Scrolling by less than this many pixels in a frame is a touchpad's. The unit alone doesn't tell:
+/// browsers give a mouse wheel's notches in pixels too, some hundred each.
+const TOUCHPAD_STEP: f32 = 50.0;
 /// A jump further than this many camera distances is a cut: some one and a half screens' widths.
 const JUMP_REACH: f32 = 1.6;
 
@@ -118,10 +127,10 @@ impl RtsCamera {
     }
 
     /// Zooms to `distance` as `zoom_to` does, over a moment if zooms glide.
-    fn zoom_toward(&mut self, distance: f32, at: Option<(Vec2, Vec2)>) {
+    fn zoom_toward(&mut self, distance: f32, at: Option<(Vec2, Vec2)>, pull: f32) {
         if self.glide.on {
             let speed = self.glide.zoom.as_ref().map_or(0.0, |z| z.speed);
-            self.glide.zoom = Some(Zoom { to: distance, speed, at });
+            self.glide.zoom = Some(Zoom { to: distance, speed, pull, at });
         } else {
             self.zoom_to(distance, at);
         }
@@ -130,10 +139,11 @@ impl RtsCamera {
     /// Goes on with a jump and a zoom for `dt` seconds, the zoom about the cursor if it began there.
     fn glide(&mut self, dt: f32, cursor: Option<(Vec2, Vec2)>) {
         if self.glide.way != Vec2::ZERO || self.glide.speed != Vec2::ZERO {
-            let (mut left, speed) = settle(self.glide.way, self.glide.speed, JUMP_PULL, dt);
+            let pull = if self.glide.touch { JUMP_PULL * TOUCH_HASTE } else { JUMP_PULL };
+            let (mut left, speed) = settle(self.glide.way, self.glide.speed, pull, dt);
             // Within a tenth of a pixel or so of its end, and about to stay there.
             let near = self.distance * 1e-4;
-            let there = left.length() < near && speed.length() < near * JUMP_PULL;
+            let there = left.length() < near && speed.length() < near * pull;
             self.glide.speed = if there { Vec2::ZERO } else { speed };
             if there {
                 left = Vec2::ZERO;
@@ -142,14 +152,14 @@ impl RtsCamera {
             self.pivot += Vec3::new(step.x, 0.0, step.y);
             self.glide.way = left;
         }
-        if let Some(Zoom { to, speed, at }) = self.glide.zoom.take() {
+        if let Some(Zoom { to, speed, pull, at }) = self.glide.zoom.take() {
             let left = Vec2::X * (self.distance / to).ln();
-            let (left, speed) = settle(left, Vec2::X * speed, ZOOM_PULL, dt);
-            let there = left.x.abs() < 1e-4 && speed.x.abs() < 1e-4 * ZOOM_PULL;
+            let (left, speed) = settle(left, Vec2::X * speed, pull, dt);
+            let there = left.x.abs() < 1e-4 && speed.x.abs() < 1e-4 * pull;
             // The ground under the cursor as it is now: it may have moved on since the wheel turned.
             let at = at.and(cursor.or(at));
             self.zoom_to(if there { to } else { to * left.x.exp() }, at);
-            self.glide.zoom = (!there).then_some(Zoom { to, speed: speed.x, at });
+            self.glide.zoom = (!there).then_some(Zoom { to, speed: speed.x, pull, at });
         }
     }
 
@@ -323,6 +333,7 @@ fn control(
     }
     // The screen edge pans only while the window has focus and no drag is panning.
     let touching = touch.is_some_and(|t| t.active);
+    cam.glide.touch = touching;
     if settings.edge_pan
         && !touching
         && drag.start.is_none()
@@ -399,19 +410,20 @@ fn control(
             MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_NOTCH,
         };
         let to = (cam.heading() / (notches * settings.zoom_speed).exp()).clamp(near, far);
-        cam.zoom_toward(to, cursor.zip(size));
+        let touchpad = scroll.unit == MouseScrollUnit::Pixel && scroll.delta.y.abs() < TOUCHPAD_STEP;
+        cam.zoom_toward(to, cursor.zip(size), if touchpad { ZOOM_PULL * TOUCH_HASTE } else { ZOOM_PULL });
     }
     for (key, dz) in [(Action::ZoomIn, KEY_ZOOM), (Action::ZoomOut, -KEY_ZOOM)] {
         if keys.just_pressed(settings.keys.code(key)) {
             let to = (cam.heading() / dz.exp()).clamp(near, far);
-            cam.zoom_toward(to, None);
+            cam.zoom_toward(to, None, ZOOM_PULL);
         }
     }
     // `.`: OpenRA's ToggleZoom. Zoomed in or out: back to the default
     // view; at the default view: the closest one.
     if keys.just_pressed(settings.keys.code(Action::ZoomToggle)) {
         let at_default = (cam.heading() - default).abs() < 0.01;
-        cam.zoom_toward(if at_default { near } else { default }, None);
+        cam.zoom_toward(if at_default { near } else { default }, None, ZOOM_PULL);
     }
     cam.glide(dt, cursor.zip(size));
     cam.distance = cam.distance.clamp(near, far);
@@ -717,7 +729,7 @@ mod tests {
         cut.zoom_to(60.0, at);
         for fps in [30, 60, 144] {
             let mut c = gliding();
-            c.zoom_toward(60.0, at);
+            c.zoom_toward(60.0, at, ZOOM_PULL);
             assert_eq!(c.distance, 105.0, "not in one step");
             for k in 1..=fps {
                 let before = c.distance;
@@ -770,6 +782,43 @@ mod tests {
         let mut off = cam();
         off.jump(first);
         assert_eq!(off.pivot, first);
+    }
+
+    /// Through the real system: a touchpad's scrolling and a jump under fingers glide too, in half the
+    /// time; a wheel's notch that a browser gives in pixels is still a wheel's.
+    #[test]
+    fn glides_are_shorter_under_touch() {
+        let zoom_left = |unit, step: f32| {
+            let mut rig = Rig::new(Settings::default());
+            let from = rig.cam().1;
+            let scroll = AccumulatedMouseScroll { unit, delta: Vec2::new(0.0, step) };
+            *rig.app.world_mut().resource_mut::<AccumulatedMouseScroll>() = scroll;
+            rig.app.update();
+            (0..2).for_each(|_| rig.frame(&[], &[], &[], 0.0));
+            let now = rig.cam().1;
+            (0..60).for_each(|_| rig.frame(&[], &[], &[], 0.0));
+            let to = rig.cam().1;
+            assert!(to < from, "it zooms in: {from} to {to}");
+            (now - to) / (from - to)
+        };
+        let wheel = zoom_left(MouseScrollUnit::Line, 1.0);
+        let browser = zoom_left(MouseScrollUnit::Pixel, 100.0);
+        let pad = zoom_left(MouseScrollUnit::Pixel, 20.0);
+        assert!((wheel - browser).abs() < 0.01, "{wheel} and {browser}");
+        assert!(pad > 0.0 && pad < wheel / 2.0, "{pad} left on a touchpad, {wheel} on a wheel");
+
+        let jump_left = |active| {
+            let mut rig = Rig::new(Settings::default());
+            rig.app.insert_resource(crate::touch::Touch { active, ..default() });
+            rig.frame(&[], &[], &[], 0.0);
+            let to = rig.cam().0 + Vec3::X * 60.0;
+            let mut q = rig.app.world_mut().query::<&mut RtsCamera>();
+            q.single_mut(rig.app.world_mut()).unwrap().jump(to);
+            (0..6).for_each(|_| rig.frame(&[], &[], &[], 0.0));
+            (to.x - rig.cam().0.x) / 60.0
+        };
+        let (mouse, finger) = (jump_left(false), jump_left(true));
+        assert!(finger > 0.0 && finger < mouse / 2.0, "{finger} left under a finger, {mouse} with a mouse");
     }
 
     /// Through the real system: the wheel, the zoom keys and a jump glide, notches adding up as they
