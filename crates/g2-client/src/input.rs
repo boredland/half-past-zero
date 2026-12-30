@@ -182,7 +182,8 @@ fn cycle_collectors(keys: Pressed, sim: Res<Sim>, mut sel: ResMut<Selection>, mu
     sel.0 = vec![next];
     if let (Ok(mut cam), Some(e)) = (cam.single_mut(), world.entity(next)) {
         let at = sim.to_world(e.pos);
-        cam.pivot = Vec3::new(at.x, cam.pivot.y, at.z);
+        let y = cam.pivot.y;
+        cam.jump(at.with_y(y));
     }
 }
 
@@ -203,7 +204,8 @@ fn cycle_idle_constructors(keys: Pressed, sim: Res<Sim>, mut sel: ResMut<Selecti
     sel.0 = vec![next];
     if let (Ok(mut cam), Some(e)) = (cam.single_mut(), world.entity(next)) {
         let at = sim.to_world(e.pos);
-        cam.pivot = Vec3::new(at.x, cam.pivot.y, at.z);
+        let y = cam.pivot.y;
+        cam.jump(at.with_y(y));
     }
 }
 
@@ -521,7 +523,7 @@ fn hud_click(
         if at.x <= 1.0 && at.y <= 1.0 {
             let map = &sim.world.map;
             let (x, z) = (at.x * map.width.to_f32(), at.y * map.height.to_f32());
-            cam.pivot = Vec3::new(x, sim.ground_y(x, z), z);
+            cam.jump(Vec3::new(x, sim.ground_y(x, z), z));
         }
         return true;
     }
@@ -1248,12 +1250,7 @@ mod tests {
             window.resolution.set(1280.0, 720.0);
             window.set_cursor_position(Some(at));
             world.spawn((window, PrimaryWindow));
-            let cam = RtsCamera {
-                pivot,
-                distance: crate::camera::DEFAULT_DISTANCE,
-                yaw: crate::look::YAW,
-                pitch: crate::look::PITCH,
-            };
+            let cam = RtsCamera::new(pivot, crate::camera::DEFAULT_DISTANCE);
             let mut camera = Camera::default();
             camera.computed.target_info =
                 Some(bevy::camera::RenderTargetInfo { physical_size: UVec2::new(1280, 720), scale_factor: 1.0 });
@@ -1419,6 +1416,44 @@ mod tests {
         assert!((rally.x.to_f32() - (b.x - 25.0)).abs() < 1.5 && (rally.y.to_f32() - b.z).abs() < 1.5, "{rally:?}");
         let marks = &c.app.world().resource::<crate::feedback::Marks>().0;
         assert!(marks.iter().any(|m| m.kind == crate::feedback::Kind::Rally), "{marks:?}");
+    }
+
+    /// In the middle of a glide a click hits what is on screen then, not what will be.
+    #[test]
+    fn a_click_during_a_glide_hits_what_is_shown() {
+        let (sim, squads) = crate::select::tests::sim_with_units();
+        let one = sim.to_world(sim.world.entity(squads[0]).unwrap().pos);
+        let spot = one + Vec3::new(20.0, 0.0, 10.0);
+        let spot = spot.with_y(sim.ground_y(spot.x, spot.z));
+        let mut c = Clicks::new(sim, vec![squads[0]], one + Vec3::new(60.0, 0.0, 0.0));
+        c.app.add_plugins((bevy::transform::TransformPlugin, crate::camera::CameraPlugin));
+        c.app.init_resource::<bevy::input::mouse::AccumulatedMouseScroll>();
+        c.app.world_mut().resource_mut::<crate::settings::Settings>().scheme = crate::settings::Scheme::Modern;
+        let middle = Vec2::new(640.0, 360.0);
+        let cursor = |c: &mut Clicks, at| {
+            let w = c.app.world_mut();
+            w.query::<&mut Window>().single_mut(w).unwrap().set_cursor_position(Some(at));
+        };
+        cursor(&mut c, middle);
+        c.app.update();
+        let w = c.app.world_mut();
+        w.query::<&mut RtsCamera>().single_mut(w).unwrap().jump(one);
+        (0..4).for_each(|_| c.app.update());
+        c.app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        c.app.update();
+        // An order is given as the button comes up, at the spot the last frame showed there.
+        let gap = c.screen(one).distance(middle);
+        assert!(gap > 40.0 && gap < 500.0, "in mid-glide: {gap} pixels to go");
+        let at = c.screen(spot);
+        cursor(&mut c, at);
+        let mut b = c.app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        b.clear();
+        b.release(MouseButton::Right);
+        c.app.update();
+        let marks = &c.app.world().resource::<crate::feedback::Marks>().0;
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        let off = Vec2::new(marks[0].at.x.to_f32(), marks[0].at.y.to_f32()).distance(spot.xz());
+        assert!(off < 1.0, "sent {off} from the spot under the cursor");
     }
 
     /// With Shift held, orders wait in line: right clicks, a hold, and a guard; the guard's click

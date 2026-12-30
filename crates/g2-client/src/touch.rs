@@ -501,7 +501,7 @@ mod tests {
             let mut w = Window::default();
             w.resolution.set(SIZE.x, SIZE.y);
             let window = app.world_mut().spawn((w, PrimaryWindow)).id();
-            let rts = RtsCamera { pivot: at, distance: 80.0, yaw: 0.0, pitch: crate::look::PITCH };
+            let rts = RtsCamera::new(at, 80.0);
             let projection = bevy::camera::PerspectiveProjection {
                 fov: crate::look::FOV_DEGREES.to_radians(),
                 aspect_ratio: SIZE.x / SIZE.y,

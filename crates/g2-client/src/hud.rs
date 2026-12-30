@@ -270,9 +270,10 @@ impl Plugin for HudPlugin {
             .add_systems(Update, (measure.before(crate::menu::MenuSet), selection_panel.after(spawn)))
             .add_systems(
                 Update,
-                (update_fields, tags, minimap, overlays, popups, grid_icons, selection_portrait, alpha_power_icons)
-                    .after(spawn),
+                (update_fields, tags, minimap, grid_icons, selection_portrait, alpha_power_icons).after(spawn),
             )
+            // Where this frame's camera sees them, or they trail what they hang on as the view glides.
+            .add_systems(Update, (overlays, popups).after(spawn).after(crate::camera::fit_view))
             .add_systems(
                 Update,
                 (
@@ -414,7 +415,7 @@ fn popups(
     time: Res<Time>,
     scale: Res<HudScale>,
     mut deliveries: ResMut<crate::sim::Deliveries>,
-    cam: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
+    cam: Query<(&Camera, &Transform), With<RtsCamera>>,
     mut live: Query<(Entity, &mut Popup, &mut Node, &mut TextColor)>,
 ) {
     let k = scale.over();
@@ -426,7 +427,8 @@ fn popups(
             Popup { depot, age: 0.0 },
         ));
     }
-    let Ok((camera, cam_tf)) = cam.single() else { return };
+    let Ok((camera, tf)) = cam.single() else { return };
+    let cam_tf = &GlobalTransform::from(*tf);
     for (id, mut p, mut node, mut color) in &mut live {
         p.age += time.delta_secs();
         let anchor = sim.world.entity(p.depot).map(|e| crate::view::overlay_anchor(&sim, e));
@@ -2331,7 +2333,7 @@ fn overlays(
     mut commands: Commands,
     sim: Res<Sim>,
     sel: Res<Selection>,
-    cam: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
+    cam: Query<(&Camera, &Transform), With<RtsCamera>>,
     labels: Query<Entity, With<WorldLabel>>,
     bars: Query<Entity, With<Overlay>>,
     panels: Panels,
@@ -2347,7 +2349,8 @@ fn overlays(
     if ui.is_some_and(|u| u.screen != crate::menu::Screen::Match) {
         return;
     }
-    let Ok((camera, cam_tf)) = cam.single() else { return };
+    let Ok((camera, tf)) = cam.single() else { return };
+    let cam_tf = &GlobalTransform::from(*tf);
     let view = camera.logical_viewport_size().unwrap_or(Vec2::ZERO);
     // An anchor outside the viewport draws no overlay: clamping one to the edge would detach it
     // from what it labels. For an anchor on screen, only the width is kept inside, and a label

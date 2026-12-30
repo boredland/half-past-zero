@@ -855,23 +855,15 @@ mod headless {
         let cam = {
             let sim = world.resource::<Sim>();
             match view {
-                View::Battle if let Some(f) = fight => RtsCamera {
-                    pivot: Vec3::new(f.x, sim.ground_y(f.x, f.y), f.y),
-                    distance,
-                    yaw: crate::look::YAW,
-                    pitch: crate::look::PITCH,
-                },
+                View::Battle if let Some(f) = fight => {
+                    RtsCamera::new(Vec3::new(f.x, sim.ground_y(f.x, f.y), f.y), distance)
+                }
                 // On the `--select`ed entity, so one unit can be looked at closely.
                 View::Selected if let Some(e) = selected.and_then(|id| sim.world.entity(id)) => {
                     let at = sim.to_world(e.pos);
-                    RtsCamera { pivot: at, distance, yaw: crate::look::YAW, pitch: crate::look::PITCH }
+                    RtsCamera::new(at, distance)
                 }
-                View::At(x, z) => RtsCamera {
-                    pivot: Vec3::new(x, sim.ground_y(x, z), z),
-                    distance,
-                    yaw: crate::look::YAW,
-                    pitch: crate::look::PITCH,
-                },
+                View::At(x, z) => RtsCamera::new(Vec3::new(x, sim.ground_y(x, z), z), distance),
                 View::Base | View::Battle | View::Selected => {
                     // The command center, not the first own entity: depleted piles free low
                     // entity slots, which later units reuse.
@@ -881,21 +873,11 @@ mod headless {
                         .find(|e| rules.def(e.def).role() == Some(g2_sim::BuildingRole::CommandCenter))
                         .or_else(|| mine().next())
                         .map_or(Vec3::ZERO, |e| sim.to_world(e.pos));
-                    RtsCamera {
-                        pivot: home + Vec3::new(12.0, 0.0, 4.0),
-                        distance,
-                        yaw: crate::look::YAW,
-                        pitch: crate::look::PITCH,
-                    }
+                    RtsCamera::new(home + Vec3::new(12.0, 0.0, 4.0), distance)
                 }
                 View::Map => {
                     let (w, h) = (sim.world.map.width.to_f32(), sim.world.map.height.to_f32());
-                    RtsCamera {
-                        pivot: Vec3::new(w / 2.0, sim.ground_y(w / 2.0, h / 2.0), h / 2.0),
-                        distance: w.max(h) * 2.4,
-                        yaw: crate::look::YAW,
-                        pitch: crate::look::PITCH,
-                    }
+                    RtsCamera::new(Vec3::new(w / 2.0, sim.ground_y(w / 2.0, h / 2.0), h / 2.0), w.max(h) * 2.4)
                 }
             }
         };
