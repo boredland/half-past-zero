@@ -319,7 +319,8 @@ fn jump(keys: crate::keys::Pressed, sim: Res<Sim>, alerts: Res<Alerts>, mut cam:
         && let (Some(at), Ok(mut cam)) = (alerts.last, cam.single_mut())
     {
         let p = sim.to_world(at);
-        cam.pivot = Vec3::new(p.x, cam.pivot.y, p.z);
+        let y = cam.pivot.y;
+        cam.jump(p.with_y(y));
     }
 }
 
@@ -531,7 +532,7 @@ mod tests {
         let mut keys = ButtonInput::<KeyCode>::default();
         keys.press(KeyCode::KeyV);
         app.insert_resource(keys).insert_resource(sim).insert_resource(Alerts { last: base[1].at, ..default() });
-        app.world_mut().spawn(RtsCamera { pivot: Vec3::ZERO, distance: 100.0, yaw: 0.0, pitch: 1.0 });
+        app.world_mut().spawn(RtsCamera::new(Vec3::ZERO, 100.0));
         app.add_systems(Update, jump);
         app.update();
         let pivot = app.world_mut().query::<&RtsCamera>().single(app.world()).unwrap().pivot;

@@ -12,6 +12,7 @@ Reference footage (local-only):
 - Steep three-quarter view, about 57° below the horizon, narrow 32° field of view. Buildings read almost isometric.
 - Close default zoom: a command center spans about a fifth of the screen width. This is the Close battlefield camera, the default; the options page also offers OpenRA's Medium (1.4 times as much ground) and Far (2 times). The default view is the furthest out a player can zoom; the wheel zooms in to half of it. The haze and the sun's shadow range are tuned at Close and stretch with any view further out, so a wider view keeps the same look around its centre.
 - Fixed default yaw, with the sun at the upper left of the screen.
+- **Glides**: a zoom takes 0.1 s to nine tenths of its way and a jump (a control group, an alert, the next collector or constructor, the minimap) 0.2 s, on a critically damped spring whose speed carries over to a new goal. The ground under the cursor stays under it while the wheel zooms. A jump further than 1.6 camera distances, some one and a half screens' widths, is a cut. What the player pushes or drags (keys, the screen's edge, the pan button, fingers) is never smoothed. *Glide when zooming and jumping* in the options turns it off; captures never glide.
 
 ## Light and grade (`look.rs`)
 

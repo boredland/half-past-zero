@@ -1002,8 +1002,8 @@ mod tests {
     #[test]
     fn the_right_of_the_screen_pans_right() {
         for yaw in [0.0, 0.7, std::f32::consts::PI, -2.0] {
-            let cam =
-                RtsCamera { pivot: Vec3::new(100.0, 0.0, 100.0), distance: 105.0, yaw, pitch: crate::look::PITCH };
+            let mut cam = RtsCamera::new(Vec3::new(100.0, 0.0, 100.0), 105.0);
+            cam.yaw = yaw;
             let tf = cam.transform();
             let right = tf.right();
             let ground_right = Vec2::new(right.x, right.z).normalize();

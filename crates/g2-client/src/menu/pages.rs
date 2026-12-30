@@ -1215,11 +1215,12 @@ fn options(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, s: &Settings) {
         ("Pan speed", Opt::PanSpeed),
         ("Zoom speed", Opt::ZoomSpeed),
         ("Zoom key", Opt::ZoomModifier),
+        ("Glide when zooming and jumping", Opt::Glide),
     ];
     let rows = |c: &mut ChildSpawnerCommands, name: &str, rows: &[(&str, Opt)], x: f32| {
         strong(c, kit, name, rect(x, 112.0, x + 460.0, 146.0), 20.0, TEXT);
         for (k, &(name, opt)) in rows.iter().enumerate() {
-            let y = 158.0 + 54.0 * k as f32;
+            let y = 154.0 + 47.0 * k as f32;
             label(c, kit, name, rect(x, y, x + 270.0, y + 38.0), 16.0, MUTED, false);
             let (names, at) = option_choices(s, opt);
             let value = names[at].clone();

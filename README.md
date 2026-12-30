@@ -253,6 +253,7 @@ The main menu and the pause menu open **Options**, OpenRA's camera and input set
 | Zoom Speed | 3 of 7 (OpenRA's 0.04 on its 0.01-0.4 exponential slider): the zoom per wheel notch, compounded so in and out cancel |
 | Zoom Modifier | None, Alt, Ctrl, Meta, Shift: a key to hold for the wheel to zoom |
 | Fullscreen | Off, On (borderless) |
+| Glide when Zooming and Jumping | On, Off (as OpenRA: in one step). A zoom takes about 0.1 s and a jump of up to one and a half screens' widths about 0.2 s; further ones cut. Panning, dragging and pinching are always direct |
 | Sound Volume / Music Volume | 100% / 60%, down to off |
 
 ### Touch
