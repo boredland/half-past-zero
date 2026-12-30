@@ -1,12 +1,13 @@
-//! The campaign: nine missions, played from all four sides.
+//! The campaign: thirteen missions, played from all four sides.
 //!
 //! Positions are world units on each map. Wave sizes and timings are placeholders, tuned until
 //! the `Normal` AI in the player's seat wins every mission on Easy and Normal
-//! (`g2-maps/tests/campaign.rs`); the difficulty scales them from `Difficulty`.
+//! (`g2-maps/tests/campaign.rs`); the last four also until the `Easy` AI can't rush them on
+//! Normal. The difficulty scales them from `Difficulty`.
 
 use g2_sim::TICKS_PER_SECOND as S;
 use g2_sim::defs::Faction::{Aoc, Apa, Eu, Gla};
-use g2_sim::map::AiLevel::Easy;
+use g2_sim::map::AiLevel::{Easy, Normal};
 use g2_sim::mission::{Action, Area, Force, Goal, Mission, Objective, Script, Side, Trigger, What, When};
 
 use crate::ids::*;
@@ -19,7 +20,7 @@ const fn area(x: i64, y: i64, radius: i64) -> Area {
     Area { at: (x, y), radius }
 }
 
-pub static MISSIONS: [Mission; 9] = [
+pub static MISSIONS: [Mission; 13] = [
     // 1. EU: a small GLA cell, an Easy opponent, help on the way.
     Mission {
         key: "first-light",
@@ -897,6 +898,566 @@ pub static MISSIONS: [Mission; 9] = [
             Trigger {
                 when: When::Destroyed(2),
                 then: &[Action::Say("She is going down. Her captain reports a fire, then a storm, then nothing.")],
+            },
+        ],
+    },
+    // 10. AOC: a mail room to get into, and a whole base that then stands still for a minute.
+    Mission {
+        key: "youve-got-mail",
+        name: "You've Got Mail",
+        map: "gen:Desert Fury",
+        briefing: "Abu Discount's cell has given up telephones: too easy to listen to. It ordered five \
+                   thousand pagers from the lowest bidder instead, and the lowest bidder was us. The last \
+                   parcel has to be delivered by hand. Get somebody into the mail room at the depot on \
+                   the near side of his base; the Nosy Neighbour can walk in with the post. Then \
+                   everything he owns starts beeping, and for one minute his guns, his tunnels and his \
+                   workshops are off. Have your tanks at the gate before it rings.",
+        sides: &[
+            Side { faction: Aoc, credits: 12_000, ai: Some(Easy), general: None, builds: None },
+            Side {
+                faction: Gla,
+                credits: 8_000,
+                ai: Some(Normal),
+                general: None,
+                builds: Some(&[
+                    GLA_WORKER,
+                    GLA_STASH,
+                    GLA_BARRACKS,
+                    GLA_FACTORY,
+                    GLA_REBEL,
+                    GLA_RPG,
+                    GLA_TECHNICAL,
+                    GLA_SCORPION,
+                    GLA_ROCKET_SITE,
+                ]),
+            },
+        ],
+        forces: &[
+            f(0, AOC_CC, 74, 84).tagged(1),
+            f(0, AOC_TRACTOR, 74, 108).times(2),
+            f(0, AOC_POWER, 44, 72),
+            f(0, AOC_POWER, 44, 86),
+            f(0, AOC_POWER, 44, 100),
+            f(0, AOC_POWER, 58, 118),
+            f(0, AOC_POWER, 44, 114),
+            f(0, AOC_SUPPLY, 68, 44),
+            f(0, AOC_BARRACKS, 106, 72),
+            f(0, AOC_FACTORY, 92, 128),
+            f(0, AOC_PITCHFORK, 128, 100),
+            f(0, AOC_NEIGHBOUR, 112, 102).times(2),
+            f(0, AOC_VOLUNTEER, 118, 118).times(6),
+            f(0, AOC_CAN_OPENER, 106, 112).times(3),
+            f(0, AOC_HAND_ME_DOWN, 128, 136).times(4),
+            f(1, GLA_STASH, 288, 292).tagged(2),
+            f(1, GLA_CC, 338, 347).tagged(3),
+            f(1, GLA_WORKER, 338, 322),
+            f(1, GLA_STASH, 378, 362),
+            f(1, GLA_BARRACKS, 372, 318),
+            f(1, GLA_FACTORY, 326, 388),
+            f(1, GLA_BLACK_MARKET, 385, 285),
+            f(1, GLA_TUNNEL, 268, 304),
+            f(1, GLA_TUNNEL, 302, 268),
+            f(1, GLA_ROCKET_SITE, 284, 324),
+            f(1, GLA_ROCKET_SITE, 324, 282),
+            f(1, GLA_ROCKET_SITE, 345, 300),
+            f(1, GLA_ROCKET_SITE, 312, 340),
+            f(1, GLA_RPG, 312, 312).times(3).guard(area(312, 312, 40)),
+            f(1, GLA_ROCKET_SITE, 262, 322),
+            f(1, GLA_ROCKET_SITE, 280, 262),
+            f(1, GLA_REBEL, 305, 318).times(6),
+            f(1, GLA_REBEL, 276, 277).times(6).guard(area(276, 277, 30)),
+            f(1, GLA_RPG, 255, 293).times(4).guard(area(255, 293, 30)),
+            f(1, GLA_SCORPION, 330, 315).times(4).guard(area(330, 315, 40)),
+            f(1, GLA_RPG, 318, 306).times(3),
+            f(1, GLA_TECHNICAL, 230, 230).times(3).patrol(&[(230, 230), (300, 180), (230, 290)]),
+        ],
+        objectives: &[
+            Objective {
+                text: "Get somebody into the mail room at the depot.",
+                goal: Goal::Reach { tag: None, area: area(288, 292, 26) },
+            },
+            Objective {
+                text: "Destroy every building of Discount's base.",
+                goal: Goal::DestroyAll { owner: 1, what: What::Buildings },
+            },
+            Objective { text: "Keep the Dugout standing.", goal: Goal::Protect { tag: 1 } },
+        ],
+        triggers: &[
+            Trigger {
+                when: When::At(5 * S),
+                then: &[Action::Say("The parcel is ready. No return address, and somebody has drawn a heart on it.")],
+            },
+            Trigger {
+                when: When::Every { from: 180 * S, every: 120 * S, times: 5, while_alive: Some(3) },
+                then: &[
+                    Action::Say("Discount's boys are coming to complain in person."),
+                    Action::Spawn {
+                        forces: &[f(1, GLA_REBEL, 246, 246).times(6), f(1, GLA_TECHNICAL, 256, 262).times(2)],
+                        route: &[(180, 180), (118, 128)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::Every { from: 480 * S, every: 150 * S, times: 8, while_alive: Some(3) },
+                then: &[
+                    Action::Say("Discount has bought tanks. Second-hand, one careful owner."),
+                    Action::Spawn {
+                        forces: &[f(1, GLA_SCORPION, 250, 250).times(3), f(1, GLA_RPG, 260, 262).times(3)],
+                        route: &[(180, 180), (118, 128)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::At(300 * S),
+                then: &[
+                    Action::Say("Three more Hand-Me-Downs have been handed down. And 3,000 credits in stamps."),
+                    Action::Spawn { forces: &[f(0, AOC_HAND_ME_DOWN, 30, 145).times(3)], route: &[] },
+                    Action::Credits { player: 0, amount: 3_000 },
+                ],
+            },
+            Trigger {
+                when: When::Done(0),
+                then: &[
+                    Action::Say("BEEP. BEEP. BEEP. Everything he has is off for one minute. Go, go, go!"),
+                    Action::Stun { player: 1, ticks: 60 * S },
+                ],
+            },
+            Trigger {
+                when: When::After { done: 0, ticks: 60 * S },
+                then: &[Action::Say(
+                    "They have thrown the pagers down the well. They are using the walkie-talkies now.",
+                )],
+            },
+            Trigger {
+                when: When::After { done: 0, ticks: 150 * S },
+                then: &[
+                    Action::Say("We made the walkie-talkies as well. One more minute."),
+                    Action::Stun { player: 1, ticks: 60 * S },
+                ],
+            },
+            Trigger {
+                when: When::Destroyed(3),
+                then: &[Action::Say("His headquarters is gone. He has left us a bad review.")],
+            },
+        ],
+    },
+    // 11. AOC: bombers parked in rows far behind the lines, and vans nobody stops.
+    Mission {
+        key: "signed-for",
+        name: "Signed For",
+        map: "zh:Bitter Winter",
+        briefing: "Marshal Shortly promised to win this war in three days. That was five years ago, and his \
+                   bombers fly every night. By day they stand in the open on his airfield in the north, \
+                   with old tyres on their wings, because he has read that tyres help. We have rented some \
+                   vans. The drivers think they are moving garden sheds. The sheds are full of drones, and \
+                   a Special Delivery passes for one of his own trucks until the roof comes off. Park \
+                   close, open up, and leave him no bomber to fly.",
+        sides: &[
+            Side { faction: Aoc, credits: 12_000, ai: Some(Easy), general: None, builds: None },
+            Side {
+                faction: Apa,
+                credits: 6_000,
+                ai: Some(Easy),
+                general: None,
+                builds: Some(&[
+                    APA_CRANE,
+                    APA_SUPPLY,
+                    APA_HARVESTER,
+                    APA_POWER,
+                    APA_BARRACKS,
+                    APA_RED_GUARD,
+                    APA_TANK_HUNTER,
+                    APA_GATLING_TURRET,
+                ]),
+            },
+        ],
+        forces: &[
+            f(0, AOC_CC, 86, 439).tagged(1),
+            f(0, AOC_TRACTOR, 86, 415).times(2),
+            f(0, AOC_POWER, 56, 416),
+            f(0, AOC_POWER, 56, 430),
+            f(0, AOC_POWER, 56, 444),
+            f(0, AOC_POWER, 56, 458),
+            f(0, AOC_POWER, 72, 470),
+            f(0, AOC_SUPPLY, 40, 485),
+            f(0, AOC_BARRACKS, 122, 448),
+            f(0, AOC_FACTORY, 106, 396),
+            f(0, AOC_TECH_LAB, 62, 388),
+            f(0, AOC_PITCHFORK, 138, 412),
+            f(0, AOC_DELIVERY, 130, 380).times(3),
+            f(0, AOC_VOLUNTEER, 120, 370).times(6),
+            f(0, AOC_CAN_OPENER, 106, 366).times(3),
+            f(0, AOC_HAND_ME_DOWN, 146, 392).times(3),
+            f(1, APA_CC, 314, 89).tagged(3),
+            f(1, APA_CRANE, 314, 116),
+            f(1, APA_SUPPLY, 374, 52),
+            f(1, APA_POWER, 380, 88),
+            f(1, APA_POWER, 380, 108),
+            f(1, APA_BARRACKS, 282, 104),
+            f(1, APA_FACTORY, 340, 172),
+            f(1, APA_AIRFIELD, 266, 62),
+            f(1, APA_PARKED_BOMBER, 300, 36).tagged(2),
+            f(1, APA_PARKED_BOMBER, 324, 36).tagged(2),
+            f(1, APA_PARKED_BOMBER, 348, 36).tagged(2),
+            f(1, APA_PARKED_BOMBER, 352, 76).tagged(2),
+            f(1, APA_PARKED_BOMBER, 352, 100).tagged(2),
+            f(1, APA_PARKED_BOMBER, 352, 124).tagged(2),
+            f(1, APA_GATLING_TURRET, 252, 112),
+            f(1, APA_GATLING_TURRET, 290, 140),
+            f(1, APA_GATLING_TURRET, 320, 148),
+            f(1, APA_RED_GUARD, 300, 160).times(6),
+            f(1, APA_TANK_HUNTER, 280, 128).times(3),
+            f(1, APA_GATLING, 250, 180).times(2).patrol(&[(250, 180), (300, 200), (260, 240)]),
+        ],
+        objectives: &[
+            Objective { text: "Destroy every bomber on the airfield.", goal: Goal::DestroyEach { tag: 2 } },
+            Objective { text: "Keep the Dugout standing.", goal: Goal::Protect { tag: 1 } },
+        ],
+        triggers: &[
+            Trigger {
+                when: When::At(5 * S),
+                then: &[Action::Say("Three vans on the road. Disguise them as his trucks, and mind the speed limit.")],
+            },
+            Trigger {
+                when: When::Every { from: 200 * S, every: 170 * S, times: 8, while_alive: Some(3) },
+                then: &[
+                    Action::Say("The Marshal has sent a column. It will be over in three days, he says."),
+                    Action::Spawn {
+                        forces: &[
+                            f(1, APA_RED_GUARD, 250, 270).times(5),
+                            f(1, APA_TANK_HUNTER, 262, 262).times(2),
+                            f(1, APA_WARLORD, 236, 262),
+                        ],
+                        route: &[(190, 350), (135, 395)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::At(270 * S),
+                then: &[
+                    Action::Say("Two more vans have cleared customs. Nobody asked. Nobody ever does."),
+                    Action::Spawn { forces: &[f(0, AOC_DELIVERY, 25, 400).times(2)], route: &[] },
+                ],
+            },
+            Trigger {
+                when: When::Entered { player: 0, area: area(320, 80, 90) },
+                then: &[Action::Say("We are on his airfield. The guard has waved. Take the top off.")],
+            },
+            Trigger {
+                when: When::Destroyed(3),
+                then: &[Action::Say("There goes the Marshal's office. The tyres did not help there either.")],
+            },
+            Trigger {
+                when: When::Done(0),
+                then: &[Action::Say("Delivered, every one. He need not sign: we have it on film.")],
+            },
+        ],
+    },
+    // 12. AOC: a strait with a toll on it, and a convoy that comes whether it is clear or not.
+    Mission {
+        key: "strait-talk",
+        name: "Strait Talk",
+        map: "zh:Tournament Island",
+        briefing: "A man with more medals than boats has declared the northern strait his own. The Toll \
+                   Admiral closes it on Mondays, opens it on Tuesdays, and takes exact change only. Half \
+                   the world is waiting for its petrol, so the convoy sails in eight minutes, and once it \
+                   has started it will not stop. Five tankers go round the north of the islands, past his \
+                   whole coast; three have to get through. Sink his toll boats first, and burn \
+                   down his palace: he keeps the spare ones behind it. The bathtubs are at the pier.",
+        sides: &[
+            Side { faction: Aoc, credits: 14_000, ai: Some(Easy), general: None, builds: None },
+            Side {
+                faction: Gla,
+                credits: 8_000,
+                ai: Some(Normal),
+                general: None,
+                builds: Some(&[
+                    GLA_WORKER,
+                    GLA_STASH,
+                    GLA_BARRACKS,
+                    GLA_FACTORY,
+                    GLA_REBEL,
+                    GLA_RPG,
+                    GLA_TECHNICAL,
+                    GLA_SCORPION,
+                    GLA_ROCKET_SITE,
+                ]),
+            },
+        ],
+        forces: &[
+            f(0, AOC_CC, 160, 160).tagged(1),
+            f(0, AOC_TRACTOR, 160, 184).times(2),
+            f(0, AOC_POWER, 128, 146),
+            f(0, AOC_POWER, 128, 160),
+            f(0, AOC_POWER, 128, 174),
+            f(0, AOC_POWER, 114, 146),
+            f(0, AOC_POWER, 114, 160),
+            f(0, AOC_SUPPLY, 196, 122),
+            f(0, AOC_BARRACKS, 192, 172),
+            f(0, AOC_FACTORY, 156, 206),
+            f(0, AOC_RAMP, 187, 78),
+            f(0, AOC_PITCHFORK, 226, 176),
+            f(0, AOC_BATHTUB, 190, 52).times(3),
+            f(0, AOC_DUCK, 160, 50).times(3),
+            f(0, AOC_VOLUNTEER, 210, 190).times(6),
+            f(0, AOC_CAN_OPENER, 214, 160).times(3),
+            f(0, AOC_HAND_ME_DOWN, 196, 200).times(3),
+            f(1, GLA_CC, 414, 166).tagged(3),
+            f(1, GLA_WORKER, 414, 190),
+            f(1, GLA_STASH, 376, 126),
+            f(1, GLA_BARRACKS, 450, 140),
+            f(1, GLA_FACTORY, 452, 186),
+            f(1, GLA_TUNNEL, 326, 172),
+            f(1, GLA_ROCKET_SITE, 400, 84),
+            f(1, GLA_ROCKET_SITE, 446, 84),
+            f(1, GLA_ROCKET_SITE, 345, 196),
+            f(1, GLA_ROCKET_SITE, 500, 136),
+            f(1, GLA_REBEL, 370, 170).times(6),
+            f(1, GLA_RPG, 380, 190).times(3),
+            f(1, GLA_TOLL_BOAT, 300, 50).tagged(2).patrol(&[(300, 50), (285, 110)]),
+            f(1, GLA_TOLL_BOAT, 370, 40).tagged(2).patrol(&[(370, 40), (470, 40)]),
+            f(1, GLA_TOLL_BOAT, 540, 60).tagged(2).patrol(&[(540, 60), (480, 35)]),
+            f(1, GLA_TOLL_BOAT, 420, 25).tagged(2).patrol(&[(420, 25), (330, 25)]),
+            f(1, GLA_TOLL_BOAT, 550, 180).tagged(2).patrol(&[(550, 180), (550, 90)]),
+        ],
+        objectives: &[
+            Objective { text: "Sink every toll boat.", goal: Goal::DestroyEach { tag: 2 } },
+            Objective {
+                text: "Bring three tankers through the strait.",
+                goal: Goal::Deliver { tag: 4, area: area(553, 262, 45), need: 3 },
+            },
+            Objective { text: "Keep the Dugout standing.", goal: Goal::Protect { tag: 1 } },
+        ],
+        triggers: &[
+            Trigger {
+                when: When::At(5 * S),
+                then: &[Action::Say("Eight minutes until the convoy. The Admiral has asked us for four euros fifty.")],
+            },
+            Trigger {
+                when: When::Every { from: 200 * S, every: 130 * S, times: 8, while_alive: Some(3) },
+                then: &[
+                    Action::Say("The Admiral's marines are coming over the bridge. The boats were full."),
+                    Action::Spawn {
+                        forces: &[
+                            f(1, GLA_REBEL, 350, 150).times(6),
+                            f(1, GLA_RPG, 340, 160).times(3),
+                            f(1, GLA_SCORPION, 356, 168).times(2),
+                        ],
+                        route: &[(270, 184), (206, 186)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::At(300 * S),
+                then: &[
+                    Action::Say("The hotel on the south beach has closed for the season. Two bathtubs, three ducks."),
+                    Action::Spawn {
+                        forces: &[f(0, AOC_BATHTUB, 100, 40).times(2), f(0, AOC_DUCK, 130, 40).times(3)],
+                        route: &[],
+                    },
+                ],
+            },
+            Trigger { when: When::Done(0), then: &[Action::Say("That was his navy. He is down to his hat.")] },
+            Trigger {
+                when: When::At(480 * S),
+                then: &[
+                    Action::Say("The convoy has sailed! Five tankers, coming round the north. They will not stop."),
+                    Action::Spawn {
+                        forces: &[f(0, AOC_TANKER, 30, 250).times(5).tagged(4).convoy(&[
+                            (32, 130),
+                            (110, 32),
+                            (270, 32),
+                            (420, 30),
+                            (552, 90),
+                            (553, 262),
+                        ])],
+                        route: &[],
+                    },
+                ],
+            },
+            // The palace's own boats: whoever has taken it by then is spared them.
+            Trigger {
+                when: When::Every { from: 500 * S, every: 50 * S, times: 2, while_alive: Some(3) },
+                then: &[
+                    Action::Say("More toll boats, from the Admiral's private jetty! They are after the tankers."),
+                    Action::Spawn {
+                        forces: &[f(1, GLA_TOLL_BOAT, 550, 120).times(2)],
+                        route: &[(500, 35), (420, 30), (552, 90), (553, 240)],
+                    },
+                ],
+            },
+            Trigger { when: When::Destroyed(3), then: &[Action::Say("His palace is down. It had a gift shop.")] },
+            Trigger {
+                when: When::Done(1),
+                then: &[Action::Say("They are through! The petrol flows, and nobody has paid a cent.")],
+            },
+        ],
+    },
+    // 13. AOC: a gang that steals a town's food, the tunnels it hides in, and the way home for the bread.
+    Mission {
+        key: "aid-and-abet",
+        name: "Aid and Abet",
+        map: "zh:Cairo Commandos",
+        briefing: "Flour, medicine and baby milk for a hungry town: we posted it, it arrived, and the town \
+                   never saw a crumb. Abu Discount had it off the lorries at gunpoint. He sells it back to \
+                   the people it was sent to at ten times the price, shoots at those who ask, and digs his \
+                   tunnels under their bakery so that they get the blame. We are done being polite. Close \
+                   every tunnel, burn down his market, load up what he stole, and drive it to the town in \
+                   the north-west. At least three lorries, and no stopping for him.",
+        sides: &[
+            Side { faction: Aoc, credits: 12_000, ai: Some(Easy), general: None, builds: None },
+            Side {
+                faction: Gla,
+                credits: 7_000,
+                ai: Some(Easy),
+                general: None,
+                builds: Some(&[
+                    GLA_WORKER,
+                    GLA_STASH,
+                    GLA_BARRACKS,
+                    GLA_FACTORY,
+                    GLA_REBEL,
+                    GLA_RPG,
+                    GLA_TECHNICAL,
+                    GLA_SCORPION,
+                    GLA_ROCKET_SITE,
+                ]),
+            },
+        ],
+        forces: &[
+            f(0, AOC_CC, 81, 259).tagged(1),
+            f(0, AOC_TRACTOR, 81, 284).times(2),
+            f(0, AOC_POWER, 46, 236),
+            f(0, AOC_POWER, 46, 250),
+            f(0, AOC_POWER, 46, 264),
+            f(0, AOC_POWER, 46, 278),
+            f(0, AOC_POWER, 32, 250),
+            f(0, AOC_POWER, 32, 264),
+            f(0, AOC_POWER, 32, 236),
+            f(0, AOC_SUPPLY, 48, 316),
+            f(0, AOC_BARRACKS, 116, 236),
+            f(0, AOC_FACTORY, 118, 292),
+            f(0, AOC_PITCHFORK, 142, 262),
+            f(0, AOC_BEEKEEPER, 130, 250),
+            f(0, AOC_VOLUNTEER, 146, 240).times(6),
+            f(0, AOC_CAN_OPENER, 136, 226).times(3),
+            f(0, AOC_HAND_ME_DOWN, 150, 280).times(3),
+            f(0, AOC_DOORSTOP, 126, 210),
+            f(1, GLA_CC, 452, 89).tagged(4),
+            f(1, GLA_WORKER, 452, 114),
+            f(1, GLA_BLACK_MARKET, 404, 64).tagged(3),
+            f(1, GLA_STASH, 414, 26),
+            f(1, GLA_BARRACKS, 494, 72),
+            f(1, GLA_FACTORY, 500, 120),
+            f(1, GLA_TUNNEL, 300, 70).tagged(2),
+            f(1, GLA_TUNNEL, 366, 104).tagged(2),
+            f(1, GLA_TUNNEL, 436, 140).tagged(2),
+            f(1, GLA_TUNNEL, 282, 300).tagged(2),
+            f(1, GLA_ROCKET_SITE, 376, 46),
+            f(1, GLA_ROCKET_SITE, 418, 110),
+            f(1, GLA_ROCKET_SITE, 470, 136),
+            f(1, GLA_ROCKET_SITE, 456, 150),
+            f(1, GLA_ROCKET_SITE, 305, 298),
+            f(1, GLA_REBEL, 300, 312).times(4).guard(area(300, 312, 30)),
+            f(1, GLA_RPG, 428, 129).times(2).guard(area(428, 129, 25)),
+            f(1, GLA_RPG, 398, 78).times(4).guard(area(398, 78, 25)),
+            f(1, GLA_ROCKET_SITE, 380, 84),
+            f(1, GLA_ROCKET_SITE, 318, 60),
+            f(1, GLA_ROCKET_SITE, 318, 88),
+            f(1, GLA_REBEL, 385, 65).times(6),
+            f(1, GLA_REBEL, 300, 81).times(6).guard(area(300, 81, 30)),
+            f(1, GLA_SCORPION, 395, 80).times(4).guard(area(395, 80, 35)),
+            f(1, GLA_RPG, 396, 96).times(3),
+            f(1, GLA_SCORPION, 340, 88).times(2).guard(area(340, 84, 30)),
+            f(1, GLA_TECHNICAL, 270, 100).times(3).patrol(&[(270, 100), (200, 110), (230, 50)]),
+        ],
+        objectives: &[
+            Objective { text: "Burn down Discount's black market.", goal: Goal::Destroy { tag: 3 } },
+            Objective { text: "Close every tunnel.", goal: Goal::DestroyEach { tag: 2 } },
+            Objective {
+                text: "Bring three lorries of aid to the town.",
+                goal: Goal::Deliver { tag: 5, area: area(96, 78, 30), need: 3 },
+            },
+            Objective { text: "Keep the Dugout standing.", goal: Goal::Protect { tag: 1 } },
+        ],
+        triggers: &[
+            Trigger {
+                when: When::At(5 * S),
+                then: &[Action::Say("He is selling our flour over the radio. There is a jingle.")],
+            },
+            Trigger {
+                when: When::Every { from: 170 * S, every: 130 * S, times: 6, while_alive: Some(4) },
+                then: &[
+                    Action::Say("Discount's thugs are out robbing again, and now it is our turn."),
+                    Action::Spawn {
+                        forces: &[
+                            f(1, GLA_REBEL, 300, 124).times(6),
+                            f(1, GLA_RPG, 300, 104).times(2),
+                            f(1, GLA_TECHNICAL, 280, 104).times(2),
+                        ],
+                        route: &[(190, 182), (150, 236)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::Every { from: 500 * S, every: 180 * S, times: 5, while_alive: Some(4) },
+                then: &[
+                    Action::Say("He has bought tanks with the baby milk money. He will regret the receipt."),
+                    Action::Spawn {
+                        forces: &[f(1, GLA_SCORPION, 290, 110).times(3), f(1, GLA_RPG, 300, 104).times(3)],
+                        route: &[(190, 182), (150, 236)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::At(300 * S),
+                then: &[
+                    Action::Say("The town has passed round a hat for us. We gave the money back and kept three tanks."),
+                    Action::Spawn { forces: &[f(0, AOC_HAND_ME_DOWN, 100, 110).times(3)], route: &[] },
+                ],
+            },
+            Trigger {
+                when: When::Done(0),
+                then: &[
+                    Action::Say(
+                        "The market is burning, and the aid is on the lorries. Eight of them, heading for the town!",
+                    ),
+                    Action::Spawn {
+                        forces: &[f(0, AOC_AID_TRUCK, 363, 66).times(8).tagged(5).convoy(&[
+                            (290, 94),
+                            (200, 104),
+                            (130, 104),
+                            (96, 80),
+                        ])],
+                        route: &[],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::After { done: 0, ticks: 12 * S },
+                then: &[
+                    Action::Say("He wants our flour back! His boys are waiting on the road. Stay with the lorries!"),
+                    Action::Spawn {
+                        forces: &[
+                            f(1, GLA_TECHNICAL, 200, 66).times(2),
+                            f(1, GLA_REBEL, 215, 75).times(3),
+                            f(1, GLA_RPG, 200, 75),
+                        ],
+                        route: &[(200, 104), (290, 94)],
+                    },
+                ],
+            },
+            Trigger {
+                when: When::Done(1),
+                then: &[Action::Say("That was his last tunnel. He is on the surface like everybody else.")],
+            },
+            Trigger {
+                when: When::Destroyed(4),
+                then: &[Action::Say("His villa is down. There are forty tons of shrimp in the cellar.")],
+            },
+            Trigger {
+                when: When::Done(2),
+                then: &[Action::Say("The bread is home. The baker is crying. So is the General. So is the goat.")],
             },
         ],
     },

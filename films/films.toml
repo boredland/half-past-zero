@@ -1,0 +1,281 @@
+# The briefing films of the last four missions, and the ending, after the way Red Alert 2 did it: an
+# officer at her desk, a general with an animal, a villain on the line. Read by scripts/make-films.py.
+# Everybody in them is made up and drawn by a model; no face or voice is meant to be anyone's.
+#
+# [cast.X]  `looks` goes into every picture of X; `voice` says how X
+#           sounds, in the same words for every shot, or X changes voice between them.
+# [set.X]   a room: `place` goes into every picture taken there.
+# [[film]]  `key` is the mission's (or "ending"). Each [[film.shot]]: who, on which set, `does` what, and
+#           `says` which lines, in other clothes than usual with `looks`; `after` is what X does when they are said; `lead` and `tail` are what to keep before and after them, in seconds; without `who` it is a cutaway: `show` names a picture or a clip.
+
+[cast.zlata]
+name = "Lt. Zlata Stamp"
+person = "woman"
+voice = "a low, warm, slightly husky voice with a light Ukrainian accent"
+looks = "a glamorous confident woman courier aged 34, long loose wavy honey blonde hair, coral lipstick, beauty mark, a slim modern headset microphone, wearing a sunny yellow cropped courier jacket open over a tight low-cut white tank top, high-waisted light blue denim shorts, a yellow baseball cap"
+
+[cast.borshch]
+name = "General Borshch"
+person = "man"
+voice = "a deep, booming, jolly bass voice with a strong Ukrainian accent"
+looks = "a huge jolly bald man aged 60 with an enormous bushy white walrus moustache and rosy cheeks, a loud Hawaiian shirt with blue flowers and pineapples, a straw sun hat, a striped barbecue apron, holding a small white goat in his arms"
+
+[cast.duct]
+name = "Captain Daryna Duct"
+person = "woman"
+voice = "a rough, dry, quick alto voice with a Ukrainian accent"
+looks = "an athletic attractive woman mechanic aged 32, short messy bright copper red hair, smudge of engine oil on her cheek, white tank top, bright orange work overalls tied by the sleeves around her waist, clear safety goggles on her forehead, rolls of silver duct tape hanging from her belt"
+
+[cast.discount]
+name = "Abu Discount"
+person = "man"
+voice = "an oily, boastful, hoarse salesman's voice with a thick made-up accent"
+looks = "a smug overweight gangster warlord aged 50 with a dyed black goatee, gold-rimmed sunglasses, three thick gold chains, gold rings on every finger, open leopard-print silk bathrobe over a bare hairy chest"
+
+[cast.shortly]
+name = "Marshal Shortly"
+person = "man"
+voice = "a thin, nasal, pompous elderly voice with an over-the-top aristocratic Eastern European accent"
+looks = "a pompous thin elderly nobleman aged 68 in a tall curly white powdered wig, a thin pencil moustache and too much face powder, wearing a pastel sky-blue silk eighteenth-century hussar jacket with silver braid, an enormous white lace collar, white gloves"
+
+[cast.admiral]
+name = "The Toll Admiral"
+person = "man"
+voice = "a high-strung, blustering, shouting voice with a thick made-up accent"
+looks = "a vain chubby pirate admiral aged 58 with a huge curly ginger beard, short ginger hair, freckles and round thick glasses, an enormous pirate hat with a pink ostrich feather, a turquoise satin pirate coat with shiny toy medals over a pink striped shirt, a ticket inspector's coin dispenser on his belt"
+
+[set.office]
+place = "at a white counter in a bright modern parcel delivery office, sunlight through big windows, a conveyor belt with brown cardboard parcels, white shelves, a large blue touchscreen with a map, small white quadcopter drones, green houseplants and an espresso machine, airy daylight"
+[set.rainy]
+place = "standing outdoors on a sunny marina pier with white sailing yachts, wearing an unbuttoned transparent plastic raincoat over the yellow jacket, wet hair, water drops, sparkling blue sea"
+[set.study]
+place = "standing in a lush sunny garden at a smoking barbecue grill, tomato plants, beehives, sunflowers, a white picket fence, strings of party lights, blue summer sky"
+[set.garage]
+place = "at a workbench in a bright colourful modern workshop with a pegboard of tools, half-built white drones, a 3D printer, pink and cyan neon tubes on a white brick wall"
+[set.jacuzzi]
+place = "sitting in a bubbling golden hotel jacuzzi with a cocktail with a paper umbrella, marble pillars, palm trees, silver platter of shrimp, purple neon light"
+[set.palace]
+place = "in a white and gold rococo ballroom with mirrors, crystal chandeliers and pale blue walls, at the end of an absurdly long white dining table with toy bombers on it, bright candlelight"
+[set.bridge]
+place = "on the open deck of a tiny shabby party boat with a slushy ice machine and coloured bunting, wooden steering wheel, red and white striped toll barrier behind him, bright blue tropical sea, sunshine"
+[set.airstrip]
+place = "at sunset on a rooftop terrace above a glittering seaside city, alone, a small white helicopter behind, golden backlight, palm trees"
+
+[set.under]
+place = "crouching alone on a marble floor in the space underneath a long white dining table, a white lace tablecloth hanging left and right, pale blue rococo wall far behind"
+
+[[film]]
+key = "youve-got-mail"
+title = "You've Got Mail"
+[[film.shot]]
+who = "zlata"
+set = "office"
+does = "looks up from a parcel into the camera with a slow smile"
+says = "Commander. Good morning. Lieutenant Stamp, Post Office and intelligence. I will be handling your package."
+[[film.shot]]
+who = "zlata"
+set = "office"
+close = true
+does = "leans towards the camera, lowers her voice, one eyebrow up"
+says = "The cell in the valley has given up telephones. Too easy to listen to. So they ordered five thousand pagers, from the lowest bidder. That was us."
+[[film.shot]]
+who = "discount"
+set = "jacuzzi"
+does = "proudly holds up a small black pager and laughs"
+says = "Five thousand pagers, for the price of four! Who is the genius? I am the genius! And they threw in the walkie-talkies for free."
+[[film.shot]]
+who = "borshch"
+set = "study"
+does = "shakes his head gravely and strokes the goat"
+says = "Never trust a free walkie-talkie, Commander. My goat ate one once. We do not speak of the kitchen."
+[[film.shot]]
+who = "duct"
+set = "garage"
+does = "rips the strip of tape off the roll with her teeth in one sharp tug, lowers both hands and grins"
+lead = 2.0
+says = "Get the Neighbour into their mail room. When it beeps, I go in. And I do not like to be kept waiting."
+[[film.shot]]
+show = "map"
+map = "gen:Desert Fury"
+says_by = "zlata"
+says = "One delivery, by hand. Then everything they own starts beeping, and their guns go quiet for one minute."
+[[film.shot]]
+who = "zlata"
+set = "office"
+close = true
+does = "winks at the camera over a parcel"
+says = "You would be surprised what I can do in a minute. Dismissed, Commander. And do put your phone on vibrate."
+
+[[film]]
+key = "signed-for"
+title = "Signed For"
+[[film.shot]]
+who = "zlata"
+set = "office"
+does = "crosses her arms on the desk and smiles knowingly"
+says = "Commander. You came back. They always come back for the big ones."
+[[film.shot]]
+who = "shortly"
+set = "palace"
+does = "poses with his chin raised, pleased with himself"
+says = "I promised you this war in three days. That was five years ago. But my bombers are safe! Far behind the lines, with tyres on the wings."
+[[film.shot]]
+who = "borshch"
+set = "study"
+does = "throws back his head in disbelief, the goat startled"
+says = "Tyres! On the wings! What next, a hat on the runway?"
+[[film.shot]]
+who = "zlata"
+set = "office"
+close = true
+does = "runs a finger along a brown paper parcel"
+says = "So we hired some lorries. The drivers believe they are moving garden sheds. The sheds have other plans."
+[[film.shot]]
+who = "duct"
+set = "garage"
+does = "pats a small drone on the bench like a pet"
+says = "You drive it in, you lift the lid, and out they come. Like bees. Angry little bees, with my tape on them."
+[[film.shot]]
+show = "map"
+map = "zh:Bitter Winter"
+says_by = "zlata"
+says = "Their airfield is up here. Go in nice and slow, Commander. Nobody ever stops the post."
+[[film.shot]]
+who = "shortly"
+set = "palace"
+close = true
+does = "holds an ornate white and gold antique telephone receiver, delighted, then puzzled"
+says = "A parcel? For me? But it is not my birthday."
+[[film.shot]]
+who = "zlata"
+set = "office"
+close = true
+does = "holds the brim of her cap with one hand, the cap staying on her head while she speaks, and smiles"
+after = "lifts the cap off her head in one slow movement, shakes out her hair and holds the cap in her hand beside her shoulder until the very end; the cap does not go back on her head"
+tail = 3.0
+says = "And when you are in position, Commander, take the top off."
+
+[[film]]
+key = "strait-talk"
+title = "Strait Talk"
+[[film.shot]]
+who = "zlata"
+set = "rainy"
+does = "lowers her arm, shakes the last drops of water off the dripping sleeve of her raincoat with one quick flick and smiles into the camera; her hair is dry and she does not touch it"
+says = "Commander. I do hope you like it wet."
+lead = 3.6
+[[film.shot]]
+who = "admiral"
+set = "bridge"
+does = "shouts triumphantly and pumps his raised fist, while his other hand stays resting on his hip; the coin dispenser stays hooked to his belt, unchanged, and nobody touches it"
+says = "This is my strait! Every ship pays the toll! Exact change only! On Monday I closed it, on Tuesday I opened it, and on Wednesday I closed it twice!"
+[[film.shot]]
+who = "borshch"
+set = "study"
+does = "throws his free hand up in outrage, the goat under his arm wearing a tiny crash helmet"
+says = "The whole world is waiting for those tankers! Even my goat's moped is out of petrol!"
+[[film.shot]]
+who = "duct"
+set = "garage"
+does = "squeezes a yellow rubber duck and raises an eyebrow"
+says = "He has more medals than boats. I counted. After tonight it will not even be close."
+[[film.shot]]
+show = "map"
+map = "zh:Tournament Island"
+says_by = "zlata"
+says = "Our convoy goes round the islands, long and slow, and once it starts it does not stop. Sink the toll boats before it gets there."
+[[film.shot]]
+who = "admiral"
+set = "bridge"
+close = true
+does = "trembles with rage, his hat slipping over his eyes"
+says = "Nobody laughs at my navy! Both of my boats are very big!"
+[[film.shot]]
+who = "zlata"
+set = "rainy"
+close = true
+does = "holds a yellow rubber duck next to her face and smiles"
+says = "Size is not everything, Commander. It is where you put the duck."
+
+[[film]]
+key = "aid-and-abet"
+title = "Aid and Abet"
+[[film.shot]]
+who = "zlata"
+set = "office"
+does = "keeps both hands flat on the counter while her smile fades, and turns serious"
+says = "Commander. Somebody has been handling our packages."
+[[film.shot]]
+who = "zlata"
+set = "office"
+close = true
+does = "speaks quietly and angrily"
+says = "Flour, medicine and baby milk, for a hungry town. It arrived. The town never saw a crumb of it. He did."
+[[film.shot]]
+who = "discount"
+set = "jacuzzi"
+does = "wipes away a fake tear behind his sunglasses, then points at the waiter beside him"
+says = "My people are starving! It breaks my heart! More shrimp. No, no. The big ones."
+[[film.shot]]
+who = "discount"
+set = "jacuzzi"
+close = true
+does = "leans in greedily like a salesman, keeps the cocktail in one hand and rubs thumb and fingers of the other hand together"
+says = "Flour! Today only, ten times the price! For my friends, eleven!"
+lead = 0.35
+[[film.shot]]
+who = "borshch"
+set = "study"
+does = "is furious, his moustache trembling, while the goat chews the corner of the paper map; his one hand grips the map and his other arm holds the goat, and neither hand lets go or gestures at any time"
+says = "He robs the baker, and then he hides under the bakery! Even my goat has standards!"
+[[film.shot]]
+who = "duct"
+set = "garage"
+does = "settles the goggles over her eyes with both hands, lowers her hands and smiles dangerously; the goggles stay on"
+says = "He likes tunnels. I like smoke."
+[[film.shot]]
+show = "map"
+map = "zh:Cairo Commandos"
+says_by = "zlata"
+says = "Shut his market, close every one of his tunnels, and bring the bread home yourself."
+[[film.shot]]
+who = "zlata"
+set = "office"
+close = true
+does = "leans on the counter and gives a slow smile"
+says = "Go in deep, Commander. And do get a signature."
+
+[[film]]
+key = "ending"
+title = "Return to Sender"
+[[film.shot]]
+show = "papers"
+headlines = ["DISCOUNT WARLORD: EVERYTHING MUST GO!", "MARSHAL ASKS FOR THREE MORE DAYS", "TOLL ADMIRAL PAYS EXACT CHANGE", "TOWN GETS ITS BREAD BACK"]
+[[film.shot]]
+who = "discount"
+set = "jacuzzi"
+does = "holds his hands up, frightened, while two women couriers in yellow jackets and yellow caps stand behind him"
+says = "Is there perhaps a discount, for cooperation?"
+[[film.shot]]
+who = "shortly"
+set = "under"
+does = "crouches in front of the table, glances around frightened and clutches the propeller of his toy bomber to his chest"
+says = "Three more days! That is all I ask!"
+[[film.shot]]
+who = "borshch"
+set = "study"
+does = "beaming with pride, the goat now wearing a medal"
+says = "Commander! The bread is home, the strait is open, and my goat has been promoted. You will salute him."
+[[film.shot]]
+who = "zlata"
+set = "airstrip"
+looks = "a glamorous confident woman aged 34, long honey blonde hair blowing in the wind, coral lipstick, beauty mark, pearl earrings, wearing an elegant tight sapphire blue evening gown with bare shoulders, no hat"
+does = "stands in the wind and gives the camera a slow smile"
+says = "There you are, Commander. I have one last package for you. It is small, and it vibrates."
+[[film.shot]]
+who = "zlata"
+set = "airstrip"
+looks = "a glamorous confident woman aged 34, long honey blonde hair blowing in the wind, coral lipstick, beauty mark, pearl earrings, wearing an elegant tight sapphire blue evening gown with bare shoulders, no hat"
+close = true
+does = "holds up a small black pager that lights up, and laughs"
+says = "Relax. It is only the restaurant. Our table is ready."

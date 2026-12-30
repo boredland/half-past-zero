@@ -7,15 +7,15 @@ use g2_sim::{AiLevel, PlayerId, World};
 
 const S: u32 = g2_sim::TICKS_PER_SECOND;
 
-/// Whether the player wins mission `key` at `d` with the `Normal` AI in their seat, and the
-/// second it ends (30 minutes at most).
-fn play(key: &str, d: Difficulty) -> (Option<bool>, u32) {
+/// Whether the player wins mission `key` at `d` with the AI at `level` in their seat, and the
+/// second it ends (35 minutes at most).
+fn play(key: &str, d: Difficulty, level: AiLevel) -> (Option<bool>, u32) {
     let r = rules();
     let id = r.find_mission(key).unwrap();
     let m = r.mission(id);
-    let s = m.setup(g2_maps::resolve(m.map).unwrap(), 1, Some(AiLevel::Normal));
+    let s = m.setup(g2_maps::resolve(m.map).unwrap(), 1, Some(level));
     let mut w = World::with_mission(&s, r, id, d);
-    while w.winner().is_none() && w.tick() < 30 * 60 * S {
+    while w.winner().is_none() && w.tick() < 35 * 60 * S {
         w.step();
     }
     let run = w.mission().unwrap();
@@ -51,7 +51,7 @@ fn the_normal_ai_wins_every_mission() {
     let runs: Vec<_> = rules()
         .missions
         .iter()
-        .flat_map(|m| Difficulty::ALL.map(|d| (m.key, d, std::thread::spawn(move || play(m.key, d)))))
+        .flat_map(|m| Difficulty::ALL.map(|d| (m.key, d, std::thread::spawn(move || play(m.key, d, AiLevel::Normal)))))
         .collect();
     let mut lost = Vec::new();
     for (key, d, run) in runs {
@@ -62,6 +62,28 @@ fn the_normal_ai_wins_every_mission() {
         }
     }
     assert!(lost.is_empty(), "not won: {}", lost.join(", "));
+}
+
+/// The last four missions are meant to take some thought: the `Easy` AI, which sends whoever is
+/// idle straight at the enemy, wins none of them on Normal or Hard within ten minutes.
+#[test]
+fn a_rush_does_not_win_the_last_missions() {
+    let runs: Vec<_> = ["youve-got-mail", "signed-for", "strait-talk", "aid-and-abet"]
+        .into_iter()
+        .flat_map(|key| {
+            [Difficulty::Normal, Difficulty::Hard]
+                .map(|d| (key, d, std::thread::spawn(move || play(key, d, AiLevel::Easy))))
+        })
+        .collect();
+    let mut won = Vec::new();
+    for (key, d, run) in runs {
+        let (result, secs) = run.join().unwrap();
+        println!("{key} on {}: {result:?} at {}:{:02}", d.name(), secs / 60, secs % 60);
+        if result == Some(true) && secs < 10 * 60 {
+            won.push(format!("{key} on {}", d.name()));
+        }
+    }
+    assert!(won.is_empty(), "rushed: {}", won.join(", "));
 }
 
 /// No supply center is begun where an enemy stands, seen or not: in Burnt Orchards the AI once spent the villagers'

@@ -1067,3 +1067,17 @@ resists = "structure"
 radius = 20
 garrison = { capacity = 10, fires = true, fort = true, harm = 0 }
 experience = 0
+
+# ---- For the missions -----------------------------------------------------------------------
+# A bomber on the ground, tyres on its wings: a target, and nothing it can do about it. Ours.
+[[building]]
+id = "apa_parked_bomber"
+name = "APA Parked Bomber"
+faction = "apa"
+role = "lab"
+hp = 600
+resists = "structure"
+radius = 40
+body = [84, 80]
+sight = 100
+experience = 100

@@ -98,7 +98,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 240] = [
+static MODELS: [Model; 244] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -268,6 +268,10 @@ static MODELS: [Model; 240] = [
     model("AOC Bathtub", 3.5, boats::bathtub),
     model("AOC Rubber Duck", 2.25, boats::duck),
     model("APA Flagship", 10.0, boats::flagship),
+    model("AOC Aid Truck", 3.5, aoc_vehicles::aid_truck),
+    model("AOC Tanker", 6.0, boats::tanker),
+    model("GLA Toll Boat", 3.5, boats::toll_boat),
+    model("APA Parked Bomber", 4.1, aircraft::parked_bomber),
     model(WIRED_FPV, 1.79, aoc::fpv_wired),
     // What stands for no def but for a building of a map's own.
     house("Timbered House", [4.20, 2.70, 8.30], town::timbered),

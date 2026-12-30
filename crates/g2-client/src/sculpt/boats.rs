@@ -578,4 +578,124 @@ pub(super) fn flagship(c: &mut Clay) -> Finish {
     Finish { dusty: 0.35, dust: rgb(0.33, 0.17, 0.09), dust_height: 1.4, ..apa::finish() }
 }
 
+/// The Tanker: long, low and slow, pipes along the deck, a house at the stern with a kitchen window.
+pub(super) fn tanker(c: &mut Clay) -> Finish {
+    c.speck = 0.45;
+    c.bevel = 0.05;
+    let line = [(0.15_f32, 9.0_f32), (1.0, 7.9), (1.75, 6.2), (2.05, 4.0), (2.1, -6.2), (1.8, -8.3), (1.3, -8.9)];
+    let wider = |k: f32| line.map(|(x, z)| (x + k, z + k * z.signum()));
+    c.paint(rgb(0.45, 0.10, 0.07)).plan_both(-0.45, 0.4, 0.0, &wider(0.0));
+    c.paint(loam()).plan_both(0.38, 1.45, -0.08, &wider(0.02));
+    c.paint(sage()).plan_both(1.42, 1.52, 0.0, &wider(-0.05));
+    c.team();
+    c.both(|c| c.cuboid(v(2.13, 1.1, -0.8), v(0.06, 0.26, 7.4)));
+    // The bow, a step higher, with its anchor.
+    c.paint(loam()).plan_both(1.45, 2.0, -0.06, &[(0.2, 9.1), (1.05, 7.95), (1.72, 6.4), (1.65, 6.2)]);
+    c.metal(rgb(0.30, 0.17, 0.10));
+    c.both(|c| c.lump(v(1.3, 1.35, 7.6), turn(0.6, 0.0, 0.0), v(0.2, 0.55, 0.45), 8));
+    // Tanks under low domes, and the pipes that join them.
+    for z in [4.6, 2.6, 0.6, -1.4, -3.4] {
+        c.paint(chalk() * 0.9);
+        c.both(|c| c.lump(v(0.95, 1.5, z), FLAT, v(1.5, 0.62, 1.7), if c.far { 8 } else { 16 }));
+        c.paint(sunflower());
+        c.both(|c| c.turned(v(0.95, 1.75, z), Vec3::Y, &[(0.0, 0.2), (0.16, 0.2), (0.17, 0.12), (0.26, 0.12)], 10));
+        c.metal(tape()).rod(v(-0.95, 1.88, z + 0.5), v(0.95, 1.88, z + 0.5), 0.06, 6);
+    }
+    c.metal(tape());
+    for x in [-0.16, 0.0, 0.16] {
+        c.rod(v(x, 1.95, -4.4), v(x, 1.95, 5.8), 0.055, 7);
+    }
+    for k in 0..6 {
+        c.paint(olive()).cuboid(v(0.0, 1.72, 5.4 - 1.9 * k as f32), v(0.6, 0.4, 0.1));
+    }
+    // The hose crane amidships.
+    c.paint(sunflower());
+    c.turned(v(0.0, 1.5, -0.4), Vec3::Y, &[(0.0, 0.22), (0.2, 0.14), (2.3, 0.1)], 9);
+    c.rod(v(0.0, 3.7, -0.4), v(1.3, 3.2, 0.8), 0.07, 6);
+    c.matte(rubber_black()).wire(&[v(1.3, 3.2, 0.8), v(1.35, 2.4, 0.9), v(1.25, 1.75, 0.8)], 0.06, 6);
+    // The house: three decks, a wheelhouse all windows, curtains, a funnel in the owner's colour.
+    c.paint(chalk());
+    c.plan_both(1.5, 2.9, 0.03, &[(1.6, -4.9), (1.7, -5.1), (1.7, -7.6), (1.4, -7.9)]);
+    c.plan_both(2.9, 3.8, 0.03, &[(1.4, -5.1), (1.5, -5.3), (1.5, -7.2), (1.3, -7.4)]);
+    glass(c).plan_both(3.8, 4.35, 0.0, &[(1.3, -5.2), (1.4, -5.4), (1.4, -6.8), (1.2, -7.0)]);
+    c.paint(olive()).plan_both(4.33, 4.5, 0.0, &[(1.45, -5.0), (1.85, -5.3), (1.85, -6.6), (1.3, -7.1)]);
+    c.matte(rgb(0.05, 0.05, 0.05));
+    for (y, n) in [(2.3, 4), (3.35, 3)] {
+        for k in 0..n {
+            c.cuboid(v((k as f32 - (n - 1) as f32 / 2.0) * 0.75, y, -4.98 - 0.16 * (y - 2.3)), v(0.32, 0.36, 0.12));
+        }
+    }
+    c.set(v(0.0, 4.52, -6.0), FLAT, |c| plate(c, 1.1));
+    c.team().turned(v(0.0, 2.9, -8.0), Vec3::Y, &[(0.0, 0.5), (1.7, 0.42), (1.72, 0.3)], 14);
+    c.matte(rubber_black()).turned(v(0.0, 4.3, -8.0), Vec3::Y, &[(0.0, 0.43), (0.35, 0.41), (0.36, 0.0)], 14);
+    // Tubs for lifeboats, and a duck for luck.
+    c.both(|c| c.set(v(1.95, 2.75, -6.3), FLAT, |c| tub(c, 0.36, beak())));
+    toy(c, v(0.0, 2.0, 7.3), 0.0, 0.3);
+    if !c.far {
+        aerial(c, v(0.7, 4.5, -6.4), 1.6);
+    }
+    flag(c, v(0.0, 1.5, -8.6), 2.6);
+    Finish { dusty: 0.3, dust: rgb(0.33, 0.17, 0.09), dust_height: 1.0, ..finish() }
+}
+
+/// The Toll Boat: a fishing boat with a kiosk, a barrier across the bow, and a machine gun for those
+/// without change.
+pub(super) fn toll_boat(c: &mut Clay) -> Finish {
+    use super::kit::gla;
+    c.speck = 0.3;
+    c.bevel = 0.04;
+    let line = [(0.08_f32, 2.95_f32), (0.55, 2.3), (0.95, 1.2), (1.08, -0.4), (0.98, -2.1), (0.75, -2.75)];
+    let wider = |k: f32| line.map(|(x, z)| (x + k, z + k * z.signum()));
+    c.paint(gla::primer()).plan_both(-0.35, 0.2, 0.0, &line.map(|(x, z)| (x * 0.8, z * 0.94)));
+    c.paint(gla::blue()).plan_both(0.18, 0.78, -0.1, &wider(-0.06));
+    c.team().plan_both(0.74, 0.9, 0.0, &wider(0.04));
+    c.matte(wood()).plan_both(0.86, 0.95, 0.0, &wider(-0.1));
+    c.matte(rubber_black());
+    c.both(|c| {
+        for z in [1.0, -0.2, -1.4] {
+            c.turned(v(1.08, 0.5, z), Vec3::X, &[(0.0, 0.1), (0.0, 0.23), (0.12, 0.23), (0.12, 0.1)], 11);
+        }
+    });
+    // The kiosk, its awning striped, a lamp on top; the slot takes coins.
+    c.paint(gla::tan()).cuboid(v(0.0, 1.6, -1.45), v(1.25, 1.35, 1.15));
+    c.matte(rgb(0.04, 0.04, 0.04)).cuboid(v(0.0, 1.8, -0.9), v(0.85, 0.5, 0.1));
+    c.metal(brass()).cuboid(v(0.0, 1.45, -0.84), v(0.95, 0.07, 0.26));
+    c.paint(gla::rust()).cuboid(v(0.0, 2.32, -1.45), v(1.45, 0.1, 1.4));
+    for k in 0..6 {
+        c.matte(if k % 2 == 0 { gla::primer() * 1.4 } else { chalk() });
+        c.set(v(k as f32 * 0.24 - 0.6, 2.16, -0.6), turn(0.0, 0.5, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.24, 0.05, 0.6)));
+    }
+    c.glow().lump(v(0.0, 2.5, -1.45), FLAT, v(0.26, 0.26, 0.26), 9);
+    // A sack of money, tied; the barrier, down across the bow.
+    c.matte(gla::sack()).lump(v(0.62, 1.15, -0.5), FLAT, v(0.5, 0.55, 0.5), 11);
+    c.paint(gla::green()).cuboid(v(-0.72, 1.3, 2.0), v(0.26, 0.8, 0.26));
+    for k in 0..7 {
+        c.matte(if k % 2 == 0 { rgb(0.62, 0.08, 0.05) } else { chalk() });
+        let x = k as f32 * 0.27 - 0.85;
+        c.rod(v(x, 1.62, 2.0), v(x + 0.27, 1.62, 2.0), 0.07, 7);
+    }
+    c.both(|c| outboard(c, v(0.4, 0.75, -2.8), gla::sand()));
+    if !c.far {
+        aerial(c, v(-0.5, 2.35, -1.9), 1.5);
+    }
+    // The gun amidships, on a tripod of pipes.
+    let ring = v(0.0, 0.95, 0.75);
+    c.metal(rgb(0.18, 0.15, 0.12)).turned(ring, Vec3::Y, &[(0.0, 0.36), (0.08, 0.3), (0.1, 0.1), (0.72, 0.08)], 10);
+    c.moving(Motion::Turret(ring));
+    c.paint(gla::rust());
+    for s in [-1.0, 1.0] {
+        c.set(v(s * 0.3, 1.8, 1.05), turn(s * 0.2, -0.1, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.46, 0.55, 0.05)));
+    }
+    let trunnion = v(0.0, 1.75, 0.75);
+    c.moving(Motion::Barrel { pivot: ring, trunnion });
+    gunmetal(c);
+    c.turned(v(0.0, 1.75, 0.35), Vec3::Z, &[(0.0, 0.09), (0.8, 0.09), (0.82, 0.045), (1.75, 0.04), (1.95, 0.07)], 9);
+    c.muzzle(v(0.0, 1.75, 2.3));
+    Finish { dusty: 0.3, dust_height: 0.4, ..gla::finish() }
+}
+
+fn rubber_black() -> Vec3 {
+    rgb(0.05, 0.05, 0.05)
+}
+
 const PINE: fn(u32) -> Vec3 = |k| wood() * (0.95 + 0.5 * scatter(k));

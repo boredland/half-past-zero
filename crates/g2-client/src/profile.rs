@@ -1,9 +1,9 @@
 //! The player's progress: the campaign's missions and the challenge's battles won, by difficulty.
 //!
 //! Saved as plain text at `$G2_PROFILE`, else `profile` in the game's data folder
-//! (`g2_frostbite::import::data_dir`: `~/.local/share/generals2` on Linux), as two lines:
+//! (`g2_frostbite::import::data_dir`: `~/.local/share/generals2` on Linux), as up to three lines:
 //! `missions <key>:<difficulty>,..` (a key alone, as older profiles saved it, is a win on
-//! Normal) and `challenge <general>><opponent>:<difficulty>,..`. Other lines, such as the `general ..` ones of versions before 0.18, are ignored.
+//! Normal), `challenge <general>><opponent>:<difficulty>,..` and `films <key>,..`. Other lines, such as the `general ..` ones of versions before 0.18, are ignored.
 
 use std::path::PathBuf;
 
@@ -19,6 +19,8 @@ pub struct Profile {
     pub missions: Vec<(String, Difficulty)>,
     /// Battles of the challenge won: who as, against whom, at what difficulty.
     pub battles: Vec<(GeneralId, GeneralId, Difficulty)>,
+    /// Films seen (`film.rs`): each plays by itself once.
+    pub films: Vec<String>,
     /// Where it is saved; `None` keeps it in memory only (tests).
     pub path: Option<PathBuf>,
 }
@@ -36,7 +38,10 @@ impl Profile {
     /// or name a mission `rules` don't have, are dropped, so an old file never breaks the game.
     pub fn load(path: Option<PathBuf>, rules: &Rules) -> Profile {
         let text = path.as_ref().and_then(|p| crate::platform::read_to_string(p).ok()).unwrap_or_default();
-        let mut p = Profile { missions: Vec::new(), battles: Vec::new(), path };
+        let mut p = Profile { missions: Vec::new(), battles: Vec::new(), films: Vec::new(), path };
+        p.films.extend(
+            text.lines().filter_map(|l| l.strip_prefix("films ")).flat_map(|l| l.split(',')).map(str::to_owned),
+        );
         for e in text.lines().filter_map(|l| l.strip_prefix("missions ")).flat_map(|l| l.split(',')) {
             let (key, d) = match e.split_once(':') {
                 Some((k, d)) => (k, Difficulty::from_name(d)),
@@ -73,9 +78,22 @@ impl Profile {
         if !battles.is_empty() {
             out += &format!("challenge {}\n", battles.join(","));
         }
+        if !self.films.is_empty() {
+            out += &format!("films {}\n", self.films.join(","));
+        }
         if let Err(e) = crate::platform::write(path, out.as_bytes()) {
             eprintln!("profile: can't save {}: {e}", path.display());
         }
+    }
+
+    /// Marks film `key` as seen and keeps that; whether it wasn't before.
+    pub fn see(&mut self, key: &str) -> bool {
+        let new = !self.films.iter().any(|f| f == key);
+        if new {
+            self.films.push(key.to_owned());
+            self.save();
+        }
+        new
     }
 
     /// Whether the mission with `key` has been won, at any difficulty.

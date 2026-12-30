@@ -6,19 +6,19 @@
 //! everything they have is.
 //!
 //! An enemy's units can carry standing orders (`Script`): patrol a loop of points, guard an
-//! area, or walk a route of points as a wave. The mission drives them as squads, once a
-//! second, and the seat's AI (if it plays) leaves them alone until their script ends. An enemy
-//! seat may be limited to a build list (`Side::builds`), so its AI rebuilds and trains only
-//! from that. The difficulty (`Difficulty`) scales the enemy's credits, its waves and the wait
-//! between its timed reinforcements, all in one place.
+//! area, or walk a route of points as a wave; the player's can be a convoy, that drives itself.
+//! The mission drives them as squads, once a second, and the seat's AI (if it plays) leaves them
+//! alone until their script ends. An enemy seat may be limited to a build list (`Side::builds`),
+//! so its AI rebuilds and trains only from that. The difficulty (`Difficulty`) scales the enemy's
+//! credits, its waves and the wait between its timed reinforcements, all in one place.
 //!
 //! Missions are content (`Rules::missions`, written in g2-rules); a match plays one when it
 //! starts from `World::with_mission`, and the replay keeps its id and difficulty. Objectives
 //! and triggers are checked once a tick, after combat, so what died this tick counts; their
 //! state is part of the state hash, only in a mission, so other matches hash as before.
 
-use crate::defs::{DefId, Faction, GeneralId, Rules};
-use crate::entity::{EntityId, Order, PlayerId};
+use crate::defs::{DefId, Faction, GeneralId, Rules, StatusEffect, StatusKind};
+use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
 use crate::map::{AiLevel, MapDef, MatchSetup, PlayerSetup};
 use crate::world::{Event, TICKS_PER_SECOND, World};
@@ -37,6 +37,9 @@ const LEG_TICKS: u32 = 90 * TICKS_PER_SECOND;
 /// A guard chasing an enemy keeps at it while the enemy is this close to the guarded area's
 /// edge; beyond, it walks back.
 const LEASH: Fx = Fx::from_int(20);
+/// A convoy has come to a point when all of it stands this near, and three times its own radius
+/// for each: large ships need the room. `LEG_TICKS` after it set out it goes on regardless.
+const CONVOY: Fx = Fx::from_int(22);
 
 /// How hard a mission plays. Only the enemy changes, and only in what `Difficulty`'s methods
 /// scale: its credits, the size of the forces its triggers spawn, and the wait between its
@@ -126,12 +129,16 @@ pub enum Script {
     /// Holds the area: fights what comes near, and a unit drawn out of it (idle out there, or
     /// chasing an enemy more than `LEASH` beyond its edge) walks back in.
     Guard(Area),
+    /// Drives along the points without stopping to fight, together: the next leg starts once all
+    /// that are left have come to the point. The player's convoys follow it, armed or not. The
+    /// player may order them about as well: whoever is left idle on the way drives on.
+    Convoy(&'static [(i64, i64)]),
 }
 
 impl Script {
     fn points(self) -> &'static [(i64, i64)] {
         match self {
-            Script::Patrol(p) | Script::Route(p) => p,
+            Script::Patrol(p) | Script::Route(p) | Script::Convoy(p) => p,
             Script::Hold | Script::Guard(_) => &[],
         }
     }
@@ -173,6 +180,10 @@ impl Force {
 
     pub const fn along(self, route: &'static [(i64, i64)]) -> Force {
         Force { script: Script::Route(route), ..self }
+    }
+
+    pub const fn convoy(self, route: &'static [(i64, i64)]) -> Force {
+        Force { script: Script::Convoy(route), ..self }
     }
 
     /// Where its entities stand before the map clamps them: the first at `at`, the rest in
@@ -218,6 +229,10 @@ pub enum Goal {
     DestroyAll { owner: u8, what: What },
     /// The entity tagged `tag` is destroyed, or captured.
     Destroy { tag: u8 },
+    /// Everything that starts out tagged `tag` (the first of each force) is destroyed, or captured.
+    DestroyEach { tag: u8 },
+    /// `need` of the convoy tagged `tag` stand in `area`. With fewer than that left it fails.
+    Deliver { tag: u8, area: Area, need: u8 },
     /// The match reaches `ticks`.
     Survive { ticks: u32 },
     /// The entity tagged `tag` must live and stay its owner's: its loss fails the mission. Done with the rest.
@@ -252,6 +267,8 @@ pub enum When {
     Destroyed(u8),
     /// Objective `n` is done.
     Done(u8),
+    /// `ticks` after objective `done` was.
+    After { done: u8, ticks: u32 },
     /// Timed reinforcements: at `from`, then every `every` ticks (scaled by the difficulty,
     /// `Difficulty::period`), `times` times in all, and only while the entity tagged
     /// `while_alive` (a gate, a depot) stands, if one is named.
@@ -273,6 +290,9 @@ pub enum Action {
     /// An idle enemy seat's AI starts playing at `level`: from here on it builds, trains and
     /// attacks as in a skirmish, with what the seat has (and `Side::builds`).
     Wake { player: u8, level: AiLevel },
+    /// Every building seat `player` has stops for `ticks`, as under an electromagnetic pulse: its
+    /// defences, its power and what it trains.
+    Stun { player: u8, ticks: u32 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -305,6 +325,8 @@ pub struct Run {
     pub difficulty: Difficulty,
     /// Per objective, in the mission's order.
     pub objectives: Vec<Status>,
+    /// Per objective: the tick it was done. Follows from the rest, so it isn't hashed.
+    pub done_at: Vec<Option<u32>>,
     /// Per trigger: how many times it has fired.
     pub fired: Vec<u16>,
     /// Tagged entities, in spawn order.
@@ -378,6 +400,7 @@ impl World {
             def,
             difficulty,
             objectives: vec![Status::Active; def.objectives.len()],
+            done_at: vec![None; def.objectives.len()],
             fired: vec![0; def.triggers.len()],
             tags: Vec::new(),
             squads: Vec::new(),
@@ -415,8 +438,8 @@ impl World {
         if let (Some(tag), Some(&first)) = (f.tag, out.first()) {
             run.tags.push((tag, first));
         }
-        let armed = d.is_unit() && d.weapon().is_some();
-        let squad = (armed && f.script != Script::Hold).then(|| {
+        let led = d.is_unit() && (d.weapon().is_some() || matches!(f.script, Script::Convoy(_)));
+        let squad = (led && f.script != Script::Hold).then(|| {
             run.squads.push(Squad {
                 tag: f.tag,
                 owner,
@@ -519,6 +542,27 @@ impl World {
                 }
                 s.since = self.tick;
             }
+            Script::Convoy(_) => {
+                let Some(&(x, y)) = points.get(s.leg as usize) else { return };
+                let to = Vec2::from_int(x, y);
+                let there = |w: &World, u: EntityId| {
+                    let e = w.entities.get(u).unwrap();
+                    e.pos.distance(to) <= CONVOY + w.rules.def(e.def).radius * Fx::from_int(3)
+                };
+                if self.tick - s.since >= LEG_TICKS || s.units.iter().all(|&u| there(self, u)) {
+                    s.leg += 1;
+                    s.since = self.tick;
+                    if let Some(&(x, y)) = points.get(s.leg as usize) {
+                        self.drive_on(&s.units, Vec2::from_int(x, y));
+                    }
+                    return;
+                }
+                let idle = |&u: &EntityId| self.entities.get(u).unwrap().order == Order::Idle && !there(self, u);
+                let behind: Vec<EntityId> = s.units.iter().copied().filter(idle).collect();
+                if !behind.is_empty() {
+                    self.drive_on(&behind, to);
+                }
+            }
             Script::Guard(area) => {
                 let reach = Fx::from_int(area.radius) + LEASH;
                 let mut back: Vec<EntityId> = Vec::new();
@@ -542,14 +586,19 @@ impl World {
                     self.attack_move(&back, area.centre());
                 }
                 if !walk.is_empty() {
-                    let pace = self.group_pace(&walk);
-                    for (u, dest) in self.formation(&walk, area.centre()) {
-                        let e = self.entities.get_mut(u).unwrap();
-                        e.order = Order::Move { target: dest, pace };
-                        e.home = None;
-                    }
+                    self.drive_on(&walk, area.centre());
                 }
             }
+        }
+    }
+
+    /// `units` go to `to` together, in formation, at the slowest one's pace, and fight nobody.
+    fn drive_on(&mut self, units: &[EntityId], to: Vec2) {
+        let pace = self.group_pace(units);
+        for (u, dest) in self.formation(units, to) {
+            let e = self.entities.get_mut(u).unwrap();
+            e.order = Order::Move { target: dest, pace };
+            e.home = None;
         }
     }
 
@@ -566,12 +615,42 @@ impl World {
     /// Whether the entity tagged `tag` stands, still with the seat it was placed for: a building
     /// captured is lost to its side as surely as one destroyed.
     fn alive(&self, run: &Run, tag: u8) -> bool {
+        run.tagged(tag).is_some_and(|id| self.kept(run, tag, id))
+    }
+
+    /// Whether `id`, tagged `tag`, stands, still with the seat it was placed for.
+    fn kept(&self, run: &Run, tag: u8, id: EntityId) -> bool {
         let spawned = run.def.triggers.iter().flat_map(|t| t.then).flat_map(|a| match a {
             Action::Spawn { forces, .. } => *forces,
             _ => &[],
         });
         let owner = run.def.forces.iter().chain(spawned).find(|f| f.tag == Some(tag)).map(|f| PlayerId(f.owner));
-        run.tagged(tag).and_then(|id| self.entities.get(id)).is_some_and(|e| e.hp > 0 && e.owner == owner)
+        self.entities.get(id).is_some_and(|e| e.hp > 0 && e.owner == owner)
+    }
+
+    /// What is left of the convoy tagged `tag`, and how many of those stand in `area`; `None`
+    /// before it has set out.
+    fn convoy(&self, run: &Run, tag: u8, area: Area) -> Option<(usize, usize)> {
+        let mut squads = run.squads.iter().filter(|s| s.tag == Some(tag)).peekable();
+        squads.peek()?;
+        let left: Vec<_> =
+            squads.flat_map(|s| &s.units).filter_map(|&u| self.entities.get(u)).filter(|e| e.hp > 0).collect();
+        Some((left.len(), left.iter().filter(|e| area.contains(e.pos)).count()))
+    }
+
+    /// How far objective `i` of the mission in play is, for one that counts: done, of how many.
+    pub fn objective_count(&self, i: usize) -> Option<(usize, usize)> {
+        let run = self.mission.as_ref()?;
+        match run.def.objectives.get(i)?.goal {
+            Goal::DestroyEach { tag } => {
+                let all = run.tags.iter().filter(|t| t.0 == tag);
+                Some((all.clone().filter(|t| !self.kept(run, tag, t.1)).count(), all.count()))
+            }
+            Goal::Deliver { tag, area, need } => {
+                Some((self.convoy(run, tag, area).map_or(0, |c| c.1.min(need as usize)), need as usize))
+            }
+            _ => None,
+        }
     }
 
     /// Whether a live unit of `player` (or the entity tagged `tag`) stands in `area`.
@@ -606,12 +685,22 @@ impl World {
                     (!left).then_some(Status::Done)
                 }
                 Goal::Destroy { tag } => (!self.alive(run, tag)).then_some(Status::Done),
+                Goal::DestroyEach { tag } => {
+                    let left = run.tags.iter().any(|&(t, id)| t == tag && self.kept(run, tag, id));
+                    (!left).then_some(Status::Done)
+                }
+                Goal::Deliver { tag, area, need } => match self.convoy(run, tag, area) {
+                    Some((_, there)) if there >= need as usize => Some(Status::Done),
+                    Some((left, _)) if left < need as usize => Some(Status::Failed),
+                    _ => None,
+                },
                 Goal::Survive { ticks } => (self.tick >= ticks).then_some(Status::Done),
                 Goal::Protect { tag } => (!self.alive(run, tag)).then_some(Status::Failed),
                 Goal::Reach { area, tag } => self.in_area(run, PLAYER, area, tag).then_some(Status::Done),
             };
             if let Some(s) = now {
                 run.objectives[i] = s;
+                run.done_at[i] = (s == Status::Done).then_some(self.tick);
             }
         }
     }
@@ -623,6 +712,9 @@ impl World {
             When::Entered { player, area } => self.in_area(run, PlayerId(player), area, None),
             When::Destroyed(tag) => !self.alive(run, tag),
             When::Done(n) => run.objectives.get(n as usize) == Some(&Status::Done),
+            When::After { done, ticks } => {
+                run.done_at.get(done as usize).copied().flatten().is_some_and(|t| self.tick >= t + ticks)
+            }
             When::Every { from, every, while_alive, .. } => {
                 let due = from as u64 + run.difficulty.period(every) as u64 * fired as u64;
                 self.tick as u64 >= due && while_alive.is_none_or(|t| self.alive(run, t))
@@ -682,6 +774,12 @@ impl World {
             // An AI already playing keeps what it has learnt; a second trigger may wake it too.
             Action::Wake { player, level } => {
                 self.ai[player as usize].get_or_insert_with(|| crate::ai::Ai::new(PlayerId(player), level, true));
+            }
+            Action::Stun { player, ticks } => {
+                let (tick, rules) = (self.tick, self.rules);
+                let stun = StatusEffect { kind: StatusKind::Stun, percent: 0, ticks };
+                let theirs = |e: &&mut Entity| e.owner == Some(PlayerId(player)) && rules.def(e.def).is_building();
+                self.entities.iter_mut().filter(theirs).for_each(|e| e.add_status(stun, tick));
             }
         }
     }
@@ -749,7 +847,7 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
     let script_ok = |s: Script, floats: bool| match s {
         Script::Hold => true,
         Script::Patrol(p) => p.len() >= 2 && p.iter().all(|&q| there(q, floats)),
-        Script::Route(p) => !p.is_empty() && p.iter().all(|&q| there(q, floats)),
+        Script::Route(p) | Script::Convoy(p) => !p.is_empty() && p.iter().all(|&q| there(q, floats)),
         Script::Guard(a) => a.radius > 0 && there(a.at, floats),
     };
     let mut tags = Vec::new();
@@ -771,8 +869,9 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
             }
         }
         if f.script != Script::Hold {
-            let armed = d.is_unit() && d.weapon().is_some();
-            if !armed || f.owner == PLAYER.0 || !script_ok(f.script, d.floats) {
+            let convoy = matches!(f.script, Script::Convoy(_));
+            let able = d.is_unit() && (convoy || d.weapon().is_some() && f.owner != PLAYER.0);
+            if !able || !script_ok(f.script, d.floats) {
                 return Err(format!("{}: the script of {} at {:?}: {:?}", m.name, d.name, f.at, f.script));
             }
             squads.extend(f.tag);
@@ -782,7 +881,23 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
     let tag_ok = |t: u8| tags.contains(&t);
     for o in m.objectives {
         let ok = match o.goal {
-            Goal::Destroy { tag } | Goal::Protect { tag } => tag_ok(tag),
+            Goal::Destroy { tag } | Goal::DestroyEach { tag } | Goal::Protect { tag } => tag_ok(tag),
+            // As many as are needed set out, all at once.
+            Goal::Deliver { tag, area, need } => {
+                let mut convoys = m.forces.iter().chain(actions().flat_map(|a| match a {
+                    Action::Spawn { forces, .. } => *forces,
+                    _ => &[],
+                }));
+                need > 0
+                    && area.radius > 0
+                    && convoys.any(|f| {
+                        let last = f.script.points().last().map(|&(x, y)| Vec2::from_int(x, y));
+                        f.tag == Some(tag)
+                            && matches!(f.script, Script::Convoy(_))
+                            && f.count >= need
+                            && last.is_some_and(|p| area.contains(p))
+                    })
+            }
             Goal::Reach { tag, area } => tag.is_none_or(tag_ok) && map.walkable(area.centre()),
             Goal::DestroyAll { owner, .. } => (owner as usize) < seats && owner != PLAYER.0,
             Goal::Survive { .. } => true,
@@ -794,7 +909,7 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
     for t in m.triggers {
         let ok = match t.when {
             When::Destroyed(tag) => tag_ok(tag),
-            When::Done(n) => (n as usize) < m.objectives.len(),
+            When::Done(n) | When::After { done: n, .. } => (n as usize) < m.objectives.len(),
             When::Entered { player, .. } => (player as usize) < seats,
             When::At(_) => true,
             When::Every { every, times, while_alive, .. } => every > 0 && times > 0 && while_alive.is_none_or(tag_ok),
@@ -807,7 +922,8 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
         let ok = match *a {
             // A route drives an enemy's wave: the player's reinforcements are theirs to command.
             Action::Spawn { forces, route } => {
-                route.iter().all(|&q| open(q)) && (route.is_empty() || forces.iter().all(|f| f.owner != PLAYER.0))
+                let way = |f: &Force| route.iter().all(|&q| there(q, rules.def(f.def).floats));
+                forces.iter().all(way) && (route.is_empty() || forces.iter().all(|f| f.owner != PLAYER.0))
             }
             Action::Order { tag, script } => {
                 squads.contains(&tag) && (script_ok(script, false) || script_ok(script, true))
@@ -815,7 +931,7 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
             Action::Wake { player, .. } => {
                 player != PLAYER.0 && m.sides.get(player as usize).is_some_and(|s| s.ai.is_none())
             }
-            Action::Credits { player, .. } => (player as usize) < seats,
+            Action::Credits { player, .. } | Action::Stun { player, .. } => (player as usize) < seats,
             Action::Say(_) => true,
         };
         if !ok {

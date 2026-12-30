@@ -2007,3 +2007,58 @@ floats = true
 sight = 400
 experience = 1000
 weapon = { damage = 200, kind = "explosion", range = 340, min_range = 50, cooldown = 0.25, clip = { shots = 3, reload = 25 }, scatter = 15, scatter_infantry = 15, shell = { radius = 50, speed = 500, arc = { heights = [50, 100], percent = [30, 70] } } }
+
+# What the last missions are about, in no menu. All figures ours.
+# Bread and medicine for a hungry town: half as tough again as the Combine, and as quick.
+[[unit]]
+id = "aoc_aid_truck"
+name = "AOC Aid Truck"
+faction = "aoc"
+hp = 450
+armour = "light"
+resists = "truck"
+radius = 14
+hull = [38, 16]
+body = [14, 36]
+speed = 40
+turns = 90
+momentum = { gain = 120, damaged = 90, brakes = 50 }
+sight = 200
+experience = 50
+
+# A ship that only wants to get through.
+[[unit]]
+id = "aoc_tanker"
+robot = true
+name = "AOC Tanker"
+faction = "aoc"
+hp = 3000
+armour = "heavy"
+resists = "truck"
+radius = 24
+hull = [104, 26]
+body = [27, 104]
+speed = 22
+turns = 30
+floats = true
+sight = 200
+experience = 200
+
+# The Technical's gun and price on a boat, with a barrier: exact change only.
+[[unit]]
+id = "gla_toll_boat"
+name = "GLA Toll Boat"
+faction = "gla"
+hp = 400
+armour = "light"
+resists = "truck"
+radius = 14
+body = [14, 36]
+speed = 45
+turns = 90
+turret = { rate = 180, rests = 5 }
+floats = true
+sight = 250
+experience = [25, 25, 50, 100]
+ranks = { at = [50, 75, 150] }
+weapon = { damage = 10, kind = "gatling", range = 150, cooldown = 0.2 }

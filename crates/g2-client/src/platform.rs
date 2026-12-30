@@ -53,6 +53,15 @@ mod imp {
         false
     }
 
+    /// Only a page plays films (`film.rs`).
+    pub fn film(_key: &str) -> bool {
+        false
+    }
+
+    pub fn filming() -> bool {
+        false
+    }
+
     pub fn invitation() -> Option<String> {
         None
     }
@@ -146,12 +155,21 @@ mod imp {
         play().unwrap_or(false)
     }
 
+    /// Has the page play film `key` over the game; false if it can't.
+    pub fn film(key: &str) -> bool {
+        page("film", key).and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    /// Whether the page still plays a film.
+    pub fn filming() -> bool {
+        page("filming", "").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
     /// `window[f](arg)`.
-    fn page(f: &str, arg: &str) {
-        let Some(w) = web_sys::window() else { return };
-        if let Ok(f) = js_sys::Reflect::get(&w, &f.into()).and_then(|f| f.dyn_into::<js_sys::Function>()) {
-            let _ = f.call1(&w, &arg.into());
-        }
+    fn page(f: &str, arg: &str) -> Option<wasm_bindgen::JsValue> {
+        let w = web_sys::window()?;
+        let f = js_sys::Reflect::get(&w, &f.into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
+        f.call1(&w, &arg.into()).ok()
     }
 
     /// The code in the page's address, if a host's link opened it. Only once: the address

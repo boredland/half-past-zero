@@ -368,4 +368,5 @@ def main():
     {"speak": speak, "pick": pick, "pack": pack}[args.do](args)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -26,6 +26,9 @@ mkdir -p "$OUT"
 cp -r site/. "$SITE"
 wasm-bindgen --target web --no-typescript --out-dir "$OUT" --out-name g2-client "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$PROFILE/g2-client.wasm"
 cp crates/g2-client/voice/lines.pack crates/g2-client/sound/effects.pack "$OUT"
+# The briefing films, each downloaded when it is played (web/index.html).
+mkdir -p "$OUT/films"
+cp crates/g2-client/film/*.webm crates/g2-client/film/*.vtt "$OUT/films"
 if [ "$PROFILE" = web ] && command -v wasm-opt >/dev/null; then
     # Only what rustc's own output uses, which every browser with WebGL 2 of the last years runs:
     # --all-features would let it write what browsers can't read yet.

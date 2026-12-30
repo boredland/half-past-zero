@@ -177,6 +177,10 @@ pub mod ids {
         REPAIR_BAY = 150,
         ARTILLERY_PLATFORM = 151,
         REINFORCEMENT_PAD = 152,
+        AOC_AID_TRUCK = 153,
+        AOC_TANKER = 154,
+        GLA_TOLL_BOAT = 155,
+        APA_PARKED_BOMBER = 156,
     });
 }
 

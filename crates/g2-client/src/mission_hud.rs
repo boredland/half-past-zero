@@ -1,5 +1,5 @@
 //! A mission's HUD: its objectives top left, under the menu key, each marked open, done or
-//! failed, and the mission's messages under the match bar, the newest at the bottom, each
+//! failed (with how many of how many, where it counts), and the mission's messages under the match bar, the newest at the bottom, each
 //! for `MESSAGE_SECS` of match time. Kept apart from `hud.rs`, which draws every match; this
 //! only spawns in a mission. Both read the sim's `Run` every frame, so a replay shows the
 //! same.
@@ -89,7 +89,9 @@ fn update(
     for (line, mut t, mut colour) in &mut lines {
         let (Some(o), Some(&s)) = (run.def.objectives.get(line.0), run.objectives.get(line.0)) else { continue };
         let (mark, ink) = crate::menu::objective_mark(s);
-        let wanted = format!("{mark} {}", o.text);
+        let count = sim.world.objective_count(line.0).filter(|_| s == g2_sim::mission::Status::Active);
+        let count = count.map_or(String::new(), |(done, of)| format!(" ({done} of {of})"));
+        let wanted = format!("{mark} {}{count}", o.text);
         if t.0 != wanted {
             t.0 = wanted;
         }

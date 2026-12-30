@@ -10,7 +10,7 @@
 //!             `--place DEF` holds a building over the middle of the view, about to be placed,
 //!             facing DEGREES counterclockwise from down the map
 //!
-//! `--mission N|KEY` plays a mission of the campaign (1-9, or its key, e.g. `first-light`) on
+//! `--mission N|KEY` plays a mission of the campaign (1-13, or its key, e.g. `first-light`) on
 //! its own map and forces instead of a skirmish, at `--difficulty easy|normal|hard` (Normal by
 //! default); with `--spectate` (or `--screenshot`) the Normal AI plays your side.
 //! `--ai easy|normal|hard|onslaught` sets the AI level; `onslaught` makes the enemy the Onslaught
@@ -43,6 +43,7 @@ mod crew;
 mod curtain;
 mod dossier;
 mod feedback;
+mod film;
 mod front;
 mod fx;
 mod ghost;
@@ -599,7 +600,7 @@ fn windowed(
             (hud::HudPlugin, thumbs::ThumbsPlugin, ghost::GhostPlugin, target::TargetPlugin),
             (tooltip::TooltipPlugin, alerts::AlertsPlugin, mission_hud::MissionHudPlugin, training::TrainingPlugin),
             audio::SoundPlugin,
-            movie::MoviePlugin,
+            (movie::MoviePlugin, film::FilmPlugin),
             rig::RigPlugin,
             touch::TouchPlugin,
         ))

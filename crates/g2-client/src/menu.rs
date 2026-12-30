@@ -126,6 +126,8 @@ pub enum Act {
     PickMission(u16),
     /// The campaign page's Difficulty cell.
     SetDifficulty(Difficulty),
+    /// The briefing film of the picked mission, or the campaign's ending.
+    Film(&'static str),
     /// Start mission: plays the picked mission at the difficulty picked.
     StartMission,
     /// The main menu's Challenge: the ladder page, on the first battle not yet won.
@@ -859,10 +861,19 @@ fn apply_one(world: &mut World, act: Act) {
             if !unlocked {
                 return;
             }
+            let key = g2_rules::rules().mission(id).key;
+            if crate::film::briefs(key) && world.resource_mut::<Profile>().see(key) {
+                crate::film::show(world, key, Some(Act::StartMission));
+                return;
+            }
             match Sim::mission(id, difficulty, None, 1) {
                 Ok(sim) => enter(world, sim, |ui| ui.in_mission = true),
                 Err(e) => error!("cannot start mission: {e}"),
             }
+        }
+        Act::Film(key) => {
+            world.resource_mut::<Profile>().see(key);
+            crate::film::show(world, key, None);
         }
         Act::StartBattle => {
             let battle = world.resource::<Ui>().battle();
@@ -1214,6 +1225,7 @@ fn apply_one(world: &mut World, act: Act) {
             }
             Act::Start
             | Act::StartMission
+            | Act::Film(_)
             | Act::StartBattle
             | Act::QuitGame
             | Act::StartTraining
@@ -1314,7 +1326,7 @@ fn watch_winner(sim: Res<Sim>, mut ui: ResMut<Ui>, library: Res<saves::Library>)
 }
 
 /// A mission or a battle of the challenge won is saved, with its difficulty, so the next one opens. Watching it earns nothing.
-fn save_win(sim: Res<Sim>, ui: Res<Ui>, mut profile: ResMut<Profile>) {
+fn save_win(sim: Res<Sim>, ui: Res<Ui>, mut profile: ResMut<Profile>, mut pending: ResMut<Pending>) {
     let watched = sim.world.is_ai(sim.local) || sim.playback.is_some();
     if ui.screen != Screen::End || watched {
         return;
@@ -1324,6 +1336,9 @@ fn save_win(sim: Res<Sim>, ui: Res<Ui>, mut profile: ResMut<Profile>) {
     {
         profile.win(run.def.key, run.difficulty);
         profile.save();
+        if crate::film::ends(run.def.key) && !profile.films.iter().any(|f| f == crate::film::ENDING) {
+            pending.0.push(Act::Film(crate::film::ENDING));
+        }
     }
     if sim.world.won(sim.local)
         && let Some(battle) = crate::challenge::Battle::of(&sim)
