@@ -36,6 +36,7 @@ mod alerts;
 mod alpha;
 mod alpha_hud;
 mod audio;
+mod behind;
 mod birds;
 mod camera;
 mod challenge;
