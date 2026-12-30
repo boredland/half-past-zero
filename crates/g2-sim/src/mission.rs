@@ -84,10 +84,20 @@ impl Difficulty {
     }
 }
 
+/// Which campaign a mission belongs to. Each is played in order and has its own end. The original
+/// games' are one a side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Campaign {
+    HalfPastZero,
+    Generals(Faction),
+    ZeroHour(Faction),
+}
+
 #[derive(Debug)]
 pub struct Mission {
     /// Stable name the player's progress is saved under.
     pub key: &'static str,
+    pub campaign: Campaign,
     pub name: &'static str,
     /// The map, as `g2_maps::resolve` takes it.
     pub map: &'static str,

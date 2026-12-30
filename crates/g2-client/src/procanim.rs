@@ -1228,6 +1228,7 @@ mod tests {
             Force::new(1, GLA_CC, 340, 340),
         ];
         let mission = Mission {
+            campaign: g2_sim::mission::Campaign::HalfPastZero,
             key: "test",
             name: "Test",
             map: "Crater Ridge",

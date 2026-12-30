@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use g2_sim::defs::{GeneralId, Rules};
 
 use crate::challenge::Battle;
-use g2_sim::mission::Difficulty;
+use g2_sim::mission::{Campaign, Difficulty, MissionId};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
@@ -134,10 +134,18 @@ impl Profile {
         b.rung == 0 || !self.beaten(rules, Battle { rung: b.rung - 1, ..b }).is_empty()
     }
 
-    /// Missions are played in order: the first, and each one after a mission won (at any
-    /// difficulty).
+    /// The missions of a campaign are played in order: its first, and each one after a mission won
+    /// (at any difficulty).
     pub fn unlocked(&self, rules: &Rules, i: usize) -> bool {
-        i == 0 || rules.missions.get(i - 1).is_some_and(|m| self.won(m.key))
+        let Some(this) = rules.missions.get(i) else { return false };
+        let before = rules.missions[..i].iter().rev().find(|m| m.campaign == this.campaign);
+        before.is_none_or(|m| self.won(m.key))
+    }
+
+    /// The mission to play next in campaign `c`: its first not yet won, or its first once all are.
+    pub fn next(&self, rules: &Rules, c: Campaign) -> MissionId {
+        let left = rules.campaign(c).find(|(_, m)| !self.won(m.key));
+        left.or_else(|| rules.campaign(c).next()).map_or(MissionId(0), |(id, _)| id)
     }
 }
 
@@ -167,6 +175,37 @@ mod tests {
         std::fs::write(&path, "challenge Nobody>Zenith:easy,Zenith:hard,Prism>Zenith:brutal\n").unwrap();
         assert!(Profile::load(Some(path), rules()).battles.is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Every campaign opens and goes on by itself, wherever its missions stand in the list.
+    #[test]
+    fn each_campaign_is_played_in_its_own_order() {
+        use g2_sim::Faction::Eu;
+        use g2_sim::mission::Mission;
+        let (ours, zero) = (Campaign::HalfPastZero, Campaign::ZeroHour(Eu));
+        let mission = |key, campaign| Mission {
+            key,
+            campaign,
+            name: "",
+            map: "",
+            briefing: "",
+            sides: &[],
+            forces: &[],
+            objectives: &[],
+            triggers: &[],
+        };
+        let missions = vec![mission("a", ours), mission("x", zero), mission("b", ours), mission("y", zero)];
+        let r = Rules { missions: Vec::leak(missions), ..*rules() };
+        let mut p = Profile::default();
+        let open = |p: &Profile| [0, 1, 2, 3, 4].map(|i| p.unlocked(&r, i));
+        assert_eq!(r.campaigns(), [ours, zero]);
+        assert_eq!(open(&p), [true, true, false, false, false]);
+        assert_eq!((p.next(&r, ours), p.next(&r, zero)), (MissionId(0), MissionId(1)));
+        p.win("x", Difficulty::Easy);
+        assert_eq!(open(&p), [true, true, false, true, false]);
+        assert_eq!((p.next(&r, ours), p.next(&r, zero)), (MissionId(0), MissionId(3)));
+        p.win("y", Difficulty::Easy);
+        assert_eq!(p.next(&r, zero), MissionId(1), "all won: from the start again");
     }
 
     /// Missions won are saved by key and difficulty and read back; a key alone (an older

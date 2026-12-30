@@ -170,6 +170,7 @@ mod tests {
         let id = |n: &str| g2_rules::rules().find(n).unwrap_or_else(|| panic!("{n}"));
         let side = |faction| Side { faction, credits: 500_000, ai: None, general: None, builds: None };
         let mission = Mission {
+            campaign: g2_sim::mission::Campaign::HalfPastZero,
             key: "test",
             name: "Test",
             map: "Crater Ridge",

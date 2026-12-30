@@ -269,6 +269,7 @@ mod tests {
             Force::new(1, APA_BUNKER, 165, 200),
         ];
         let mission = Mission {
+            campaign: g2_sim::mission::Campaign::HalfPastZero,
             key: "test",
             name: "Test",
             map: "Crater Ridge",

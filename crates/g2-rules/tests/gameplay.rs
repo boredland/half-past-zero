@@ -36,6 +36,7 @@ fn scene_with(goal: Goal, tagged: &str, forces: &[(u8, &str, i64, i64)]) -> Worl
     let long = Goal::Survive { ticks: 3_600 * S };
     let objectives = vec![Objective { text: "", goal }, Objective { text: "", goal: long }];
     let mission = Mission {
+        campaign: g2_sim::mission::Campaign::HalfPastZero,
         key: "test",
         name: "Test",
         map: "Crater Ridge",
