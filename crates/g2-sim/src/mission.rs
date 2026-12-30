@@ -28,6 +28,8 @@ pub struct MissionId(pub u16);
 
 /// The player's seat in every mission; every other seat is an enemy.
 pub const PLAYER: PlayerId = PlayerId(0);
+/// In place of a seat: a force of nobody's, vehicles left without a crew for whoever gets in first.
+pub const NOBODY: u8 = u8::MAX;
 /// The team every enemy seat is on when a mission has more than one.
 const ENEMY_TEAM: u8 = 1;
 
@@ -40,6 +42,11 @@ const LEASH: Fx = Fx::from_int(20);
 /// A convoy has come to a point when all of it stands this near, and three times its own radius
 /// for each: large ships need the room. `LEG_TICKS` after it set out it goes on regardless.
 const CONVOY: Fx = Fx::from_int(22);
+/// How far beside a wagon its ramps stand (`Action::Ramps`), from middle to middle.
+const RAMPS: Fx = Fx::from_int(4);
+/// How many of a computer player's army come to a waiting train, and how near it they gather.
+const MUSTER: usize = 40;
+const NEARBY: Fx = Fx::from_int(45);
 
 /// How hard a mission plays. Only the enemy changes, and only in what `Difficulty`'s methods
 /// scale: its credits, the size of the forces its triggers spawn, and the wait between its
@@ -239,6 +246,10 @@ pub enum Goal {
     Protect { tag: u8 },
     /// A unit of the player's (the one tagged, if `tag` is set) stands in `area`.
     Reach { area: Area, tag: Option<u8> },
+    /// Seat `owner` has neither a unit nor a base building left in `area`.
+    Clear { owner: u8, area: Area },
+    /// Every wagon that `Action::Ramps` opened under `tag` is full.
+    Board { tag: u8 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -249,8 +260,8 @@ pub enum What {
     Everything,
 }
 
-/// Carries out `then` in order, the first tick `when` holds: once, or for `When::Every`, as
-/// often as it says.
+/// Carries out `then` in order, the first tick `when` holds: once, or for `When::Every` and
+/// `When::Between`, as often as it says.
 #[derive(Clone, Copy, Debug)]
 pub struct Trigger {
     pub when: When,
@@ -267,8 +278,15 @@ pub enum When {
     Destroyed(u8),
     /// Objective `n` is done.
     Done(u8),
+    /// The player holds a civilian building in `area`: somebody of theirs is inside.
+    Held(Area),
+    /// Train `train` stands at that station of its line.
+    Stopped { train: u8, station: u8 },
     /// `ticks` after objective `done` was.
     After { done: u8, ticks: u32 },
+    /// Every `every` ticks (scaled by the difficulty) once objective `done` is, `times` times in all,
+    /// until objective `until` is done too.
+    Between { done: u8, until: u8, every: u32, times: u16 },
     /// Timed reinforcements: at `from`, then every `every` ticks (scaled by the difficulty,
     /// `Difficulty::period`), `times` times in all, and only while the entity tagged
     /// `while_alive` (a gate, a depot) stands, if one is named.
@@ -290,6 +308,16 @@ pub enum Action {
     /// An idle enemy seat's AI starts playing at `level`: from here on it builds, trains and
     /// attacks as in a skirmish, with what the seat has (and `Side::builds`).
     Wake { player: u8, level: AiLevel },
+    /// Sends the train, which waits on a line that ends, to that station of it.
+    Train { train: u8, station: u8 },
+    /// Puts ramps (`def`, the player's) up at those cars of the train where it stands, for units to
+    /// get in by (`Goal::Board`). They stay behind when it leaves.
+    Ramps { train: u8, cars: &'static [u8], def: DefId, tag: u8 },
+    /// Whoever got in by the ramps tagged so gets out where those cars of the train stand now.
+    Unload { train: u8, cars: &'static [u8], tag: u8 },
+    /// The player gets their side's power of that name, if they haven't bought it, and one more use
+    /// of it at `at`.
+    Strike { power: &'static str, at: (i64, i64) },
     /// Every building seat `player` has stops for `ticks`, as under an electromagnetic pulse: its
     /// defences, its power and what it trains.
     Stun { player: u8, ticks: u32 },
@@ -372,6 +400,13 @@ impl Mission {
         MatchSetup { map, seed, players, options: Default::default() }
     }
 
+    /// Where each side first stands: the first force placed for it. Its start, where the map has
+    /// none for it.
+    pub fn homes(&self) -> Vec<Option<Vec2>> {
+        let first = |i| self.forces.iter().find(|f| f.owner as usize == i).map(|f| Vec2::from_int(f.at.0, f.at.1));
+        (0..self.sides.len()).map(first).collect()
+    }
+
     /// Whether `setup` seats this mission's sides: one player per side, of its faction.
     pub fn seats(&self, setup: &[PlayerSetup]) -> bool {
         setup.len() == self.sides.len() && setup.iter().zip(self.sides).all(|(p, s)| p.faction == s.faction)
@@ -425,6 +460,13 @@ impl World {
     fn spawn_force(&mut self, f: &Force, live: bool, run: &mut Run) -> (Vec<EntityId>, Option<usize>) {
         let owner = PlayerId(f.owner);
         let d = self.rules.def(f.def);
+        if f.owner == NOBODY {
+            let left = f.points(self.rules).collect::<Vec<_>>().into_iter().map(|at| {
+                let (hp, at) = (d.hp, self.map.clamp(at));
+                self.entities.spawn(|id| Entity { owner: None, ..Self::blank_entity(id, f.def, hp, at) })
+            });
+            return (left.collect(), None);
+        }
         let mut out = Vec::with_capacity(f.count as usize);
         for at in f.points(self.rules) {
             let at = self.map.clamp(at);
@@ -462,7 +504,7 @@ impl World {
             self.check_objectives(&mut run);
             for (i, t) in run.def.triggers.iter().enumerate() {
                 let limit = match t.when {
-                    When::Every { times, .. } => times,
+                    When::Every { times, .. } | When::Between { times, .. } => times,
                     _ => 1,
                 };
                 if run.fired[i] < limit && self.holds(&run, t.when, run.fired[i]) {
@@ -475,6 +517,9 @@ impl World {
             if self.tick.is_multiple_of(TICKS_PER_SECOND) {
                 for s in &mut run.squads {
                     self.drive(s);
+                }
+                if self.is_ai(PLAYER) {
+                    self.board(&mut run);
                 }
             }
             // The player is out when they surrender or nothing of theirs is left standing.
@@ -512,6 +557,61 @@ impl World {
             }
         }
         self.mission = Some(run);
+    }
+
+    /// A computer in the player's seat gets its army onto a train that waits for it: it gathers
+    /// the nearest `MUSTER` soldiers and vehicles there, fighting on the way, and the dearest go
+    /// aboard while the others keep watch.
+    fn board(&mut self, run: &mut Run) {
+        for (i, o) in run.def.objectives.iter().enumerate() {
+            let Goal::Board { tag } = o.goal else { continue };
+            let ramps: Vec<EntityId> = run.tags.iter().filter(|t| t.0 == tag).map(|t| t.1).collect();
+            let Some(at) = ramps.first().and_then(|&r| self.entities.get(r)).map(|e| e.pos) else { continue };
+            if run.objectives[i] != Status::Active {
+                run.squads.retain(|s| s.tag != Some(tag));
+                continue;
+            }
+            let mut army: Vec<(Fx, EntityId)> = (self.entities.iter())
+                .filter(|e| e.owner == Some(PLAYER) && e.hp > 0 && e.inside.is_none())
+                .filter(|e| self.rules.def(e.def).weapon().is_some() && self.admits(ramps[0], e.id))
+                .map(|e| (e.pos.distance(at), e.id))
+                .collect();
+            army.sort();
+            army.truncate(MUSTER);
+            // The muster is a squad, so that the seat's AI leaves it alone.
+            run.squads.retain(|s| s.tag != Some(tag));
+            run.squads.push(Squad {
+                tag: Some(tag),
+                owner: PLAYER,
+                script: Script::Route(&[]),
+                units: army.iter().map(|a| a.1).collect(),
+                leg: 0,
+                since: self.tick,
+            });
+            let far = |a: &&(Fx, EntityId)| a.0 > NEARBY;
+            let idle = |w: &World, u: EntityId| w.entities.get(u).unwrap().order == Order::Idle;
+            let late: Vec<EntityId> = army.iter().filter(far).map(|a| a.1).filter(|&u| idle(self, u)).collect();
+            if !late.is_empty() {
+                self.attack_move(&late, at);
+            }
+            let mut here: Vec<EntityId> = army.iter().filter(|a| !far(a)).map(|a| a.1).collect();
+            here.sort_by_key(|&u| std::cmp::Reverse(self.rules.def(self.entities.get(u).unwrap().def).cost.credits));
+            for ramp in ramps {
+                let bound = |e: &Entity| e.order == Order::Garrison { container: ramp };
+                let coming = self.entities.iter().filter(|e| bound(e)).count() as u32;
+                let room = self.garrison_room(PLAYER, ramp).unwrap_or(0).saturating_sub(coming);
+                here.retain(|&u| !matches!(self.entities.get(u).unwrap().order, Order::Garrison { .. }));
+                for u in here.drain(..here.len().min(room as usize)) {
+                    self.entities.get_mut(u).unwrap().order = Order::Garrison { container: ramp };
+                }
+            }
+        }
+    }
+
+    /// Where car `car` of train `train` is.
+    fn car_at(&self, train: u8, car: u8) -> crate::train::Car {
+        let along = self.trains()[train as usize].along;
+        self.map.trains[train as usize].cars_at(along).nth(car as usize).unwrap()
     }
 
     /// Gives squad `s` its next orders, by its script. Orders are set directly, as a wave's
@@ -649,6 +749,17 @@ impl World {
             Goal::Deliver { tag, area, need } => {
                 Some((self.convoy(run, tag, area).map_or(0, |c| c.1.min(need as usize)), need as usize))
             }
+            Goal::Board { tag } => {
+                let mut ramps = run.tags.iter().filter(|t| t.0 == tag).map(|t| t.1).peekable();
+                ramps.peek()?;
+                let (mut taken, mut all) = (0, 0);
+                for r in ramps {
+                    let places = self.rules.def(self.entities.get(r)?.def).garrison?.capacity as usize;
+                    taken += places - self.garrison_room(PLAYER, r)? as usize;
+                    all += places;
+                }
+                Some((taken, all))
+            }
             _ => None,
         }
     }
@@ -697,6 +808,21 @@ impl World {
                 Goal::Survive { ticks } => (self.tick >= ticks).then_some(Status::Done),
                 Goal::Protect { tag } => (!self.alive(run, tag)).then_some(Status::Failed),
                 Goal::Reach { area, tag } => self.in_area(run, PLAYER, area, tag).then_some(Status::Done),
+                Goal::Clear { owner, area } => {
+                    let left = self.entities.iter().any(|e| {
+                        let d = self.rules.def(e.def);
+                        e.owner == Some(PlayerId(owner))
+                            && e.hp > 0
+                            && area.contains(e.pos)
+                            && (d.is_unit() || d.is_base())
+                    });
+                    (!left).then_some(Status::Done)
+                }
+                Goal::Board { tag } => {
+                    let mut ramps = run.tags.iter().filter(|t| t.0 == tag).peekable();
+                    let full = ramps.peek().is_some() && ramps.all(|t| self.garrison_room(PLAYER, t.1) == Some(0));
+                    full.then_some(Status::Done)
+                }
             };
             if let Some(s) = now {
                 run.objectives[i] = s;
@@ -715,6 +841,17 @@ impl World {
             When::After { done, ticks } => {
                 run.done_at.get(done as usize).copied().flatten().is_some_and(|t| self.tick >= t + ticks)
             }
+            When::Between { done, until, every, .. } => {
+                let since = run.done_at.get(done as usize).copied().flatten();
+                let due =
+                    |t: u32| self.tick as u64 >= t as u64 + run.difficulty.period(every) as u64 * (fired as u64 + 1);
+                since.is_some_and(due) && run.objectives.get(until as usize) != Some(&Status::Done)
+            }
+            When::Held(area) => self.entities.iter().any(|e| {
+                let role = self.rules.def(e.def).role();
+                e.owner == Some(PLAYER) && role == Some(crate::defs::BuildingRole::Civilian) && area.contains(e.pos)
+            }),
+            When::Stopped { train, station } => self.at_station(train as usize, station as usize),
             When::Every { from, every, while_alive, .. } => {
                 let due = from as u64 + run.difficulty.period(every) as u64 * fired as u64;
                 self.tick as u64 >= due && while_alive.is_none_or(|t| self.alive(run, t))
@@ -771,6 +908,47 @@ impl World {
                     }
                 }
             }
+            Action::Train { train, station } => self.send_train(train as usize, station as usize),
+            Action::Ramps { train, cars, def, tag } => {
+                for &c in cars {
+                    // Beside the car, on the inside of the line's bend: clear of the rails.
+                    let car = self.car_at(train, c);
+                    let along = car.front - car.back;
+                    let aside = Vec2::new(-along.y, along.x).scale(RAMPS / along.length().max(Fx::ONE));
+                    let at = self.map.clamp(car.middle() + aside);
+                    let at = if self.map.walkable(at) { at } else { self.map.clamp(car.middle() - aside) };
+                    let ramp = self.spawn_owned(def, PLAYER, at);
+                    self.entities.get_mut(ramp).unwrap().hull = along.bearing();
+                    run.tags.push((tag, ramp));
+                }
+            }
+            Action::Unload { train, cars, tag } => {
+                let ramps: Vec<EntityId> = run.tags.iter().filter(|t| t.0 == tag).map(|t| t.1).collect();
+                for (&c, ramp) in cars.iter().zip(ramps) {
+                    let at = self.map.clamp(self.car_at(train, c).middle());
+                    if let Some(e) = self.entities.get_mut(ramp) {
+                        e.pos = at;
+                        self.evacuate(ramp);
+                        self.entities.despawn(ramp);
+                    }
+                }
+                run.tags.retain(|t| t.0 != tag);
+            }
+            Action::Strike { power, at } => {
+                let at = Vec2::from_int(at.0, at.1);
+                let p = self.player(PLAYER);
+                let all = self.rules.support_powers(p.faction, p.general);
+                let Some(slot) = all.iter().position(|p| p.name == power) else { return };
+                if self.power_in(PLAYER, slot as u8).is_none()
+                    && let Some(science) = all[slot].science
+                {
+                    self.learn(PLAYER, science);
+                }
+                if let Some(power) = self.power_in(PLAYER, slot as u8) {
+                    self.look_at_strike(PLAYER, &power, at);
+                    let _ = self.call(PLAYER, slot as u8, &power, at);
+                }
+            }
             // An AI already playing keeps what it has learnt; a second trigger may wake it too.
             Action::Wake { player, level } => {
                 self.ai[player as usize].get_or_insert_with(|| crate::ai::Ai::new(PlayerId(player), level, true));
@@ -793,7 +971,8 @@ impl World {
 /// seat is woken. Tests run it on every shipped mission.
 pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> {
     let seats = m.sides.len();
-    if seats < 2 || seats > map.spawns.len().max(2) {
+    // A map of the original campaigns has no starts, and needs none.
+    if seats < 2 || seats > if map.spawns.len() < 2 { 8 } else { map.spawns.len() } {
         return Err(format!("{}: {seats} sides", m.name));
     }
     if m.sides[PLAYER.0 as usize].builds.is_some() {
@@ -852,12 +1031,20 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
     };
     let mut tags = Vec::new();
     let mut squads = Vec::new();
+    let ramps = |t: u8| actions().any(|a| matches!(*a, Action::Ramps { tag, .. } if tag == t));
+    let halts = |train: u8, station: u8| {
+        map.trains.get(train as usize).is_some_and(|t| t.open && (station as usize) < t.stations.len())
+    };
+    let has_cars = |train: u8, cars: &[u8]| {
+        map.trains.get(train as usize).is_some_and(|t| cars.iter().all(|&c| (c as usize) < t.cars.len()))
+    };
     for f in all_forces {
         let d = rules.def(f.def);
-        if f.owner as usize >= seats || f.count == 0 {
+        let left = f.owner == NOBODY && d.is_unit() && d.armour != crate::defs::Armour::Infantry;
+        if f.owner as usize >= seats && !left || f.count == 0 || left && f.script != Script::Hold {
             return Err(format!("{}: force {:?}", m.name, f));
         }
-        if d.faction.is_some_and(|fa| fa != m.sides[f.owner as usize].faction) {
+        if !left && d.faction.is_some_and(|fa| fa != m.sides[f.owner as usize].faction) {
             return Err(format!("{}: {} for a {:?} seat", m.name, d.name, m.sides[f.owner as usize].faction));
         }
         if d.is_unit() {
@@ -901,6 +1088,11 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
             Goal::Reach { tag, area } => tag.is_none_or(tag_ok) && map.walkable(area.centre()),
             Goal::DestroyAll { owner, .. } => (owner as usize) < seats && owner != PLAYER.0,
             Goal::Survive { .. } => true,
+            Goal::Clear { owner, area } => {
+                let enemy = (owner as usize) < seats && owner != PLAYER.0;
+                enemy && m.forces.iter().any(|f| f.owner == owner && area.contains(Vec2::from_int(f.at.0, f.at.1)))
+            }
+            Goal::Board { tag } => ramps(tag),
         };
         if !ok {
             return Err(format!("{}: objective {:?}", m.name, o.text));
@@ -912,6 +1104,12 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
             When::Done(n) | When::After { done: n, .. } => (n as usize) < m.objectives.len(),
             When::Entered { player, .. } => (player as usize) < seats,
             When::At(_) => true,
+            When::Between { done, until, every, times } => {
+                let n = m.objectives.len();
+                (done as usize) < n && (until as usize) < n && every > 0 && times > 0
+            }
+            When::Held(area) => map.civilians.iter().any(|h| area.contains(h.at)),
+            When::Stopped { train, station } => halts(train, station),
             When::Every { every, times, while_alive, .. } => every > 0 && times > 0 && while_alive.is_none_or(tag_ok),
         };
         if !ok {
@@ -933,6 +1131,12 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
             }
             Action::Credits { player, .. } | Action::Stun { player, .. } => (player as usize) < seats,
             Action::Say(_) => true,
+            Action::Train { train, station } => halts(train, station),
+            Action::Ramps { train, cars, def, .. } => has_cars(train, cars) && rules.def(def).garrison.is_some(),
+            Action::Unload { train, cars, tag } => has_cars(train, cars) && ramps(tag),
+            Action::Strike { power, at } => {
+                map.contains(Vec2::from_int(at.0, at.1)) && rules.support.iter().any(|p| p.1.name == power)
+            }
         };
         if !ok {
             return Err(format!("{}: action {a:?}", m.name));

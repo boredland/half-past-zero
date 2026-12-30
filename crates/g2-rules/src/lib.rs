@@ -181,6 +181,7 @@ pub mod ids {
         AOC_TANKER = 154,
         GLA_TOLL_BOAT = 155,
         APA_PARKED_BOMBER = 156,
+        EU_WAGON = 157,
     });
 }
 

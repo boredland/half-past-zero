@@ -46,6 +46,45 @@ fn helipad(c: &mut Clay, at: Vec3, r: f32) {
     }
 }
 
+/// The dock beside a wagon that waits to be loaded: boards up to the wagon's floor, a ramp at either
+/// end, the owner's pennants, a lamp at each corner and somebody's luggage.
+pub(super) fn loading_dock(c: &mut Clay) -> Finish {
+    c.speck = 0.4;
+    c.bevel = 0.03;
+    let top = 0.95;
+    c.paint(slate()).cuboid(v(0.0, top / 2.0 - 0.1, 0.0), v(4.6, top - 0.2, 5.6));
+    for k in 0..8 {
+        let shade = 0.9 + 0.12 * (k % 3) as f32;
+        c.matte(rgb(0.36, 0.26, 0.15) * shade).cuboid(v(0.0, top - 0.04, k as f32 * 0.7 - 2.45), v(4.8, 0.1, 0.64));
+    }
+    // The line nobody is to cross, on both sides: the wagon stands at one of them.
+    c.paint(yellow());
+    c.both(|c| c.cuboid(v(2.15, top + 0.02, 0.0), v(0.22, 0.05, 5.5)));
+    let slope = (top / 2.1_f32).atan();
+    for s in [-1.0, 1.0] {
+        c.set(v(0.0, top / 2.0 - 0.03, s * 3.85), turn(0.0, s * slope, 0.0), |c| {
+            c.metal(grey()).cuboid(Vec3::ZERO, v(4.2, 0.1, 2.35));
+            c.paint(orange());
+            c.both(|c| c.cuboid(v(2.05, 0.1, 0.0), v(0.12, 0.16, 2.35)));
+            c.metal(dark());
+            for k in 0..5 {
+                c.cuboid(v(0.0, 0.07, k as f32 * 0.44 - 0.88), v(3.7, 0.05, 0.09));
+            }
+        });
+        for x in [-2.3, 2.3] {
+            let foot = v(x, top, s * 2.65);
+            c.metal(pale()).rod(foot, foot + Vec3::Y * 2.3, 0.06, 7);
+            c.glow().lump(foot + Vec3::Y * 2.38, FLAT, v(0.2, 0.2, 0.2), 8);
+            c.team().cuboid(foot + v(-x.signum() * 0.42, 1.92, 0.0), v(0.78, 0.5, 0.04));
+        }
+    }
+    // Two trunks and a hatbox, left behind.
+    c.matte(rgb(0.24, 0.12, 0.06)).cuboid(v(-0.9, top + 0.3, 0.4), v(0.9, 0.55, 0.5));
+    c.matte(rgb(0.30, 0.34, 0.20)).cuboid(v(-0.85, top + 0.75, 0.4), v(0.7, 0.35, 0.42));
+    c.matte(rgb(0.62, 0.55, 0.42)).turned(v(-0.1, top, 0.55), Vec3::Y, &[(0.0, 0.24), (0.34, 0.24), (0.35, 0.0)], 12);
+    finish()
+}
+
 /// The command center: a broad hall, an operations floor over it and a glazed bridge on top; a
 /// landing pad on the lower roof and the bay the bulldozers leave by.
 pub(super) fn command_center(c: &mut Clay) -> Finish {

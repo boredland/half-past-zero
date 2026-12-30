@@ -1,4 +1,4 @@
-//! The campaign: thirteen missions, played from all four sides.
+//! The campaign: thirteen missions, played from all four sides, and after them Zero Hour's own.
 //!
 //! Positions are world units on each map. Wave sizes and timings are placeholders, tuned until
 //! the `Normal` AI in the player's seat wins every mission on Easy and Normal
@@ -8,9 +8,12 @@
 use g2_sim::TICKS_PER_SECOND as S;
 use g2_sim::defs::Faction::{Aoc, Apa, Eu, Gla};
 use g2_sim::map::AiLevel::{Easy, Normal};
-use g2_sim::mission::{Action, Area, Force, Goal, Mission, Objective, Script, Side, Trigger, What, When};
+use g2_sim::mission::{Action, Area, Force, Goal, Mission, NOBODY, Objective, Script, Side, Trigger, What, When};
 
 use crate::ids::*;
+use zero_hour_usa::*;
+
+mod zero_hour_usa;
 
 const fn f(owner: u8, def: g2_sim::DefId, x: i64, y: i64) -> Force {
     Force::new(owner, def, x, y)
@@ -20,7 +23,7 @@ const fn area(x: i64, y: i64, radius: i64) -> Area {
     Area { at: (x, y), radius }
 }
 
-pub static MISSIONS: [Mission; 13] = [
+pub static MISSIONS: [Mission; 14] = [
     // 1. EU: a small GLA cell, an Easy opponent, help on the way.
     Mission {
         key: "first-light",
@@ -1461,4 +1464,5 @@ pub static MISSIONS: [Mission; 13] = [
             },
         ],
     },
+    MIND_THE_GAP,
 ];

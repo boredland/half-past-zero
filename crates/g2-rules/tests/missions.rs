@@ -647,3 +647,133 @@ fn validation_covers_convoys() {
     static LATE: [Trigger; 1] = [Trigger { when: When::After { done: 4, ticks: S }, then: &[Action::Say("late")] }];
     assert!(check(coalition(&LORRIES, &LATE)).is_err(), "after an objective that isn't there");
 }
+
+/// Crater Ridge with an engine and two wagons on a straight line that ends, a station at 150 and
+/// one at 300.
+fn railway() -> g2_sim::MapDef {
+    use g2_sim::train::{Point, TrainDef};
+    use g2_sim::{Fx, Vec2};
+    let point = |along: i64| Point { at: Vec2::from_int(40 + along, 200), along: Fx::from_int(along), under: false };
+    let line = [0, 60, 150, 300].map(point).to_vec();
+    let mut map = crater_ridge();
+    map.trains = vec![TrainDef {
+        line,
+        cars: vec![Fx::from_int(5); 3],
+        open: true,
+        stations: vec![Fx::from_int(150), Fx::from_int(300)],
+    }];
+    map
+}
+
+const WAGON: u8 = 9;
+static CREW: [Force; 3] =
+    [Force::new(0, EU_RANGER, 160, 190).times(7), Force::new(0, EU_AEGIS, 160, 215), Force::new(1, GLA_CC, 340, 60)];
+static RIDE: [Objective; 2] = [
+    Objective { text: "", goal: Goal::Board { tag: WAGON } },
+    Objective { text: "", goal: Goal::Survive { ticks: 600 * S } },
+];
+static TIMETABLE: [Trigger; 4] = [
+    Trigger { when: When::At(S), then: &[Action::Train { train: 0, station: 0 }] },
+    Trigger {
+        when: When::Stopped { train: 0, station: 0 },
+        then: &[Action::Ramps { train: 0, cars: &[1], def: EU_WAGON, tag: WAGON }],
+    },
+    Trigger { when: When::Done(0), then: &[Action::Train { train: 0, station: 1 }] },
+    Trigger {
+        when: When::Stopped { train: 0, station: 1 },
+        then: &[Action::Unload { train: 0, cars: &[1], tag: WAGON }],
+    },
+];
+
+/// A train comes when called, stops at its station, is loaded with men and vehicles alike, leaves
+/// when it is full, and sets them down where it stops next; a replay does the same.
+#[test]
+fn a_train_takes_an_army_along() {
+    let r = with(vec![mission(&CREW, &RIDE, &TIMETABLE)]);
+    let map = railway();
+    assert_eq!(g2_sim::mission::validate(r, &r.missions[0], &map), Ok(()));
+    let s = r.missions[0].setup(map, 1, None);
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    let before = w.trains()[0].along;
+    run_until(&mut w, S);
+    assert_eq!(w.trains()[0].along, before, "it waits to be called");
+    run_until(&mut w, 30 * S);
+    assert!(w.at_station(0, 0) && w.trains()[0].speed == g2_sim::Fx::ZERO);
+    assert_eq!(w.objective_count(0), Some((0, 8)));
+    let wagon = w.entities().find(|e| e.def == EU_WAGON).expect("its ramps are out").id;
+    let army = |w: &World| -> Vec<_> {
+        w.entities().filter(|e| e.def == EU_RANGER || e.def == EU_AEGIS).map(|e| e.id).collect()
+    };
+    assert_eq!(army(&w).len(), 8);
+    // All but the tank: it stays.
+    let men: Vec<_> = army(&w).into_iter().filter(|&u| w.entity(u).unwrap().def == EU_RANGER).collect();
+    w.submit(ME, CommandKind::Garrison { units: men, container: wagon });
+    run_until(&mut w, 60 * S);
+    assert_eq!(w.objective_count(0), Some((7, 8)));
+    assert!(w.at_station(0, 0), "one place is free");
+    w.submit(ME, CommandKind::Garrison { units: army(&w), container: wagon });
+    run_until(&mut w, 120 * S);
+    assert_eq!(status(&w)[0], Status::Done);
+    assert!(w.at_station(0, 1));
+    assert!(!w.entities().any(|e| e.def == EU_WAGON), "its ramps are in");
+    for u in army(&w) {
+        let e = w.entity(u).unwrap();
+        assert!(e.inside.is_none() && e.pos.x.to_f32() > 270.0, "{:?} at {:?}", r.def(e.def).name, e.pos);
+    }
+    assert_eq!(army(&w).len(), 8, "nobody falls under the train");
+    assert_eq!(g2_sim::verify_replay(&w.replay(&s), s.map.clone(), r), Ok(w.state_hash()));
+}
+
+/// The computer in the player's seat gets on by itself.
+#[test]
+fn the_computer_takes_the_train() {
+    let r = with(vec![mission(&CREW, &RIDE, &TIMETABLE)]);
+    let s = r.missions[0].setup(railway(), 1, Some(AiLevel::Easy));
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    run_until(&mut w, 120 * S);
+    assert_eq!(status(&w)[0], Status::Done);
+}
+
+/// An area is clear when the enemy's soldiers, vehicles and buildings there are gone, whatever they
+/// have elsewhere; and triggers can come between two objectives, or once a building is held.
+#[test]
+fn clearing_an_area_starts_the_clock() {
+    const YARD: Area = Area { at: (200, 200), radius: 30 };
+    static FORCES: [Force; 4] = [
+        Force::new(0, EU_AEGIS, 180, 200).times(3),
+        Force::new(1, GLA_REBEL, 215, 200).times(2),
+        Force::new(1, GLA_REBEL, 330, 80),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Clear { owner: 1, area: YARD } },
+        Objective { text: "", goal: Goal::Survive { ticks: 60 * S } },
+    ];
+    static TICKING: [Trigger; 1] =
+        [Trigger { when: When::Between { done: 0, until: 1, every: 5 * S, times: 3 }, then: &[Action::Say("tick")] }];
+    let r = with(vec![mission(&FORCES, &OBJ, &TICKING)]);
+    let (mut w, _) = start(r);
+    w.step();
+    assert_eq!(status(&w)[0], Status::Active);
+    run_until(&mut w, 50 * S);
+    assert_eq!(status(&w)[0], Status::Done);
+    assert_eq!(w.mission().unwrap().said.len(), 3);
+}
+
+/// Where the map has no start for a side, it starts at the first thing placed for it, in a replay
+/// too; an ordinary match there is refused.
+#[test]
+fn a_mission_needs_no_starts() {
+    let r = with(vec![mission(&CREW, &RIDE, &TIMETABLE)]);
+    let mut map = railway();
+    map.spawns.clear();
+    assert_eq!(g2_sim::mission::validate(r, &r.missions[0], &map), Ok(()));
+    let s = r.missions[0].setup(map, 1, None);
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    assert_eq!(w.start(ME), Some(g2_sim::Vec2::from_int(160, 190)));
+    run_until(&mut w, 5 * S);
+    let mut replay = w.replay(&s);
+    assert_eq!(replay.check(&s.map, r), Ok(()));
+    replay.mission = None;
+    assert!(replay.check(&s.map, r).is_err());
+}

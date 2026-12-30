@@ -174,6 +174,14 @@ impl Replay {
                 map.fingerprint()
             ));
         }
+        let mut homes = Vec::new();
+        if let Some((id, _)) = self.mission {
+            let m = rules.missions.get(id.0 as usize).ok_or_else(|| format!("unknown mission id {}", id.0))?;
+            if !m.seats(&self.players) {
+                return Err(format!("the players don't seat mission {:?}", m.name));
+            }
+            homes = m.homes();
+        }
         // The onslaught has no base, so it needs no start of its own (`World::start`).
         for (i, p) in self.players.iter().enumerate() {
             let Some(start) = p.start else { continue };
@@ -185,8 +193,10 @@ impl Replay {
             }
         }
         let starts = crate::map::starts(&self.players, map.spawns.len());
-        let homeless =
-            self.players.iter().zip(starts).position(|(p, s)| s.is_none() && p.ai != Some(AiLevel::Onslaught));
+        // A mission's side starts at what the mission places for it (`World::begin`).
+        let homeless = (self.players.iter().zip(starts).enumerate()).position(|(i, (p, s))| {
+            s.is_none() && p.ai != Some(AiLevel::Onslaught) && homes.get(i).copied().flatten().is_none()
+        });
         if let Some(i) = homeless {
             return Err(format!("player {i} has no start: map {:?} has {}", self.map, map.spawns.len()));
         }
@@ -196,12 +206,6 @@ impl Replay {
                 rules.generals.get(g.0 as usize).ok_or_else(|| format!("player {i}: unknown general id {}", g.0))?;
             if general.faction != p.faction {
                 return Err(format!("player {i}: general {} does not belong to {:?}", general.name, p.faction));
-            }
-        }
-        if let Some((id, _)) = self.mission {
-            let m = rules.missions.get(id.0 as usize).ok_or_else(|| format!("unknown mission id {}", id.0))?;
-            if !m.seats(&self.players) {
-                return Err(format!("the players don't seat mission {:?}", m.name));
             }
         }
         Ok(())

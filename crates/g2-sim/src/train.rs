@@ -3,8 +3,11 @@
 //! buildings put up on the line are knocked down.
 //!
 //! src: Zero Hour's `RailroadBehavior` (`onCollide`, `update`) and the `TrainEngine` objects of
-//! `CivilianUnit.ini`. Left out: stations and lines that end, which no map we play has, and
-//! blowing a train up. A demo trap on the line is knocked down like the rest.
+//! `CivilianUnit.ini`. Left out: blowing a train up. A demo trap on the line is knocked down like
+//! the rest.
+//!
+//! A line that ends (the original campaigns have one) is not gone round: its train stands where the
+//! map puts it until a mission sends it on to the next of its stations (`World::send_train`).
 
 use crate::defs::BuildingRole;
 use crate::entity::EntityId;
@@ -21,13 +24,17 @@ pub struct Point {
     pub under: bool,
 }
 
-/// A line that ends where it began, and the train on it.
+/// A line, and the train on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrainDef {
-    /// The last point lies on the first, a round later.
+    /// The last point lies on the first, a round later, unless it is `open`.
     pub line: Vec<Point>,
     /// Half the length of each car, the engine first.
     pub cars: Vec<Fx>,
+    /// Whether the line ends. Its train stands with its tail at the beginning.
+    pub open: bool,
+    /// How far along an open line its stations are, where the front of the train stops.
+    pub stations: Vec<Fx>,
 }
 
 /// Half the width of a car (`GeometryMinorRadius = 10`).
@@ -38,12 +45,17 @@ const PUSH: Fx = Fx::from_ratio(2, 600);
 const GAIN: Fx = Fx::from_ratio(103, 100);
 /// `KillSpeedMin = 1`.
 const KILLS_FROM: Fx = Fx::from_ratio(1, 6);
+/// How it brakes for a station: a tick takes it this share of the way left, and at least that far. Ours.
+const BRAKES: Fx = Fx::from_ratio(1, 40);
+const CREEP: Fx = Fx::from_ratio(1, 30);
 
 /// Where a train is: how far along its line its front is, and how far it goes in a tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Train {
     pub along: Fx,
     pub speed: Fx,
+    /// On an open line: where it stops next, or stands.
+    pub stop: Option<Fx>,
 }
 
 /// Where a car is.
@@ -64,13 +76,26 @@ impl Car {
 }
 
 impl TrainDef {
+    /// The train as the match begins.
+    pub fn start(&self) -> Train {
+        if !self.open {
+            return Train::default();
+        }
+        let along = self.cars.iter().fold(Fx::ZERO, |l, &half| l + half + half);
+        Train { along, speed: Fx::ZERO, stop: Some(along) }
+    }
+
     pub fn length(&self) -> Fx {
         self.line.last().map_or(Fx::ZERO, |p| p.along)
     }
 
     /// The point `along` the line, however many rounds that is, and whether it is in a tunnel.
     pub fn at(&self, along: Fx) -> (Vec2, bool) {
-        let along = Fx(along.0.rem_euclid(self.length().0.max(1)));
+        let along = if self.open {
+            along.max(Fx::ZERO).min(self.length())
+        } else {
+            Fx(along.0.rem_euclid(self.length().0.max(1)))
+        };
         let k = self.line.partition_point(|p| p.along <= along).clamp(1, self.line.len() - 1);
         let (a, b) = (self.line[k - 1], self.line[k]);
         let part = (along - a.along) / (b.along - a.along).max(Fx(1));
@@ -106,6 +131,17 @@ impl World {
         })
     }
 
+    /// Sends train `k` on to `station` of its open line.
+    pub(crate) fn send_train(&mut self, k: usize, station: usize) {
+        let at = self.map.trains[k].stations[station];
+        self.trains[k].stop = Some(at);
+    }
+
+    /// Whether train `k` stands at `station` of its line.
+    pub fn at_station(&self, k: usize, station: usize) -> bool {
+        self.trains[k].along == self.map.trains[k].stations[station]
+    }
+
     /// Moves the trains on, and deals with what is in their way.
     pub(crate) fn step_trains(&mut self) {
         self.roll_trains();
@@ -124,6 +160,12 @@ impl World {
     /// Moves the trains a tick on, and nothing else.
     pub fn roll_trains(&mut self) {
         for (t, def) in self.trains.iter_mut().zip(&self.map.trains) {
+            if let Some(stop) = t.stop {
+                let left = (stop - t.along).max(Fx::ZERO);
+                t.speed = ((t.speed + PUSH) * GAIN).min(TOP_SPEED).min(left * BRAKES + CREEP).min(left);
+                t.along += t.speed;
+                continue;
+            }
             t.speed = ((t.speed + PUSH) * GAIN).min(TOP_SPEED);
             t.along = Fx((t.along + t.speed).0.rem_euclid(def.length().0.max(1)));
         }
@@ -141,7 +183,8 @@ impl World {
         let mut aside: Vec<(EntityId, Vec2)> = Vec::new();
         for e in self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none()) {
             let d = self.rules.def(e.def);
-            if d.flies() {
+            // The ramps at a wagon's door stand clear of it (`mission::Action::Ramps`).
+            if d.flies() || d.is_unit() && d.speed() == Fx::ZERO {
                 continue;
             }
             let half = self.walls(e);

@@ -64,11 +64,11 @@ fn the_normal_ai_wins_every_mission() {
     assert!(lost.is_empty(), "not won: {}", lost.join(", "));
 }
 
-/// The last four missions are meant to take some thought: the `Easy` AI, which sends whoever is
+/// These missions are meant to take some thought: the `Easy` AI, which sends whoever is
 /// idle straight at the enemy, wins none of them on Normal or Hard within ten minutes.
 #[test]
-fn a_rush_does_not_win_the_last_missions() {
-    let runs: Vec<_> = ["youve-got-mail", "signed-for", "strait-talk", "aid-and-abet"]
+fn a_rush_does_not_win_the_later_missions() {
+    let runs: Vec<_> = ["youve-got-mail", "signed-for", "strait-talk", "aid-and-abet", "mind-the-gap"]
         .into_iter()
         .flat_map(|key| {
             [Difficulty::Normal, Difficulty::Hard]
