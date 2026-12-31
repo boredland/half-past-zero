@@ -1,13 +1,15 @@
 //! The loading page between Start and the match. Setting up a battlefield keeps the main thread
 //! busy for seconds, so the page is shown first, the match is made behind it, and its clock waits
 //! until it runs smoothly. The game can't draw while it is busy, but a browser can: there the web
-//! page puts its own loading page on top (`web/index.html`), whose bar keeps moving.
+//! page puts its own loading page on top (`web/index.html`), whose bar keeps moving. Meanwhile what
+//! the match may draw later is drawn once (`rehearse.rs`).
 
 use std::time::Duration;
 
 use bevy::prelude::*;
 
 use crate::menu::{Act, Screen, Ui};
+use crate::rehearse::Rehearsal;
 use crate::sim::Sim;
 
 /// The page is on the screen, and its bar moving, once it was up this long and for this many
@@ -27,7 +29,7 @@ pub struct Curtain(Option<Stage>);
 enum Stage {
     /// `act` starts the match once the page is seen; refused, the menu is back at `from`.
     Raised { act: Act, from: Screen, frames: u32, since: Duration },
-    /// The match is there, its first frames being drawn.
+    /// The match is there, its first frames being drawn, and after the rehearsal these are counted.
     Settling { frames: u32, smooth: u32 },
 }
 
@@ -71,6 +73,9 @@ pub fn run(world: &mut World) {
                 }
                 started.then_some(Stage::Settling { frames: 0, smooth: 0 })
             }
+        }
+        Stage::Settling { .. } if world.get_resource::<Rehearsal>().is_some_and(Rehearsal::runs) => {
+            Some(Stage::Settling { frames: 0, smooth: 0 })
         }
         Stage::Settling { frames, smooth } => {
             let smooth = if frame <= SMOOTH.1 { smooth + 1 } else { 0 };

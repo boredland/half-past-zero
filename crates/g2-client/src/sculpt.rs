@@ -42,7 +42,7 @@ use std::sync::OnceLock;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Affine3A;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use g2_sim::Faction;
 
@@ -99,7 +99,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 244] = [
+static MODELS: [Model; 248] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -174,7 +174,7 @@ static MODELS: [Model; 244] = [
     model("EU Rocket Turret", 2.86, eu_buildings::rocket_turret),
     model("EU Orbital Cannon", 8.4, eu_buildings::orbital_cannon),
     model("APA Airfield", 14.29, apa_buildings::airfield),
-    model("APA Propaganda Tower", 1.43, apa_buildings::tower),
+    model("APA Feed Tower", 1.43, apa_buildings::tower),
     model("APA Network Center", 8.19, apa_buildings::network),
     model("APA Bunker", 3.57, apa_buildings::bunker),
     model("APA Nuclear Silo", 9.29, apa_buildings::silo),
@@ -273,6 +273,9 @@ static MODELS: [Model; 244] = [
     model("AOC Tanker", 6.0, boats::tanker),
     model("GLA Toll Boat", 3.5, boats::toll_boat),
     model("APA Parked Bomber", 4.1, aircraft::parked_bomber),
+    model("EU Rail Wagon", 15.0 / 6.0 * 2.0, eu_buildings::loading_dock),
+    model("EU Battleship", 10.0, boats::battleship),
+    model("EU Aid Lorry", 3.5, eu_vehicles::aid_lorry),
     model(WIRED_FPV, 1.79, aoc::fpv_wired),
     // What stands for no def but for a building of a map's own.
     house("Timbered House", [4.20, 2.70, 8.30], town::timbered),
@@ -345,6 +348,7 @@ static MODELS: [Model; 244] = [
     model("Repair Bay", 4.73, tech::repair_bay),
     model("Artillery Platform", 3.68, tech::artillery_platform),
     model("Reinforcement Pad", 6.13, tech::reinforcement_pad),
+    model("Rocket Silo", 9.6, tech::rocket_silo),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
@@ -523,6 +527,8 @@ pub enum PieceMeshes {
     Still(Box<[Mesh; 2]>),
     /// A track band's, near and then far, at every phase of its run.
     Belt(Vec<[Mesh; 2]>),
+    /// A screen's, one for each of `screen::windows`.
+    Reel(Vec<Mesh>),
 }
 
 /// The radius `model` was shaped for.
@@ -538,6 +544,7 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief,
     let parts = parts(model as usize, Some(&built.near));
     let of = |((part, p), far): ((&Part, &Piece), &Shape)| {
         let mesh = match &p.belt {
+            _ if p.slot == Slot::Screen => PieceMeshes::Reel(reel(&p.shape.mesh(p.at, p.size))),
             Some(belt) => PieceMeshes::Belt(
                 (0..TREAD_PHASES).map(|k| [false, true].map(|far| belt.shape(k, far).mesh(p.at, p.size))).collect(),
             ),
@@ -558,6 +565,20 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief,
     }
     let fall = rubble::fall(name(model), faction(model), &built, cover.as_ref().map(|[a, b]| [a, b]));
     (made, relief, fall)
+}
+
+/// The screen `mesh`, which fills the unit cube, with each window of the film on it in turn.
+fn reel(mesh: &Mesh) -> Vec<Mesh> {
+    let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return Vec::new();
+    };
+    let (windows, size) = crate::screen::windows();
+    let show = |from: Vec2| {
+        let uv: Vec<[f32; 2]> =
+            pos.iter().map(|p| (from + Vec2::new(p[0] + 0.5, 0.5 - p[1]) * size).to_array()).collect();
+        mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+    };
+    windows.into_iter().map(show).collect()
 }
 
 /// Whether snow stays on `model`: on a house or wagon of a map's and on a building, not on what
@@ -1526,7 +1547,7 @@ fn finish_color(fin: &Finish, f: &Face, p: Vec3, n: Vec3, open: f32) -> Vec3 {
         let shut = ((0.72 - open) * 2.2).clamp(0.0, 1.0) * (0.55 + 0.45 * noise3(p * 1.7 + 51.0));
         c = c.lerp(c * Vec3::new(0.44, 0.38, 0.31), shut);
     }
-    if f.slot != Slot::Glow {
+    if !matches!(f.slot, Slot::Glow | Slot::Screen) {
         let low = (-(p.y.max(0.0)) / fin.dust_height).exp();
         let top = n.y.max(0.0) * noise3(p * 1.1 + 31.0) * 0.35;
         let dust = ((low * (0.6 + 0.6 * noise3(p * 2.3 + 13.0)) + top) * fin.dusty).clamp(0.0, 0.85);

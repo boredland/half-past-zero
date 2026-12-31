@@ -16,12 +16,13 @@ mod marks;
 mod plants;
 mod roads;
 mod shapes;
+mod sway;
 mod tones;
 mod water;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::{ExtendedMaterial, MaterialPlugin};
+use bevy::pbr::ExtendedMaterial;
 use bevy::prelude::*;
 use g2_maps::MapFile;
 
@@ -82,13 +83,15 @@ impl Plugin for TerrainPlugin {
         bevy::asset::embedded_asset!(app, "terrain/ground.wesl");
         bevy::asset::embedded_asset!(app, "terrain/water.wesl");
         bevy::asset::embedded_asset!(app, "terrain/fog.wesl");
-        app.add_plugins((
-            MaterialPlugin::<GroundMaterial>::default(),
-            MaterialPlugin::<WaterMaterial>::default(),
-            MaterialPlugin::<FoggedMaterial>::default(),
-        ))
-        .add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
-        .add_systems(Update, (clear_under_buildings, hide_clutter, fog::update, show_bridges).after(spawn_terrain));
+        bevy::asset::embedded_asset!(app, "terrain/sway.wesl");
+        crate::rehearse::material::<GroundMaterial>(app);
+        crate::rehearse::material::<WaterMaterial>(app);
+        crate::rehearse::material::<FoggedMaterial>(app);
+        app.add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
+            .add_systems(
+                Update,
+                (clear_under_buildings, hide_clutter, fog::update, sway::blow, show_bridges).after(spawn_terrain),
+            );
     }
 }
 
@@ -844,7 +847,8 @@ fn spawn_terrain(
     commands.spawn((crate::menu::MatchEntity, Mesh3d(meshes.add(ground_mesh(&layout))), MeshMaterial3d(ground)));
     let water: Vec<Mesh> =
         layout.source.iter().flat_map(|f| &f.water).filter_map(|w| water::mesh(&layout, w)).collect();
-    let (fog, [over, under]) = fog::Fog::new(&layout, &sim, &mut images);
+    let wind = sway::Wind::new(&mut images);
+    let (fog, [over, under]) = fog::Fog::new(&layout, &sim, &wind.image, &mut images);
     commands.spawn((
         crate::menu::MatchEntity,
         Mesh3d(meshes.add(fog::sheet(&layout, &water))),
@@ -854,6 +858,7 @@ fn spawn_terrain(
         })),
         bevy::light::NotShadowCaster,
         fog,
+        wind,
     ));
     if let Some(file) = layout.source {
         spawn_bridges(&mut commands, &mut meshes, &mut fogged_materials, &under, file);

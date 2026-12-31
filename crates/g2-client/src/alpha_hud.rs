@@ -264,7 +264,7 @@ pub fn power_icon(power: &str) -> Option<&'static str> {
         "Missile Strike" | "Attack 'Ems" | "Torpedo Run" => "PlayerAbility/EU/AirRaid",
         "Emergency Repair" => "PlayerAbility/EU/Bulwark",
         "Fuel Air Bomb" => "PlayerAbility/EU/FuelAirBomb",
-        "Leaflet Drop" => "PlayerAbility/APA/Misdirection",
+        "Doomscroll" => "PlayerAbility/APA/Misdirection",
         "Gunship" => "PlayerAbility/APA/Sortie",
         "Orbital Cannon" => "PlayerAbility/EU/Skylance",
         "Cluster Mines" => "PlayerAbility/APA/InfernoArtillery",

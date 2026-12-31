@@ -77,6 +77,8 @@ impl crate::map::MapDef {
                 }
             }
             t.cars.iter().for_each(|c| h.i64(c.0));
+            // Only on a line that ends, so the others keep theirs.
+            t.stations.iter().filter(|_| t.open).for_each(|s| h.i64(s.0));
         }
         // Hashed only when present, so maps without ways keep their fingerprint.
         for w in &self.ways {
@@ -101,6 +103,9 @@ impl World {
         for t in &self.trains {
             h.i64(t.along.0);
             h.i64(t.speed.0);
+            if let Some(stop) = t.stop {
+                h.i64(stop.0);
+            }
         }
         for p in &self.players {
             h.u64(p.faction as u64);
@@ -477,6 +482,11 @@ impl World {
             }
             if let Some(on) = b.on {
                 id(&mut h, on);
+            }
+            // Only what a building may hold back, so matches without a Scud Storm hash as before.
+            if let Some((l, site)) = b.launch.and_then(|l| Some((l, l.site?))) {
+                h.u64(0x6c69_6674_0000_0000 | l.tick as u64);
+                id(&mut h, site);
             }
         }
         // Only while a mine lies, so matches without them hash as before.

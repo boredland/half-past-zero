@@ -9,7 +9,7 @@ The engine needs no game files. EA's GPL release of *Generals/Zero Hour* in `ven
 ## Status
 
 Playable now: a training match, skirmish for up to eight sides against three AI levels, Onslaught's
-waves, a campaign of thirteen missions, and up to eight people online. The rules are Zero Hour's
+waves, a campaign of eighteen missions, and up to eight people online. The rules are Zero Hour's
 (1.04), with the figures of our own that [docs/ZERO_HOUR.md](docs/ZERO_HOUR.md) lists; the same page says
 what does another job than in Zero Hour, unit by unit.
 
@@ -139,7 +139,7 @@ Rust 1.99+.
 cargo test --workspace                               # unit, economy, determinism, golden replay
 cargo run -p g2-client --release                     # main menu: Training, Missions, Skirmish, Onslaught, Online, Load game, Replays, Generals, Options...
 cargo run -p g2-client --release -- --general "Iron Tide" --enemy-general Mirage   # any match flag skips the menu
-cargo run -p g2-client --release -- --mission 2      # a mission of the campaign (1-13 or its key, e.g. dust-line; --difficulty easy|normal|hard); --spectate lets the Normal AI play it
+cargo run -p g2-client --release -- --mission 2      # a mission of the campaign (1-18 or its key, e.g. dust-line; --difficulty easy|normal|hard); --spectate lets the Normal AI play it
 cargo run -p g2-client --release -- --faction gla --enemy apa --seed 4
 cargo run -p g2-client --release -- --spectate       # AI vs AI
 cargo run -p g2-client --release -- --spectate --reveal   # AI vs AI without fog
@@ -187,6 +187,10 @@ it compares it with High once. A display slower than that, a hidden tab, the loa
 don't count, and when no level is quicker than High (something else holds the game up) it goes back there.
 High, Medium and Low in the options hold one level. `?density=1` at the end of the address still draws fewer
 pixels, the HUD's included, at every level.
+
+**Shaders.** A browser compiles a shader when something is first drawn with it and holds the game up
+meanwhile. So all that a match may draw later is drawn once, too small to be seen, behind the loading page
+(`rehearse.rs`), which takes a second or more longer for it.
 
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and

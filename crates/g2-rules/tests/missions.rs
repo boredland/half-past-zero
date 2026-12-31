@@ -3,9 +3,10 @@
 
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
+use g2_sim::command::Aim;
 use g2_sim::mission::{
-    Action, Area, Campaign, Difficulty, Force, Goal, Mission, MissionId, Objective, Script, Side, Status, Trigger,
-    What, When,
+    Action, Area, Campaign, Difficulty, Force, Goal, Mission, MissionId, NOBODY, Objective, Script, Side, Status,
+    Trigger, What, When,
 };
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, CommandKind, Faction, MatchSetup, PlayerId, Rules, World};
@@ -657,4 +658,355 @@ fn validation_covers_convoys() {
     assert!(check(coalition(&LORRIES, &NOBODY)).is_err(), "a stun for a seat that isn't there");
     static LATE: [Trigger; 1] = [Trigger { when: When::After { done: 4, ticks: S }, then: &[Action::Say("late")] }];
     assert!(check(coalition(&LORRIES, &LATE)).is_err(), "after an objective that isn't there");
+}
+
+/// Crater Ridge with an engine and two wagons on a straight line that ends, a station at 150 and
+/// one at 300.
+fn railway() -> g2_sim::MapDef {
+    use g2_sim::train::{Point, TrainDef};
+    use g2_sim::{Fx, Vec2};
+    let point = |along: i64| Point { at: Vec2::from_int(40 + along, 200), along: Fx::from_int(along), under: false };
+    let line = [0, 60, 150, 300].map(point).to_vec();
+    let mut map = crater_ridge();
+    map.trains = vec![TrainDef {
+        line,
+        cars: vec![Fx::from_int(5); 3],
+        open: true,
+        stations: vec![Fx::from_int(150), Fx::from_int(300)],
+    }];
+    map
+}
+
+const WAGON: u8 = 9;
+static CREW: [Force; 3] =
+    [Force::new(0, EU_RANGER, 160, 190).times(7), Force::new(0, EU_AEGIS, 160, 215), Force::new(1, GLA_CC, 340, 60)];
+static RIDE: [Objective; 2] = [
+    Objective { text: "", goal: Goal::Board { tag: WAGON } },
+    Objective { text: "", goal: Goal::Survive { ticks: 600 * S } },
+];
+static TIMETABLE: [Trigger; 4] = [
+    Trigger { when: When::At(S), then: &[Action::Train { train: 0, station: 0 }] },
+    Trigger {
+        when: When::Stopped { train: 0, station: 0 },
+        then: &[Action::Ramps { train: 0, cars: &[1], def: EU_WAGON, tag: WAGON }],
+    },
+    Trigger { when: When::Done(0), then: &[Action::Train { train: 0, station: 1 }] },
+    Trigger {
+        when: When::Stopped { train: 0, station: 1 },
+        then: &[Action::Unload { train: 0, cars: &[1], tag: WAGON }],
+    },
+];
+
+/// A train comes when called, stops at its station, is loaded with men and vehicles alike, leaves
+/// when it is full, and sets them down where it stops next; a replay does the same.
+#[test]
+fn a_train_takes_an_army_along() {
+    let r = with(vec![mission(&CREW, &RIDE, &TIMETABLE)]);
+    let map = railway();
+    assert_eq!(g2_sim::mission::validate(r, &r.missions[0], &map), Ok(()));
+    let s = r.missions[0].setup(map, 1, None);
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    let before = w.trains()[0].along;
+    run_until(&mut w, S);
+    assert_eq!(w.trains()[0].along, before, "it waits to be called");
+    run_until(&mut w, 30 * S);
+    assert!(w.at_station(0, 0) && w.trains()[0].speed == g2_sim::Fx::ZERO);
+    assert_eq!(w.objective_count(0), Some((0, 8)));
+    let wagon = w.entities().find(|e| e.def == EU_WAGON).expect("its ramps are out").id;
+    let army = |w: &World| -> Vec<_> {
+        w.entities().filter(|e| e.def == EU_RANGER || e.def == EU_AEGIS).map(|e| e.id).collect()
+    };
+    assert_eq!(army(&w).len(), 8);
+    // All but the tank: it stays.
+    let men: Vec<_> = army(&w).into_iter().filter(|&u| w.entity(u).unwrap().def == EU_RANGER).collect();
+    w.submit(ME, CommandKind::Garrison { units: men, container: wagon });
+    run_until(&mut w, 60 * S);
+    assert_eq!(w.objective_count(0), Some((7, 8)));
+    assert!(w.at_station(0, 0), "one place is free");
+    w.submit(ME, CommandKind::Garrison { units: army(&w), container: wagon });
+    run_until(&mut w, 120 * S);
+    assert_eq!(status(&w)[0], Status::Done);
+    assert!(w.at_station(0, 1));
+    assert!(!w.entities().any(|e| e.def == EU_WAGON), "its ramps are in");
+    for u in army(&w) {
+        let e = w.entity(u).unwrap();
+        assert!(e.inside.is_none() && e.pos.x.to_f32() > 270.0, "{:?} at {:?}", r.def(e.def).name, e.pos);
+    }
+    assert_eq!(army(&w).len(), 8, "nobody falls under the train");
+    assert_eq!(g2_sim::verify_replay(&w.replay(&s), s.map.clone(), r), Ok(w.state_hash()));
+}
+
+/// The computer in the player's seat gets on by itself.
+#[test]
+fn the_computer_takes_the_train() {
+    let r = with(vec![mission(&CREW, &RIDE, &TIMETABLE)]);
+    let s = r.missions[0].setup(railway(), 1, Some(AiLevel::Easy));
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    run_until(&mut w, 120 * S);
+    assert_eq!(status(&w)[0], Status::Done);
+}
+
+/// An area is clear when the enemy's soldiers, vehicles and buildings there are gone, whatever they
+/// have elsewhere; and triggers can come between two objectives, or once a building is held.
+#[test]
+fn clearing_an_area_starts_the_clock() {
+    const YARD: Area = Area { at: (200, 200), radius: 30 };
+    static FORCES: [Force; 4] = [
+        Force::new(0, EU_AEGIS, 180, 200).times(3),
+        Force::new(1, GLA_REBEL, 215, 200).times(2),
+        Force::new(1, GLA_REBEL, 330, 80),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Clear { owner: 1, area: YARD } },
+        Objective { text: "", goal: Goal::Survive { ticks: 60 * S } },
+    ];
+    static TICKING: [Trigger; 1] =
+        [Trigger { when: When::Between { done: 0, until: 1, every: 5 * S, times: 3 }, then: &[Action::Say("tick")] }];
+    let r = with(vec![mission(&FORCES, &OBJ, &TICKING)]);
+    let (mut w, _) = start(r);
+    w.step();
+    assert_eq!(status(&w)[0], Status::Active);
+    run_until(&mut w, 50 * S);
+    assert_eq!(status(&w)[0], Status::Done);
+    assert_eq!(w.mission().unwrap().said.len(), 3);
+}
+
+/// Where the map has no start for a side, it starts at the first thing placed for it, in a replay
+/// too; an ordinary match there is refused.
+#[test]
+fn a_mission_needs_no_starts() {
+    let r = with(vec![mission(&CREW, &RIDE, &TIMETABLE)]);
+    let mut map = railway();
+    map.spawns.clear();
+    assert_eq!(g2_sim::mission::validate(r, &r.missions[0], &map), Ok(()));
+    let s = r.missions[0].setup(map, 1, None);
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    assert_eq!(w.start(ME), Some(g2_sim::Vec2::from_int(160, 190)));
+    run_until(&mut w, 5 * S);
+    let mut replay = w.replay(&s);
+    assert_eq!(replay.check(&s.map, r), Ok(()));
+    replay.mission = None;
+    assert!(replay.check(&s.map, r).is_err());
+}
+
+/// The battleships' three shells reach the far corner of the map, and then they load for 25 seconds.
+#[test]
+fn a_battleship_reaches_across_the_map() {
+    static FORCES: [Force; 3] =
+        [Force::new(0, EU_BATTLESHIP, 60, 60), Force::new(0, EU_RANGER, 80, 80), Force::new(1, GLA_CC, 330, 330)];
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 600 * S } }];
+    let r = with(vec![mission(&FORCES, &OBJ, &[])]);
+    let (mut w, s) = start(r);
+    w.step();
+    let find = |w: &World, def| w.entities().find(|e| e.def == def).map(|e| (e.id, e.pos, e.hp)).unwrap();
+    let ship = find(&w, EU_BATTLESHIP).0;
+    let (_, at, whole) = find(&w, GLA_CC);
+    let fire = |w: &mut World| {
+        w.submit(ME, CommandKind::Ability { units: vec![ship], slot: 0, aim: Aim::Point(at) });
+        let until = w.tick() + 20 * S;
+        run_until(w, until);
+        find(w, GLA_CC).2
+    };
+    let once = fire(&mut w);
+    assert!(once < whole, "no shell got there");
+    assert_eq!(fire(&mut w), once, "it is still loading");
+    let until = w.tick() + 6 * S;
+    run_until(&mut w, until);
+    assert!(fire(&mut w) < once);
+    assert_eq!(g2_sim::verify_replay(&w.replay(&s), s.map.clone(), r), Ok(w.state_hash()));
+}
+
+/// Ships that lie at anchor don't hold the field: without anyone ashore the mission is lost.
+#[test]
+fn ships_alone_do_not_hold_out() {
+    static FORCES: [Force; 3] = [
+        Force::new(0, EU_BATTLESHIP, 60, 60),
+        Force::new(0, EU_RANGER, 300, 300),
+        Force::new(1, GLA_SCORPION, 310, 300).times(3),
+    ];
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 600 * S } }];
+    let r = with(vec![mission(&FORCES, &OBJ, &[])]);
+    let (mut w, _) = start(r);
+    run_until(&mut w, 60 * S);
+    assert_eq!(w.mission().unwrap().result, Some(false));
+}
+
+/// The computer in the player's seat clears the road before the convoy comes: alone it would be lost.
+#[test]
+fn the_computer_sweeps_the_road() {
+    static ROAD: [(i64, i64); 2] = [(200, 200), (320, 200)];
+    static FORCES: [Force; 3] = [
+        Force::new(0, EU_AEGIS, 90, 200).times(24),
+        Force::new(1, GLA_SCORPION, 200, 205).times(4),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 1] =
+        [Objective { text: "", goal: Goal::Deliver { tag: 4, area: Area { at: (320, 200), radius: 20 }, need: 3 } }];
+    static LORRIES: [Trigger; 1] = [Trigger {
+        when: When::At(60 * S),
+        then: &[Action::Spawn {
+            forces: &[Force::new(0, EU_AID_LORRY, 80, 200).times(4).tagged(4).convoy(&ROAD)],
+            route: &[],
+        }],
+    }];
+    let r = with(vec![mission(&FORCES, &OBJ, &LORRIES)]);
+    let play = |ai| {
+        let s = r.missions[0].setup(crater_ridge(), 1, ai);
+        let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+        run_until(&mut w, 240 * S);
+        w.mission().unwrap().result
+    };
+    assert_eq!(play(Some(AiLevel::Easy)), Some(true));
+    assert_ne!(play(None), Some(true));
+}
+
+/// A mission hands out an upgrade, once however often it is given.
+#[test]
+fn an_upgrade_is_handed_out() {
+    static FORCES: [Force; 2] = [Force::new(0, EU_SENTRY, 80, 80), Force::new(1, GLA_CC, 320, 320)];
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 60 * S } }];
+    const GUN: Action = Action::Upgrade { player: 0, name: "Sentry Drone Gun" };
+    static GIVEN: [Trigger; 1] = [Trigger { when: When::At(1), then: &[GUN, GUN] }];
+    let r = with(vec![mission(&FORCES, &OBJ, &GIVEN)]);
+    let (mut w, _) = start(r);
+    assert!(w.player(ME).upgrades.is_empty());
+    run_until(&mut w, 5);
+    assert_eq!(w.player(ME).upgrades.len(), 1);
+    static WRONG: [Trigger; 1] =
+        [Trigger { when: When::At(1), then: &[Action::Upgrade { player: 0, name: "Bigger Hats" }] }];
+    let m = mission(&FORCES, &OBJ, &WRONG);
+    assert!(g2_sim::mission::validate(r, &m, &crater_ridge()).is_err());
+}
+
+/// The enemy's reinforcements come more often the harder it is; the player's own always as written.
+#[test]
+fn help_comes_as_often_on_every_difficulty() {
+    static FORCES: [Force; 3] =
+        [Force::new(0, EU_CC, 80, 80), Force::new(1, GLA_CC, 320, 320), Force::new(1, GLA_ROCKET_SITE, 340, 280)];
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 600 * S } }];
+    const fn every(then: &'static [Action]) -> Trigger {
+        Trigger { when: When::Every { from: 0, every: 20 * S, times: 50, while_alive: None }, then }
+    }
+    static BOTH: [Trigger; 2] = [
+        every(&[Action::Spawn { forces: &[Force::new(0, EU_RANGER, 100, 60)], route: &[] }]),
+        every(&[Action::Spawn { forces: &[Force::new(1, GLA_REBEL, 300, 340)], route: &[] }]),
+    ];
+    let r = with(vec![mission(&FORCES, &OBJ, &BOTH)]);
+    let count = |d| {
+        let (mut w, _) = start_at(r, d);
+        run_until(&mut w, 90 * S);
+        [EU_RANGER, GLA_REBEL].map(|def| w.entities().filter(|e| e.def == def).count())
+    };
+    let [easy, hard] = [Difficulty::Easy, Difficulty::Hard].map(count);
+    assert_eq!(easy[0], hard[0]);
+    assert!(easy[1] < hard[1], "{easy:?} {hard:?}");
+}
+
+/// The computer in the player's seat sends the others ahead and the commando to lay the charge, and
+/// then takes them where they are to go.
+#[test]
+fn the_computer_brings_the_commando_through() {
+    static FORCES: [Force; 6] = [
+        Force::new(0, EU_COMMANDO, 100, 200).tagged(1),
+        Force::new(0, EU_SNIPER, 106, 204).times(3),
+        Force::new(1, GLA_BARRACKS, 200, 200).tagged(2),
+        Force::new(1, GLA_REBEL, 190, 210).times(2),
+        Force::new(1, GLA_CC, 340, 60),
+        Force::new(0, EU_SENTRY, 100, 190),
+    ];
+    static OBJ: [Objective; 3] = [
+        Objective { text: "", goal: Goal::Destroy { tag: 2 } },
+        Objective { text: "", goal: Goal::Reach { area: Area { at: (260, 220), radius: 10 }, tag: Some(1) } },
+        Objective { text: "", goal: Goal::Protect { tag: 1 } },
+    ];
+    let r = with(vec![mission(&FORCES, &OBJ, &[])]);
+    let s = r.missions[0].setup(crater_ridge(), 1, Some(AiLevel::Normal));
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    run_until(&mut w, 240 * S);
+    assert_eq!(status(&w), [Status::Done; 3]);
+}
+
+/// Silos that are nobody's are neither fired at nor lost: whoever has been taught goes in and takes
+/// them, here the computer in the player's seat, once their guard is dead.
+#[test]
+fn silos_are_taken_not_shot() {
+    static FORCES: [Force; 6] = [
+        Force::new(0, EU_CC, 60, 60),
+        Force::new(0, EU_AEGIS, 200, 190).times(6),
+        Force::new(0, EU_RANGER, 170, 200).times(3),
+        Force::new(1, GLA_REBEL, 260, 205).times(2),
+        Force::new(NOBODY, ROCKET_SILO, 260, 230).tagged(4),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Take { tag: 4 } },
+        Objective { text: "", goal: Goal::Before { ticks: 300 * S } },
+    ];
+    static TAUGHT: [Trigger; 1] =
+        [Trigger { when: When::At(1), then: &[Action::Upgrade { player: 0, name: "Capture Building" }] }];
+    let r = with(vec![mission(&FORCES, &OBJ, &TAUGHT)]);
+    let s = r.missions[0].setup(crater_ridge(), 7, Some(AiLevel::Normal));
+    let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
+    run_until(&mut w, 30 * S);
+    assert_eq!(w.objective_left(1), Some(270 * S), "the clock shows what is left");
+    while w.tick() < 290 * S && w.mission().unwrap().result.is_none() {
+        w.step();
+    }
+    assert_eq!(status(&w), [Status::Done, Status::Done]);
+    let silo = w.entities().find(|e| e.def == ROCKET_SILO).unwrap();
+    assert_eq!((silo.owner, silo.hp), (Some(ME), r.def(ROCKET_SILO).hp), "taken whole");
+}
+
+/// Too late is lost.
+#[test]
+fn the_deadline_fails() {
+    static FORCES: [Force; 3] = [
+        Force::new(0, EU_CC, 60, 60),
+        Force::new(NOBODY, ROCKET_SILO, 260, 230).tagged(4),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Take { tag: 4 } },
+        Objective { text: "", goal: Goal::Before { ticks: 20 * S } },
+    ];
+    let r = with(vec![mission(&FORCES, &OBJ, &[])]);
+    let (mut w, _) = start(r);
+    run_until(&mut w, 19 * S);
+    assert_eq!(status(&w), [Status::Active, Status::Active]);
+    run_until(&mut w, 21 * S);
+    assert_eq!(w.mission().unwrap().result, Some(false));
+}
+
+/// A village without an owner joins whoever calls on it, buildings and tanks alike, and works.
+#[test]
+fn a_village_joins() {
+    static FORCES: [Force; 5] = [
+        Force::new(0, EU_FOX, 60, 60),
+        Force::new(NOBODY, GLA_BARRACKS, 200, 200).tagged(4),
+        Force::new(NOBODY, GLA_SCORPION, 220, 220).times(3).tagged(4),
+        Force::new(1, GLA_CC, 340, 60),
+        Force::new(1, GLA_REBEL, 215, 235),
+    ];
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 600 * S } }];
+    static JOIN: [Trigger; 1] = [Trigger {
+        when: When::At(20 * S),
+        then: &[Action::Join { tag: 4, player: 0 }, Action::Credits { player: 0, amount: 1_000 }],
+    }];
+    let r = with(vec![mission(&FORCES, &OBJ, &JOIN)]);
+    let (mut w, s) = start(r);
+    let mine = |w: &World| w.entities().filter(|e| e.owner == Some(ME) && e.def != EU_FOX && e.hp > 0).count();
+    run_until(&mut w, 19 * S);
+    assert_eq!(mine(&w), 0);
+    let whole = |w: &World| {
+        w.entities().filter(|e| [GLA_BARRACKS, GLA_SCORPION].contains(&e.def) && e.hp == r.def(e.def).hp).count()
+    };
+    assert_eq!(whole(&w), 4, "nobody fires at it");
+    run_until(&mut w, 21 * S);
+    assert_eq!(mine(&w), 4);
+    let hut = w.entities().find(|e| e.def == GLA_BARRACKS).unwrap().id;
+    w.submit(ME, CommandKind::Train { producer: hut, def: GLA_REBEL });
+    run_until(&mut w, 60 * S);
+    assert!(w.entities().any(|e| e.def == GLA_REBEL && e.owner == Some(ME)));
+    assert_eq!(g2_sim::verify_replay(&w.replay(&s), s.map.clone(), r), Ok(w.state_hash()));
 }

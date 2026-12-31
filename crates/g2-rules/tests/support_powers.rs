@@ -296,7 +296,7 @@ fn a_fuel_air_bomb_levels_a_block() {
 fn leaflets_stop_an_army() {
     let mut w = scene(Faction::Eu, ALL, &[EYES, (1, "GLA Scorpion Tank", 200, 200), (1, "GLA Rebel", 190, 200)]);
     let (tank, rebel) = (the(&w, P1, "GLA Scorpion Tank"), the(&w, P1, "GLA Rebel"));
-    use_new(&mut w, &["Leaflet Drop"], "Leaflet Drop");
+    use_new(&mut w, &["Doomscroll"], "Doomscroll");
     let stunned = |w: &World| [tank, rebel].map(|e| w.entity(e).unwrap().stunned());
     let (mut held, mut full) = (0, 0);
     for _ in 0..60 * S {
@@ -308,6 +308,32 @@ fn leaflets_stop_an_army() {
     }
     assert!((20 * S - 1..=20 * S).contains(&held), "{held}");
     assert_eq!((full, stunned(&w)), (370, [false, false]));
+}
+
+/// A Radar Van that reads leaflets, or that a pulse has stopped, finds nobody until it goes on.
+#[test]
+fn a_stopped_van_finds_nobody() {
+    // The first goes by either name.
+    let leaflets = ["Leaflet Drop", "Doomscroll"].into_iter().find(|n| rules().find_science(n).is_some()).unwrap();
+    for (side, name) in [(Faction::Eu, leaflets), (Faction::Apa, "Pulse Bomb")] {
+        let eyes = if side == Faction::Eu { "EU Bulldozer" } else { "APA Crane" };
+        let forces = [(0, eyes, 200, 225), (1, "GLA Radar Van", 200, 200), (0, "EU Sniper", 230, 190)];
+        let mut w = scene(side, ALL, &forces);
+        let (van, sniper) = (the(&w, P1, "GLA Radar Van"), the(&w, P0, "EU Sniper"));
+        let found = |w: &World| w.sees(P1, w.entity(sniper).unwrap());
+        run(&mut w, 1);
+        assert!(found(&w));
+        use_new(&mut w, &[name], name);
+        let mut held = 0;
+        for _ in 0..60 * S {
+            w.step();
+            held = if w.entity(van).unwrap().stunned() { held + 1 } else { 0 };
+            assert!(held < 3 || !found(&w), "{name}");
+            if held == 0 && w.tick() > 50 * S {
+                assert!(found(&w), "{name}: it finds again");
+            }
+        }
+    }
 }
 
 /// The gunship circles for fifteen seconds firing at what is near the point, first at what is
@@ -475,6 +501,76 @@ fn a_superweapon_needs_power_to_charge() {
     let before = wait(&w, "Nuclear Missile").unwrap();
     run(&mut w, 10);
     assert_eq!(wait(&w, "Nuclear Missile"), Some(before - 10 * S));
+}
+
+/// One that is ready can't fire while its side is short of power, and can at once when there is enough again;
+/// a beam goes out with the power (Zero Hour's paused special powers and `ParticleUplinkCannonUpdate`).
+#[test]
+fn a_superweapon_needs_power_to_fire() {
+    let grid = [
+        (0, "EU Orbital Cannon", 60, 300),
+        (0, "EU Power Plant", 60, 230),
+        (0, "EU Power Plant", 130, 230),
+        (0, "EU Tech Lab", 200, 340),
+        (0, "EU Power Plant", 130, 300),
+        EYES,
+    ];
+    let mut w = scene(Faction::Eu, ALL, &grid);
+    run(&mut w, 241);
+    assert_eq!(wait(&w, "Orbital Cannon"), Some(0));
+    let plant = the(&w, P0, "EU Power Plant");
+    order(&mut w, P0, CommandKind::Sell { building: plant });
+    run(&mut w, 10);
+    assert!(w.player(P0).power_supply < w.player(P0).power_drain);
+    assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), Some(Reject::PowerNotReady));
+    let lab = the(&w, P0, "EU Tech Lab");
+    order(&mut w, P0, CommandKind::Sell { building: lab });
+    run(&mut w, 10);
+    assert_eq!(wait(&w, "Orbital Cannon"), Some(0), "no time is lost");
+    assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), None);
+    run(&mut w, 1);
+    assert_eq!(w.beams().len(), 1);
+    let plant = the(&w, P0, "EU Power Plant");
+    order(&mut w, P0, CommandKind::Sell { building: plant });
+    for _ in 0..15 * S {
+        w.step();
+        assert!(w.beams().is_empty() || w.entity(the(&w, P0, "EU Orbital Cannon")).unwrap().powered);
+    }
+    assert!(w.player(P0).power_supply < w.player(P0).power_drain);
+}
+
+/// The AntiOrcCoalition's superweapon at the left edge, with as many Generators as it needs.
+const POND: [(u8, &str, i64, i64); 6] = [
+    (0, "AOC Flamingo Pond", 60, 340),
+    (0, "AOC Generator", 60, 60),
+    (0, "AOC Generator", 60, 110),
+    (0, "AOC Generator", 60, 160),
+    (0, "AOC Generator", 60, 210),
+    (0, "AOC Generator", 60, 260),
+];
+
+/// Every superweapon needs power, whoever the general, but the GLA's, who have none. The Flamingo Pond without
+/// it doesn't charge, and once ready doesn't launch.
+#[test]
+fn a_pond_needs_power() {
+    let ready = |w: &World| wait(w, "The Flamboyance").unwrap();
+    for d in rules().defs.iter().filter(|d| d.role() == Some(g2_sim::BuildingRole::Superweapon)) {
+        assert_eq!(d.needs_power, d.faction != Some(Faction::Gla), "{}", d.name);
+    }
+    for charged in [false, true] {
+        let mut w = scene(Faction::Aoc, ALL, &POND);
+        (0..if charged { ready(&w) } else { S }).for_each(|_| w.step());
+        assert!(w.entity(the(&w, P0, "AOC Flamingo Pond")).unwrap().powered);
+        let generator = the(&w, P0, "AOC Generator");
+        order(&mut w, P0, CommandKind::Sell { building: generator });
+        run(&mut w, 10);
+        assert!(w.player(P0).power_supply < w.player(P0).power_drain);
+        let left = ready(&w);
+        run(&mut w, 20);
+        assert_eq!(ready(&w), left, "it charges on");
+        assert_eq!(left <= 1, charged);
+        assert_eq!(fire(&mut w, "The Flamboyance", SPOT), Some(Reject::PowerNotReady));
+    }
 }
 
 /// The missile does 3,500 where it lands and less and less out to 300 at 52, and the ground
@@ -807,8 +903,8 @@ fn attack_ems_fly_in_and_can_be_shot_down() {
 #[test]
 fn a_flamboyance_needs_its_pond() {
     for stands in [true, false] {
-        let forces =
-            [(0, "AOC Flamingo Pond", 60, 340), (0, "AOC Generator", 90, 370), (1, "GLA Command Center", 200, 200)];
+        let mut forces = POND.to_vec();
+        forces.push((1, "GLA Command Center", 200, 200));
         let mut w = scene(Faction::Aoc, ALL, &forces);
         let pond = the(&w, P0, "AOC Flamingo Pond");
         let wait = wait(&w, "The Flamboyance").expect("a pond");

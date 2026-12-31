@@ -23,7 +23,8 @@ fn ringed() -> MapDef {
         under: k == 1,
     });
     let mut map = crater_ridge();
-    map.trains = vec![TrainDef { line: line.collect(), cars: vec![Fx::from_int(5); 4] }];
+    map.trains =
+        vec![TrainDef { line: line.collect(), cars: vec![Fx::from_int(5); 4], open: false, stations: Vec::new() }];
     map
 }
 

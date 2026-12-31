@@ -339,8 +339,14 @@ fn lay_ground(
 }
 
 /// Makes the meshes of the sheet's models, and lets those of the sheet before go.
-fn stock(sheet: Res<Sheet>, mut assets: ResMut<crate::view::Assets3d>, mut meshes: ResMut<Assets<Mesh>>) {
-    assets.stock_only(&sheet.models, sheet.snow, &mut meshes);
+fn stock(
+    sheet: Res<Sheet>,
+    mut assets: ResMut<crate::view::Assets3d>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    assets.stock_only(&sheet.models, sheet.snow, &mut meshes, &mut materials, &mut images);
 }
 
 /// Stands the sheet's models on the ground, in place of those that stood there.
@@ -400,6 +406,8 @@ fn stand(
             crate::models::parts_for(def).iter().map(|p| p.at.y - p.size.y / 2.0).fold(f32::MAX, f32::min).max(0.0);
         if let Some(done) = done {
             let (top, slab) = assets.site(def, faction, &mut meshes);
+            let [dark, lit] = assets.screen();
+            model.iter_mut().filter(|part| part.1.0 == *lit).for_each(|part| part.1.0 = dark.clone());
             let mut wardrobe = crate::site::Wardrobe { worn: Vec::new(), done, top, slab, ground: 0.0 };
             let mut wear = |layer, base: &_| MeshMaterial3d(wardrobe.wear(layer, base, &materials, &mut rising));
             let turned = Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(yaw));

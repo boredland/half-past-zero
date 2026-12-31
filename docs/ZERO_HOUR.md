@@ -88,7 +88,9 @@ In the order they were built.
    points), one point each and three at the fifth. A point buys a science: a unit, training that
    makes a unit come out a veteran, a power or a better one, a bounty on kills. All of it is in
    `powers.toml`, with the three superweapons and their timers (orbital cannon 4:00, nuclear missile
-   6:00, Scud storm 5:00), which only run while the side has power enough. The planes that bring a
+   6:00, Scud storm 5:00), which only run while the side has power enough. Without it one that is ready
+   doesn't fire, and the orbital cannon's beam goes out, as Zero Hour's do. The same goes for one that is
+   shut down, by whatever means; what it has yet to fire of a volley waits. The planes that bring a
    power's load can be shot down before they let go of it; the orbital cannon's beam and the EU's
    gunship take a new aim while they are at work.
    Every superweapon has a timer of its own. Bombs grow with their upgrades and harm their own side too.
@@ -97,7 +99,7 @@ In the order they were built.
    no general has more than nine powers (F1 to F9).
 6. **AI, training, missions, menus and effects (done).** The AI (`g2-sim/src/ai.rs`, `ai/`) builds,
    expands, trains what works against its enemy, spends points, and uses powers, superweapons, planes and
-   specialists. A training course and thirteen missions, which the Normal AI wins in the player's seat on
+   specialists. A training course and eighteen missions, which the Normal AI wins in the player's seat on
    Easy and Normal (`g2-maps/tests/campaign.rs`). The points sheet (B), powers with their timers, every side's
    superweapon counted down at the top, what a grayed button waits for, and the powers' effects.
 7. **The nine other generals (done);** the AntiOrcCoalition's three are ours ([AOC.md](AOC.md)). `generals.toml` holds what each changes of their side; the
@@ -174,6 +176,7 @@ destroyed or changes hands. `g2-rules/tests/tech_buildings.rs` checks this.
 | Repair Bay | 1000 | The same for all their vehicles on the ground. Units drive over it |
 | Artillery Platform | 2000 | Shells enemies up to 350 away, from 50 on: 100 damage within 10 of where it lands, up to 15 off, every 7 s. It leaves buildings that can't fight alone unless it is told to. It sees 360 far |
 | Reinforcement Pad | 1000 | Every two minutes after its capture a plane comes over the nearest edge of the map and drops a vehicle by parachute. Units drive over it |
+| Rocket Silo | 2000 | Of missions alone (`BioRocketPad`): nobody's until somebody captures it, and then nothing but not launched. No unit fires at it by itself |
 
 The pad brings the EU an Aegis Tank, the APA a Warlord Tank and the GLA a Scorpion Tank, of the general's own kind if they
 have one. Zenith gets a Howitzer, Skyhammer a Fox, Ten Thousand a Troop Carrier with its men, Green Wind a Mobile Chemist,
@@ -400,7 +403,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | APA War Factory | WarFactory | 2000 | 15 | 2000 | -1 |  | APA Supply Center | as_warfactory |
 | APA Airfield | Airfield | 1000 | 30 | 1500 | -1 |  | APA Supply Center | as_airfield |
 | APA Tech Lab | PropagandaCenter | 2000 | 45 | 1000 | -2 |  | APA War Factory | as_techstructurea |
-| APA Propaganda Tower | SpeakerTower | 500 | 10 | 300 | -1 |  | APA Tech Lab | as_propagandatower |
+| APA Feed Tower | SpeakerTower | 500 | 10 | 300 | -1 |  | APA Tech Lab | as_propagandatower |
 | APA Network Center | InternetCenter | 2500 | 30 | 2500 | 0 |  | APA War Factory | as_warfactoryadvanced |
 | APA Bunker | Bunker | 400 | 5 | 1000 | 0 |  | APA Barracks | as_bunker |
 | APA Gatling Turret | GattlingCannon | 1200 | 25 | 1000 | -3 | 10 gattling at 225, 250 ms | APA Power Plant | as_basedefensegun |

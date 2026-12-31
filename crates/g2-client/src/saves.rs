@@ -195,7 +195,7 @@ pub fn load(path: &Path, progress: &AtomicU32) -> Result<Sim, String> {
     sim.fog = fog;
     let end = replay.length_ticks;
     while sim.world.tick() < end {
-        sim.world.step();
+        sim.step();
         if strayed(&sim.world, &replay.hashes) {
             return Err("It was saved by another version of the game, whose rules differ.".to_owned());
         }

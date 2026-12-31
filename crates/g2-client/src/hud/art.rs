@@ -77,6 +77,8 @@ pub(crate) enum Icon {
     Fire,
     /// A man on a rope.
     Rope,
+    /// A phone with a heart on its screen.
+    Phone,
     // The generals' emblems, in their order (`of_general`).
     Zenith,
     Prism,
@@ -104,7 +106,7 @@ pub(crate) enum Icon {
     Unlinked,
 }
 
-const ICONS: [Icon; 45] = [
+const ICONS: [Icon; 46] = [
     Icon::Infantry,
     Icon::Vehicle,
     Icon::Aircraft,
@@ -128,6 +130,7 @@ const ICONS: [Icon; 45] = [
     Icon::Star,
     Icon::Fire,
     Icon::Rope,
+    Icon::Phone,
     Icon::Zenith,
     Icon::Prism,
     Icon::Skyhammer,
@@ -185,6 +188,7 @@ impl Icon {
                 BuildingRole::Tech(Tech::Hospital | Tech::RepairBay) => Icon::Repair,
                 BuildingRole::Tech(Tech::Artillery) => Icon::Defense,
                 BuildingRole::Tech(Tech::Pad) => Icon::Supply,
+                BuildingRole::Tech(Tech::Silo) => Icon::Missile,
                 BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel => Icon::Building,
             },
             Class::SupplyPile => Icon::Supply,
@@ -201,6 +205,7 @@ impl Icon {
             PowerKind::Ambush { count: 1, .. } => Icon::Recon,
             PowerKind::Ambush { .. } => Icon::Infantry,
             PowerKind::Flyby { cargo: g2_sim::defs::Cargo::Unit(_), .. } => Icon::Infantry,
+            PowerKind::Flyby { cargo: g2_sim::defs::Cargo::Field(f), .. } if !f.emp => Icon::Phone,
             PowerKind::Flyby { .. } | PowerKind::Gunship { .. } => Icon::Aircraft,
             PowerKind::Volley { origin: g2_sim::defs::Origin::There, .. } => Icon::Aircraft,
             PowerKind::Volley { origin: g2_sim::defs::Origin::Water, .. } => Icon::Duck,
@@ -329,6 +334,20 @@ fn shape(icon: Icon, p: Vec2) -> f32 {
             poly(p, &[v(24.0, 31.0), v(40.0, 31.0), v(37.0, 47.0), v(27.0, 47.0)]),
             poly(p, &[v(10.0, 60.0), v(32.0, 50.0), v(54.0, 60.0)]),
         ]),
+        Icon::Phone => {
+            let heart = |c: Vec2, r: f32| {
+                let q = v((p.x - c.x).abs(), p.y - c.y);
+                union(&[
+                    circle(q, v(r * 0.52, 0.0), r * 0.6),
+                    poly(q, &[v(-1.0, -r * 0.2), v(r * 1.0, r * 0.35), v(0.0, r * 1.5), v(-1.0, r * 1.5)]),
+                ])
+            };
+            union(&[
+                minus(rect(p, v(25.0, 34.0), v(15.0, 26.0), 4.5), rect(p, v(25.0, 33.0), v(11.5, 19.5), 1.5)),
+                heart(v(25.0, 28.0), 8.0),
+                heart(v(51.0, 14.0), 7.0),
+            ])
+        }
         // Three tongues of flame over a burning line.
         Icon::Fire => {
             let tongue = |x: f32, top: f32, r: f32| {

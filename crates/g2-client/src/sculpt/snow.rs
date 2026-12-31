@@ -36,7 +36,7 @@ pub(super) fn over<'a>(pieces: impl Iterator<Item = (Slot, Motion, &'a Shape)>, 
         .collect();
     let mut out = Shape::default();
     // Lamps and lit windows are warm, and off what turns it falls.
-    for (.., shape) in rest.into_iter().filter(|(slot, ..)| *slot != Slot::Glow) {
+    for (.., shape) in rest.into_iter().filter(|(slot, ..)| !matches!(slot, Slot::Glow | Slot::Screen)) {
         cover(shape, &plates, if manned { SWEPT } else { f32::MIN }, &mut out);
     }
     out

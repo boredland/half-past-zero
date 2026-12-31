@@ -1,7 +1,7 @@
 # Buildings and map features. Distances, times and figures: see weapons.toml.
 #
 # `needs`: what must stand before it can be built, one of each group. `needs_power`: it stops
-# while the grid is short; every other building works on. `regen`: its own repair in thousandths
+# while the grid is short, finding who hides included; every other building works on. `regen`: its own repair in thousandths
 # of its hit points a second; only the EU's (the USA's) buildings have one. `body`: the box
 # it stands on, [width, length]: Zero Hour's, but never less than our model, which is about square,
 # covers; one without is round. `exit`: how much ground in front of it stays free for what it trains.
@@ -122,6 +122,20 @@ eu = { plane = "eu_cargo_plane", unit = "eu_aegis" }
 apa = { plane = "apa_cargo_plane", unit = "apa_warlord" }
 gla = { plane = "gla_cargo_plane", unit = "gla_scorpion" }
 aoc = { plane = "gla_cargo_plane", unit = "aoc_hand_me_down" }
+
+# A rocket that nobody should launch, for the missions: neither fired at nor owned until somebody
+# captures it. src: Zero Hour's `BioRocketPad`.
+[[building]]
+id = "rocket_silo"
+name = "Rocket Silo"
+role = "silo"
+hp = 2000
+resists = "structure"
+radius = 36
+sight = 100
+body = [70, 72]
+burns = 25
+experience = 0
 
 # ---- EU ---------------------------------------------------------------------------------
 
@@ -461,6 +475,7 @@ cost = 1200
 build_time = 25
 radius = 16
 sight = 360
+detection = 200
 body = [29, 29]
 turret = 180
 experience = 200
@@ -508,11 +523,11 @@ needs = ["apa_supply"]
 researches = ["helix_bomb", "aircraft_armour"]
 abilities = ["mines"]
 
-# Loudspeakers: those who hear them mend and fire a quarter faster.
+# Its endless clips cheer: those near it mend and fire a quarter faster.
 
 [[building]]
 id = "apa_tower"
-name = "APA Propaganda Tower"
+name = "APA Feed Tower"
 faction = "apa"
 role = "defense"
 power = -1
@@ -1033,6 +1048,7 @@ sight = 200
 body = [104, 104]
 experience = 400
 needs = ["aoc_tech_lab"]
+needs_power = true
 
 # ---- Nobody's: soldiers may hold them ------------------------------------------------------
 # Ours: Zero Hour has some two hundred civilian buildings, nine in ten of 2000 hit points, most with 10 places. Which one a map's

@@ -14,16 +14,18 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+    AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension,
+    TextureFormat,
 };
 use bevy::shader::ShaderRef;
 use g2_sim::{TICKS_PER_SECOND, Vec2 as SimVec2};
 
 use crate::menu::MatchEntity;
 use crate::quality::Level;
+use crate::rehearse::{self, Rehearse, Stage};
 use crate::sim::Sim;
 
 const SHADER: &str = "embedded://g2_client/fx/shapes.wesl";
@@ -38,28 +40,65 @@ const LAST: f32 = 1.2;
 
 pub fn plugin(app: &mut App) {
     bevy::asset::embedded_asset!(app, "shapes.wesl");
-    app.add_plugins(MaterialPlugin::<Shape>::default())
+    rehearse::material::<Shape>(app);
+    app.add_plugins(super::bursts::plugin)
         .add_systems(Startup, setup)
+        .add_systems(Rehearse, rehearse)
         .add_systems(Update, draw.after(crate::view::ViewSet));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Reflect)]
-enum Part {
+pub(super) enum Part {
     /// A firestorm's flames, and the fire on the ground inside them.
     Wall,
     Fire,
     /// The beam's light, and what it does to the ground.
     Shaft,
     Foot,
+    /// What `bursts.rs` draws: a blast's fire and the front it sends along the ground, a pulse's,
+    /// and arcs about a hull or along a line.
+    Ball,
+    Front,
+    Pulse,
+    Hull,
+    Line,
+    /// And the Doomscroll: phones coming down on parachutes, and the one in a held unit's hands.
+    Phones,
+    Feed,
 }
 
 impl Part {
+    const ALL: [Part; 11] = [
+        Part::Wall,
+        Part::Fire,
+        Part::Shaft,
+        Part::Foot,
+        Part::Ball,
+        Part::Front,
+        Part::Pulse,
+        Part::Hull,
+        Part::Line,
+        Part::Phones,
+        Part::Feed,
+    ];
+
     fn def(self) -> &'static str {
-        ["WALL", "FIRE", "SHAFT", "FOOT"][self as usize]
+        ["WALL", "FIRE", "SHAFT", "FOOT", "BALL", "FRONT", "PULSE", "HULL", "LINE", "PHONES", "FEED"][self as usize]
     }
 
     fn lies(self) -> bool {
-        matches!(self, Part::Fire | Part::Foot)
+        matches!(self, Part::Fire | Part::Foot | Part::Front | Part::Pulse)
+    }
+
+    /// What the shader has to know besides: how its corners are placed.
+    fn made(self) -> &'static [&'static str] {
+        match self {
+            Part::Fire | Part::Foot | Part::Front | Part::Pulse => &["ROUND", "GROUND"],
+            Part::Wall => &["ROUND"],
+            Part::Hull | Part::Line => &["ARC"],
+            Part::Phones | Part::Feed => &["PHONE"],
+            Part::Shaft | Part::Ball => &[],
+        }
     }
 }
 
@@ -72,18 +111,27 @@ impl From<&Shape> for Part {
 /// One piece as it is now; the fields are the shader's.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, PartialEq)]
 #[bind_group_data(Part)]
-struct Shape {
+pub(super) struct Shape {
     #[uniform(0)]
     at: Vec4,
     #[uniform(0)]
-    now: Vec4,
+    pub(super) now: Vec4,
     #[uniform(0)]
-    ground: [Vec4; SPOKES * RINGS / 4],
-    #[texture(1)]
-    #[sampler(2)]
+    ground: Ground,
+    #[texture(1, visibility(vertex, fragment))]
+    #[sampler(2, visibility(vertex, fragment))]
     noise: Handle<Image>,
     part: Part,
 }
+
+impl Shape {
+    pub(super) fn new(at: Vec4, now: Vec4, ground: Ground, noise: Handle<Image>, part: Part) -> Shape {
+        Shape { at, now, ground, noise, part }
+    }
+}
+
+/// How far the ground lies over or under a shape's middle at each of its points.
+type Ground = [Vec4; SPOKES * RINGS / 4];
 
 impl Material for Shape {
     fn vertex_shader() -> ShaderRef {
@@ -113,14 +161,13 @@ impl Material for Shape {
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         let part = key.bind_group_data;
-        let defs = [part.def()].into_iter().chain(part.lies().then_some("GROUND"));
-        for def in defs {
+        for &def in [part.def()].iter().chain(part.made()) {
             descriptor.vertex.shader_defs.push(def.into());
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(def.into());
             }
         }
-        descriptor.primitive.cull_mode = None;
+        descriptor.primitive.cull_mode = (part == Part::Ball).then_some(Face::Back);
         Ok(())
     }
 }
@@ -146,7 +193,7 @@ fn setup(mut commands: Commands, meshes: Option<ResMut<Assets<Mesh>>>, images: O
 
 /// A sheet of noise that repeats at its edges: two clouds of their own in red and green, and in blue
 /// thin bright threads.
-fn noise() -> Image {
+pub(super) fn noise() -> Image {
     const N: usize = 128;
     let value = |x: f32, y: f32, cells: i32, seed: u32| {
         let (x, y) = (x * cells as f32, y * cells as f32);
@@ -190,7 +237,7 @@ fn noise() -> Image {
 
 /// `rows` by `across` quads through the points `at` gives, those with the least z first: the mesh is
 /// always turned with its z to the eye.
-fn grid(sheets: &[f32], across: usize, rows: usize, at: impl Fn(f32, f32, f32) -> (Vec3, Vec2)) -> Mesh {
+pub(super) fn grid(sheets: &[f32], across: usize, rows: usize, at: impl Fn(f32, f32, f32) -> (Vec3, Vec2)) -> Mesh {
     let (mut pos, mut uv): (Vec<Vec3>, Vec<Vec2>) = default();
     let mut quads: Vec<(f32, [u32; 6])> = Vec::new();
     for &sheet in sheets {
@@ -227,7 +274,7 @@ fn wall(sheets: &[f32]) -> Mesh {
     })
 }
 
-fn disc() -> Mesh {
+pub(super) fn disc() -> Mesh {
     grid(&[0.0], 48, 8, |k, row, _| {
         let (s, c) = (k * TAU).sin_cos();
         (Vec3::new(s, 0.0, c) * row * 1.08, Vec2::new(k, row * 1.08))
@@ -305,7 +352,7 @@ fn seen(sim: &Sim, now: f32) -> Vec<Seen> {
 }
 
 /// How far the ground lies above or below `at` round about it.
-fn ground(sim: &Sim, at: Vec3, reach: f32) -> [Vec4; SPOKES * RINGS / 4] {
+pub(super) fn ground(sim: &Sim, at: Vec3, reach: f32) -> Ground {
     let mut out = [Vec4::ZERO; SPOKES * RINGS / 4];
     for k in 0..SPOKES * RINGS {
         let (s, c) = ((k % SPOKES) as f32 / SPOKES as f32 * TAU).sin_cos();
@@ -320,6 +367,17 @@ fn ground(sim: &Sim, at: Vec3, reach: f32) -> [Vec4; SPOKES * RINGS / 4] {
 /// The light a shape throws on what is around it.
 #[derive(Component)]
 struct Glow;
+
+/// Each part once. Its shader places its points itself, some of them without asking for a size, so
+/// all corners of the sample are one point.
+fn rehearse(mut stage: Stage, kit: Option<Res<Kit>>, mut all: ResMut<Assets<Shape>>) {
+    let Some(kit) = kit else { return };
+    let point = stage.meshes.add(grid(&[0.0], 1, 1, |_, _, _| (Vec3::ZERO, Vec2::ZERO)));
+    for part in Part::ALL {
+        let shape = all.add(Shape::new(Vec4::ZERO, Vec4::ZERO, default(), kit.noise.clone(), part));
+        stage.show(&point, &shape, &all, false);
+    }
+}
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn draw(
@@ -415,6 +473,14 @@ fn draw(
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    /// None is left out of the rehearsal, which goes by the list.
+    #[test]
+    fn every_part_is_listed_once() {
+        use bevy::reflect::Typed;
+        let parts: std::collections::HashSet<Part> = Part::ALL.into();
+        assert_eq!(parts.len(), Part::type_info().as_enum().unwrap().variant_len());
+    }
 
     /// What is further from the eye is drawn first, and nothing reaches past the shape's own size but
     /// for the ragged edge of what lies on the ground.
