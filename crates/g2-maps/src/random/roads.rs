@@ -1,30 +1,61 @@
-//! Roads: a net over a coarse lattice from start to start and to whatever is worth going to. Only
-//! the picture has them, but they lie the same for both sides.
+//! Roads: a net from start to start and to whatever is worth going to. They are looked for on a coarse
+//! lattice, over bridges and along streets that lie fixed, and then drawn as winding lines. Only the
+//! picture has them, but they lie the same for both sides.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use g2_sim::Angle;
 
-use super::grid::{P, Reach};
+use super::grid::{P, Reach, noise};
 use super::places::Ground;
 use super::{Size, WORLD};
 
 /// How far apart the lattice's points are.
 const STEP: i64 = 5 * WORLD;
 
+/// A road between one crossing or end and the next.
+pub(super) struct Line {
+    pub way: Vec<P>,
+    /// Whether it is part of the way from start to start.
+    pub main: bool,
+}
+
 pub(super) struct Roads {
     size: Size,
     w: usize,
-    /// Neighbouring points a road joins, the lesser first.
-    joined: BTreeSet<(usize, usize)>,
+    /// The points each point is joined to.
+    net: BTreeMap<usize, BTreeSet<usize>>,
+    /// Points that lie elsewhere than on the lattice: on bridges, in streets, at a road's end.
+    exact: BTreeMap<usize, P>,
+    /// Points of the main road, and those where a line has to keep its corner.
+    main: BTreeSet<usize>,
+    fixed: BTreeSet<usize>,
+    pub lines: Vec<Line>,
 }
 
 impl Roads {
-    /// Joins `starts`, then each of `to` (in the first half) to what there is.
-    pub fn new(size: Size, ground: &Ground, starts: [P; 2], to: &[P], rough: impl Fn(P) -> i64) -> Roads {
+    /// Joins `starts` over what lies `fixed` (from end to end, both halves), then each of `to` (in the first
+    /// half) to what there is.
+    pub fn new(
+        size: Size,
+        ground: &Ground,
+        starts: [P; 2],
+        fixed: &[(P, P)],
+        to: &[P],
+        rough: impl Fn(P) -> i64,
+        seed: u32,
+    ) -> Roads {
         let (w, h) = ((size.w() / STEP + 1) as usize, (size.h() / STEP + 1) as usize);
-        let mut roads = Roads { size, w, joined: BTreeSet::new() };
-        // Roads keep off the cliffs and don't run straight.
+        let mut roads = Roads {
+            size,
+            w,
+            net: BTreeMap::new(),
+            exact: BTreeMap::new(),
+            main: BTreeSet::new(),
+            fixed: BTreeSet::new(),
+            lines: Vec::new(),
+        };
+        // Roads keep off the cliffs and the water and don't run straight.
         let toll: Vec<Option<i64>> = (0..w * h)
             .map(|i| {
                 let p = roads.at(i);
@@ -33,19 +64,47 @@ impl Roads {
             })
             .collect();
         let [a, b] = starts.map(|s| roads.node(s));
-        let mut used = BTreeSet::new();
+        for (node, p) in [a, b].into_iter().zip(starts) {
+            roads.exact.insert(node, p);
+        }
+        for &(from, to) in fixed {
+            let parts = (from.far(to) / (10 * WORLD)).max(1);
+            let part = |k: i64| P::new(from.x + (to.x - from.x) * k / parts, from.y + (to.y - from.y) * k / parts);
+            let nodes: Vec<usize> = (0..=parts).map(|k| roads.node(part(k))).collect();
+            for (k, &i) in nodes.iter().enumerate() {
+                roads.exact.insert(i, part(k as i64));
+                roads.fixed.insert(i);
+                roads.main.insert(i);
+            }
+            nodes.windows(2).filter(|n| n[0] != n[1]).for_each(|n| roads.join(n[0], n[1]));
+        }
+        // To the end of the bridge or the street that is nearest, or else through the middle, unless that is far round.
         let across = Reach::from(&[a], w, w * h, |i| toll[i]);
+        let ends = fixed.iter().flat_map(|&(p, q)| [p, q]).map(|p| roads.node(p));
+        let nearest = ends.filter_map(|i| Some((across.cost[i]?, i))).min();
         let middle = roads.node(size.middle());
         let through = across.cost[middle].zip(across.cost[b]).is_some_and(|(half, all)| half * 2 < all * 5 / 4);
-        roads.lay(&across.way(if through { middle } else { b }), &mut used);
+        let first = nearest.map_or(if through { middle } else { b }, |n| n.1);
+        if across.cost[first].is_some() {
+            roads.lay(&across.way(first), true);
+        }
         for &p in to {
             let node = roads.node(p);
-            let from: Vec<usize> = used.iter().copied().collect();
+            if roads.net.contains_key(&node) {
+                continue;
+            }
+            // Out of the middle of a bridge nothing leads.
+            let from: Vec<usize> =
+                roads.net.keys().copied().filter(|&i| toll[i].is_some() || i == a || i == b).collect();
             let reach = Reach::from(&from, w, w * h, |i| toll[i]);
             if reach.cost[node].is_some() {
-                roads.lay(&reach.way(node), &mut used);
+                let twin = roads.node(size.turn(p));
+                roads.exact.insert(node, p);
+                roads.exact.insert(twin, size.turn(p));
+                roads.lay(&reach.way(node), false);
             }
         }
+        roads.draw(ground, seed);
         roads
     }
 
@@ -57,77 +116,96 @@ impl Roads {
         ((p.y + STEP / 2) / STEP) as usize * self.w + ((p.x + STEP / 2) / STEP) as usize
     }
 
-    fn lay(&mut self, way: &[usize], used: &mut BTreeSet<usize>) {
+    fn join(&mut self, a: usize, b: usize) {
+        self.net.entry(a).or_default().insert(b);
+        self.net.entry(b).or_default().insert(a);
+    }
+
+    fn lay(&mut self, way: &[usize], main: bool) {
         let turn = |i: usize| self.node(self.size.turn(self.at(i)));
         let twin: Vec<usize> = way.iter().map(|&i| turn(i)).collect();
         for way in [way, &twin] {
-            used.extend(way);
-            self.joined.extend(way.windows(2).map(|s| (s[0].min(s[1]), s[0].max(s[1]))));
+            way.windows(2).for_each(|s| self.join(s[0], s[1]));
+            if main {
+                self.main.extend(way);
+            }
         }
     }
 
-    fn next(&self, i: usize) -> Vec<usize> {
-        let w = self.w;
-        let round = [
-            i.wrapping_sub(w + 1),
-            i.wrapping_sub(w),
-            i.wrapping_sub(w - 1),
-            i.wrapping_sub(1),
-            i + 1,
-            i + w - 1,
-            i + w,
-            i + w + 1,
-        ];
-        round.into_iter().filter(|&j| self.joined.contains(&(i.min(j), i.max(j)))).collect()
-    }
-
-    /// How far `p` is from the middle of the nearest road.
-    pub fn distance(&self, p: P) -> i64 {
-        self.joined.iter().map(|&(a, b)| off(p, self.at(a), self.at(b))).min().unwrap_or(i64::MAX)
-    }
-
-    /// The way a road runs that comes by `p`.
-    pub fn runs_at(&self, p: P) -> Option<Angle> {
-        let i = self.node(p);
-        let next = self.next(i);
-        let (a, b) = (*next.first()?, *next.last()?);
-        let from = if a == b { self.at(i) } else { self.at(a) };
-        Some(from.to(self.at(b)).bearing())
-    }
-
-    /// The lattice points on a road.
-    pub fn points(&self) -> impl Iterator<Item = P> + '_ {
-        let all: BTreeSet<usize> = self.joined.iter().flat_map(|&(a, b)| [a, b]).collect();
-        all.into_iter().map(|i| self.at(i))
-    }
-
-    /// The roads between one crossing or end and the next, as few straight pieces as follow them.
-    pub fn lines(&self) -> Vec<Vec<P>> {
-        let mut left = self.joined.clone();
-        let nodes: BTreeSet<usize> = left.iter().flat_map(|&(a, b)| [a, b]).collect();
-        let ends: Vec<usize> = nodes.iter().copied().filter(|&i| self.next(i).len() != 2).collect();
-        let mut out = Vec::new();
+    /// Draws the lines: the lattice's points moved a little to either side and the corners between them
+    /// worn off, wherever there is room.
+    fn draw(&mut self, ground: &Ground, seed: u32) {
+        let size = self.size;
+        // One way for one half and the other way for the other, so that they still lie turned.
+        let push =
+            |p: P, k: u32| (noise(p, 210, 2, seed ^ k) - noise(size.turn(p), 210, 2, seed ^ k)) * 5 * WORLD / 1400;
+        let free = |p: P| size.inside(p, 6 * WORLD) && ground.room_at(p) > 3 * WORLD;
+        let spot = |i: usize| {
+            self.exact.get(&i).copied().unwrap_or_else(|| {
+                let p = self.at(i);
+                let moved = p.plus(P::new(push(p, 1), push(p, 2)));
+                if free(moved) { moved } else { p }
+            })
+        };
+        let stops: Vec<usize> =
+            self.net.iter().filter(|(i, n)| n.len() != 2 || self.fixed.contains(i)).map(|(&i, _)| i).collect();
+        let mut left: BTreeSet<(usize, usize)> =
+            self.net.iter().flat_map(|(&a, n)| n.iter().map(move |&b| (a.min(b), a.max(b)))).collect();
+        let mut lines = Vec::new();
         // From the crossings, and then what goes round without one.
-        for i in ends.into_iter().chain(nodes) {
-            for first in self.next(i) {
+        for i in stops.iter().chain(self.net.keys()).copied() {
+            for &first in &self.net[&i] {
                 if !left.remove(&(i.min(first), i.max(first))) {
                     continue;
                 }
                 let mut line = vec![i, first];
                 loop {
                     let at = *line.last().unwrap();
-                    let on = self.next(at);
-                    let Some(&j) = on.iter().find(|&&j| on.len() == 2 && left.contains(&(at.min(j), at.max(j)))) else {
-                        break;
-                    };
+                    let on = &self.net[&at];
+                    let next = on.iter().copied().find(|&j| left.contains(&(at.min(j), at.max(j))));
+                    let Some(j) = next.filter(|_| on.len() == 2 && !self.fixed.contains(&at)) else { break };
                     left.remove(&(at.min(j), at.max(j)));
                     line.push(j);
                 }
-                let line: Vec<P> = line.into_iter().map(|i| self.at(i)).collect();
-                out.push(straightened(&line, 3 * WORLD));
+                let main = line.iter().all(|i| self.main.contains(i));
+                let mut way: Vec<P> = line.into_iter().map(spot).collect();
+                for _ in 0..7 {
+                    let was = way.clone();
+                    for (p, w) in way.iter_mut().skip(1).zip(was.windows(3)) {
+                        let mean = |a: i64, b: i64, c: i64| (a + 2 * b + c) / 4;
+                        let q = P::new(mean(w[0].x, w[1].x, w[2].x), mean(w[0].y, w[1].y, w[2].y));
+                        if free(q) {
+                            *p = q;
+                        }
+                    }
+                }
+                lines.push(Line { way: straightened(&way, WORLD / 2), main });
             }
         }
-        out
+        self.lines = lines;
+    }
+
+    fn pieces(&self) -> impl Iterator<Item = (P, P)> + '_ {
+        self.lines.iter().flat_map(|l| l.way.windows(2).map(|s| (s[0], s[1])))
+    }
+
+    /// How far `p` is from the middle of the nearest road.
+    pub fn distance(&self, p: P) -> i64 {
+        self.pieces().map(|(a, b)| off(p, a, b)).min().unwrap_or(i64::MAX)
+    }
+
+    /// The way the road runs that is nearest to `p`, if one comes by.
+    pub fn runs_at(&self, p: P) -> Option<Angle> {
+        let near = self.pieces().map(|(a, b)| (off(p, a, b), a, b)).min()?;
+        (near.0 < 9 * WORLD).then(|| near.1.to(near.2).bearing())
+    }
+
+    /// Spots along the roads, close together.
+    pub fn points(&self) -> impl Iterator<Item = P> + '_ {
+        self.pieces().flat_map(|(a, b)| {
+            let parts = (a.far(b) / (STEP / 5)).max(1);
+            (0..=parts).map(move |k| P::new(a.x + (b.x - a.x) * k / parts, a.y + (b.y - a.y) * k / parts))
+        })
     }
 }
 

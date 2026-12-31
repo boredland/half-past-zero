@@ -78,7 +78,7 @@ what does another job than in Zero Hour, unit by unit.
   The music follows the fighting; units and each side's announcer speak lines of our own (`voice/`, text-to-speech).
   In a browser the original soundtrack plays from a YouTube playlist, in a small player over the game that folds to a bar with play and next, each side with its own pieces (but the AntiOrcCoalition, which has our own music); our own music plays until it is there, when it fails and once that player is closed.
 - **Map reader** (`crates/g2-maps`): all 174 official `.map` files parse in a test.
-- **Random maps** (`g2_maps::random`, a first step, not in the menus yet): `random:1:<seed>:400:2` is a savanna map for two
+- **Random maps** (`g2_maps::random`, a first step, not in the menus yet): `random:2:<seed>:400:2` is a savanna map for two
   made from its seed, with cliffs, ramps, supplies, buildings to capture, villages, roads and ways for the computer's armies.
   One half is the other turned round, to the last bit, and a seed gives the same map natively and in WebAssembly.
 
@@ -155,9 +155,9 @@ cargo run -p g2-tools --release -- bench
 cargo run -p g2-tools --release -- record match.g2rp --factions apa,gla --ticks 18000 --map "gen:Alpine Assault"
 cargo run -p g2-tools --release -- verify match.g2rp
 cargo run -p g2-tools --release -- survey normal easy --map "Crater Ridge"   # AI levels against each other
-cargo run -p g2-tools --release -- seats --map random:1:7:400:2 --map random:1:8:400:2 --log seats.log   # the same side on both seats: which wins? (seeds hardly matter, maps do)
-cargo run -p g2-tools --release -- figures "Crater Ridge" random:1:7:400:2   # distances, supplies, open ground of maps, side by side
-cargo run -p g2-client --release -- --map random:1:7:400:2   # play on a random map
+cargo run -p g2-tools --release -- seats --map random:2:7:400:2 --map random:2:8:400:2 --log seats.log   # the same side on both seats: which wins? (seeds hardly matter, maps do)
+cargo run -p g2-tools --release -- figures "Crater Ridge" random:2:7:400:2   # distances, supplies, open ground of maps, side by side
+cargo run -p g2-client --release -- --map random:2:7:400:2   # play on a random map
 cargo run -p g2-tools --release -- generals          # every general against a whole side, Hard against Hard (--map NAME)
 cargo run -p g2-tools --release -- alpha ~/Generals2F2P import   # optional: decode a copy of the 2013 alpha for the native build, to compare looks
 ```

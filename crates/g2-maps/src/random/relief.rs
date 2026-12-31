@@ -9,6 +9,7 @@ use g2_sim::Angle;
 use g2_sim::rng::Pcg32;
 
 use super::grid::{P, Way, distance, noise, roll, shuffle};
+use super::scene::{Scene, Scenery};
 use super::{BORDER, CELL, Miss, Size, WORLD};
 
 /// A level is this much higher than the one below, in steps of the height map (`SAGE_PER_HEIGHT_STEP`):
@@ -16,6 +17,15 @@ use super::{BORDER, CELL, Miss, Size, WORLD};
 const STEP: i32 = 56;
 /// The lowest level's height.
 pub(super) const FLOOR: i32 = 70;
+/// The height of all water, and of the ground at its edge. Nothing dry lies lower.
+pub(super) const WATER: i32 = 44;
+const EDGE: i32 = 48;
+/// How deep it gets.
+const BED: i32 = 18;
+/// How steeply the ground is shaped to water and landmarks, in steps to ten SAGE units: vehicles manage it.
+const BANK: i64 = 7;
+/// How far the ground lies low round them.
+const LOW: i64 = 9 * WORLD;
 /// A height cell whose corners differ by this many steps is a cliff: 10 SAGE units, as for the
 /// maps we import (`MapFile::cliffs_from_heights`).
 const STEEP: i32 = 16;
@@ -41,19 +51,13 @@ pub enum Lay {
     Valley,
     /// The starts on the high rims of a wide hollow between them, or of two.
     Hollow,
+    /// A round rim in the middle with gaps in it.
+    Crater,
 }
 
 impl Lay {
-    pub const ALL: [Lay; 6] = [Lay::Heights, Lay::Massif, Lay::Ridge, Lay::Mesas, Lay::Valley, Lay::Hollow];
-
-    /// That of `seed`: each six in a row have one of each, in an order of their own, so that whoever tries
-    /// one map after another doesn't get the same kind over and over.
-    pub(super) fn of(seed: u64) -> Lay {
-        let n = Lay::ALL.len() as u64;
-        let mut all = Lay::ALL;
-        shuffle(&mut Pcg32::new(seed / n, u64::MAX >> 1), &mut all);
-        all[(seed % n) as usize]
-    }
+    /// How far the crater's rim is from the middle.
+    pub(super) const RIM: i64 = 47 * WORLD;
 
     /// The level the starts are on.
     fn base(self) -> i32 {
@@ -94,6 +98,9 @@ pub(super) struct Relief {
     /// How many levels up each sample's ground is.
     pub level: Vec<i32>,
     pub ramps: Vec<Ramp>,
+    pub starts: [P; 2],
+    pub scene: Scene,
+    pub on: Scenery,
 }
 
 impl Relief {
@@ -120,7 +127,21 @@ impl Relief {
             return false;
         }
         let c = [self.z[i], self.z[i + 1], self.z[i + self.w], self.z[i + self.w + 1]];
-        c.iter().max().unwrap() - c.iter().min().unwrap() >= STEEP
+        let solid = [i, i + 1, i + self.w, i + self.w + 1].iter().any(|&j| self.on.solid[j]);
+        solid || c.iter().max().unwrap() - c.iter().min().unwrap() >= STEEP
+    }
+
+    /// The ground's height at `p`, in steps times `CELL` squared.
+    pub fn exact(&self, p: P) -> i64 {
+        let (c, tx, ty) = (self.corner(p), p.x.rem_euclid(CELL), p.y.rem_euclid(CELL));
+        let at = |dx: usize, dy: usize| self.z[c + dy * self.w + dx] as i64;
+        let row = |dy: usize| at(0, dy) * (CELL - tx) + at(1, dy) * tx;
+        row(0) * (CELL - ty) + row(1) * ty
+    }
+
+    /// Whether `p` is under more than `deep` steps of water.
+    pub fn sunk(&self, p: P, deep: i64) -> bool {
+        self.exact(p) < (WATER as i64 - deep) * CELL * CELL
     }
 
     /// Whether a building `half` as wide and long stands level enough about `p`: the sim allows two and a
@@ -133,11 +154,22 @@ impl Relief {
         high - low <= 20
     }
 
-    /// The relief of `lay` round the two `starts`.
-    pub fn new(size: Size, lay: Lay, starts: [P; 2], rng: &mut Pcg32) -> Result<Relief, Miss> {
+    /// The relief of `scene` round the two `starts`.
+    pub fn new(size: Size, scene: Scene, starts: [P; 2], rng: &mut Pcg32) -> Result<Relief, Miss> {
         let (w, h) = ((size.across + 2 * BORDER + 1) as usize, (size.down + 2 * BORDER + 1) as usize);
-        let mut relief = Relief { size, w, h, z: vec![FLOOR; w * h], level: vec![0; w * h], ramps: Vec::new() };
-        let [first, second] = relief.masks(lay, starts, rng);
+        let mut relief = Relief {
+            size,
+            w,
+            h,
+            z: vec![FLOOR; w * h],
+            level: vec![0; w * h],
+            ramps: Vec::new(),
+            starts,
+            scene,
+            on: Scenery::default(),
+        };
+        relief.on = Scenery::new(scene, &relief, starts, rng);
+        let [first, second] = relief.masks(scene.lay(), starts, rng);
         relief.level = first.iter().zip(&second).map(|(&a, &b)| a as i32 + b as i32).collect();
         // Up from the foot of each cliff over its width.
         for mask in [&first, &second] {
@@ -145,6 +177,11 @@ impl Relief {
             for (z, d) in relief.z.iter_mut().zip(distance(&out, w)) {
                 *z += STEP * d.min(FACE) / FACE;
             }
+        }
+        if scene == Scene::Oases {
+            let mut on = std::mem::take(&mut relief.on);
+            on.dig(&relief, starts, rng);
+            relief.on = on;
         }
         relief.lay_ramps(starts, rng)?;
         // Gentle swells, and unevenness no wheel minds.
@@ -154,11 +191,47 @@ impl Relief {
             relief.z[i] += (size.even(p, |p| noise(p, 420, 2, seeds[0])) * 17 / 1000) as i32;
             relief.z[i] += (size.even(p, |p| noise(p, 90, 1, seeds[1])) * 4 / 1000) as i32;
         }
+        relief.shape();
         let last = w * h - 1;
         for i in 0..w * h / 2 {
             relief.z[last - i] = relief.z[i];
         }
         Ok(relief)
+    }
+
+    /// Lets the ground down to the water and its bed, levels what lies flat, and raises the rock.
+    fn shape(&mut self) {
+        let away =
+            |of: &[bool]| -> Vec<i64> { distance(of, self.w).into_iter().map(|d| d as i64 * CELL / 5).collect() };
+        let inside = |of: &[bool]| away(&of.iter().map(|o| !o).collect::<Vec<_>>());
+        // How high a landmark lies.
+        let flat = match self.scene {
+            Scene::Salt => Some(FLOOR - 8),
+            Scene::Airstrip | Scene::Town => Some(FLOOR + 2),
+            Scene::Wadi => Some(EDGE + 6),
+            _ => None,
+        };
+        let (shore, deep) = (away(&self.on.wet), inside(&self.on.wet));
+        let (mark, rock) = (away(&self.on.mark), inside(&self.on.solid));
+        for i in 0..self.z.len() {
+            let z = self.z[i];
+            let mut to = z;
+            if let Some(flat) = flat {
+                let by = (mark[i] * BANK / CELL) as i32;
+                to = to.clamp(flat - by, flat + by);
+            }
+            if self.on.wet[i] {
+                to = (WATER - 3 - (deep[i] * BANK / CELL) as i32).max(BED);
+            } else {
+                to = to.min(EDGE + (shore[i] * BANK / CELL).min(1_000) as i32).max(EDGE);
+            }
+            if self.on.solid[i] {
+                // Steep at its foot, and round on top.
+                let (d, wide) = (rock[i].min(20 * WORLD), 20 * WORLD);
+                to += 34 + (118 * d * (2 * wide - d) / (wide * wide)) as i32;
+            }
+            self.z[i] = to.min(250);
+        }
     }
 
     /// Which samples are on the first level or higher, and which on the second.
@@ -171,11 +244,14 @@ impl Relief {
         let (wide, scale) = (roll(rng, 0, 100), roll(rng, 330, 480));
         let bend = roll(rng, -60, 60) * WORLD;
         let passes = [roll(rng, 40, 75) * WORLD, roll(rng, 115, 150) * WORLD];
-        let through = rng.below(2) == 0;
-        let high = roll(rng, 950, 1300);
+        // Not into the lake.
+        let through = rng.below(2) == 0 && self.scene != Scene::Lake;
+        let high = if lay == Lay::Crater { i64::MAX } else { roll(rng, 950, 1300) };
         let apart = starts[0].far(starts[1]);
         // Long lines are already winding enough; what is round or empty takes more.
         let much = match lay {
+            // Nothing in nature is as round as a crater.
+            Lay::Crater => 0,
             Lay::Valley | Lay::Hollow => 3,
             _ => 5,
         };
@@ -213,17 +289,26 @@ impl Relief {
                     let across = if through { falls(along.abs(), 24 * WORLD, 14 * WORLD) } else { -1100 };
                     run.max(falls(near, 74 * WORLD, 55 * WORLD)).max(across)
                 }
+                Lay::Crater => {
+                    let gap = if through { along.abs() } else { (across.abs() - along.abs()).abs() * 7 / 10 };
+                    let gap = gap.min(if wide > 50 { across.abs() } else { i64::MAX });
+                    falls((middle.far(p) - Lay::RIM).abs(), 9 * WORLD, 9 * WORLD) * 3 / 2
+                        - ((15 * WORLD - gap).max(0) * 400 / WORLD).min(4_000)
+                }
             }
         };
+        let low = self.on.low(self.scene, self.w, LOW + 8 * WORLD);
         let mut value: Vec<i64> = (0..self.z.len())
             .map(|i| {
                 let p = self.at(i);
                 // Off the map the land rises, so that it ends in hills.
                 let out = (-p.x).max(-p.y).max(p.x - size.w()).max(p.y - size.h()) + 6 * WORLD;
                 // A plain has a few outcrops of its own.
-                let bare = matches!(lay, Lay::Heights | Lay::Massif | Lay::Ridge);
+                let bare = matches!(lay, Lay::Heights | Lay::Massif | Lay::Ridge | Lay::Crater);
                 let shape = if bare { shape(p).max(mesas(p) - 1100) } else { shape(p) };
-                shape + rough(p) + (out * 900 / (30 * WORLD)).clamp(0, 1800)
+                // Water and landmarks lie low, whatever the noise says.
+                let down = if low[i] { 6_000 } else { 0 };
+                shape + rough(p) + (out * 900 / (30 * WORLD)).clamp(0, 1800) - down
             })
             .collect();
         let last = value.len() - 1;
@@ -237,8 +322,11 @@ impl Relief {
             starts.iter().any(|s| s.far(p) < ragged)
         };
         let clean = |mask: Vec<bool>| self.without_specks(self.grown(&self.grown(&mask, 14, -14), -24, 24));
-        let first =
+        let mut first =
             clean(value.iter().enumerate().map(|(i, &v)| if yard(i) { lay.base() == 1 } else { v > 0 }).collect());
+        // Cleaning may have closed the last of a gap.
+        let low = self.on.low(self.scene, self.w, LOW);
+        first.iter_mut().zip(&low).enumerate().for_each(|(i, (f, &low))| *f &= !low || yard(i));
         let inner = self.grown(&first, -42, 0);
         let second = clean(
             value.iter().zip(&inner).enumerate().map(|(i, (&v, &inner))| inner && v > high && !yard(i)).collect(),
@@ -302,10 +390,12 @@ impl Relief {
             })
             .collect();
         shuffle(rng, &mut edges);
+        let low = self.on.low(self.scene, self.w, 6 * WORLD);
         let ramps: Vec<Ramp> = edges
             .into_iter()
             .filter_map(|i| self.fits(i, roll(rng, 9, 13) * WORLD))
             .filter(|r| starts.iter().all(|s| s.far(r.at) > YARD))
+            .filter(|r| (-1..=1).all(|k| !low[self.near(r.end(k * RISE))]))
             .collect();
         let (piece, n) = self.pieces(&self.level);
         let mut joined: Vec<usize> = (0..=n).collect();

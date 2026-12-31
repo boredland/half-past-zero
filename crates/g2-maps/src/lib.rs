@@ -1471,7 +1471,7 @@ pub fn catalogue(root: &std::path::Path) -> Vec<Entry> {
 }
 
 /// Loads and parses a map file by catalogue name (`zh:Tournament Desert`) from `root`, or makes the
-/// random map of that name (`random:1:7:400:2`).
+/// random map of that name (`random:2:7:400:2`).
 pub fn load_file_named(root: &std::path::Path, name: &str) -> Result<MapFile, String> {
     if name.starts_with(random::PREFIX) {
         return Ok(random::Recipe::named(name)?.make()?.into_file());
@@ -1547,7 +1547,7 @@ pub fn load_named(root: &std::path::Path, name: &str) -> Result<MapDef, String> 
 
 /// Resolves any map name a replay or the command line can carry: a built-in map
 /// (`Crater Ridge`), an imported one (`zh:Tournament Desert`) from the vendored sources, or a random
-/// one (`random:1:7:400:2`).
+/// one (`random:2:7:400:2`).
 pub fn resolve(name: &str) -> Result<MapDef, String> {
     match g2_rules::map_by_name(name) {
         Some(map) => Ok(map),

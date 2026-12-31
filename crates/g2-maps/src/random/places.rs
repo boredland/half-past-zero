@@ -8,6 +8,7 @@ use g2_sim::{Angle, Fx, Vec2};
 
 use super::grid::{P, Reach, Way, distance, roll, shuffle};
 use super::relief::Relief;
+use super::scene::Scene;
 use super::{CELL, Miss, Size, WORLD, fixed};
 
 /// A cell of the sim's grid in SAGE units.
@@ -37,7 +38,10 @@ impl Ground {
                 // Every height cell the middle touches: turned round, a spot between two lies between them again.
                 let c = P::new(x as i64 * NAV + NAV / 2, y as i64 * NAV + NAV / 2);
                 let by = |v: i64| if v % CELL == 0 { [v - 1, v] } else { [v; 2] };
-                by(c.y).iter().any(|&y| by(c.x).iter().any(|&x| relief.cliff(relief.corner(P::new(x, y)))))
+                let half = NAV / 2;
+                let corners = [(-half, -half), (half, -half), (-half, half), (half, half)];
+                corners.iter().any(|&(x, y)| relief.sunk(c.plus(P::new(x, y)), 0))
+                    || by(c.y).iter().any(|&y| by(c.x).iter().any(|&x| relief.cliff(relief.corner(P::new(x, y)))))
             })
             .collect();
         let room = distance(&blocked, w);
@@ -124,7 +128,15 @@ pub(super) const HOUSES: &[House] = &[
     house("Tent04", 26, 45, 26),
     house("GuardTower", 10, 10, 12),
     house("WatchTower03", 10, 10, 10),
+    house("AirfieldHanger01", 53, 53, 79),
+    house("GasStation03", 16, 16, 34),
+    house("MogadishuDome", 16, 16, 16),
+    house("MogadishuHighrise01", 30, 30, 40),
+    house("MogadishuHouse05", 25, 25, 28),
 ];
+
+/// The numbers in `HOUSES` of what stands beside a runway.
+const HANGARS: [usize; 3] = [15, 15, 16];
 
 /// What a settlement is made of, as numbers into `HOUSES`: what it has one of, and what fills it.
 #[derive(Clone, Copy)]
@@ -134,7 +146,9 @@ struct Village {
 }
 
 const KRAAL: Village = Village { one: &[5], many: &[0, 1, 2, 3, 3] };
-const TOWN: Village = Village { one: &[10], many: &[6, 7, 8, 9] };
+const HAMLET: Village = Village { one: &[10], many: &[6, 7, 8, 9] };
+/// Half of the town in the middle.
+const TOWN: Village = Village { one: &[17, 18, 10], many: &[6, 7, 8, 9, 18, 19] };
 const CAMP: Village = Village { one: &[13, 12], many: &[11, 11, 4] };
 
 /// A building of the first player's half; its number in `HOUSES`.
@@ -189,7 +203,7 @@ pub(super) struct Places {
 /// Supplies as the maps we import have them.
 const DOCK: i64 = 30_000;
 const PILE_WORTH: i64 = 11_250;
-const SMALL: i64 = 3_750;
+pub(super) const SMALL: i64 = 3_750;
 
 pub(super) struct Chooser<'a> {
     pub ground: &'a Ground,
@@ -199,12 +213,14 @@ pub(super) struct Chooser<'a> {
     pub far: [Reach; 2],
     /// What is taken, and how much room it wants.
     taken: Vec<(P, i64)>,
+    /// How many of those belong to the scenery, which only wants the room it says.
+    kept: usize,
 }
 
 impl<'a> Chooser<'a> {
-    pub fn new(ground: &'a Ground, size: Size, starts: [P; 2]) -> Chooser<'a> {
+    pub fn new(ground: &'a Ground, size: Size, starts: [P; 2], keep: &[(P, i64)]) -> Chooser<'a> {
         let far = starts.map(|s| ground.reach(s));
-        Chooser { ground, size, starts, far, taken: Vec::new() }
+        Chooser { ground, size, starts, far, taken: keep.to_vec(), kept: keep.len() }
     }
 
     /// A spot with `room` round it and `apart` from all there is, that is `fit` by how far it is from
@@ -224,7 +240,10 @@ impl<'a> Chooser<'a> {
                     && size.inside(p, 16 * WORLD)
                     && ground.room_at(p) >= room
                     && p.far(twin) >= apart * 2
-                    && self.taken.iter().all(|&(q, r)| q.far(p) >= apart.max(r) && q.far(twin) >= apart.max(r))
+                    && self.taken.iter().enumerate().all(|(k, &(q, r))| {
+                        let by = if k < self.kept { r + room } else { apart.max(r) };
+                        q.far(p) >= by && q.far(twin) >= by
+                    })
                     && fit(p, own, other)
                 {
                     all.push(p);
@@ -291,12 +310,18 @@ impl<'a> Chooser<'a> {
 
     /// Builds the settlements beside the roads there are, and a watch tower or two by the ramps.
     pub fn settle(&mut self, rng: &mut Pcg32, relief: &Relief, roads: &super::roads::Roads, out: &mut Places) {
-        let kinds = [KRAAL, TOWN, CAMP];
-        for (k, &middle) in out.villages.iter().enumerate() {
-            let village = kinds[(rng.below(3) as usize + k) % kinds.len()];
-            let street = roads.runs_at(middle).unwrap_or_else(|| eighth(rng));
+        let kinds = [KRAAL, HAMLET, CAMP];
+        let main = relief.on.line.map(|(a, b)| (a, a.to(b).bearing()));
+        // Half the town lies along the first half of its street.
+        let town = main.filter(|_| relief.scene == Scene::Town);
+        let mut middles: Vec<(P, bool)> = out.villages.iter().map(|&p| (p, false)).collect();
+        middles.extend(town.map(|(end, along)| (end.plus(Way::of(along).go(26 * WORLD, 0)), true)));
+        for (k, &(middle, in_town)) in middles.iter().enumerate() {
+            let village = if in_town { TOWN } else { kinds[(rng.below(3) as usize + k) % kinds.len()] };
+            let street = town.filter(|_| in_town).map(|t| t.1).or_else(|| roads.runs_at(middle));
+            let street = street.unwrap_or_else(|| eighth(rng));
             let mut want: Vec<usize> = village.one.to_vec();
-            for _ in 0..roll(rng, 4, 7) {
+            for _ in 0..if in_town { 13 } else { roll(rng, 4, 7) } {
                 want.push(village.many[rng.below(village.many.len() as u32) as usize]);
             }
             // Along the street on both sides, a second row behind the first.
@@ -323,8 +348,10 @@ impl<'a> Chooser<'a> {
                     && self.ground.room_at(at) > reach + 5 * WORLD
                     && roads.distance(at) > reach + 20
                     && built.iter().all(|o| o.at.far(at) > o.reach() + reach + 14)
-                    && self.taken.iter().all(|&(q, _)| {
-                        q == middle || [q, self.size.turn(q)].iter().all(|q| q.far(at) > reach + 14 * WORLD)
+                    && self.taken.iter().enumerate().all(|(k, &(q, r))| {
+                        // What the scenery keeps free, the town may use.
+                        let by = if k < self.kept { if in_town { 0 } else { r } } else { 14 * WORLD };
+                        q == middle || [q, self.size.turn(q)].iter().all(|q| q.far(at) >= reach + by)
                     });
                 if clear {
                     built.push(home);
@@ -332,6 +359,21 @@ impl<'a> Chooser<'a> {
                 }
             }
             out.homes.extend(built);
+        }
+        // Hangars along one side of the runway, their gates to it.
+        if let Some((end, along)) = main.filter(|_| relief.scene == Scene::Airstrip) {
+            for (k, &kind) in HANGARS[..roll(rng, 2, 3) as usize].iter().enumerate() {
+                let by = Way::of(along).go((10 + 32 * k as i64) * WORLD, 24 * WORLD);
+                let home = Home { kind, at: end.plus(by).whole(), facing: along.plus(Angle(16_384)) };
+                let clear = self.ground.room_at(home.at) > home.reach() + 3 * WORLD
+                    && roads.distance(home.at) > home.reach() + 20
+                    && self.taken[self.kept..].iter().all(|&(q, _)| {
+                        [q, self.size.turn(q)].iter().all(|q| q.far(home.at) > home.reach() + 12 * WORLD)
+                    });
+                if clear && self.size.inside(home.at, home.reach() + 6 * WORLD) {
+                    out.homes.push(home);
+                }
+            }
         }
         // Somebody watches the ways up.
         for r in &relief.ramps {
@@ -345,7 +387,7 @@ impl<'a> Chooser<'a> {
                 && roads.distance(at) > 40
                 && rng.below(2) == 0
                 && out.homes.iter().all(|h| h.at.far(at) > 14 * WORLD)
-                && self.taken.iter().all(|&(q, _)| q.far(at).min(self.size.turn(q).far(at)) > 18 * WORLD)
+                && self.taken.iter().all(|&(q, r)| q.far(at).min(self.size.turn(q).far(at)) > r.min(18 * WORLD))
             {
                 out.homes.push(Home { kind: 13 + rng.below(2) as usize, at, facing: r.up });
             }
@@ -360,7 +402,7 @@ fn eighth(rng: &mut Pcg32) -> Angle {
 
 impl P {
     /// The nearest spot at whole world units, which the picture's floats hold exactly.
-    fn whole(self) -> P {
+    pub fn whole(self) -> P {
         let near = |v: i64| (v + WORLD / 2).div_euclid(WORLD) * WORLD;
         P::new(near(self.x), near(self.y))
     }

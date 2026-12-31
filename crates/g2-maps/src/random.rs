@@ -1,12 +1,14 @@
 //! Random maps: a whole map from a seed, ours from the first cliff to the last bush.
 //!
 //! The name says everything about one: `random:<version>:<seed>:<size>:<players>`, for instance
-//! `random:1:7:400:2`. Replays and online games carry only that, so the same name must give the same
+//! `random:2:7:400:2`. Replays and online games carry only that, so the same name must give the same
 //! map on every machine: all that ends up in the `MapDef` is made with whole numbers, the sim's fixed
 //! point and its random numbers. `VERSION` goes up with every change that alters a map (a test has the
 //! hashes of a few).
 //!
-//! How one is made: a `Lay` says where the high ground is and noise gives it its shape (`relief`);
+//! How one is made: the seed is dealt a `Scene`, which is what one remembers of the map (a river, a crater,
+//! a town), and a `Mood`, its colours (`scene`). The scene brings a `Lay`, which says where the high ground
+//! is, and noise gives it its shape (`relief`);
 //! starts, supplies, buildings to capture and villages are chosen by rule for the first player
 //! (`places`); roads join them (`roads`), and the ways the computer's armies follow are looked for
 //! (`ways`). The other half is the first turned by half a turn about the middle, exactly. If anything
@@ -24,20 +26,25 @@ mod grid;
 mod places;
 mod relief;
 mod roads;
+mod scene;
 mod ways;
 
-use g2_sim::map::{Heights, TechSite, Way};
+use g2_sim::map::{BridgeDef, Heights, TechSite, Way};
 use g2_sim::rng::Pcg32;
 use g2_sim::{Angle, Fx, MapDef, Vec2};
 
-use crate::{MapFile, MapObject, Props, SAGE_PER_CELL, SAGE_PER_HEIGHT_STEP, SAGE_PER_WORLD, TextureClass};
+use crate::{
+    BRIDGE_DECK_WIDTH, BRIDGE_HP, MapFile, MapObject, Props, Road, SAGE_PER_CELL, SAGE_PER_HEIGHT_STEP, SAGE_PER_WORLD,
+    TextureClass, Water,
+};
 use grid::P;
 use places::{Chooser, Ground, HOUSES, PILE, obstacle};
 pub use relief::Lay;
-use relief::{FLOOR, Relief};
+use relief::{FLOOR, Relief, WATER};
+pub use scene::{Mood, Scene};
 
 /// Goes up with every change that alters a map: an old replay's map is then refused, not mistaken.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Seeds and the fingerprints of their maps. When these change, so does every map there is a replay of, and
 /// `VERSION` has to go up with them. A test compares them, natively and in WebAssembly.
@@ -154,7 +161,8 @@ pub enum Miss {
 #[derive(Debug)]
 pub struct Made {
     pub def: MapDef,
-    pub lay: Lay,
+    pub scene: Scene,
+    pub mood: Mood,
     /// What was wrong with the attempts before.
     pub misses: Vec<Miss>,
     file: MapFile,
@@ -212,22 +220,30 @@ impl Recipe {
         let size = self.size;
         let mut rng = Pcg32::new(self.seed, attempt);
         let rng = &mut rng;
-        let lay = Lay::of(self.seed);
+        let (scene, mood) = (Scene::of(self.seed), Mood::of(self.seed));
         let start = start(size, rng);
         let starts = [start, size.turn(start)];
-        let relief = Relief::new(size, lay, starts, rng)?;
+        let relief = Relief::new(size, scene, starts, rng)?;
 
         let mut ground = Ground::of(&relief);
-        let mut chooser = Chooser::new(&ground, size, starts);
+        let mut chooser = Chooser::new(&ground, size, starts, &relief.on.keep);
         let mut places = chooser.choose(rng)?;
-        // Roads go to the villages first, then to what pays.
+        // Roads go to the villages first, then to what pays; nobody builds one to a few crates.
         let to: Vec<P> = (places.villages.iter().copied())
-            .chain(places.supplies.iter().map(|s| s.0))
+            .chain(places.supplies.iter().filter(|s| s.1 > places::SMALL).map(|s| s.0))
             .chain(places.tech.iter().map(|t| t.0))
             .collect();
         let winding = rng.next_u32();
         let wind = |p| (size.even(p, |p| grid::noise(p, 150, 2, winding)) + 700).clamp(0, 1400) / 25;
-        let roads = roads::Roads::new(size, &ground, starts, &to, wind);
+        let mut streets = relief.on.bridges.clone();
+        if let Some((end, other)) = relief.on.line.filter(|_| scene == Scene::Town) {
+            streets.push((end, other));
+            // A street across each half of the town.
+            let along = grid::Way::of(end.to(other).bearing());
+            let cross = [-26, 26].map(|by| end.plus(along.go(28 * WORLD, by * WORLD)));
+            streets.extend([(cross[0], cross[1]), (size.turn(cross[0]), size.turn(cross[1]))]);
+        }
+        let roads = roads::Roads::new(size, &ground, starts, &streets, &to, wind, winding);
         chooser.settle(rng, &relief, &roads, &mut places);
 
         let half = Angle(32_768);
@@ -259,6 +275,11 @@ impl Recipe {
             let body = [fixed(kind.wide), fixed(kind.long)];
             g2_sim::map::House { at: h.at.world(), radius: fixed(kind.radius), body, facing: h.facing }
         };
+        // The bridges come last: nobody has to rely on one, as it can be shot down.
+        let raw = Ground::of(&relief).blocked;
+        let bridges: Vec<BridgeDef> = relief.on.bridges.iter().map(|&ends| bridge(&raw, size, ends)).collect();
+        let mut deck = vec![false; raw.len()];
+        bridges.iter().flat_map(|b| &b.cells).for_each(|&i| deck[i as usize] = true);
         let def = MapDef {
             name: self.name(),
             width: Fx::from_int(size.w() / WORLD),
@@ -274,27 +295,28 @@ impl Recipe {
                     })
                 })
                 .collect(),
-            terrain: Ground::of(&relief).blocked,
-            water: Vec::new(),
-            decks: Vec::new(),
+            terrain: raw.iter().zip(&deck).map(|(&raw, &deck)| raw && !deck).collect(),
+            water: water(&relief),
+            decks: if bridges.is_empty() { Vec::new() } else { deck },
             civilians: homes.iter().map(house).collect(),
-            bridges: Vec::new(),
+            bridges,
             heights: heights(&relief),
             trains: Vec::new(),
             ways,
         };
 
-        let paint = dress::paint(&relief, &roads, rng);
+        let paint = dress::paint(&relief, &roads, mood, rng);
         let mut clear: Vec<(P, i64)> = starts.map(|s| (s, 26 * WORLD)).to_vec();
         clear.extend(places.supplies.iter().flat_map(|s| both(s.0)).map(|p| (p, 13 * WORLD)));
         clear.extend(places.tech.iter().flat_map(|t| both(t.0)).map(|p| (p, 15 * WORLD)));
         clear.extend(homes.iter().map(|h| (h.at, HOUSES[h.kind].radius * 3 / 2 + 3 * WORLD)));
-        let dresser = dress::Dresser { relief: &relief, roads: &roads, clear };
+        clear.extend(paint.fields.iter().map(|&(p, r)| (p, r + 2 * WORLD)));
+        let dresser = dress::Dresser { relief: &relief, roads: &roads, clear, burnt: &paint.burnt, mood };
         let villages: Vec<P> = places.villages.iter().flat_map(|&p| both(p)).collect();
         let mut things = dresser.litter(&homes, &villages, rng);
         things.extend(dresser.grow(rng));
-        let file = file(&relief, &paint, &roads, &homes, &things);
-        Ok(Made { def, lay, misses: Vec::new(), file })
+        let file = file(&relief, &paint.kinds, &roads, &homes, &things);
+        Ok(Made { def, scene, mood, misses: Vec::new(), file })
     }
 }
 
@@ -362,7 +384,48 @@ fn fixed(v: i64) -> Fx {
     Fx::from_ratio(v, WORLD)
 }
 
-/// The sim's height samples, between those of the relief.
+/// The cells under enough water for a boat, as the importer has them (`MapFile::water_nav_cells`); none on dry land.
+fn water(relief: &Relief) -> Vec<bool> {
+    let size = relief.size;
+    let step = SAMPLE * WORLD;
+    let (w, h) = g2_sim::nav::Grid::dims(fixed(size.w()), fixed(size.h()));
+    let cells: Vec<bool> = (0..w * h)
+        .map(|i| {
+            let p = P::new((i % w) as i64 * step, (i / w) as i64 * step);
+            // The grid has a row and a column beyond the map.
+            let on = p.x < size.w() && p.y < size.h();
+            let half = step / 2;
+            on && [(0, 0), (step, 0), (0, step), (step, step), (half, half)]
+                .iter()
+                .all(|&(x, y)| relief.sunk(p.plus(P::new(x, y)), 2))
+        })
+        .collect();
+    if cells.contains(&true) { cells } else { Vec::new() }
+}
+
+/// What stands for a bridge between two `ends` in the sim, over the cells that are closed without it
+/// (`raw`); the same deck as `MapFile::deck_of` has.
+fn bridge(raw: &[bool], size: Size, ends: (P, P)) -> BridgeDef {
+    let step = SAMPLE * WORLD;
+    let w = g2_sim::nav::Grid::dims(fixed(size.w()), fixed(size.h())).0;
+    let (a, b) = ends;
+    let (d, len) = (a.to(b), a.far(b));
+    let cells: Vec<u32> = (0..raw.len())
+        .filter(|&i| {
+            let c = P::new((i % w) as i64 * step + step / 2, (i / w) as i64 * step + step / 2);
+            // From the middle, so that it is the same from either end.
+            let q = P::new(2 * c.x - a.x - b.x, 2 * c.y - a.y - b.y);
+            let (along, across) = ((q.x * d.x + q.y * d.y).abs(), (q.x * d.y - q.y * d.x).abs());
+            along <= (len + 2 * CELL) * len && across <= BRIDGE_DECK_WIDTH as i64 * len
+        })
+        .map(|i| i as u32)
+        .collect();
+    let gap = cells.iter().copied().filter(|&i| raw[i as usize]).collect();
+    let width = fixed(BRIDGE_DECK_WIDTH as i64);
+    BridgeDef { a: a.world(), b: b.world(), width, hp: Some(BRIDGE_HP), cells, gap }
+}
+
+/// The sim's height samples, between those of the relief; over water its surface.
 fn heights(relief: &Relief) -> Heights {
     let size = relief.size;
     let step = SAMPLE * WORLD;
@@ -370,10 +433,7 @@ fn heights(relief: &Relief) -> Heights {
     let z = (0..w * h)
         .map(|i| {
             let p = P::new(i % w * step, i / w * step);
-            let (c, tx, ty) = (relief.corner(p), p.x % CELL, p.y % CELL);
-            let at = |dx: usize, dy: usize| (relief.z[c + dy * relief.w + dx] - FLOOR) as i64;
-            let row = |dy: usize| at(0, dy) * (CELL - tx) + at(1, dy) * tx;
-            let steps = row(0) * (CELL - ty) + row(1) * ty;
+            let steps = relief.exact(p).max(WATER as i64 * CELL * CELL) - FLOOR as i64 * CELL * CELL;
             // A step is ten sixteenths of a SAGE unit (`SAGE_PER_HEIGHT_STEP`).
             Fx::from_ratio(steps * 10, CELL * CELL * 16 * WORLD)
         })
@@ -405,13 +465,36 @@ fn file(
     };
     let mut objects: Vec<MapObject> =
         homes.iter().map(|h| object(HOUSES[h.kind].template, h.at, h.facing, 0)).collect();
-    for line in roads.lines() {
-        for piece in line.windows(2) {
-            objects.push(object("DirtRoad3", piece[0], Angle(0), 0x2));
-            objects.push(object("DirtRoad3", piece[1], Angle(0), 0x4));
+    let paved = relief.scene.paved();
+    // What crosses on top comes last.
+    for main in [false, true] {
+        let name = match (main, paved) {
+            (true, true) => "TwoLaneOld3",
+            (true, false) => "DirtRoadTracks3",
+            _ => "DirtRoad3",
+        };
+        for line in roads.lines.iter().filter(|l| l.main == main) {
+            for piece in line.way.windows(2) {
+                objects.push(object(name, piece[0], Angle(0), 0x2));
+                objects.push(object(name, piece[1], Angle(0), 0x4));
+            }
         }
     }
+    // The runway's middle line.
+    if let Some((a, b)) = relief.on.line.filter(|_| relief.scene == Scene::Airstrip) {
+        objects.push(object("TwoLaneDarkDotted", a, Angle(0), 0x2));
+        objects.push(object("TwoLaneDarkDotted", b, Angle(0), 0x4));
+    }
     objects.extend(things.iter().map(|&(name, p, turn)| object(name, p, Angle(turn), 0)));
+    let spot = |p: P| (p.x as f32, (size.h() - p.y) as f32);
+    // One sheet under all of the land, that shows wherever the ground is low enough.
+    let far = BORDER * CELL;
+    let corners = [(-far, -far), (size.w() + far, -far), (size.w() + far, size.h() + far), (-far, size.h() + far)];
+    let outline = corners.map(|(x, y)| spot(P::new(x, y))).to_vec();
+    let lake = Water { outline, z: WATER as f32 * SAGE_PER_HEIGHT_STEP };
+    let bridges = (relief.on.bridges.iter())
+        .map(|&(a, b)| Road { name: "BridgeSavanna".into(), a: spot(a), b: spot(b), angled: [false; 2], tight: false })
+        .collect();
     MapFile {
         grid_w: w as u32,
         grid_h: h as u32,
@@ -423,10 +506,10 @@ fn file(
             .map(|(k, name)| TextureClass { first_tile: k as i32, num_tiles: 1, name: name.to_string() })
             .collect(),
         cliffs: cells.iter().map(|&i| relief.cliff(i)).collect(),
-        water: Vec::new(),
+        water: if relief.on.wet.contains(&true) { vec![lake] } else { Vec::new() },
         world: Props::new(),
         objects,
-        bridges: Vec::new(),
+        bridges,
         links: Vec::new(),
         made: None,
     }

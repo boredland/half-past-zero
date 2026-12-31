@@ -1,6 +1,6 @@
 //! Random maps: the same everywhere, the same for both players, and playable.
 
-use g2_maps::random::{Lay, Recipe, VERSION, turned};
+use g2_maps::random::{Recipe, Scene, VERSION, turned};
 use g2_rules::rules;
 use g2_sim::defs::Faction;
 use g2_sim::nav::{Grid, Obstacle};
@@ -18,15 +18,15 @@ fn names_lead_back_to_their_maps() {
     assert_eq!(Recipe::named(&recipe.name()), Ok(recipe));
     let made = g2_maps::resolve(&Recipe::new(3).name()).unwrap();
     assert_eq!(made.fingerprint(), Recipe::new(3).make().unwrap().def.fingerprint());
-    assert_eq!(made.name, "random:1:3:400:2");
+    assert_eq!(made.name, "random:2:3:400:2");
     for bad in [
-        "random:0:3:400:2",
-        "random:1:3:400:4",
-        "random:1:3:500:2",
-        "random:1:x:400:2",
-        "random:1:03:400:2",
-        "random:1:+3:400:2",
-        "random:1:3",
+        "random:1:3:400:2",
+        "random:2:3:400:4",
+        "random:2:3:500:2",
+        "random:2:x:400:2",
+        "random:2:03:400:2",
+        "random:2:+3:400:2",
+        "random:2:3",
     ] {
         assert!(g2_maps::resolve(bad).is_err(), "{bad}");
     }
@@ -36,7 +36,7 @@ fn names_lead_back_to_their_maps() {
 /// closed cell, to the last bit.
 #[test]
 fn both_halves_are_alike() {
-    for seed in 1..=12 {
+    for seed in 1..=24 {
         let map = Recipe::new(seed).make().unwrap().def;
         let turn = |p: Vec2| turned(&map, p);
         let around = |a: Angle, b: Angle| a.plus(Angle(32_768)) == b;
@@ -63,7 +63,12 @@ fn both_halves_are_alike() {
         let closed = |x: usize, y: usize| map.terrain[y * w + x];
         for y in 0..h - 1 {
             for x in 0..w - 1 {
-                assert_eq!(closed(x, y), closed(w - 2 - x, h - 2 - y), "seed {seed}: cell {x}, {y}");
+                let there = (w - 2 - x, h - 2 - y);
+                assert_eq!(closed(x, y), closed(there.0, there.1), "seed {seed}: cell {x}, {y}");
+                for of in [&map.water, &map.decks] {
+                    let at = |x: usize, y: usize| of.get(y * w + x);
+                    assert_eq!(at(x, y), at(there.0, there.1), "seed {seed}: water or bridge at {x}, {y}");
+                }
             }
         }
         for way in map.ways.iter().filter(|w| w.to == 0) {
@@ -104,7 +109,10 @@ fn fault(map: &MapDef) -> Option<String> {
             .map(|h| (Obstacle { at: h.at, radius: h.radius, half: h.body, ahead: h.facing.ahead() }, "a house")),
     );
     let obstacles: Vec<Obstacle> = stands.iter().map(|s| s.0).collect();
-    let grid = Grid::new(map.width, map.height, &obstacles, &map.terrain);
+    // With every bridge down: they can be shot.
+    let mut terrain = map.terrain.clone();
+    map.bridges.iter().flat_map(|b| &b.gap).for_each(|&i| terrain[i as usize] = true);
+    let grid = Grid::new(map.width, map.height, &obstacles, &terrain);
     let gets = |from: Vec2, to: Vec2, near: Fx| {
         let way = grid.find(from, to, |c| c.distance(to) <= near);
         way.and_then(|w| w.last().copied()).is_some_and(|p| p.distance(to) <= near + Fx::ONE)
@@ -128,6 +136,19 @@ fn fault(map: &MapDef) -> Option<String> {
             return Some(format!("start {i} has room for a factory in only {sites} spots"));
         }
     }
+    // And with them up they lead from one side to the other.
+    let grid = Grid::new(map.width, map.height, &obstacles, &map.terrain);
+    for b in &map.bridges {
+        let way = grid.find(b.a, b.b, |c| c.distance(b.b) <= Fx::from_int(2)).unwrap_or_default();
+        let long: Fx = std::iter::once(b.a)
+            .chain(way.iter().copied())
+            .zip(&way)
+            .map(|(a, &b)| a.distance(b))
+            .fold(Fx::ZERO, |sum, d| sum + d);
+        if way.is_empty() || long > b.a.distance(b.b) * Fx::from_int(2) {
+            return Some("a bridge leads nowhere".to_owned());
+        }
+    }
     if map.ways.len() != 6 || map.ways.iter().any(|w| w.points.iter().any(|&p| !map.walkable(p))) {
         return Some("the armies have no way".to_owned());
     }
@@ -136,11 +157,11 @@ fn fault(map: &MapDef) -> Option<String> {
 
 #[test]
 fn a_hundred_seeds_in_a_row_can_be_played() {
-    let made: Vec<(u64, Lay, usize, Option<String>)> = std::thread::scope(|s| {
+    let made: Vec<(u64, Scene, usize, Option<String>)> = std::thread::scope(|s| {
         let part = |k: u64| (1..=100).filter(move |seed| seed % 4 == k);
         let one = |seed: u64| {
             let made = Recipe::new(seed).make().unwrap();
-            (seed, made.lay, made.misses.len(), fault(&made.def))
+            (seed, made.scene, made.misses.len(), fault(&made.def))
         };
         let runs: Vec<_> = (0..4).map(|k| s.spawn(move || part(k).map(one).collect::<Vec<_>>())).collect();
         runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
@@ -150,8 +171,8 @@ fn a_hundred_seeds_in_a_row_can_be_played() {
     let again = made.iter().filter(|m| m.2 > 0).count();
     println!("{again} of 100 seeds took more than one attempt");
     assert!(again < 40, "{again} of 100 seeds took more than one attempt");
-    for lay in Lay::ALL {
-        assert!(made.iter().filter(|m| m.1 == lay).count() >= 5, "hardly any {lay:?}");
+    for scene in Scene::ALL {
+        assert!(made.iter().filter(|m| m.1 == scene).count() >= 8, "hardly any {scene:?}");
     }
 }
 
@@ -159,15 +180,30 @@ fn a_hundred_seeds_in_a_row_can_be_played() {
 /// breadth, is the ground.
 #[test]
 fn the_picture_shows_the_same_map() {
-    for seed in 1..=5 {
+    for seed in 1..=12 {
         let mut file = g2_maps::load_file_named(std::path::Path::new(""), &Recipe::new(seed).name()).unwrap();
         let def = *file.made.take().unwrap();
         assert_eq!(file.world_size(), (def.width.to_f32(), def.height.to_f32()));
+        assert_eq!(file.bridges.len(), def.bridges.len());
+        for (i, _) in def.water.iter().enumerate().filter(|w| *w.1) {
+            let w = Grid::dims(def.width, def.height).0;
+            let c = Grid::centre((i % w) as i32, (i / w) as i32);
+            assert!(file.water_y(c.x.to_f32(), c.y.to_f32()).is_some(), "seed {seed}: dry at {c:?}");
+        }
+        for (i, _) in def.decks.iter().enumerate().filter(|d| *d.1) {
+            let w = Grid::dims(def.width, def.height).0;
+            let c = Grid::centre((i % w) as i32, (i / w) as i32);
+            let (x, y) = file.to_sage(c.x.to_f32(), c.y.to_f32());
+            assert!(file.bridge_deck_at(x, y).is_some(), "seed {seed}: no bridge at {c:?}");
+        }
         let houses: Vec<_> = file.buildings().iter().map(|b| b.house).collect();
         assert_eq!(houses, def.civilians, "seed {seed}");
         for y in (0..=400).step_by(8) {
             for x in (0..=400).step_by(8) {
-                let (seen, played) = (file.ground_y(x as f32, y as f32), def.heights.ground(Vec2::from_int(x, y)));
+                let (seen, played) = (
+                    file.water_y(x as f32, y as f32).unwrap_or_else(|| file.ground_y(x as f32, y as f32)),
+                    def.heights.ground(Vec2::from_int(x, y)),
+                );
                 assert!((seen - played.to_f32()).abs() < 0.02, "seed {seed} at {x}, {y}: {seen} and {played:?}");
             }
         }

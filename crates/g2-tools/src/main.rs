@@ -17,7 +17,7 @@
 //!   g2-tools alpha DIR [import [OUT] [--wanted] | dump SUBSTR]   index a 2013 alpha install you own; import decodes it into the client cache, dump prints matching ebx assets' fields
 //!
 //! `--map` takes "Crater Ridge" (built in, the default), `<gen|zh>:<name>` from `maps` or a random map's
-//! name, `random:1:<seed>:400:2`.
+//! name, `random:2:<seed>:400:2`.
 //! `--factions` entries may name a general: `eu:bulldog,gla:junkyard`. AI levels: easy,
 //! normal (`--ai`, default easy, applies to every player).
 
@@ -1303,7 +1303,9 @@ fn chart(args: &[String]) -> Result<(), String> {
             let light = 150.0 + z(0, 0) * 5.0 + (z(-1, -1) - z(1, 1)) * -9.0;
             let mut c = [light, light * 0.86, light * 0.6];
             if !map.walkable(p) {
-                c = c.map(|v| v * 0.45);
+                c = if map.wet(p) { [40.0, 110.0, 130.0] } else { c.map(|v| v * 0.45) };
+            } else if map.bridges.iter().any(|b| line(p, b.a, b.b) * 2.0 < b.width.to_f32()) {
+                c = [200.0; 3];
             }
             for way in map.ways.iter().filter(|w| w.to == 0) {
                 if way.points.windows(2).any(|s| line(p, s[0], s[1]) < 0.8) {
@@ -1334,28 +1336,29 @@ fn random(args: &[String]) -> Result<(), String> {
     let number = |i: usize| args.get(i).and_then(|v| v.parse::<u64>().ok()).ok_or(USAGE);
     let (first, count) = (number(0)?, number(1)?);
     let (mut times, mut misses) = (Vec::new(), std::collections::BTreeMap::new());
-    let (mut lays, mut most) = (std::collections::BTreeMap::new(), 0);
+    let (mut scenes, mut most) = (std::collections::BTreeMap::new(), 0);
     let mut again = 0;
     for seed in first..first + count {
         let start = Instant::now();
         let made = Recipe::new(seed).make()?;
         times.push(start.elapsed().as_secs_f64() * 1000.0);
-        *lays.entry(format!("{:?}", made.lay)).or_insert(0) += 1;
+        *scenes.entry(format!("{:?}", made.scene)).or_insert(0) += 1;
         most = most.max(made.misses.len());
         again += usize::from(!made.misses.is_empty());
         made.misses.iter().for_each(|m| *misses.entry(format!("{m:?}")).or_insert(0) += 1);
         if count <= 12 {
             println!(
-                "{}  {:?}, fingerprint {:016x}, after {:?}",
+                "{}  {:?} {:?}, fingerprint {:016x}, after {:?}",
                 made.def.name,
-                made.lay,
+                made.scene,
+                made.mood,
                 made.def.fingerprint(),
                 made.misses
             );
         }
     }
     times.sort_by(f64::total_cmp);
-    println!("{count} maps: {lays:?}");
+    println!("{count} maps: {scenes:?}");
     println!("{again} took more than one attempt, {} at most; what was wrong: {misses:?}", most + 1);
     println!("{:.0} ms a map (median), {:.0} ms the slowest", times[times.len() / 2], times[times.len() - 1]);
     Ok(())
