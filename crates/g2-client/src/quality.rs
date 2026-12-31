@@ -23,7 +23,8 @@ pub enum Level {
     /// Fewer puffs, coarser shadows, and on a screen finer than most a battlefield somewhat coarser
     /// than it.
     Medium,
-    /// Fewer puffs still, the plainer models from nearer by, and the battlefield at down to half the screen's height and width.
+    /// Fewer puffs still, no contact shadows (`contact.rs`), the plainer models from nearer by, and the
+    /// battlefield at down to half the screen's height and width.
     Low,
 }
 

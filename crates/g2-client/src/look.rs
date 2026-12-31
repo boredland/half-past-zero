@@ -80,7 +80,7 @@ pub fn camera_bundle() -> impl Bundle {
         // Effect flares are point lights; headless renders go to an image, not a window, so
         // Bevy can't pick this camera for their shadow LOD by itself.
         ShadowLodOrigin,
-        // It needs compute shaders, which WebGL lacks.
+        // It needs compute shaders, which WebGL lacks: `contact.rs` stands in for it there.
         #[cfg(not(target_arch = "wasm32"))]
         bevy::pbr::ScreenSpaceAmbientOcclusion { radius: 2.0, constant_object_thickness: 1.0, ..default() },
     )
