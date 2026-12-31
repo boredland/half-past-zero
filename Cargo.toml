@@ -40,9 +40,15 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# A change to one model is then compiled in seconds instead of minutes. CI turns it off.
+[profile.release]
+incremental = true
+
 # The browser build (scripts/build-web.sh): small first, it is downloaded.
 [profile.web]
 inherits = "release"
+# Link-time optimisation can't be had with it.
+incremental = false
 opt-level = "s"
 lto = "fat"
 codegen-units = 1

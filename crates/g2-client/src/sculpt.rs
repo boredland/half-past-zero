@@ -619,6 +619,12 @@ pub fn snow_for(name: &str, r: f32) -> Option<Part> {
     snow_on(model).map(|p| Part { at: p.at * s, size: p.size * s, ..p })
 }
 
+/// What every model is called.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn names() -> impl Iterator<Item = &'static str> {
+    MODELS.iter().map(|m| m.name)
+}
+
 /// What `model` is called.
 pub fn name(model: u8) -> &'static str {
     MODELS[model as usize].name
@@ -1012,7 +1018,18 @@ impl Clay {
             loops.iter_mut().for_each(|l| l.reverse());
         }
         let corner = |p: &Vec3| (0..3).all(|a| (p[a] - lo[a]).min(hi[a] - p[a]) < 1e-3);
-        let block = self.block(lo, hi, points.iter().all(corner));
+        let full = points.iter().all(corner);
+        let block = self.block(lo, hi, full);
+        if !full {
+            // One that leans, as a pitched roof does, is far thinner than its box.
+            let across = |l: &Vec<usize>| {
+                let normal = newell(l.iter().map(|&i| points[i]));
+                let far = points.iter().map(|p| normal.dot(*p));
+                far.clone().fold(f32::MIN, f32::max) - far.fold(f32::MAX, f32::min)
+            };
+            let thin = loops.iter().map(across).filter(|&t| t > 1e-3).fold(f32::MAX, f32::min) / 2.0;
+            self.blocks[block].bulk = self.blocks[block].bulk.min(thin);
+        }
         let shortest = loops
             .iter()
             .flat_map(|l| (0..l.len()).map(move |k| (l[k], l[(k + 1) % l.len()])))
@@ -1288,6 +1305,7 @@ impl Clay {
         }
         let inside = (hi - lo) * 0.1;
         let block = self.block(lo + inside, hi - inside, false);
+        self.blocks[block].bulk = t / 2.0;
         let normal = |i: usize, j: usize| {
             let across = grid[i][(j + 1).min(n)] - grid[i][j.saturating_sub(1)];
             let along = grid[(i + 1).min(m)][j] - grid[i.saturating_sub(1)][j];
