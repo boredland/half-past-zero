@@ -43,6 +43,7 @@ mod behind;
 mod birds;
 mod camera;
 mod challenge;
+mod contact;
 mod crew;
 mod curtain;
 mod dossier;
