@@ -361,7 +361,22 @@ pub struct Hits(pub Vec<Shot>);
 /// `Deliveries`, and kept for `FIRE_MEMORY_TICKS`. The guns on top of a tank (`Def::guns`) fire by
 /// themselves and are counted by themselves, second.
 #[derive(Resource, Default)]
-pub struct Fire(pub Shots, pub Shots);
+pub struct Fire(pub Shots, pub Shots, Standing);
+
+/// The finished buildings that would fall apart (`sculpt::rubble`): as they stood before the last
+/// step, for what it destroyed, and after it.
+#[derive(Default)]
+struct Standing(
+    std::collections::BTreeMap<g2_sim::EntityId, Stood>,
+    std::collections::BTreeMap<g2_sim::EntityId, Stood>,
+);
+
+/// How a building stood: whose it was and the way it faced, radians.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Stood {
+    pub owner: Option<PlayerId>,
+    pub facing: f32,
+}
 
 type Shots = std::collections::BTreeMap<g2_sim::EntityId, (u32, g2_sim::Vec2, u32)>;
 
@@ -389,6 +404,13 @@ impl Fire {
                 _ => {}
             }
         }
+        let whole = |e: &&g2_sim::Entity| {
+            let falls = || crate::sculpt::rubble::falls(world.rules.def(e.def).name);
+            e.is_complete() && e.selling.is_none() && !e.is_hole() && falls()
+        };
+        let stand = world.entities().filter(whole).map(|e| (e.id, Stood { owner: e.owner, facing: facing(e) }));
+        let now = stand.collect();
+        self.2.0 = std::mem::replace(&mut self.2.1, now);
         self.0.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
         self.1.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
     }
@@ -445,6 +467,8 @@ pub enum Shot {
         hull: f32,
         /// It was run over.
         crushed: bool,
+        /// How the building it destroyed stood there, if that one falls apart.
+        stood: Option<Stood>,
     },
     /// A tank's shell or a rocket a `gun` fired at `target`, `ticks` in the air in all and `done`
     /// of it behind it. `flash`: it left the muzzle just now.
@@ -512,7 +536,8 @@ impl Shot {
     /// Something fired straight from `from` to `at` that does no harm there.
     fn line(from: g2_sim::Vec2, at: g2_sim::Vec2, look: crate::fx::Look, gun: Option<g2_sim::DefId>) -> Shot {
         let (killed, tracer, target, look, air) = (false, true, None, Some(look), (0.0, 0.0));
-        Shot::Hit { from, at, killed, tracer, target, look, air, gun, on: None, nth: 0, hull: 0.0, crushed: false }
+        let (nth, hull, crushed, stood) = (0, 0.0, false, None);
+        Shot::Hit { from, at, killed, tracer, target, look, air, gun, on: None, nth, hull, crushed, stood }
     }
 
     /// `b` as it is `now`: how far it has flown and whether its muzzle flash still shows.
@@ -684,6 +709,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                         .events()
                         .iter()
                         .any(|e| matches!(*e, g2_sim::world::Event::RunOver { man, .. } if man == target)),
+                    stood: fire.2.0.get(&target).copied().filter(|_| killed),
                 })
             }
             g2_sim::world::Event::Fired { shooter, from, at, lands, source } => hits.0.push(Shot::Shell {
@@ -749,6 +775,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     nth: 0,
                     hull: 0.0,
                     crushed: true,
+                    stood: None,
                 });
             }
             g2_sim::world::Event::Transformed { at, .. } => hits.0.push(Shot::DigIn { at }),
@@ -779,6 +806,31 @@ mod tests {
     use super::*;
     use g2_rules::crater_ridge;
     use g2_sim::Faction;
+
+    /// Only what stands finished falls apart: not a building site, nor what is being sold.
+    #[test]
+    fn a_building_falls_apart_only_while_it_stands_finished() {
+        let players = Sim::players([Faction::Gla, Faction::Eu], false)
+            .map(|p| PlayerSetup { ai: Some(g2_sim::AiLevel::Normal), ..p });
+        let mut sim = Sim::new(crater_ridge(), None, 1, players);
+        let def = rules().find("GLA Barracks").unwrap();
+        let mut fire = Fire::default();
+        let mut run = |sim: &mut Sim, until: fn(&g2_sim::Entity) -> bool| {
+            for _ in 0..TICKS_PER_SECOND * 600 {
+                sim.world.step();
+                fire.observe(&sim.world);
+                if let Some(e) = sim.world.entities().find(|e| e.def == def && until(e)) {
+                    return (e.id, fire.2.1.get(&e.id).copied());
+                }
+            }
+            panic!("timed out");
+        };
+        assert_eq!(run(&mut sim, |e| !e.is_complete()).1, None);
+        let (id, stood) = run(&mut sim, |e| e.is_complete());
+        assert_eq!(stood, Some(Stood { owner: Some(PlayerId(0)), facing: facing(sim.world.entity(id).unwrap()) }));
+        sim.world.submit(PlayerId(0), g2_sim::CommandKind::Sell { building: id });
+        assert_eq!(run(&mut sim, |e| e.selling.is_some()).1, None);
+    }
 
     #[test]
     fn clicks_snap_to_whole_units() {
