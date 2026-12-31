@@ -17,6 +17,11 @@ use g2_sim::Vec2 as SimVec2;
 use g2_sim::world::ShellSource;
 
 use crate::sim::{Shot, Sim};
+use puffs::Sheet;
+
+#[cfg(test)]
+mod fluid;
+mod puffs;
 
 /// How a weapon is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,6 +395,19 @@ impl Fade {
             Fade::Smoke | Fade::Dust | Fade::Fumes | Fade::Soot | Fade::Steam | Fade::Pink | Fade::Earth | Fade::Sand
         )
     }
+
+    /// The animation its puffs play through as they age. What is a mere glow keeps the plain
+    /// sprite, and so do poison's fumes, which the rags would thin out of sight, and blowing sand,
+    /// too faint to show any.
+    fn sheet(self) -> Option<Sheet> {
+        match self {
+            Fade::Smoke | Fade::Soot | Fade::Steam | Fade::Pink => Some(Sheet::Smoke),
+            Fade::Dust | Fade::Earth => Some(Sheet::Dust),
+            Fade::Flame => Some(Sheet::Flame),
+            Fade::Fire => Some(Sheet::Ball),
+            _ => None,
+        }
+    }
 }
 
 /// A light that flares and dies over `life` seconds, from `peak` intensity.
@@ -475,7 +493,7 @@ fn bend(arc: g2_sim::defs::Arc) -> [(f32, f32); 2] {
     [0, 1].map(|k| (arc.percent[k] as f32 / 100.0, arc.heights[k].to_f32()))
 }
 
-/// Number of material stages per fade track.
+/// Number of colours per fade track.
 const STAGES: usize = 6;
 
 /// Shared meshes and materials, so thousands of particles cost two handle clones each.
@@ -497,13 +515,13 @@ pub struct Palette {
     /// The pool of a poison cloud, and of radiation, on the same square.
     pub poison: Handle<StandardMaterial>,
     pub fallout: Handle<StandardMaterial>,
-    tracks: [(Fade, [Handle<StandardMaterial>; STAGES]); 19],
+    tracks: [(Fade, Vec<Handle<StandardMaterial>>); 19],
 }
 
 impl Palette {
-    fn stage(&self, fade: Fade, t: f32) -> Handle<StandardMaterial> {
+    fn stage(&self, fade: Fade, t: f32) -> &Handle<StandardMaterial> {
         let ramp = &self.tracks.iter().find(|(f, _)| *f == fade).unwrap().1;
-        ramp[((t * STAGES as f32) as usize).min(STAGES - 1)].clone()
+        &ramp[((t * ramp.len() as f32) as usize).min(ramp.len() - 1)]
     }
 }
 
@@ -596,9 +614,30 @@ pub fn setup(
         cull_mode: None,
         ..default()
     };
-    let mut track = |stops: [Color; STAGES], f: &dyn Fn(Color) -> StandardMaterial| stops.map(|c| materials.add(f(c)));
+    let films = [Sheet::Smoke, Sheet::Flame, Sheet::Dust, Sheet::Ball].map(|s| (s, images.add(s.image())));
+    let mut track = |fade: Fade, stops: [Color; STAGES], f: &dyn Fn(Color) -> StandardMaterial| {
+        let Some(sheet) = fade.sheet() else { return stops.map(|c| materials.add(f(c))).to_vec() };
+        let film = &films.iter().find(|(s, _)| *s == sheet).unwrap().1;
+        // A frame a step, its colour on the way from one stop to the next.
+        let step = |k: usize| {
+            let at = ((k as f32 + 0.5) / puffs::FRAMES as f32 * STAGES as f32 - 0.5).clamp(0.0, STAGES as f32 - 1.0);
+            let [a, b] = [at.floor(), at.ceil()].map(|i| stops[i as usize].to_srgba());
+            let plain = f(a.mix(&b, at.fract()).into());
+            let bright = if sheet.glows() { 1.0 } else { 2.0 };
+            let c = plain.base_color.to_linear();
+            materials.add(StandardMaterial {
+                base_color: LinearRgba::new(c.red * bright, c.green * bright, c.blue * bright, c.alpha).into(),
+                base_color_texture: Some(film.clone()),
+                emissive_texture: None,
+                uv_transform: puffs::frame(k),
+                ..plain
+            })
+        };
+        (0..puffs::FRAMES).map(step).collect()
+    };
     // Additive colours fade by darkening: black adds nothing.
     let fire = track(
+        Fade::Fire,
         [
             Color::srgb(1.0, 0.95, 0.8),
             Color::srgb(1.0, 0.78, 0.35),
@@ -610,6 +649,7 @@ pub fn setup(
         &|c| glow(c, 2.0),
     );
     let toxic = track(
+        Fade::Toxic,
         [
             Color::srgb(0.85, 1.0, 0.5),
             Color::srgb(0.55, 1.0, 0.2),
@@ -621,6 +661,7 @@ pub fn setup(
         &|c| glow(c, 1.6),
     );
     let plasma = track(
+        Fade::Plasma,
         [
             Color::srgb(1.0, 1.0, 1.0),
             Color::srgb(0.8, 0.92, 1.0),
@@ -632,6 +673,7 @@ pub fn setup(
         &|c| glow(c, 2.2),
     );
     let spark = track(
+        Fade::Spark,
         [
             Color::srgb(1.0, 0.95, 0.75),
             Color::srgb(1.0, 0.85, 0.5),
@@ -643,6 +685,7 @@ pub fn setup(
         &|c| glow(c, 2.5),
     );
     let glare = track(
+        Fade::Glare,
         [
             Color::srgb(0.5, 0.36, 0.2),
             Color::srgb(0.8, 0.55, 0.28),
@@ -654,10 +697,12 @@ pub fn setup(
         &|c| glow(c, 1.0),
     );
     // Without the sprite, whose soft rim would leave a thin box nothing but clear.
-    let contrail = track([0.6, 0.46, 0.33, 0.21, 0.12, 0.05].map(|k| Color::srgb(k, k * 0.95, k * 0.88)), &|c| {
-        StandardMaterial { base_color_texture: None, emissive_texture: None, ..glow(c, 0.0) }
-    });
+    let contrail =
+        track(Fade::Contrail, [0.6, 0.46, 0.33, 0.21, 0.12, 0.05].map(|k| Color::srgb(k, k * 0.95, k * 0.88)), &|c| {
+            StandardMaterial { base_color_texture: None, emissive_texture: None, ..glow(c, 0.0) }
+        });
     let flame = track(
+        Fade::Flame,
         [
             Color::srgb(0.9, 0.5, 0.12),
             Color::srgb(0.85, 0.38, 0.08),
@@ -669,6 +714,7 @@ pub fn setup(
         &|c| glow(c, 1.5),
     );
     let smoke = track(
+        Fade::Smoke,
         [
             Color::srgba(0.24, 0.21, 0.18, 0.8),
             Color::srgba(0.3, 0.27, 0.24, 0.62),
@@ -680,6 +726,7 @@ pub fn setup(
         &haze,
     );
     let dust = track(
+        Fade::Dust,
         [
             Color::srgba(0.62, 0.52, 0.36, 0.7),
             Color::srgba(0.64, 0.55, 0.4, 0.55),
@@ -691,6 +738,7 @@ pub fn setup(
         &haze,
     );
     let fumes = track(
+        Fade::Fumes,
         [
             Color::srgba(0.45, 0.7, 0.15, 0.55),
             Color::srgba(0.42, 0.65, 0.16, 0.45),
@@ -704,6 +752,7 @@ pub fn setup(
     // Burning: near black at the fire, thinning to the smoke track's grey. The footage's
     // burning wrecks and buildings send up plumes far darker than the ground around them.
     let soot = track(
+        Fade::Soot,
         [
             Color::srgba(0.07, 0.06, 0.05, 0.92),
             Color::srgba(0.1, 0.09, 0.08, 0.82),
@@ -716,6 +765,7 @@ pub fn setup(
     );
     // Stack steam: the pale grey the footage's power plant stacks give off, faint from the start.
     let steam = track(
+        Fade::Steam,
         [
             Color::srgba(0.8, 0.79, 0.76, 0.42),
             Color::srgba(0.8, 0.79, 0.76, 0.36),
@@ -727,6 +777,7 @@ pub fn setup(
         &haze,
     );
     let pink = track(
+        Fade::Pink,
         [
             Color::srgba(0.98, 0.36, 0.56, 0.8),
             Color::srgba(0.97, 0.4, 0.59, 0.62),
@@ -739,6 +790,7 @@ pub fn setup(
     );
     // Dark loam kicked up off grass and rock, where the pale dust track would glow.
     let earth = track(
+        Fade::Earth,
         [
             Color::srgba(0.4, 0.33, 0.22, 0.65),
             Color::srgba(0.43, 0.36, 0.25, 0.5),
@@ -753,6 +805,7 @@ pub fn setup(
     // catches the light), never as dense as dust thrown up by a tank, thickest a third of the
     // way through its drift.
     let sand = track(
+        Fade::Sand,
         [
             Color::srgba(0.8, 0.7, 0.53, 0.2),
             Color::srgba(0.8, 0.7, 0.53, 0.42),
@@ -778,20 +831,20 @@ pub fn setup(
         std::array::from_fn(|i| Color::srgba(rgb.0, rgb.1, rgb.2, a * ((STAGES - i) as f32 / 3.0).min(1.0)))
     };
     // Treads: dark churned earth, as the footage's tracks cut through its pale dry grass.
-    let tread = track(fading((0.12, 0.09, 0.06), 0.7), &|c| mark(c, &treads));
-    let scar = track(fading((0.06, 0.05, 0.04), 0.8), &|c| mark(c, &sprite));
+    let tread = track(Fade::Tread, fading((0.12, 0.09, 0.06), 0.7), &|c| mark(c, &treads));
+    let scar = track(Fade::Scar, fading((0.06, 0.05, 0.04), 0.8), &|c| mark(c, &sprite));
     let debris_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.12, 0.1, 0.08),
         perceptual_roughness: 0.9,
         ..default()
     });
-    let debris = std::array::from_fn(|_| debris_mat.clone());
+    let debris = vec![debris_mat];
     let brass_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.85, 0.62, 0.25),
         perceptual_roughness: 0.4,
         ..default()
     });
-    let brass = std::array::from_fn(|_| brass_mat.clone());
+    let brass = vec![brass_mat];
     let scorch = materials.add(StandardMaterial {
         base_color: Color::srgba(0.06, 0.05, 0.04, 0.85),
         base_color_texture: Some(sprite.clone()),
@@ -885,7 +938,7 @@ impl Spawner<'_, '_, '_> {
         self.c.spawn((
             crate::menu::MatchEntity,
             Mesh3d(mesh.clone()),
-            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life)),
+            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life).clone()),
             Transform { translation: at, rotation: rot, scale: p.size.0 },
             p,
             NotShadowCaster,
@@ -914,7 +967,18 @@ impl Spawner<'_, '_, '_> {
     /// rather than a clump at its source.
     fn card(&mut self, at: Vec3, mut p: Particle, age: f32) -> EntityCommands<'_> {
         // Each puff starts at its own roll, so a cluster of them doesn't repeat one shape.
-        let roll = (at.x * 12.9898 + at.z * 78.233).sin() * 43_758.547;
+        let roll = ((at.x * 12.9898 + at.z * 78.233).sin() * 43_758.547).fract();
+        let mut turn = roll * std::f32::consts::TAU;
+        if p.fade.sheet().is_some_and(|s| s != Sheet::Ball) {
+            // One that rolls by itself keeps its lit side or its tips up; every other one is
+            // mirrored instead.
+            turn = roll.abs() * 0.9 - 0.45;
+            p.spin *= 0.15;
+            if roll < 0.0 {
+                p.spin = -p.spin;
+                p.size = (p.size.0 * Vec3::new(-1.0, 1.0, 1.0), p.size.1 * Vec3::new(-1.0, 1.0, 1.0));
+            }
+        }
         let mut tf = Transform::from_translation(at).with_scale(p.size.0);
         let mut lived = 0.0;
         while lived < age {
@@ -926,10 +990,10 @@ impl Spawner<'_, '_, '_> {
         self.c.spawn((
             crate::menu::MatchEntity,
             Mesh3d(self.p.card.clone()),
-            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life)),
+            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life).clone()),
             tf,
             p,
-            Billboard(roll.fract() * std::f32::consts::TAU + p.spin * age),
+            Billboard(turn + p.spin * age),
             NotShadowCaster,
             NotShadowReceiver,
         ))
@@ -955,7 +1019,7 @@ impl Spawner<'_, '_, '_> {
             .spawn((
                 crate::menu::MatchEntity,
                 Mesh3d(self.p.decal.clone()),
-                MeshMaterial3d(self.p.stage(fade, age / life)),
+                MeshMaterial3d(self.p.stage(fade, age / life).clone()),
                 Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)).with_scale(scale),
                 p,
                 NotShadowCaster,
@@ -1190,13 +1254,13 @@ impl Spawner<'_, '_, '_> {
     fn launch(&mut self, f: Flight, metal: bool, size: Vec2, glow: (Fade, f32)) {
         let t = f.age / f.life;
         let at = f.at(t);
-        let body = if metal { self.p.casing.clone() } else { self.p.stage(Fade::Spark, 0.0) };
+        let body = if metal { self.p.casing.clone() } else { self.p.stage(Fade::Spark, 0.0).clone() };
         let shape = Transform { translation: at, rotation: f.heading(t), scale: Vec3::new(size.x, size.x, size.y) };
         let plain = || (crate::menu::MatchEntity, NotShadowCaster, NotShadowReceiver);
         self.c.spawn((plain(), Mesh3d(self.p.slug.clone()), MeshMaterial3d(body), shape, f));
         let halo = Flight { wake: Wake::None, ..f };
         let shape = Transform::from_translation(at).with_scale(Vec3::splat(glow.1));
-        let card = (Mesh3d(self.p.card.clone()), MeshMaterial3d(self.p.stage(glow.0, 0.2)));
+        let card = (Mesh3d(self.p.card.clone()), MeshMaterial3d(self.p.stage(glow.0, 0.2).clone()));
         self.c.spawn((plain(), card, shape, halo, Billboard(0.0)));
     }
 
@@ -1696,7 +1760,7 @@ fn direct_fire(s: &mut Spawner, a: Vec3, b: Vec3, look: Look, mark: Strike, stil
             s.c.spawn((
                 crate::menu::MatchEntity,
                 Mesh3d(s.p.card.clone()),
-                MeshMaterial3d(s.p.stage(card, 0.0)),
+                MeshMaterial3d(s.p.stage(card, 0.0).clone()),
                 Transform::from_translation(from).with_scale(Vec3::splat(size)),
                 Billboard(0.0),
                 Flight {
@@ -1950,9 +2014,10 @@ pub fn age(
     if frozen.is_some() {
         return;
     }
-    let dt = time.delta_secs();
+    // They keep the sim's time: they stand still while that does, and run when it runs.
+    let pace = sim.map_or(1.0, |s| s.speed as f32);
+    let dt = time.delta_secs() * pace;
     for (id, mut p, mut tf, mut mat) in &mut particles {
-        let stage_before = (p.age / p.life * STAGES as f32) as usize;
         p.age += dt;
         if p.age >= p.life {
             commands.entity(id).despawn();
@@ -1960,15 +2025,14 @@ pub fn age(
         }
         let t = p.age / p.life;
         p.advance(&mut tf, dt);
-        if (t * STAGES as f32) as usize != stage_before && !matches!(p.fade, Fade::Debris | Fade::Brass) {
-            mat.0 = palette.stage(p.fade, t);
+        let now = palette.stage(p.fade, t);
+        if mat.0 != *now {
+            mat.0 = now.clone();
         }
     }
     let mut s = Spawner { c: &mut commands, p: &palette };
-    // What flies keeps the sim's time: it stands still while that does, and runs when it runs.
-    let pace = sim.map_or(1.0, |s| s.speed as f32);
     for (id, mut f, mut tf, card) in &mut flights {
-        f.age += dt * pace;
+        f.age += dt;
         if f.age >= f.life {
             s.c.entity(id).despawn();
             continue;
@@ -1987,7 +2051,7 @@ pub fn age(
         if pace == 0.0 {
             continue;
         }
-        f.since += dt * pace;
+        f.since += dt;
         match f.wake {
             Wake::None => {}
             Wake::Line(width) => {
@@ -2038,10 +2102,12 @@ pub fn face_camera(
     frozen: Option<Res<crate::view::FreezeEffects>>,
     camera: Query<&GlobalTransform, With<crate::camera::RtsCamera>>,
     mut cards: Query<(&mut Billboard, &mut Transform, Option<&Particle>)>,
+    sim: Option<Res<Sim>>,
 ) {
     let Some(cam) = camera.iter().next() else { return };
     let view = cam.rotation();
-    let dt = if frozen.is_some() { 0.0 } else { time.delta_secs() };
+    let pace = sim.map_or(1.0, |s| s.speed as f32);
+    let dt = if frozen.is_some() { 0.0 } else { time.delta_secs() * pace };
     for (mut b, mut tf, p) in &mut cards {
         b.0 += p.map_or(0.0, |p| p.spin) * dt;
         tf.rotation = view * Quat::from_rotation_z(b.0);
@@ -3629,6 +3695,31 @@ mod tests {
         let got = world.get::<Transform>(primed).unwrap();
         assert!(got.translation.distance(tf.translation) < 1e-3, "{} vs {}", got.translation, tf.translation);
         assert!((world.get::<Particle>(primed).unwrap().age - 2.0).abs() < 1e-4);
+    }
+
+    /// Puffs stand still while the match is paused and age as fast as it runs, showing the frame of
+    /// their animation that belongs to their age.
+    #[test]
+    fn puffs_keep_the_clock_of_the_match() {
+        for (speed, frame) in [(0, 0), (1, 1), (4, 6)] {
+            let mut app = app();
+            let step = std::time::Duration::from_millis(100);
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step)).add_systems(Update, age);
+            let world = app.world_mut();
+            world.resource_mut::<crate::sim::Sim>().speed = speed;
+            let palette = world.remove_resource::<Palette>().unwrap();
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            Spawner { c: &mut commands, p: &palette }.puff(Vec3::ZERO, Vec3::Y, 1.0, (1.0, 2.0), Fade::Smoke, 0.0);
+            queue.apply(world);
+            let shown = palette.stage(Fade::Smoke, (frame as f32 + 0.5) / puffs::FRAMES as f32).clone();
+            world.insert_resource(palette);
+            app.update();
+            let mut puffs = app.world_mut().query::<(&Particle, &MeshMaterial3d<StandardMaterial>)>();
+            let (p, worn) = puffs.single(app.world()).unwrap();
+            assert!((p.age - 0.1 * speed as f32).abs() < 1e-4, "{} old at speed {speed}", p.age);
+            assert_eq!(worn.0, shown, "speed {speed}");
+        }
     }
 
     /// A round's curve starts at the muzzle, ends on the target and lifts between; what it follows

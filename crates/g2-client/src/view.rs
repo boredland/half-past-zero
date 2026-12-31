@@ -1356,7 +1356,7 @@ fn spawn_effects(
     {
         spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, at, def, 0.0);
     }
-    let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() };
+    let dt = time.delta_secs() * sim.speed as f32;
     let root =
         |id: EntityId| mirror.0.get(&id).and_then(|&e| roots.get(e).ok()).map(|tf| (tf.translation, tf.rotation));
     let spared = level.map_or(0, |l| crate::fx::AMBIENT_PUFFS - l.puffs());
