@@ -74,6 +74,7 @@ mod remember;
 mod rig;
 mod ropes;
 mod saves;
+mod screen;
 mod sculpt;
 mod select;
 mod settings;

@@ -503,6 +503,15 @@ impl Entity {
         self.statuses.iter().any(|s| s.kind == StatusKind::Stun)
     }
 
+    /// Whether it is at work: neither stunned, by whatever means, nor without power it needs. What doesn't work
+    /// finds nothing that hides, and as a building neither fires, charges nor launches anything (Zero Hour skips
+    /// every update of what is disabled, unless it is only being carried).
+    pub fn works(&self, rules: &crate::Rules) -> bool {
+        let d = rules.def(self.def);
+        // Only what draws power is ever told whether it has it.
+        (self.powered || !d.needs_power && d.drain == 0) && !self.stunned()
+    }
+
     /// Takes on `effect` from `tick`, for `effect.ticks`. One of the same kind and direction
     /// already on it is replaced by a stronger one and refreshed (to the later end) by an
     /// equal one; a weaker one is ignored.

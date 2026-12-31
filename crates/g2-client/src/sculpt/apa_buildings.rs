@@ -1327,32 +1327,88 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
     done(finish())
 }
 
-/// The propaganda tower: a ribbed mast on a plinth, two rings of horns, a beacon.
+/// The Feed Tower: a phone as tall as a house, tipped back in a cast cradle, its case in the
+/// owner's colour and its screen (`screen.rs`) never still.
 pub(super) fn tower(c: &mut Clay) -> Finish {
     c.speck = 0.3;
     c.bevel = 0.05;
     c.stuff(Slot::Concrete, Vec3::ONE, 0.3).plan(0.0, 0.25, 0.05, &oct([-1.3, 1.3, -1.3, 1.3], 0.45));
-    c.paint(deep()).plan(0.22, 0.75, 0.25, &oct([-1.0, 1.0, -1.0, 1.0], 0.35));
-    clad(c).tapered(0.7, [-0.5, 0.5, -0.5, 0.5], 5.4, [-0.3, 0.3, -0.3, 0.3]);
-    for side in 0..4 {
-        c.set(Vec3::ZERO, turn(side as f32 * PI / 2.0, 0.0, 0.0), |c| {
-            c.paint(red());
-            c.tapered(0.72, [-0.12, 0.12, 0.45, 0.85], 3.0, [-0.1, 0.1, 0.35, 0.5]);
-            if side % 2 == 0 {
-                banner(c, 0.0, 1.2, 4.1, 0.62, 0.52);
-            } else {
-                c.glow().cuboid(v(0.0, 4.5, 0.36), v(0.24, 0.5, 0.06));
+    c.paint(deep()).plan(0.22, 0.95, 0.15, &oct([-1.2, 1.2, -1.15, 1.2], 0.35));
+    // The cradle: a lip under the phone, a jaw to either side, a red buttress behind each.
+    c.paint(steel()).cuboid(v(0.0, 1.0, 0.75), v(2.5, 0.3, 0.8));
+    c.both(|c| {
+        c.paint(red());
+        c.slab(0.62, 1.0, &[(-1.2, 0.3), (0.55, 0.3), (0.3, 2.1), (-0.2, 3.5), (-0.5, 3.5), (-1.1, 1.0)]);
+        c.paint(deep()).cuboid(v(0.8, 0.62, 1.16), v(0.5, 0.36, 0.14));
+        c.glow().cuboid(v(0.8, 0.62, 1.23), v(0.34, 0.12, 0.06));
+    });
+    c.team().cuboid(v(0.0, 0.62, 1.15), v(0.9, 0.36, 0.14));
+    // From here on `+Y` is out of the screen and `+Z` down it.
+    let tipped = Quat::from_rotation_x(PI / 2.0 - TILT);
+    c.set(v(0.0, 3.72, 0.02), tipped, |c| {
+        let (x, z) = (SCREEN / 2.0, SCREEN / 2.0 / crate::screen::ASPECT);
+        let outline = |d: f32, r: f32| round_box(x + d, z + d, r);
+        c.bevel = 0.04;
+        c.team().plan(-0.24, 0.1, 0.0, &outline(0.23, 0.42));
+        c.bevel = 0.02;
+        c.metal(rgb(0.05, 0.05, 0.055)).plan(0.0, 0.14, 0.0, &outline(0.11, 0.32));
+        c.bevel = 0.0;
+        c.stuff(Slot::Screen, Vec3::ONE, 0.0).plan(0.05, 0.155, 0.0, &outline(0.0, 0.22));
+        // The camera in it, and the keys on its edge.
+        c.matte(rgb(0.01, 0.01, 0.012)).turned(v(0.0, 0.1, -z + 0.2), Vec3::Y, &[(0.0, 0.075), (0.065, 0.075)], 10);
+        c.bevel = 0.02;
+        c.paint(red()).cuboid(v(x + 0.23, -0.06, -1.0), v(0.12, 0.14, 0.7));
+        c.metal(steel());
+        for k in [-1.4, -0.75] {
+            c.cuboid(v(-x - 0.23, -0.06, k), v(0.12, 0.14, 0.5));
+        }
+        // What holds it by its lower corners.
+        c.bevel = 0.05;
+        c.both(|c| c.paint(red()).cuboid(v(1.27, -0.04, z - 0.5), v(0.3, 0.52, 0.9)));
+        // Behind: its cameras on a plate, and the bone bars of the APA's banners.
+        c.bevel = 0.05;
+        c.set(v(0.45, -0.24, -1.55), Quat::IDENTITY, |c| {
+            c.paint(deep()).plan(-0.14, 0.02, 0.0, &round_box(0.52, 0.52, 0.2));
+            for (x, z) in [(-0.22, -0.22), (0.22, -0.22), (-0.22, 0.22)] {
+                c.metal(steel()).turned(v(x, -0.1, z), Vec3::NEG_Y, &[(0.0, 0.2), (0.14, 0.2), (0.16, 0.15)], 14);
+                glass(c).turned(v(x, -0.2, z), Vec3::NEG_Y, &[(0.0, 0.15), (0.07, 0.13), (0.08, 0.0)], 14);
             }
+            c.glow().cuboid(v(0.22, -0.13, 0.22), v(0.18, 0.08, 0.18));
         });
+        c.bevel = 0.02;
+        c.matte(bone() * 0.8);
+        for k in 0..3 {
+            c.cuboid(v(0.0, -0.25, 0.35 + k as f32 * 0.28), v(1.4 - k as f32 * 0.35, 0.06, 0.12));
+        }
+    });
+    // A strut to lean on, and the cables that feed it.
+    c.bevel = 0.05;
+    c.paint(deep()).slab(-0.28, 0.28, &[(-1.2, 0.3), (-0.5, 0.3), (-0.55, 4.0), (-0.85, 4.0)]);
+    c.matte(rgb(0.05, 0.05, 0.05));
+    for x in [-0.42, 0.42] {
+        c.wire(&[v(x, 0.3, -1.22), v(x, 1.0, -1.05), v(x * 0.8, 1.9, -0.6)], 0.07, 6);
     }
-    c.paint(deep()).cuboid(v(0.0, 4.75, 0.0), v(1.0, 0.14, 1.0));
-    horns(c, v(0.0, 5.0, 0.0), 0.85);
-    c.set(v(0.0, 5.95, 0.0), turn(PI / 4.0, 0.0, 0.0), |c| horns(c, Vec3::ZERO, 0.62));
-    c.paint(steel()).turned(v(0.0, 5.3, 0.0), Vec3::Y, &[(0.0, 0.42), (0.9, 0.32), (1.1, 0.4), (1.2, 0.2)], 12);
-    c.team().turned(v(0.0, 6.35, 0.0), Vec3::Y, &[(0.0, 0.46), (0.14, 0.46), (0.3, 0.2)], 14);
-    c.glow().turned(v(0.0, 6.6, 0.0), Vec3::Y, &[(0.0, 0.16), (0.25, 0.14), (0.34, 0.0)], 10);
-    aerial(c, v(0.2, 6.4, -0.2), 1.0);
+    c.team().turned(v(0.0, 6.0, -0.72), Vec3::Y, &[(0.0, 0.14), (0.3, 0.12)], 8);
+    c.glow().turned(v(0.0, 6.3, -0.72), Vec3::Y, &[(0.0, 0.1), (0.16, 0.08), (0.22, 0.0)], 8);
+    c.both(|c| aerial(c, v(0.7, 5.95, -0.75), 1.1));
     done(finish())
+}
+
+/// How wide the tower's screen is, and how far it is tipped back, so that a view from above sees it
+/// nearly whole.
+const SCREEN: f32 = 2.1;
+const TILT: f32 = 0.3;
+
+/// The outline of a box `x` and `z` from its middle to its sides, its corners rounded by `r`.
+fn round_box(x: f32, z: f32, r: f32) -> Vec<(f32, f32)> {
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let corner = |(k, (sx, sz)): (usize, (f32, f32))| {
+        (0..4).map(move |n| {
+            let a = PI + (k as f32 + n as f32 / 3.0) * PI / 2.0;
+            (sx * (x - r) + r * a.cos(), sz * (z - r) + r * a.sin())
+        })
+    };
+    corners.into_iter().enumerate().flat_map(corner).collect()
 }
 
 /// The network center: a squat fort of server halls, louvred all round, a cast core with a great

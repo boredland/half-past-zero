@@ -504,8 +504,18 @@ pub struct PendingBlast {
     pub blast: crate::defs::Blast,
     /// What it is stuck to: it goes where that goes, and with it.
     pub on: Option<EntityId>,
-    /// The tick it is fired on and where from, for drawing it; not hashed.
-    pub launch: Option<(u32, Vec2)>,
+    /// If it is seen to be fired: when, and from where.
+    pub launch: Option<Lift>,
+}
+
+/// A blast on its way through the air (`PendingBlast::launch`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lift {
+    pub tick: u32,
+    pub from: Vec2,
+    /// The building that fires it as one of a volley, and holds it back while it doesn't work. Only this makes the
+    /// others part of the state hash; without it they are for drawing.
+    pub site: Option<EntityId>,
 }
 
 pub struct World {
@@ -1155,7 +1165,7 @@ impl World {
                             .iter()
                             .filter(|e| e.owner == Some(player) && self.rules.kind(e.def) == def)
                             .filter(|e| e.is_complete() && e.hp > 0)
-                            .fold((false, false), |(_, works), e| (true, works || (e.powered && !e.stunned())));
+                            .fold((false, false), |(_, works), e| (true, works || e.works(self.rules)));
                         last = Some((def, has));
                         has
                     }
@@ -1172,7 +1182,7 @@ impl World {
     }
 
     /// The superweapons of kind `def` that `player` has each run down their own time while they
-    /// are at work; the power in `slot` is as ready as the first of them.
+    /// are at work (`Entity::works`), and are ready only then; the power in `slot` is as ready as the first of them.
     fn charge_weapons(&mut self, player: PlayerId, slot: usize, def: DefId, first: u32) {
         let (tick, rules) = (self.tick, self.rules);
         let mut ready = None;
@@ -1180,10 +1190,12 @@ impl World {
             if e.owner != Some(player) || rules.kind(e.def) != def || !e.is_complete() || e.hp <= 0 {
                 continue;
             }
-            let works = e.powered && !e.stunned();
+            let works = e.works(rules);
             let at = match e.launch_at {
                 None => tick + first,
                 Some(t) if !works && t > tick => t + 1,
+                // One that is ready can't fire then either: not on the next tick.
+                Some(_) if !works => tick + 2,
                 Some(t) => t,
             };
             e.launch_at = Some(at);
@@ -1571,6 +1583,7 @@ impl World {
         self.land_bolts();
         self.trip_mines();
         self.land_drops();
+        self.hold_volleys();
         self.launch_volleys();
         self.update_beams();
         self.land_blasts();
@@ -4067,7 +4080,7 @@ impl World {
         e.cooldown = e.cooldown.saturating_sub(1);
         let e = self.entities.get(id).unwrap();
         let d = self.rules.def(e.def);
-        let Some(owner) = e.owner.filter(|_| e.is_complete() && e.powered && !e.stunned()) else { return };
+        let Some(owner) = e.owner.filter(|_| e.is_complete() && e.works(self.rules)) else { return };
         let gun = self.building_gun(e);
         let (standing, men) = self.crew(e).unwrap_or((1, 1));
         if standing == 0 {
@@ -4939,7 +4952,7 @@ impl World {
         let tick = self.tick;
         self.carry_charges();
         for b in &self.blasts {
-            if let Some((_, from)) = b.launch.filter(|l| l.0 == tick) {
+            if let Some(Lift { from, .. }) = b.launch.filter(|l| l.tick == tick) {
                 let (shooter, at, lands, source) = (b.shooter, b.at, b.lands, b.source);
                 self.events.push(Event::Fired { shooter, from, at, lands, source });
             }
