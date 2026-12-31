@@ -71,6 +71,43 @@ pub(super) const COLLAPSES: &[(&str, Planned)] = &[
     ("Repair Bay", repair_bay),
     ("Artillery Platform", artillery_platform),
     ("Reinforcement Pad", reinforcement_pad),
+    // The houses of the maps (`town.rs`).
+    ("Shanty", shanty),
+    ("Town House", town_house),
+    ("Urban Block", urban_block),
+    ("Timbered House", gabled),
+    ("Plastered House", gabled),
+    ("Inn", gabled),
+    ("Chalet", chalet),
+    ("Barn", barn),
+    ("Windmill", windmill),
+    ("Ministry", ministry),
+    ("Town Hall", town_hall),
+    ("Flats", flats),
+    ("High-Rise", high_rise),
+    ("Offices", offices),
+    ("Shop House", shop_house),
+    ("Corner Shop", shop_house),
+    ("Store", store),
+    ("Temple", temple),
+    ("Tea House", tea_house),
+    ("Rampart", rampart),
+    ("Bazaar House", bazaar),
+    ("Merchant's House", bazaar),
+    ("Courtyard House", courtyard),
+    ("Yard House", courtyard),
+    ("Tenement", tenement),
+    ("Domed Hall", domed_hall),
+    ("Minaret", minaret),
+    ("Guard Tower", guard_tower),
+    ("Warehouse", warehouse),
+    ("Hangar", hangar),
+    ("Bunker", bunker),
+    ("Tent", tent),
+    ("Grass Hut", grass_hut),
+    ("Outhouse", outhouse),
+    ("Filling Station", filling_station),
+    ("Refinery", works),
 ];
 
 /// The box over `[x0, x1, z0, z1]` from `y0` up to `y1`.
@@ -1387,4 +1424,368 @@ fn reinforcement_pad() -> Plan {
     cuts.extend(hall([-8.3, -5.9, -5.3, -3.7], 2.15, 0.05, 0.1));
     cuts.push(rest(0.3));
     plan(TOWN, cuts, heap(110, 0.0, 7.0))
+}
+
+/// Mud brick and lime.
+const MUD: Stuff = Stuff {
+    core: [0.46, 0.35, 0.24],
+    thick: 0.3,
+    pad: 0.1,
+    tints: &[[0.55, 0.45, 0.32], [0.46, 0.35, 0.24], [0.34, 0.26, 0.18], [0.60, 0.54, 0.44], [0.26, 0.19, 0.12]],
+};
+/// Beams, boards and tiles.
+const TIMBER: Stuff = Stuff {
+    core: [0.40, 0.32, 0.24],
+    thick: 0.2,
+    pad: 0.1,
+    tints: &[[0.24, 0.16, 0.10], [0.55, 0.50, 0.42], [0.36, 0.18, 0.12], [0.30, 0.21, 0.14], [0.36, 0.20, 0.14]],
+};
+/// Cast concrete and what hangs on it.
+const CAST: Stuff = Stuff {
+    core: [0.42, 0.40, 0.37],
+    thick: 0.26,
+    pad: 0.1,
+    tints: &[[0.46, 0.44, 0.40], [0.36, 0.35, 0.33], [0.22, 0.23, 0.24], [0.54, 0.51, 0.45], [0.40, 0.32, 0.26]],
+};
+
+/// The steep roof over `ground` from `eave` up, its ridge along `X`: bay by bay its two slopes slide
+/// off the walls and lie down to either side.
+fn pitched(ground: [f32; 4], eave: f32, lag: f32, run: f32) -> Vec<Cut> {
+    let [x0, x1, z0, z1] = ground;
+    let mid = (z0 + z1) / 2.0;
+    let bays = ((x1 - x0) / 4.2).round().max(1.0);
+    let mut cuts = Vec::new();
+    for k in 0..bays as u32 {
+        let odd = |n: u32| odd(ground, 400 + k * 12 + n);
+        let mut bay = boxed([x0 - 1.0, x1 + 1.0, z0 - 1.1, z1 + 1.1], eave, FAR);
+        if k + 1 < bays as u32 {
+            let slant = 0.45 * odd(0);
+            bay = bitten(bay, v(1.0, 0.0, slant), x0 + (x1 - x0) * (k as f32 + 1.0) / bays + slant * mid);
+        }
+        let lag = wave(ground, lag, run, x0 + (x1 - x0) * (k as f32 + 0.5) / bays, mid);
+        let slides = |s: f32, n: u32| {
+            let turn = v(-s * (0.5 + 0.14 * odd(n)), 0.24 * odd(n + 1), 0.16 * odd(n + 2));
+            cave(lag + 0.08 * (1.0 + odd(n + 3)), eave + 0.3, (0.6 * odd(n + 4), s * 0.8), turn)
+        };
+        cuts.push(cut(bitten(bay.clone(), v(0.0, 0.0, -1.0), -mid), slides(1.0, 2)));
+        cuts.push(cut(bay, slides(-1.0, 7)));
+    }
+    cuts
+}
+
+/// A house over `ground` that comes down on its own feet: its floors, parted at the heights `levels`,
+/// drop one into the other, the lowest first, and the walls of the ground floor are pushed outward.
+/// Its roof, whose deck lies at `deck`, ends on top.
+fn floors(ground: [f32; 4], levels: &[f32], deck: f32, lag: f32) -> Vec<Cut> {
+    let mut cuts = Vec::new();
+    for (k, &y0) in levels.iter().enumerate().rev() {
+        let y1 = levels.get(k + 1).copied().unwrap_or(FAR);
+        let k = k as f32;
+        let storey = storey(ground, y0, y1, lag + 0.07 * k, 0.5 + 0.25 * k);
+        cuts.extend(if y1 == FAR { on_top(storey, deck) } else { storey });
+    }
+    cuts.extend(strips(ground, 0.45, levels[0], lag + 0.05, 0.15));
+    cuts
+}
+
+/// The `cuts` of a roof with its deck at `deck`, to lie open to the sky on all else.
+fn on_top(mut cuts: Vec<Cut>, at: f32) -> Vec<Cut> {
+    for c in &mut cuts {
+        if let Go::Drop { deck, .. } = &mut c.go {
+            *deck = Some(at);
+        }
+    }
+    cuts
+}
+
+/// The iron sheets slide off, the walls crumble outward, and the lean-to folds.
+fn shanty() -> Plan {
+    let mut cuts = vec![cut(boxed([-2.4, -1.5, -1.3, 1.2], 0.3, FAR), tip(0.25, 265.0))];
+    cuts.extend(storey([-1.5, 1.6, -1.4, 1.5], 2.12, FAR, 0.0, 0.6));
+    cuts.extend(strips([-1.45, 1.45, -1.25, 1.25], 0.3, 2.12, 0.0, 0.1));
+    cuts.push(rest(0.2));
+    plan(MUD, cuts, heap(50, 0.0, 2.9))
+}
+
+/// The tiled hat breaks over the ridge, the chimney goes through it, and the walls lean out.
+fn town_house() -> Plan {
+    let mut cuts = vec![cut(round(1.15, -0.8, 0.5, 6.1, FAR), falls(0.0, (-0.5, 0.9), v(0.9, 0.2, 0.5)))];
+    cuts.extend(floors([-2.2, 2.2, -1.85, 1.85], &[2.7, 4.75], 4.95, 0.05));
+    cuts.push(rest(0.3));
+    plan(TOWN, cuts, heap(80, 0.0, 4.0))
+}
+
+fn urban_block() -> Plan {
+    let mut cuts = vec![cut(boxed([-3.2, -0.6, -2.8, -0.2], 7.72, FAR), falls(0.0, (0.7, 0.8), v(0.4, 0.3, -0.5)))];
+    cuts.extend(floors([-3.6, 3.6, -3.2, 3.2], &[2.8, 5.2, 7.4], 7.7, 0.05));
+    cuts.push(rest(0.3));
+    plan(TOWN, cuts, Heap { over: 0.15, ..heap(130, 0.0, 5.8) })
+}
+
+/// The dormers go with the slopes they sit on, then the frame leans apart.
+fn gabled() -> Plan {
+    let r = [-3.85, 3.85, -2.3, 2.3];
+    let mut cuts = vec![cut(round(2.75, -0.7, 0.45, 7.3, FAR), falls(0.1, (0.4, -1.2), v(-0.9, 0.2, 0.3)))];
+    cuts.extend(pitched(r, 5.0, 0.0, 0.25));
+    cuts.extend(strips(r, 0.45, 5.0, 0.15, 0.2));
+    cuts.push(rest(0.35));
+    plan(TIMBER, cuts, heap(120, 0.0, 5.2))
+}
+
+fn chalet() -> Plan {
+    let r = [-4.3, 4.3, -2.9, 2.6];
+    let mut cuts = vec![
+        cut(round(-2.4, -0.8, 0.45, 5.8, FAR), falls(0.1, (-0.5, 1.4), v(1.0, 0.2, 0.3))),
+        cut(boxed([-4.4, 4.4, 3.3, 4.0], 0.35, 2.1), tip(0.3, 4.0)),
+    ];
+    cuts.extend(pitched([-4.3, 4.3, -2.9, 2.9], 2.75, 0.0, 0.25));
+    cuts.extend(strips(r, 0.45, 2.75, 0.1, 0.2));
+    cuts.push(rest(0.3));
+    plan(TIMBER, cuts, heap(110, 0.0, 5.6))
+}
+
+fn barn() -> Plan {
+    let r = [-4.1, 4.1, -3.2, 3.2];
+    let mut cuts = pitched(r, 2.25, 0.0, 0.3);
+    cuts.extend(strips(r, 0.3, 2.25, 0.1, 0.25));
+    cuts.push(rest(0.3));
+    plan(TIMBER, cuts, heap(100, 0.0, 5.4))
+}
+
+/// The sails drop off their hub, the cap tilts, and the tower cracks open from its gallery down.
+fn windmill() -> Plan {
+    let mut cuts = vec![
+        cut(boxed([-5.5, 5.5, 2.56, 3.6], 1.2, FAR), tip(0.0, 8.0)),
+        cut(round(0.0, 0.0, 1.8, 5.92, FAR), falls(0.25, (0.6, -1.7), v(-1.0, 0.3, -0.4))),
+    ];
+    cuts.extend(crown(0.0, 0.0, 2.7, 3.2, 40.0, 0.35, 1.0));
+    cuts.extend(staves(0.0, 0.0, 2.7, 0.45, 3.2, 4, 10.0, 0.45, 0.3));
+    cuts.push(rest(0.5));
+    plan(TOWN, cuts, heap(90, 0.0, 4.4))
+}
+
+/// The portico of a state's building: the pediment falls on its steps and the columns go every which
+/// way.
+fn portico(lag: f32) -> Vec<Cut> {
+    let mut cuts = vec![cut(boxed([-3.4, 3.4, 4.25, 5.8], 5.65, FAR), falls(lag, (0.3, 0.7), v(0.7, 0.1, 0.12)))];
+    for (x, late, toward) in [(-1.6, 0.1, 340.0), (1.6, 0.22, 25.0)] {
+        cuts.push(cut(boxed([x - 1.7, x + 1.7, 4.5, 5.6], 1.0, 5.65), tip(lag + late, toward)));
+    }
+    cuts
+}
+
+fn ministry() -> Plan {
+    let mut cuts = portico(0.0);
+    cuts.extend(storey([-3.4, 3.4, -2.8, 2.6], 7.9, FAR, 0.1, 0.6));
+    cuts.extend(hall([-7.6, 7.6, -4.2, 4.2], 7.15, 0.2, 0.35));
+    cuts.push(rest(0.5));
+    plan(TOWN, cuts, Heap { over: 0.2, ..heap(200, 0.0, 8.6) })
+}
+
+/// The clock tower goes forward over the portico, then the roof.
+fn town_hall() -> Plan {
+    let tower = |y0: f32, y1: f32| boxed([-1.55, 1.55, 0.7, 3.8], y0, y1);
+    let mut cuts = vec![
+        cut(tower(11.3, FAR), falls(0.1, (0.8, 4.6), v(1.4, 0.2, -0.3))),
+        cut(tower(8.6, 11.3), falls(0.15, (0.4, 2.6), v(0.8, 0.3, -0.2))),
+    ];
+    cuts.extend(portico(0.3));
+    cuts.extend(pitched([-7.6, 7.6, -4.2, 4.2], 7.2, 0.35, -0.3));
+    cuts.extend(strips([-7.6, 7.6, -4.2, 4.2], 0.45, 7.2, 0.4, -0.3));
+    cuts.push(rest(0.6));
+    plan(TOWN, cuts, Heap { over: 0.2, ..heap(200, 0.0, 8.6) })
+}
+
+fn flats() -> Plan {
+    let mut cuts = vec![cut(boxed([-1.6, 1.6, -2.0, 1.0], 8.72, FAR), falls(0.0, (0.5, 0.5), v(0.3, 0.3, 0.5)))];
+    cuts.extend(floors([-5.95, 5.95, -2.7, 2.7], &[2.5, 4.55, 6.55], 8.64, 0.1));
+    cuts.push(rest(0.4));
+    plan(CAST, cuts, Heap { over: 0.2, ..heap(170, 0.0, 6.6) })
+}
+
+fn high_rise() -> Plan {
+    let mut cuts = on_top(storey([-3.2, 3.2, -2.6, 2.6], 13.7, FAR, 0.35, 1.0), 13.66);
+    cuts.extend(floors([-4.7, 4.7, -3.9, 3.9], &[2.4, 4.4, 7.95, 11.5], 13.66, 0.1));
+    cuts.push(rest(0.5));
+    plan(CAST, cuts, Heap { over: 0.3, ..heap(190, 0.0, 6.8) })
+}
+
+fn offices() -> Plan {
+    let mut cuts = on_top(storey([-5.0, 5.0, -4.0, 4.0], 15.6, FAR, 0.4, 1.0), 15.55);
+    cuts.extend(floors([-6.6, 6.6, -5.6, 5.6], &[2.8, 5.4, 8.9, 12.4], 15.55, 0.1));
+    cuts.push(rest(0.5));
+    let steel =
+        Stuff { tints: &[[0.30, 0.33, 0.35], [0.14, 0.18, 0.20], [0.46, 0.44, 0.40], [0.22, 0.28, 0.31]], ..CAST };
+    plan(steel, cuts, Heap { over: 0.3, ..heap(240, 0.0, 8.4) })
+}
+
+/// The signs come off its front before the floors go.
+fn shop_house() -> Plan {
+    let mut cuts = vec![
+        cut(boxed([-3.5, -2.6, 2.45, 3.4], 3.3, FAR), falls(0.0, (-0.3, 1.6), v(1.2, 0.3, 0.2))),
+        cut(boxed([2.6, 3.5, 2.45, 3.4], 3.3, FAR), falls(0.12, (0.5, 1.3), v(1.4, -0.2, 0.3))),
+        cut(boxed([0.3, 2.7, -2.2, 0.0], 7.7, FAR), falls(0.05, (-0.6, 0.6), v(0.4, 0.2, 0.5))),
+    ];
+    cuts.extend(floors([-3.3, 3.3, -2.35, 2.3], &[2.95, 5.15], 7.64, 0.05));
+    cuts.push(rest(0.3));
+    plan(TOWN, cuts, heap(110, 0.0, 4.8))
+}
+
+fn store() -> Plan {
+    let mut cuts = vec![cut(boxed([3.6, 5.0, 3.72, 4.4], 4.75, FAR), falls(0.5, (0.8, 1.6), v(1.2, 0.3, -0.3)))];
+    cuts.extend(hall([-4.9, 4.9, -4.2, 3.7], 3.85, 0.0, 0.3));
+    cuts.push(rest(0.4));
+    plan(CAST, cuts, heap(120, 0.0, 6.0))
+}
+
+/// One roof comes down on the other, and both on the pillars.
+fn temple() -> Plan {
+    let mut cuts = on_top(storey([-4.0, 4.0, -2.6, 2.4], 5.2, FAR, 0.0, 0.7), 5.3);
+    cuts.extend(on_top(storey([-4.6, 4.6, -3.1, 2.9], 3.35, 5.2, 0.15, 1.0), 3.5));
+    cuts.extend(strips([-4.5, 4.5, -3.0, 2.8], 1.0, 3.35, 0.1, 0.25));
+    // The upper step of the terrace goes under them.
+    cuts.push(rest(0.3));
+    plan(TIMBER, cuts, heap(150, 0.0, 6.0))
+}
+
+fn tea_house() -> Plan {
+    let mut cuts = on_top(storey([-3.0, 3.0, -2.3, 2.2], 6.2, FAR, 0.0, 0.7), 6.3);
+    cuts.extend(storey([-3.4, 3.4, -2.5, 2.4], 3.15, 6.2, 0.12, 0.8));
+    cuts.extend(strips([-3.4, 3.4, -2.5, 2.4], 0.45, 3.15, 0.1, 0.2));
+    cuts.push(rest(0.3));
+    plan(TIMBER, cuts, heap(110, 0.0, 5.0))
+}
+
+/// The walk along the top breaks and the facings slide off the fill.
+fn rampart() -> Plan {
+    let mut cuts = roofs([-6.0, 6.0, -2.3, 2.3], 3.9, 0.0, 0.3);
+    cuts.extend(strips([-6.0, 6.0, -2.6, 2.6], 0.6, 3.9, 0.05, 0.3));
+    cuts.push(rest(0.4));
+    plan(Stuff { thick: 0.5, ..TOWN }, cuts, Heap { over: 0.35, ..heap(170, 0.0, 6.4) })
+}
+
+fn bazaar() -> Plan {
+    let mut cuts = vec![cut(boxed([0.1, 2.7, -2.1, 0.1], 7.0, FAR), falls(0.0, (-0.6, 0.7), v(0.4, 0.3, 0.4)))];
+    cuts.extend(floors([-3.3, 3.3, -3.0, 3.0], &[2.65, 4.75], 6.95, 0.05));
+    cuts.push(rest(0.3));
+    plan(MUD, cuts, Heap { over: 0.15, ..heap(120, 0.0, 5.0) })
+}
+
+/// The low wing first, then the high one; the walls of the yard fall outward.
+fn courtyard() -> Plan {
+    let mut cuts = vec![
+        cut(boxed([-4.4, -0.4, 3.1, 3.9], 0.3, FAR), tip(0.3, 0.0)),
+        cut(boxed([-0.4, 4.4, 3.1, 3.9], 0.3, FAR), tip(0.45, 5.0)),
+        cut(boxed([-4.1, -1.7, 1.1, 2.9], 1.55, FAR), Go::Slump { lag: 0.2, to: (0.2, 0.3) }),
+    ];
+    cuts.extend(hall([1.0, 4.2, -3.4, 1.6], 3.85, 0.2, 0.15));
+    cuts.extend(hall([-4.2, 1.0, -3.4, 1.0], 2.55, 0.0, 0.2));
+    cuts.push(rest(0.3));
+    plan(MUD, cuts, heap(110, 0.0, 5.2))
+}
+
+fn tenement() -> Plan {
+    let mut cuts = vec![cut(boxed([-3.9, -1.3, -2.1, 0.5], 11.0, FAR), falls(0.0, (0.6, 0.6), v(0.4, 0.3, -0.4)))];
+    cuts.extend(floors([-5.0, 5.0, -3.0, 3.0], &[2.45, 4.5, 6.55, 8.6], 10.8, 0.1));
+    cuts.push(rest(0.5));
+    plan(CAST, cuts, Heap { over: 0.3, ..heap(180, 0.0, 6.4) })
+}
+
+/// The dome falls through the hall in shards, then the hall; the turrets are the last to go.
+fn domed_hall() -> Plan {
+    let mut cuts: Vec<Cut> = crown(0.0, -0.2, 2.8, 5.4, 15.0, 0.0, 0.5).into_iter().map(|c| c.thick(0.18)).collect();
+    for (x, z, lag, toward) in
+        [(-6.1, 4.0, 0.7, 320.0), (6.1, 4.0, 0.9, 40.0), (6.1, -4.4, 0.8, 140.0), (-6.1, -4.4, 1.0, 220.0)]
+    {
+        cuts.extend(chimney(x, z, 1.05, 3.4, lag, toward));
+    }
+    cuts.extend(buckling(boxed([-2.2, 2.2, 3.7, 5.1], 0.45, 5.4), 2.8, 0.5, 0.0));
+    cuts.extend(hall([-6.4, 6.4, -4.6, 4.2], 4.25, 0.15, 0.3));
+    cuts.push(rest(0.4));
+    plan(MUD, cuts, Heap { over: 0.2, ..heap(190, 0.0, 7.6) })
+}
+
+/// It goes over like a tree and breaks at its hoop, the gallery and the little dome going ahead.
+fn minaret() -> Plan {
+    let mut cuts = vec![cut(round(0.0, 0.0, 1.5, 9.8, FAR), falls(0.1, (1.2, 3.8), v(1.3, 0.3, -0.4)))];
+    cuts.extend(chimney(0.0, 0.0, 1.5, 5.4, 0.2, 18.0));
+    cuts.push(rest(0.2));
+    plan(MUD, cuts, heap(60, 0.0, 3.0))
+}
+
+fn guard_tower() -> Plan {
+    let mut cuts = Vec::from(chimney(0.0, 0.0, 2.2, 4.85, 0.1, 25.0));
+    cuts.push(rest(0.2));
+    plan(TIMBER, cuts, heap(40, 0.0, 2.6))
+}
+
+fn warehouse() -> Plan {
+    let mut cuts = vec![cut(round(-4.7, -3.3, 0.6, 4.6, FAR), tip(0.3, 240.0))];
+    cuts.extend(hall([-5.7, 5.7, -4.3, 4.0], 3.85, 0.1, 0.35));
+    cuts.push(rest(0.4));
+    plan(TOWN, cuts, heap(150, 0.0, 6.6))
+}
+
+/// The iron shell sags bay by bay between its ends.
+fn hangar() -> Plan {
+    let mut cuts = roofs([-4.4, 4.4, -3.2, 3.2], 1.9, 0.0, 0.35);
+    cuts.extend(strips([-4.5, 4.5, -3.25, 3.25], 0.3, 1.9, 0.05, 0.35));
+    cuts.push(rest(0.4));
+    plan(Stuff { thick: 0.1, ..CAST }, cuts, heap(80, 0.0, 5.2))
+}
+
+fn bunker() -> Plan {
+    let mut cuts = storey([-3.1, 3.1, -2.5, 2.5], 1.25, FAR, 0.0, 0.5);
+    cuts.extend(strips([-3.1, 3.1, -2.5, 2.5], 0.3, 1.25, 0.05, 0.1));
+    cuts.push(rest(0.2));
+    plan(Stuff { thick: 0.45, ..CAST }, cuts, Heap { over: 0.2, ..heap(80, 0.0, 4.0) })
+}
+
+fn tent() -> Plan {
+    let half = |x0: f32, x1: f32, lag: f32, to: f32| {
+        cut(boxed([x0, x1, -3.0, 3.0], 0.05, FAR), Go::Slump { lag, to: (to, 0.2) })
+    };
+    let cuts = vec![half(-FAR, 0.2, 0.0, -0.2), half(0.2, FAR, 0.2, 0.3)];
+    plan(TIMBER, cuts, heap(24, 0.0, 2.8))
+}
+
+fn grass_hut() -> Plan {
+    let mut cuts = crown(0.0, 0.0, 2.5, 1.7, 30.0, 0.0, 0.6);
+    cuts.extend(staves(0.0, 0.0, 2.4, 0.15, 1.7, 4, 0.0, 0.1, 0.2));
+    cuts.push(rest(0.1));
+    let straw =
+        Stuff { core: [0.40, 0.31, 0.16], thick: 0.12, tints: &[[0.44, 0.35, 0.18], [0.24, 0.17, 0.10]], ..TIMBER };
+    plan(straw, cuts, heap(50, 0.0, 2.6))
+}
+
+fn outhouse() -> Plan {
+    let mut cuts = vec![cut(boxed([-1.0, 1.0, -1.0, 1.0], 2.15, FAR), falls(0.0, (0.4, -0.7), v(-0.4, 0.3, 0.3)))];
+    cuts.extend(walls([-0.75, 0.75, -0.68, 0.68], 0.12, 0.05, 2.15, [0.05, 0.2, 0.1, 0.15]));
+    cuts.push(cut(boxed([-FAR, FAR, -FAR, FAR], 0.02, FAR), Go::Crush { lag: 0.1, to: 0.1 }));
+    plan(Stuff { thick: 0.05, ..TIMBER }, cuts, heap(14, 0.0, 1.2))
+}
+
+/// The broad roof tips off its two posts over the pumps.
+fn filling_station() -> Plan {
+    let mut cuts = vec![cut(boxed([4.8, 5.8, 4.4, 5.1], 4.0, FAR), falls(0.4, (0.5, 1.5), v(1.3, 0.2, -0.4)))];
+    cuts.extend(roofs([-5.2, 5.2, -0.7, 4.9], 3.42, 0.0, 0.25));
+    for (x, toward) in [(-3.2, 320.0), (3.2, 35.0)] {
+        cuts.push(cut(round(x, 2.2, 0.24, 2.0, 3.42), tip(0.15, toward)));
+    }
+    cuts.extend(hall([-5.0, 5.0, -4.9, -1.7], 2.95, 0.3, -0.25));
+    cuts.push(rest(0.2));
+    plan(CAST, cuts, heap(110, 0.0, 6.0))
+}
+
+/// A works with its tanks: they burst one after the other, and the still goes over last.
+fn works() -> Plan {
+    let mut cuts = Vec::from(chimney(7.2, -6.8, 0.8, 4.6, 0.7, 285.0));
+    cuts.push(cut(boxed([0.4, 4.9, -6.4, -3.3], 4.6, FAR), Go::Tip { lag: 0.8, toward: 0.5, joint: Some(4.6) }));
+    cuts.push(cut(boxed([0.4, 4.9, -6.4, -3.3], 2.5, 4.6), Go::Tip { lag: 0.8, toward: 0.5, joint: Some(0.5) }));
+    cuts.extend(tank(-5.2, 3.8, 3.6, 3.6, 20.0, 0.0));
+    cuts.extend(tank(-5.4, -4.4, 3.0, 4.4, 200.0, 0.3));
+    cuts.extend(tank(5.9, 5.4, 2.6, 2.6, 80.0, 0.15));
+    cuts.extend(hall([4.6, 8.6, -3.6, 1.4], 3.35, 0.4, 0.2));
+    cuts.push(rest(0.4));
+    plan(CAST, cuts, heap(180, 0.0, 9.0))
 }

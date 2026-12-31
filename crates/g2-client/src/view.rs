@@ -64,7 +64,7 @@ struct StealthHalo;
 
 /// What a kill leaves behind: it sits on the ground for `life` seconds, then sinks out of sight
 /// over the last `SINK_SECS` and goes.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(crate) struct Wreck {
     pub age: f32,
     pub life: f32,
@@ -1480,29 +1480,48 @@ fn collapse(
     wreck: Wreck,
     fine: bool,
 ) -> bool {
-    let found = crate::sculpt::model_of(d.name).filter(|_| !assets.alpha.contains_key(d.name));
+    let house = sim.town.house(at).filter(|_| d.role() == Some(BuildingRole::Civilian));
+    let found = house.map(|h| h.model()).or_else(|| crate::sculpt::model_of(d.name));
+    let found = found.filter(|_| !assets.alpha.contains_key(d.name));
     let Some((model, (fall, meshes))) = found.and_then(|m| Some((m, assets.sculpts.falls.get(&m)?))) else {
         return false;
     };
     let r = d.radius.to_f32();
-    let root = Transform::from_translation(sim.to_world(at))
-        .with_rotation(Quat::from_rotation_y(stood.facing))
-        .with_scale(Vec3::splat(r / crate::sculpt::radius(model)));
+    let root = Transform::from_translation(sim.to_world(at));
+    // A house of a map's goes one of its copies after the other, from the middle on.
+    let roots: Vec<(Transform, f32)> = match house {
+        Some(h) => {
+            let copy = |by: Vec3| {
+                let there = Transform::from_translation(root.translation + h.turn() * by);
+                (there.with_rotation(h.turn()).with_scale(h.stretch()), by.length() / 25.0)
+            };
+            h.places().into_iter().map(copy).collect()
+        }
+        None => {
+            let turn = Quat::from_rotation_y(stood.facing);
+            vec![(root.with_rotation(turn).with_scale(Vec3::splat(r / crate::sculpt::radius(model))), 0.0)]
+        }
+    };
     if wreck.age > 0.0 && crate::fx::collapse::built_on(sim, root.translation, r) {
         return true;
     }
     let team = stood.owner.map_or(models::NOBODYS, |o| sim.teams[o.0 as usize]);
     let faction = crate::sculpt::faction(model);
     let worn = [Slot::Paint, Slot::Team].map(|slot| assets.material(faction, team, slot));
-    crate::fx::collapse::spawn(commands, sim, fall, (root, stood.aim), (at, r), wreck, |c, k, chunk, tf| {
-        c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
-            for (team, [near, far]) in &meshes[k] {
-                let near = if fine { near } else { far };
-                let look = MeshMaterial3d(worn[*team as usize].clone());
-                c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
-            }
+    for (n, (root, late)) in roots.into_iter().enumerate() {
+        let at = if house.is_some() { crate::sim::to_sim(root.translation) } else { at };
+        let wreck = Wreck { age: wreck.age - late, ..wreck };
+        let fine = fine && n < crate::fx::collapse::CROWD;
+        crate::fx::collapse::spawn(commands, sim, fall, (root, stood.aim), (at, r), wreck, |c, k, chunk, tf| {
+            c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
+                for (team, [near, far]) in &meshes[k] {
+                    let near = if fine { near } else { far };
+                    let look = MeshMaterial3d(worn[*team as usize].clone());
+                    c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
+                }
+            });
         });
-    });
+    }
     true
 }
 
