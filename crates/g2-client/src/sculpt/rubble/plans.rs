@@ -918,10 +918,23 @@ fn apa_gatling_turret() -> Plan {
     plan(APA, mount(vec![boxed([-FAR, FAR, -FAR, FAR], 1.92, FAR)], 2.2, 1.95), heap(50, 0.0, 2.9))
 }
 
-/// It snaps at the waist, and the loudspeakers keep on to the ground.
+/// The phone breaks across the middle and falls on its face, the cameras and the owner's colour up;
+/// the cradle and the strut it leaned on fold up behind it.
 fn apa_tower() -> Plan {
-    let mut cuts = Vec::from(chimney(0.0, 0.0, 1.6, 2.6, 0.1, 118.0));
-    cuts.push(rest(0.1));
+    // What lies before the strut, which leans away, with room for how far a break strays.
+    let out = v(0.0, 0.296, 0.955);
+    let before = |y0: f32, y1: f32, at: f32| {
+        let mut space = boxed([-2.2, 2.2, -3.0, 3.0], y0, y1);
+        space.push(Plane { normal: -out, at: -at });
+        space
+    };
+    let toward = f32::to_radians(8.0);
+    let cuts = vec![
+        cut(before(1.75, 5.75, 0.8), Go::Tip { lag: 0.1, toward, joint: None }),
+        cut(before(5.75, FAR, 0.3), Go::Tip { lag: 0.1, toward, joint: Some(5.75) }),
+        cut(boxed([-2.2, 2.2, -3.0, 3.0], 1.35, FAR), Go::Crush { lag: 0.35, to: 0.25 }),
+        rest(0.3),
+    ];
     plan(APA, cuts, heap(26, 0.0, 1.9))
 }
 

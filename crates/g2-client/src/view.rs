@@ -278,6 +278,8 @@ fn part_meshes(meshes: &mut Assets<Mesh>) -> PartMeshes {
 struct PartMeshes {
     parts: BTreeMap<(u8, [i32; 3]), Handle<Mesh>>,
     treads: BTreeMap<(u8, [i32; 3]), [Handle<Mesh>; crate::surface::TREAD_PHASES]>,
+    /// A screen's, one for each of `screen::windows`; the first is in `parts` as well.
+    reels: BTreeMap<(u8, [i32; 3]), crate::screen::Reel>,
 }
 
 /// The sculpted models' meshes. They take a while to make and much memory, so a model's are made
@@ -342,6 +344,11 @@ impl SculptMeshes {
                     let run = std::array::from_fn(|_| run.next().expect("a mesh for every phase"));
                     self.pieces.treads.insert(key, run);
                 }
+                PieceMeshes::Reel(run) => {
+                    let run: crate::screen::Reel = run.into_iter().map(|m| meshes.add(m)).collect();
+                    self.pieces.parts.insert(key, run[0].clone());
+                    self.pieces.reels.insert(key, run);
+                }
             }
         }
     }
@@ -362,6 +369,10 @@ pub(crate) struct Assets3d {
     materials: BTreeMap<(Option<Faction>, SlotKey), Handle<StandardMaterial>>,
     /// `Slot::Team` per `models::TEAM_PALETTE` entry.
     team: Vec<Handle<StandardMaterial>>,
+    /// `Slot::Screen` off and on.
+    screen: [Handle<StandardMaterial>; 2],
+    /// What runs on the screens, once there is a model with one.
+    film: Option<Handle<Image>>,
     /// Rubble left where something died (its scorch mark is `fx::Palette::scorch`).
     rubble: Handle<StandardMaterial>,
     /// Imported alpha models by def name: scene and the offset that puts its footprint's
@@ -417,8 +428,26 @@ impl Assets3d {
     pub(crate) fn material(&self, faction: Option<Faction>, team: usize, slot: Slot) -> Handle<StandardMaterial> {
         match slot {
             Slot::Team => self.team[team].clone(),
+            Slot::Screen => self.screen[1].clone(),
             _ => self.materials[&(faction, SlotKey::from(slot))].clone(),
         }
+    }
+
+    /// What a screen looks like that is off, and one that is on.
+    pub(crate) fn screen(&self) -> &[Handle<StandardMaterial>; 2] {
+        &self.screen
+    }
+
+    /// Draws the clips as soon as a model with a screen is there, long before one is seen.
+    fn thread(&mut self, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+        if self.film.is_some() || self.sculpts.pieces.reels.is_empty() {
+            return;
+        }
+        let film = images.add(crate::screen::film());
+        if let Some(mut lit) = materials.get_mut(&self.screen[1]) {
+            lit.emissive_texture = Some(film.clone());
+        }
+        self.film = Some(film);
     }
 
     /// Makes the meshes that `def`'s model needs and that aren't there yet.
@@ -510,7 +539,8 @@ impl Plugin for ViewPlugin {
                 (crate::procanim::leave_bodies, leave_hulks).chain(),
                 stock,
                 (sync_entities, leave_planks).chain(),
-                crate::site::build,
+                // Before a site puts its own materials on, or a screen would be lit while it goes up.
+                (crate::screen::play, crate::site::build).chain(),
                 (interpolate, crate::trains::drive),
                 choose_detail,
                 crate::procanim::drive,
@@ -621,6 +651,8 @@ pub(crate) fn setup_scene(
     let nobodys = Color::srgb(0.42, 0.42, 0.40);
     let team = models::TEAM_PALETTE.iter().chain([&nobodys]);
     let team = team.map(|&c| materials.add(material(c, None, Slot::Team, false))).collect();
+    let mut before = before;
+    let film = before.as_mut().and_then(|b| b.film.take());
     let mut assets = Assets3d {
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         cylinder: meshes.add(Cylinder::new(0.5, 1.0)),
@@ -630,6 +662,8 @@ pub(crate) fn setup_scene(
         sites: BTreeMap::new(),
         materials: table,
         team,
+        screen: crate::screen::materials(film.clone()).map(|m| materials.add(m)),
+        film,
         rubble: materials.add(StandardMaterial {
             base_color: Color::srgb(0.16, 0.14, 0.12),
             perceptual_roughness: 0.95,
@@ -644,6 +678,7 @@ pub(crate) fn setup_scene(
     for sheet in sheet.iter() {
         sheet.models.iter().for_each(|name| assets.sculpts.stock(name, sheet.snow, &mut meshes));
     }
+    assets.thread(&mut materials, &mut images);
     commands.insert_resource(assets);
     if textured {
         let sky = sky.map_or_else(|| crate::sky::Sky::new(&mut images), |s| s.clone());
@@ -732,6 +767,7 @@ fn part_bundle(
     let key = if vehicle { SlotKey::vehicle(p.slot) } else { SlotKey::from(p.slot) };
     let material = match p.slot {
         Slot::Team => assets.team[team].clone(),
+        Slot::Screen => assets.screen[1].clone(),
         _ => assets.materials[&(faction, key)].clone(),
     };
     (Mesh3d(assets.mesh(p)), MeshMaterial3d(material), p.transform())
@@ -757,6 +793,9 @@ pub(crate) fn spawn_parts(
         let mut e = parent.spawn(bundle);
         if let Some(far) = far.filter(|_| p.motion != models::Motion::Tread) {
             e.insert(Detail { near, far });
+        }
+        if let (Some(owner), Some(reel)) = (owner, assets.table(p).reels.get(&crate::surface::key(p))) {
+            e.insert(crate::screen::Screen { owner, reel: reel.clone() });
         }
         if let Some(owner) = owner.filter(|_| p.motion != models::Motion::Still) {
             e.insert(crate::procanim::Moving { owner, rest, motion: p.motion });
@@ -959,9 +998,16 @@ pub fn alpha_models_loaded(world: &World) -> bool {
 }
 
 /// Sees to it that the models of a side that turns up in the middle of a match are there.
-fn stock(mut assets: ResMut<Assets3d>, mut meshes: ResMut<Assets<Mesh>>, sim: Res<Sim>) {
+fn stock(
+    mut assets: ResMut<Assets3d>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    sim: Res<Sim>,
+) {
     let assets = assets.bypass_change_detection();
     assets.stock_match(&sim, &mut meshes);
+    assets.thread(&mut materials, &mut images);
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]

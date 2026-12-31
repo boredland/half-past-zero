@@ -42,7 +42,7 @@ use std::sync::OnceLock;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Affine3A;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use g2_sim::Faction;
 
@@ -523,6 +523,8 @@ pub enum PieceMeshes {
     Still(Box<[Mesh; 2]>),
     /// A track band's, near and then far, at every phase of its run.
     Belt(Vec<[Mesh; 2]>),
+    /// A screen's, one for each of `screen::windows`.
+    Reel(Vec<Mesh>),
 }
 
 /// The radius `model` was shaped for.
@@ -538,6 +540,7 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief,
     let parts = parts(model as usize, Some(&built.near));
     let of = |((part, p), far): ((&Part, &Piece), &Shape)| {
         let mesh = match &p.belt {
+            _ if p.slot == Slot::Screen => PieceMeshes::Reel(reel(&p.shape.mesh(p.at, p.size))),
             Some(belt) => PieceMeshes::Belt(
                 (0..TREAD_PHASES).map(|k| [false, true].map(|far| belt.shape(k, far).mesh(p.at, p.size))).collect(),
             ),
@@ -558,6 +561,20 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief,
     }
     let fall = rubble::fall(name(model), faction(model), &built, cover.as_ref().map(|[a, b]| [a, b]));
     (made, relief, fall)
+}
+
+/// The screen `mesh`, which fills the unit cube, with each window of the film on it in turn.
+fn reel(mesh: &Mesh) -> Vec<Mesh> {
+    let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return Vec::new();
+    };
+    let (windows, size) = crate::screen::windows();
+    let show = |from: Vec2| {
+        let uv: Vec<[f32; 2]> =
+            pos.iter().map(|p| (from + Vec2::new(p[0] + 0.5, 0.5 - p[1]) * size).to_array()).collect();
+        mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+    };
+    windows.into_iter().map(show).collect()
 }
 
 /// Whether snow stays on `model`: on a house or wagon of a map's and on a building, not on what
@@ -1508,7 +1525,7 @@ fn finish_color(fin: &Finish, f: &Face, p: Vec3, n: Vec3, open: f32) -> Vec3 {
         let shut = ((0.72 - open) * 2.2).clamp(0.0, 1.0) * (0.55 + 0.45 * noise3(p * 1.7 + 51.0));
         c = c.lerp(c * Vec3::new(0.44, 0.38, 0.31), shut);
     }
-    if f.slot != Slot::Glow {
+    if !matches!(f.slot, Slot::Glow | Slot::Screen) {
         let low = (-(p.y.max(0.0)) / fin.dust_height).exp();
         let top = n.y.max(0.0) * noise3(p * 1.1 + 31.0) * 0.35;
         let dust = ((low * (0.6 + 0.6 * noise3(p * 2.3 + 13.0)) + top) * fin.dusty).clamp(0.0, 0.85);
