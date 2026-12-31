@@ -1514,9 +1514,14 @@ fn ai_name(level: AiLevel) -> &'static str {
 }
 
 /// A map's name as the menus show it: the original game's maps without their `gen:` prefix,
-/// Zero Hour's marked as such.
+/// Zero Hour's marked as such, and those of its missions, which have only file names, by ours.
 fn map_title(name: &str) -> String {
     match name.split_once(':') {
+        Some(("zh", "MD_USA01")) => "The Old Cosmodrome".to_owned(),
+        Some(("zh", "MD_USA02")) => "Hungry Harbour".to_owned(),
+        Some(("zh", "MD_USA03")) => "Mount Halitosis".to_owned(),
+        Some(("zh", "MD_USA04")) => "Petrodollar River".to_owned(),
+        Some(("zh", "MD_USA05")) => "Four Silo City".to_owned(),
         Some(("zh", n)) => format!("{n} (Zero Hour)"),
         Some((_, n)) => n.to_owned(),
         None => name.to_owned(),
@@ -1597,6 +1602,15 @@ mod tests {
 
     /// Start shows the loading page first; the match is made behind it, and its clock runs only
     /// once frames come quickly again.
+    /// No mission shows the file name of its map.
+    #[test]
+    fn missions_name_their_maps() {
+        for m in g2_rules::rules().missions {
+            let title = map_title(m.map);
+            assert!(!title.contains('_'), "{}: {title}", m.key);
+        }
+    }
+
     #[test]
     fn a_match_starts_behind_the_loading_page() {
         use bevy::time::TimeUpdateStrategy::ManualDuration;
