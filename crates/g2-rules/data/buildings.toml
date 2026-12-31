@@ -508,11 +508,11 @@ needs = ["apa_supply"]
 researches = ["helix_bomb", "aircraft_armour"]
 abilities = ["mines"]
 
-# Loudspeakers: those who hear them mend and fire a quarter faster.
+# Its endless clips cheer: those near it mend and fire a quarter faster.
 
 [[building]]
 id = "apa_tower"
-name = "APA Propaganda Tower"
+name = "APA Feed Tower"
 faction = "apa"
 role = "defense"
 power = -1

@@ -73,7 +73,7 @@ fn healing_stops_poison() {
     assert_eq!(g.burns, 0);
     let mut stage = scene(
         [Faction::Apa, Faction::Gla],
-        &[(0, "APA Propaganda Tower", 215, 100), (0, "APA Red Guard", 224, 100), (1, "GLA Mobile Chemist", 262, 100)],
+        &[(0, "APA Feed Tower", 215, 100), (0, "APA Red Guard", 224, 100), (1, "GLA Mobile Chemist", 262, 100)],
     );
     let w = &mut stage.w;
     let (man, chemist) = (first(w, P0, def("APA Red Guard")), first(w, P1, def("GLA Mobile Chemist")));

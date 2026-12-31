@@ -52,7 +52,7 @@ pub enum Style {
 }
 
 /// The style for `slot` in `faction`'s colours (`None`, neutral, draws as the GLA palette does);
-/// glow panels and oil stay plain. On a `vehicle`, hull, panel and dark metal are `Armour`.
+/// glow panels, screens and oil stay plain. On a `vehicle`, hull, panel and dark metal are `Armour`.
 pub fn style(faction: Option<Faction>, slot: Slot, vehicle: bool) -> Option<Style> {
     let f = faction.unwrap_or(Faction::Gla);
     Some(match slot {
@@ -74,7 +74,7 @@ pub fn style(faction: Option<Faction>, slot: Slot, vehicle: bool) -> Option<Styl
         Slot::Metal => Style::Metal,
         Slot::Matte => Style::Matte,
         Slot::Glass => Style::Glass,
-        Slot::Glow | Slot::Oil => return None,
+        Slot::Glow | Slot::Oil | Slot::Screen => return None,
     })
 }
 

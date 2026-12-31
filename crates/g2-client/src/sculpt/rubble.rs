@@ -463,6 +463,7 @@ fn carve<'a>(
         let tone = match slot {
             // The lights go out.
             Slot::Glow => rgb(0.10, 0.11, 0.12),
+            Slot::Screen => rgb(0.03, 0.035, 0.045),
             _ if own => Vec3::ONE,
             _ => Vec3::new(tone.red, tone.green, tone.blue),
         };

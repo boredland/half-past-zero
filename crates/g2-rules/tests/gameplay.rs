@@ -1032,13 +1032,13 @@ fn hackers_work_faster_in_their_center() {
     );
 }
 
-/// Near a Propaganda Tower a tank fires at 125% of its rate and mends 2% a second; not while the
+/// Near a Feed Tower a tank fires at 125% of its rate and mends 2% a second; not while the
 /// tower has no power.
 #[test]
 fn propaganda_mends_and_spurs_on() {
     let shots = |plant: bool| {
         let mut forces =
-            vec![(0, "APA Propaganda Tower", 200, 180), (0, "EU Aegis Tank", 200, 200), (1, "APA Bunker", 200, 236)];
+            vec![(0, "APA Feed Tower", 200, 180), (0, "EU Aegis Tank", 200, 200), (1, "APA Bunker", 200, 236)];
         forces.extend(plant.then_some((0, "APA Power Plant", 100, 250)));
         let mut w = scene(&forces);
         let tank = the(&w, P0, "EU Aegis Tank");
@@ -1051,7 +1051,7 @@ fn propaganda_mends_and_spurs_on() {
 
     let mut w = scene(&[
         (0, "APA Power Plant", 100, 250),
-        (0, "APA Propaganda Tower", 200, 180),
+        (0, "APA Feed Tower", 200, 180),
         (0, "EU Aegis Tank", 200, 200),
         (1, "GLA Shrapnel Tank", 200, 225),
     ]);
