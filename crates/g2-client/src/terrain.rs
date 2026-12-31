@@ -21,7 +21,7 @@ mod water;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::{ExtendedMaterial, MaterialPlugin};
+use bevy::pbr::ExtendedMaterial;
 use bevy::prelude::*;
 use g2_maps::MapFile;
 
@@ -82,13 +82,11 @@ impl Plugin for TerrainPlugin {
         bevy::asset::embedded_asset!(app, "terrain/ground.wesl");
         bevy::asset::embedded_asset!(app, "terrain/water.wesl");
         bevy::asset::embedded_asset!(app, "terrain/fog.wesl");
-        app.add_plugins((
-            MaterialPlugin::<GroundMaterial>::default(),
-            MaterialPlugin::<WaterMaterial>::default(),
-            MaterialPlugin::<FoggedMaterial>::default(),
-        ))
-        .add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
-        .add_systems(Update, (clear_under_buildings, hide_clutter, fog::update, show_bridges).after(spawn_terrain));
+        crate::rehearse::material::<GroundMaterial>(app);
+        crate::rehearse::material::<WaterMaterial>(app);
+        crate::rehearse::material::<FoggedMaterial>(app);
+        app.add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
+            .add_systems(Update, (clear_under_buildings, hide_clutter, fog::update, show_bridges).after(spawn_terrain));
     }
 }
 

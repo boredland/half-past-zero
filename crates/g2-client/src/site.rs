@@ -7,11 +7,12 @@
 //! Only the procedural look: with an imported alpha the old scaffold (`models::scaffold`)
 //! stays.
 
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, Face};
 use bevy::shader::ShaderRef;
 
+use crate::rehearse::{self, Rehearse, Stage};
 use crate::sculpt::site::Layer;
 use crate::sim::Sim;
 use crate::view::{Assets3d, Body, SimRef};
@@ -40,7 +41,8 @@ impl MaterialExtension for Rising {
 /// What draws the sites; `view::ViewPlugin` runs `build`.
 pub fn plugin(app: &mut App) {
     bevy::asset::embedded_asset!(app, "site.wesl");
-    app.add_plugins(MaterialPlugin::<RisingMaterial>::default());
+    rehearse::material::<RisingMaterial>(app);
+    app.add_systems(Rehearse, rehearse);
 }
 
 /// How high a row of wall panels is.
@@ -114,6 +116,21 @@ impl Wardrobe {
         });
         self.worn.push((layer, base.id(), m.clone()));
         m
+    }
+}
+
+/// The walls and what stands before them, of whatever they are made.
+fn rehearse(
+    mut stage: Stage,
+    assets: Option<Res<Assets3d>>,
+    plain: Res<Assets<StandardMaterial>>,
+    mut rising: ResMut<Assets<RisingMaterial>>,
+) {
+    let Some((mesh, made_of)) = assets.and_then(|a| a.examples(&plain)) else { return };
+    let mut wardrobe = Wardrobe { worn: Vec::new(), done: 0.0, top: 1.0, slab: 0.0, ground: 0.0 };
+    for (layer, base) in [Layer::Walls, Layer::Frame].iter().flat_map(|l| made_of.iter().map(move |m| (*l, m))) {
+        let worn = wardrobe.wear(layer, base, &plain, &mut rising);
+        stage.show(&mesh, &worn, &rising, true);
     }
 }
 

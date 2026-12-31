@@ -67,6 +67,7 @@ mod platform;
 mod procanim;
 mod profile;
 mod quality;
+mod rehearse;
 mod rejoin;
 mod remember;
 mod rig;
@@ -625,7 +626,7 @@ fn windowed(
             (movie::MoviePlugin, film::FilmPlugin),
             rig::RigPlugin,
             touch::TouchPlugin,
-            quality::plugin,
+            (quality::plugin, rehearse::plugin),
         ))
         .add_systems(Startup, (spawn_camera, lobby::follow_invitation))
         .add_systems(Last, saves::autosave_on_exit)
