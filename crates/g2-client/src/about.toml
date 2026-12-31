@@ -1,0 +1,91 @@
+# What things are for: the sentence under the name in a tooltip (tooltip.rs), read by about.rs.
+#
+# A table for each side and kind: `made` (units and buildings), `research`, `abilities` and `powers`
+# (the tiles at the screen's edge). An entry goes by its name in the rules, without the side's tag. A
+# general's own version with a name of its own needs an entry of its own; one that only differs in its
+# figures has the side's. What has no entry gets no sentence; a test (about.rs) wants one for all a
+# player of a `COMPLETE` side can reach, so far the AntiOrcCoalition.
+#
+# How to write one:
+# - What it is for comes first, plain enough for somebody who has never played. A dry aside may follow.
+# - The jokes are on the invading army, or on ourselves: never on a people, a faith or an origin.
+# - No figures: the lines below the sentence have them, straight from the rules. They also say what a
+#   building makes, researches and allows, what a weapon is good against, and who is hidden.
+# - Two short sentences, 170 letters at most: a phone has little room.
+# These texts are the client's alone. In the rules files they would change what the online version
+# check compares (`g2_sim::net::build_id`).
+
+[aoc.made]
+# Buildings.
+"Dugout" = "Your headquarters: Tractors come from here, and the powers you buy with points are called from here. Lose it and you have neither."
+"Generator" = "Makes the power that most other buildings run on. Each gives only a little, so build several: nobody puts the lights out in one go."
+"Post Office" = "Combines bring their supplies here, and here they turn into money. The first Combine comes with the building, postage paid."
+"Internet Cafe" = "Trains everybody who goes on foot, from riflemen to spies. The coffee is terrible, the connection is excellent."
+"Garage" = "Builds your vehicles and works out how to keep them alive. Most of them had another job before the war."
+"Drone Meadow" = "Builds the big drones that you fly yourself. It needs no runway, only somebody to mow it now and then."
+"Boat Ramp" = "Builds boats, for a fight on the water or for whatever stands beside it."
+"Think Shed" = "Works on better weapons, and opens the way to your strongest units and buildings. Two people, one whiteboard, no sleep."
+"Crowdfunder" = "Earns money by itself for as long as it stands, with nobody driving out to fetch it. Thank you to all our backers."
+"Pitchfork" = "Guards your base with a laser, against whatever comes by land or by air. An old farm tool, lightly improved."
+"Eavesdropper" = "Listens for spies and other hidden enemies. Put one near your guns: they can't shoot at somebody nobody has noticed."
+"Flamingo Pond" = "Launches your superweapon, the Flamboyance: a flock of pink cruise missiles at any spot on the map. Each can be shot down, so aim where the sky is badly guarded."
+"Paddling Pool" = "Launches your superweapon, the Flamboyance, at any spot on the map: pink cruise missiles that can be shot down. Cheaper than a pond, and sooner ready again."
+"Garden Gnome" = "Listens for spies and other hidden enemies, for your guns can't shoot at somebody nobody has noticed. Nobody ever suspects the gnome."
+
+# On foot.
+"Volunteer" = "Your basic rifleman: cheap, quickly trained, and the one to send in numbers. Nobody had to be asked twice."
+"Passer-By" = "Your basic rifleman, dressed like anybody on the way home. The enemy finds out when the shooting starts."
+"Can Opener" = "Stops tanks and shoots at aircraft with rockets from the shoulder. Keep a few beside whatever you would like to keep."
+"Gamer" = "Stays far behind the front and flies exploding drones into the enemy. They fly further than a Gamer sees, so send somebody ahead to look."
+"Pro Gamer" = "Stays far behind the front and flies exploding drones into the enemy, more at once than a Gamer can. Send somebody ahead to look for targets."
+"Nosy Neighbour" = "An unarmed spy who wanders into the enemy's base to listen in, to point things out and to break them. Only came to borrow some sugar."
+"Beekeeper" = "Your best soldier, made to work alone behind the enemy's lines: against buildings, vehicles and their crews. The bees come along."
+
+# On wheels, tracks and springs.
+"Tractor" = "Puts up all your buildings, and repairs them. Keep more than one: without a Tractor or a Dugout to make one, no new building goes up."
+"Combine" = "Collects supplies from the piles on the map and takes them to the Post Office, which makes money of them. More Combines, more money."
+"Hand-Me-Down" = "Your only tank, and a cheap one: it holds the front against other vehicles. Five careful owners, and then you."
+"Doorstop" = "A guard robot for a gate or a corner: it keeps soldiers out and finds spies. Set up, it shoots further but stays where it is."
+"Dry-Dock Torpedo" = "Drives into the enemy and blows up, best among buildings or slow tanks. It was told there would be water."
+"Special Delivery" = "A truck that brings drones and soldiers to the enemy's door, disguised as one of their own vehicles. No signature needed."
+"Budget Cruise" = "Fires cruise missiles at buildings and vehicles from far away. It can't hit what is close, so keep it behind the others."
+"Two-for-One Cruise" = "Fires cruise missiles from far away, always a pair, so one may get through where the other is shot down. It can't hit what is close."
+"Loaner" = "A borrowed heavy gun that flattens buildings and groups from very far away. It has to set up first and can't hit what is close. Please return it clean."
+
+# In the air and on the water.
+"Babushka" = "A heavy drone that flies over the enemy and drops bombs on whatever is below. It can do nothing about aircraft. Dinner is served."
+"Great-Babushka" = "A heavy drone that drops bombs on whatever is below, more of them than a Babushka before it needs a rest. Nobody leaves the table hungry."
+"Swatter" = "A small drone that keeps aircraft and other drones off you: a cheap answer to something expensive. It ignores the ground."
+"Bathtub" = "A gunboat: it shoots at soldiers on the shore and has missiles for aircraft. Mind the tiles."
+"Rubber Duck" = "Blows a hole in a ship, or in what stands at the water's edge. It looks harmless. It practised."
+
+[aoc.research]
+"Capture Building" = "Teaches your riflemen to take over buildings: the enemy's, and the oil wells and workshops on the map that belong to nobody."
+"Fibre Optics" = "Hangs your drones on a long thread in place of a radio, for when the enemy jams them. The thread has an end, so they don't fly as far."
+"Endless Fibre" = "Hangs your drones on a long thread in place of a radio, for when the enemy jams them. This one has no end, so they fly as far as ever."
+"Cope Cages" = "Welds a cage around your tanks and trucks, so that rockets and drones do them less harm. It looks silly until the first hit."
+"Duct Tape" = "Brings damaged fighting vehicles back into shape without a workshop: leave them alone for a while. There is nothing it doesn't hold together."
+"Turret on Backwards" = "Gives your tank a rocket that it fires before the gun, for the first blow against something big. Nobody admits to fitting it that way round."
+"Night Shift" = "Lets your bombers come unseen: the enemy notices them only when the bombs fall. Paid by the hour."
+"Armour-piercing Memes" = "Better bullets for your riflemen and Doorstops. Nobody is immune to a good one."
+"Bigger Batteries" = "Lets your bombers and exploding drones carry a heavier charge. It also comes with a torch."
+
+[aoc.abilities]
+"Clear Mines" = "Makes a mined spot safe to drive over again. Slow work, and nobody else wants it."
+"Tow Vehicle" = "Makes a vehicle yours that has lost its crew, whoever drove it before. Farmers do this every day."
+"Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must stand there until it is done."
+"Bug Building" = "Lets you look out of an enemy building without its owner knowing, to see who comes and goes around it."
+"Sabotage Building" = "Stops an enemy building when it hurts most, or robs a supply center. She doesn't come back from this one."
+"Timed Charge" = "Blows up a building or a vehicle once you are well away from it. Plant it, walk off, don't look back."
+"Kill Vehicle Crew" = "Empties a vehicle without a scratch on it, so that your Tractor can tow it home. There are bees in the hatch."
+"Disguise" = "Point at any vehicle to look like it, and drive past the enemy's guns. Nobody ever checks a delivery truck."
+"Lay Mines" = "Spoils a road or a gate for the next enemy who comes along. Your own people know where to step."
+
+[aoc.powers]
+"Neighbourhood Watch" = "Posts a hidden lookout in the sky above any spot on the map, to see what goes on there and who is hiding. The curtains never move."
+"Attack 'Ems" = "Sends heavy missiles from off the map onto a spot you have explored: a building, or a group that stands still. Permission was granted, eventually."
+"Torpedo Run" = "Sends exploding ducks up the nearest water, at a bridge or something else that stands beside it."
+"Cobweb" = "Lets a swarm of drones loose above any spot you have explored, even deep in the enemy's land, and each finds an enemy there."
+"The Flamboyance" = "Your superweapon: a flock of pink cruise missiles onto any spot on the map, best on the middle of a base. Each can be shot down."
+"Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
+"Nobody Home" = "Hides your soldiers and vehicles around a spot for good. They show themselves only when they shoot. Leave the radio on."

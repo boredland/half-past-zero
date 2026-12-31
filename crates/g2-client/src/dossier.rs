@@ -2,10 +2,10 @@
 //! (`menu/pages.rs`) shows it, so a figure changed in `generals.toml` is right there as well.
 
 use g2_sim::defs::{DefId, General, GeneralId, UpgradeId};
-use g2_sim::{Class, Def, Rules};
+use g2_sim::{Class, Def, Faction, Rules};
 
 /// `name` without its side's tag: the page is about one side.
-fn short(name: &'static str) -> &'static str {
+pub(crate) fn short(name: &'static str) -> &'static str {
     ["EU ", "APA ", "GLA ", "AOC "].iter().find_map(|tag| name.strip_prefix(tag)).unwrap_or(name)
 }
 
@@ -46,7 +46,7 @@ pub fn lines(r: &Rules, general: GeneralId) -> Vec<(&'static str, String)> {
     powers.retain(|n| !seen.contains(n) && (seen.push(*n), true).1);
     let research = pairs.iter().flat_map(|(b, o)| o.researches.iter().filter(|u| !b.researches.contains(u)));
     let research: Vec<String> =
-        research.map(|&u| format!("{}: {}", r.upgrade(u).name, improves(r, Some(general), u))).collect();
+        research.map(|&u| format!("{}: {}", r.upgrade(u).name, improves(r, g.faction, Some(general), u))).collect();
     let ranks: Vec<String> =
         g.ranks.iter().map(|&(s, rank)| format!("{} at rank {rank}", unnumbered(r.science(s).name))).collect();
     let without = |ids: &[DefId]| ids.iter().map(|&d| short(r.def(d).name)).collect::<Vec<_>>().join(", ");
@@ -75,8 +75,8 @@ pub fn own(r: &Rules, general: GeneralId) -> Vec<DefId> {
     renamed.map(|&(_, o)| o).collect()
 }
 
-/// What `upgrade` does for a player under `general`, in a few words.
-pub fn improves(r: &Rules, general: Option<GeneralId>, upgrade: UpgradeId) -> String {
+/// What `upgrade` does for a player of `side` under `general`, in a few words.
+pub fn improves(r: &Rules, side: Faction, general: Option<GeneralId>, upgrade: UpgradeId) -> String {
     let changes = general.map_or(&[][..], |g| r.general(g).changes);
     let own = |holds: &dyn Fn(&Def) -> bool| {
         let hit = changes.iter().map(|&(_, o)| r.def(o)).filter(|d| holds(d));
@@ -92,7 +92,7 @@ pub fn improves(r: &Rules, general: Option<GeneralId>, upgrade: UpgradeId) -> St
     }
     let effects = r.upgrade(upgrade).effects;
     if effects.is_empty() {
-        return gives(r, upgrade);
+        return gives(r, side, general, upgrade);
     }
     // Who gets the same out of it are named together.
     let mut said: Vec<(String, Vec<&str>)> = Vec::new();
@@ -111,12 +111,14 @@ pub fn improves(r: &Rules, general: Option<GeneralId>, upgrade: UpgradeId) -> St
     said.iter().map(|(what, names)| format!("{}: {what}", some(names))).collect::<Vec<_>>().join("; ")
 }
 
-/// What an upgrade lets units and buildings do that changes nothing about them by itself.
-fn gives(r: &Rules, upgrade: UpgradeId) -> String {
+/// What an upgrade lets units and buildings of `side` do that changes nothing about them by itself.
+fn gives(r: &Rules, side: Faction, general: Option<GeneralId>, upgrade: UpgradeId) -> String {
     use g2_sim::defs::{AbilityKind, Fitting};
     let with = |holds: &dyn Fn(&g2_sim::defs::Ability) -> bool| {
-        let mut names: Vec<&str> =
-            r.defs.iter().filter(|d| d.abilities.iter().any(holds)).map(|d| short(d.name)).collect();
+        // The side's own, each as the general has it: several sides research the same.
+        let ids = (0..r.defs.len() as u16).map(DefId).filter(|&d| r.def(d).like.is_none());
+        let theirs = ids.map(|d| r.def(r.own(general, d))).filter(|d| d.faction == Some(side));
+        let mut names: Vec<&str> = theirs.filter(|d| d.abilities.iter().any(holds)).map(|d| short(d.name)).collect();
         names.dedup();
         names
     };
