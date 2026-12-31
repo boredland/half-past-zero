@@ -7,7 +7,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 lib="$here/build/hide_dri.so"
 if [ ! -f "$lib" ] || [ "$here/hide_dri.c" -nt "$lib" ]; then
   mkdir -p "$here/build"
-  cc -O2 -shared -fPIC -Wall -Wextra -o "$lib" "$here/hide_dri.c" -ldl
+  # Built aside and moved into place: a second run started meanwhile would else find the library
+  # half written, and the loader leaves out a broken one with no more than a warning.
+  new="$(mktemp "$here/build/hide_dri.XXXXXX")"
+  cc -O2 -shared -fPIC -Wall -Wextra -o "$new" "$here/hide_dri.c" -ldl
+  mv -f "$new" "$lib"
 fi
 
 # Find the MI50 by its PCI IDs, not its address: a reboot can renumber the bus (the iGPU moved
@@ -29,6 +33,10 @@ done
 if [ ${#hide[@]} -gt 0 ]; then
   export G2_HIDE_DRI="$(IFS=:; echo "${hide[*]}")"
   export LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}"
+  # A library that can't be loaded is left out with no more than a warning, and the card is open.
+  if [ -n "$(LD_PRELOAD="$lib" /bin/true 2>&1)" ]; then
+    echo "the shield $lib does not load; refusing to run" >&2; exit 1
+  fi
 else
   # No MI50 on the bus: nothing can reach it, so there is nothing to hide.
   echo "run.sh: no MI50 found; running without the shield" >&2
