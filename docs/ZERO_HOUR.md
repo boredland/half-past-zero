@@ -400,7 +400,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | APA War Factory | WarFactory | 2000 | 15 | 2000 | -1 |  | APA Supply Center | as_warfactory |
 | APA Airfield | Airfield | 1000 | 30 | 1500 | -1 |  | APA Supply Center | as_airfield |
 | APA Tech Lab | PropagandaCenter | 2000 | 45 | 1000 | -2 |  | APA War Factory | as_techstructurea |
-| APA Propaganda Tower | SpeakerTower | 500 | 10 | 300 | -1 |  | APA Tech Lab | as_propagandatower |
+| APA Feed Tower | SpeakerTower | 500 | 10 | 300 | -1 |  | APA Tech Lab | as_propagandatower |
 | APA Network Center | InternetCenter | 2500 | 30 | 2500 | 0 |  | APA War Factory | as_warfactoryadvanced |
 | APA Bunker | Bunker | 400 | 5 | 1000 | 0 |  | APA Barracks | as_bunker |
 | APA Gatling Turret | GattlingCannon | 1200 | 25 | 1000 | -3 | 10 gattling at 225, 250 ms | APA Power Plant | as_basedefensegun |

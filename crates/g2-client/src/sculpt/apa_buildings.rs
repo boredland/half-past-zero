@@ -1327,7 +1327,7 @@ pub(super) fn airfield(c: &mut Clay) -> Finish {
     done(finish())
 }
 
-/// The propaganda tower: a phone as tall as a house, tipped back in a cast cradle, its case in the
+/// The Feed Tower: a phone as tall as a house, tipped back in a cast cradle, its case in the
 /// owner's colour and its screen (`screen.rs`) never still.
 pub(super) fn tower(c: &mut Clay) -> Finish {
     c.speck = 0.3;

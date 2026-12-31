@@ -174,7 +174,7 @@ static MODELS: [Model; 244] = [
     model("EU Rocket Turret", 2.86, eu_buildings::rocket_turret),
     model("EU Orbital Cannon", 8.4, eu_buildings::orbital_cannon),
     model("APA Airfield", 14.29, apa_buildings::airfield),
-    model("APA Propaganda Tower", 1.43, apa_buildings::tower),
+    model("APA Feed Tower", 1.43, apa_buildings::tower),
     model("APA Network Center", 8.19, apa_buildings::network),
     model("APA Bunker", 3.57, apa_buildings::bunker),
     model("APA Nuclear Silo", 9.29, apa_buildings::silo),

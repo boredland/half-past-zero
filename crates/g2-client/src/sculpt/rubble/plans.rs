@@ -37,7 +37,7 @@ pub(super) const COLLAPSES: &[(&str, Planned)] = &[
     ("APA Nuclear Silo", apa_silo),
     ("APA Breeder Reactor", apa_breeder),
     ("APA Gatling Turret", apa_gatling_turret),
-    ("APA Propaganda Tower", apa_tower),
+    ("APA Feed Tower", apa_tower),
     ("APA Bunker", apa_bunker),
     ("APA Stronghold", apa_stronghold),
     ("GLA Command Center", gla_command_center),
