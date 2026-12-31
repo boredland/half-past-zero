@@ -240,7 +240,7 @@ impl World {
             let r = self.rules.def(e.def).radius;
             let finds = |f: &crate::Entity| {
                 let far = self.rules.def(f.def).detection;
-                let able = far > Fx::ZERO && f.hp > 0 && f.is_complete() && f.inside.is_none();
+                let able = far > Fx::ZERO && crate::fog::finds(self.rules, f);
                 able && f.owner.is_some_and(|o| self.allied(o, whose)) && f.pos.distance(e.pos) <= far + r
             };
             self.hostile(b.owner, e.owner) && !self.entities.iter().any(finds)
