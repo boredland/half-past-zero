@@ -151,8 +151,9 @@ impl Way {
 /// How long cloth takes to settle.
 const SLUMP: f32 = 1.3;
 /// So many buildings coming down at once are drawn in full; more of them hide in each other's dust, and
-/// make do with their plainer shapes and with less of it, and their pieces cast no shadows, but for a
-/// map's houses: each piece that does is drawn twice.
+/// make do with their plainer shapes and with less of it, and their pieces cast no shadows once they
+/// lie, where nobody misses them: each piece that does is drawn twice. Until then a tower's long shadow
+/// would be seen to go.
 pub(crate) const CROWD: usize = 3;
 /// How much later the upper part of what breaks on the way down lies there.
 const LATE: f32 = 0.22;
@@ -193,6 +194,8 @@ impl Chunk {
 pub struct Collapse {
     /// Where the building stood. The copies a house of a map's stands in fall one by one, but are one.
     pub at: SimVec2,
+    /// Whether its pieces go on casting shadows once they lie still.
+    shaded: bool,
     puffs: Vec<Puff>,
     /// How far it was stretched upward, and how far its rubble is: a high house leaves no higher one.
     tall: (f32, f32),
@@ -218,7 +221,7 @@ pub(crate) fn spawn(
     sim: &Sim,
     fall: &crate::sculpt::rubble::Fall,
     (root, aim): (Transform, f32),
-    (of, at, radius): (SimVec2, SimVec2, f32),
+    (of, at, radius, shaded): (SimVec2, SimVec2, f32, bool),
     wreck: Wreck,
     dress: impl Fn(&mut ChildSpawnerCommands, usize, Chunk, Transform),
 ) {
@@ -279,7 +282,7 @@ pub(crate) fn spawn(
     let mut tf = root;
     wreck.sink(&mut tf);
     let tall = (root.scale.y, root.scale.y.min(root.scale.x.max(1.0)));
-    let collapse = Collapse { at: of, puffs, tall, radius };
+    let collapse = Collapse { at: of, shaded, puffs, tall, radius };
     tf.scale.y = collapse.height(age);
     c.spawn((crate::menu::MatchEntity, tf, Visibility::default(), wreck, collapse)).with_children(|c| {
         for (k, chunk) in chunks {
@@ -300,6 +303,7 @@ pub(crate) fn fall(
     far: Res<crate::view::FarView>,
     mut wrecks: Query<(&mut Wreck, &mut Collapse, &mut Transform, Ref<Children>), Without<Chunk>>,
     mut chunks: Query<(&Chunk, &mut Transform)>,
+    drawn: Query<&Children, With<Chunk>>,
 ) {
     let Some(palette) = palette else { return };
     let mut s = Spawner { c: &mut commands, p: &palette };
@@ -319,6 +323,9 @@ pub(crate) fn fall(
             tf.set_if_neq(chunk.place(wreck.age));
             if wreck.age > chunk.way.still() {
                 s.c.entity(part).remove::<Chunk>();
+                for &mesh in drawn.get(part).into_iter().flatten().filter(|_| !collapse.shaded) {
+                    s.c.entity(mesh).insert(NotShadowCaster);
+                }
             }
         }
         let scale = root.scale.x;

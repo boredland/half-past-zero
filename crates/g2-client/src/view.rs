@@ -1480,7 +1480,7 @@ fn spawn_effects(
 /// (`fx::Living::wreck`). Wrecks are decoration only: they are
 /// not sim entities, never block anything and are not hashed. Their shapes come from the spot,
 /// so a replay or a second viewer draws the same ones. `few`: whether so few come down that it is drawn
-/// in full, and with shadows (`collapse`).
+/// in full, and with shadows to the end (`collapse`).
 #[allow(clippy::too_many_arguments)]
 fn spawn_wreck(
     commands: &mut Commands,
@@ -1561,7 +1561,7 @@ fn spawn_wreck(
 const COLLAPSE_DEPTH: f32 = 2.6;
 
 /// Has the building `d` that stood at `at` come down in its own pieces, if it is one that does; unless
-/// `fine`, in their plainer shapes, and unless `shaded` without shadows, for as long as they are there.
+/// `fine`, in their plainer shapes, and unless `shaded` without shadows once they lie.
 fn collapse(
     commands: &mut Commands,
     assets: &Assets3d,
@@ -1571,9 +1571,6 @@ fn collapse(
     (fine, shaded): (bool, bool),
 ) -> bool {
     let house = sim.town.house(at).filter(|_| d.role() == Some(BuildingRole::Civilian));
-    // A block of flats stands clear of its neighbours and of the blast: its long shadow would be seen to go
-    // at a stroke.
-    let shaded = shaded || house.is_some();
     let found = house.map(|h| h.model()).or_else(|| crate::sculpt::model_of(d.name));
     let found = found.filter(|_| !assets.alpha.contains_key(d.name));
     let Some((model, (fall, meshes))) = found.and_then(|m| Some((m, assets.sculpts.falls.get(&m)?))) else {
@@ -1606,19 +1603,23 @@ fn collapse(
         let at = if house.is_some() { crate::sim::to_sim(root.translation) } else { at };
         let wreck = Wreck { age: wreck.age - late, ..wreck };
         let fine = fine && n < crate::fx::collapse::CROWD;
-        crate::fx::collapse::spawn(commands, sim, fall, (root, stood.aim), (of, at, r), wreck, |c, k, chunk, tf| {
-            c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
-                for (team, [near, far]) in &meshes[k] {
-                    let near = if fine { near } else { far };
-                    let look = MeshMaterial3d(worn[*team as usize].clone());
-                    let mut piece =
+        crate::fx::collapse::spawn(
+            commands,
+            sim,
+            fall,
+            (root, stood.aim),
+            (of, at, r, shaded),
+            wreck,
+            |c, k, chunk, tf| {
+                c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
+                    for (team, [near, far]) in &meshes[k] {
+                        let near = if fine { near } else { far };
+                        let look = MeshMaterial3d(worn[*team as usize].clone());
                         c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
-                    if !shaded {
-                        piece.insert(bevy::light::NotShadowCaster);
                     }
-                }
-            });
-        });
+                });
+            },
+        );
     }
     true
 }
@@ -2029,7 +2030,7 @@ mod tests {
         let down = lie(&mut app);
         age(&mut app, BUILDING_WRECK_SECS);
         assert_eq!(count(&mut app).0, 0, "gone");
-        // Of five at once the last two cast no shadows, and none begins or stops while they are there.
+        // Of five at once the last two cast no shadows any more once they lie.
         let spots: Vec<Vec2> = (0..5).map(|k| at + Vec2::from_int(k * 20, 0)).collect();
         for &spot in &spots {
             app.world_mut().resource_mut::<crate::sim::Hits>().0.push(kill_at(spot, stood));
@@ -2047,7 +2048,7 @@ mod tests {
             let all = roots.iter().map(|(_, pieces)| pieces.iter().flat_map(casts).collect::<Vec<_>>());
             all.map(|casts| casts.windows(2).all(|c| c[0] == c[1]).then_some(casts[0]).expect("all alike")).collect()
         };
-        assert_eq!(shaded(&mut app), [true, true, true, false, false]);
+        assert_eq!(shaded(&mut app), [true; 5], "falling");
         age(&mut app, 8.0);
         assert_eq!(shaded(&mut app), [true, true, true, false, false], "lying");
         let sim = app.world_mut().remove_resource::<Sim>().unwrap();
