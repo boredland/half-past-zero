@@ -26,6 +26,7 @@ mod kit;
 mod neutral;
 mod outfits;
 mod own;
+pub mod rubble;
 mod salvage;
 pub mod site;
 mod snow;
@@ -530,8 +531,8 @@ pub fn radius(model: u8) -> f32 {
 }
 
 /// The meshes of every piece of `model`, in order, with the `snow` on it if that is wanted, and its
-/// outline at its own size.
-pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief) {
+/// outline and what it breaks into, if it does, at its own size.
+pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief, Option<rubble::Fall>) {
     let built = built(model as usize);
     let relief = site::Relief::of(&built.near);
     let parts = parts(model as usize, Some(&built.near));
@@ -545,6 +546,7 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief)
         (*part, mesh)
     };
     let mut made: Vec<_> = parts.iter().zip(&built.near).zip(&built.far).map(of).collect();
+    let mut cover = None;
     if snow && holds_snow(model) {
         let manned = body(model).is_none();
         let near = snow::over(built.near.iter().map(|p| (p.slot, p.motion, &p.shape)), manned);
@@ -552,8 +554,10 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief)
         let part = *SNOW[model as usize].get_or_init(|| snow_part(model, &near));
         let pair = [near.mesh(part.at, part.size), far.mesh(part.at, part.size)];
         made.push((part, PieceMeshes::Still(Box::new(pair))));
+        cover = Some([near, far]);
     }
-    (made, relief)
+    let fall = rubble::fall(name(model), faction(model), &built, cover.as_ref().map(|[a, b]| [a, b]));
+    (made, relief, fall)
 }
 
 /// Whether snow stays on `model`: on a house or wagon of a map's and on a building, not on what
@@ -625,6 +629,8 @@ struct Shape {
     color: Vec<Vec3>,
     /// How much of the sky each vertex sees; none for a track band's.
     open: Vec<f32>,
+    /// Half the thinnest side of the solid each vertex is on, 0 on paint; none for a track band's.
+    bulk: Vec<f32>,
     index: Vec<u32>,
 }
 
@@ -755,6 +761,8 @@ struct Block {
     /// The sphere round it, to pass over the many that are too far away.
     at: Vec3,
     radius: f32,
+    /// Half its thinnest side.
+    bulk: f32,
     /// The group it moves with.
     group: usize,
 }
@@ -942,6 +950,10 @@ impl Clay {
             full,
             at: to_box.translation.into(),
             radius,
+            bulk: [to_box.x_axis, to_box.y_axis, to_box.z_axis]
+                .map(|a| a.length() / 2.0)
+                .into_iter()
+                .fold(radius, f32::min),
             group: self.group,
         });
         self.blocks.len() - 1
@@ -1345,7 +1357,8 @@ impl Clay {
         let s = fin.scale;
         // From drawn metres into each solid's box.
         let shrink = Affine3A::from_scale(Vec3::splat(1.0 / s));
-        let drawn = |b: &Block| Block { to_box: b.to_box * shrink, at: b.at * s, radius: b.radius * s, ..*b };
+        let drawn =
+            |b: &Block| Block { to_box: b.to_box * shrink, at: b.at * s, radius: b.radius * s, bulk: b.bulk * s, ..*b };
         let holds = self.groups.iter().any(|m| matches!(m, Motion::Soldier { limb: Limb::Hold(_), .. }));
         let arms = |m: &Motion| holds && matches!(m, Motion::Soldier { limb: Limb::Arms(_), .. });
         let passing: Vec<bool> = self.groups.iter().map(|m| m.comes_and_goes() || arms(m)).collect();
@@ -1393,6 +1406,7 @@ impl Clay {
                         cast.push(open);
                         let open = open as f32 / 255.0;
                         shape.open.push(open);
+                        shape.bulk.push(blocks.get(f.block).map_or(0.0, |b| b.bulk));
                         (open, shape.push(p, n, f.normal, finish_color(fin, f, p, n, open)))
                     })
                 });

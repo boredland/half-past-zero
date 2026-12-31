@@ -16,9 +16,10 @@ use bevy::prelude::*;
 use g2_sim::Vec2 as SimVec2;
 use g2_sim::world::ShellSource;
 
-use crate::sim::{Shot, Sim};
+use crate::sim::{Shot, Sim, Stood};
 use puffs::Sheet;
 
+pub mod collapse;
 #[cfg(test)]
 mod fluid;
 mod puffs;
@@ -1420,7 +1421,7 @@ enum Strike {
 }
 
 /// Draws every shot gathered since the last frame. `still`: for a frame that nothing moves in. Under fog, only what has an end the local
-/// player sees. Kill fireballs and the wrecks they leave come back as `(at, target)` for
+/// player sees. Kill fireballs and the wrecks they leave come back as `(at, target, stood)` for
 /// `view.rs`, which owns wrecks; blasts leave their craters in `living`'s pool.
 pub fn spawn_shots(
     c: &mut Commands,
@@ -1429,7 +1430,7 @@ pub fn spawn_shots(
     living: &mut Living,
     shots: impl Iterator<Item = Shot>,
     still: bool,
-) -> Vec<(SimVec2, g2_sim::DefId)> {
+) -> Vec<(SimVec2, g2_sim::DefId, Option<Stood>)> {
     let vision = sim.world.vision(sim.local);
     let seen = |at: SimVec2| !sim.fog || vision.is_visible(at);
     let mut s = Spawner { c, p };
@@ -1549,7 +1550,7 @@ pub fn spawn_shots(
                     _ => s.impact(b - Vec3::Y * 0.9, 0.9, &mut rng, 0, Fade::Spark),
                 }
             }
-            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed } => {
+            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed, stood } => {
                 if !seen(from) && !seen(at) {
                     continue;
                 }
@@ -1581,7 +1582,7 @@ pub fn spawn_shots(
                     && seen(at)
                     && let Some(def) = target
                 {
-                    kills.push((at, def));
+                    kills.push((at, def, stood));
                     let d = sim.world.rules.def(def);
                     let r = 1.0 + d.radius.to_f32() * 0.8;
                     // What dies burns, whatever killed it; green is a toxin shell's own blast.
@@ -1599,7 +1600,9 @@ pub fn spawn_shots(
                         living.jolt(b, 0);
                         living.fires.push((secs, b - Vec3::Y * 0.8, r));
                     } else {
-                        s.explosion(b - Vec3::Y * 0.8, r, &mut rng, Blast::Fire);
+                        // Where a building comes down piece by piece, that is what there is to see.
+                        let blast = if stood.is_some() { r * 0.6 } else { r };
+                        s.explosion(b - Vec3::Y * 0.8, blast, &mut rng, Blast::Fire);
                         if !d.flies() && sim.over_water(at) {
                             s.fountain(sim.to_world(at), r, &mut rng);
                         }
@@ -1608,10 +1611,14 @@ pub fn spawn_shots(
                         for _ in 0..if d.is_building() { 4 } else { 1 + (rng.next() < 0.5) as usize } {
                             let off =
                                 Vec3::new(rng.range(-1.0, 1.0), rng.range(0.0, 0.5), rng.range(-1.0, 1.0)) * r * 0.6;
-                            living.later.push((rng.range(0.17, 0.67), b + off, r * 0.5));
+                            living.later.push((
+                                rng.range(0.17, 0.67),
+                                b + off,
+                                if stood.is_some() { r * 0.3 } else { r * 0.5 },
+                            ));
                         }
                     }
-                    if d.is_building() {
+                    if d.is_building() && stood.is_none() {
                         // A building burns on: a second, later wave of fire and a tall plume.
                         for _ in 0..4 {
                             let off = Vec3::new(rng.range(-1.0, 1.0), 0.0, rng.range(-1.0, 1.0)) * r * 0.6;
@@ -3498,7 +3505,7 @@ pub struct Aftermath(pub Vec<(Shot, f32)>);
 /// How far back `Aftermath` reaches: the longest any of it stays (a crater's fade).
 pub const AFTERMATH_SECS: f32 = CRATER_SECS;
 
-/// Lays the craters of `aftermath`'s blasts, aged, and returns its kills `(at, def, age)` for
+/// Lays the craters of `aftermath`'s blasts, aged, and returns its kills `(at, def, stood, age)` for
 /// `view.rs` to leave aged wrecks. Fog hides what the local player can't see now.
 pub fn replay_aftermath(
     c: &mut Commands,
@@ -3506,7 +3513,7 @@ pub fn replay_aftermath(
     sim: &Sim,
     living: &mut Living,
     aftermath: Vec<(Shot, f32)>,
-) -> Vec<(SimVec2, g2_sim::DefId, f32)> {
+) -> Vec<(SimVec2, g2_sim::DefId, Option<Stood>, f32)> {
     let vision = sim.world.vision(sim.local);
     let seen = |at: SimVec2| !sim.fog || vision.is_visible(at);
     let mut s = Spawner { c, p };
@@ -3517,7 +3524,9 @@ pub fn replay_aftermath(
                 let mut rng = Rng::at(at, 0xc4a7);
                 crater(&mut s, living, sim.to_world(at), radius.to_f32(), age, &mut rng);
             }
-            Shot::Hit { at, killed: true, target: Some(def), .. } if seen(at) => kills.push((at, def, age)),
+            Shot::Hit { at, killed: true, target: Some(def), stood, .. } if seen(at) => {
+                kills.push((at, def, stood, age))
+            }
             _ => {}
         }
     }
