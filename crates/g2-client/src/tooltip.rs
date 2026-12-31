@@ -787,6 +787,7 @@ mod tests {
         says(Faction::Eu, EU_ROCKET_TURRET, "turret", "Uses 3 power, holds its fire and finds nobody without");
         says(Faction::Apa, APA_GATLING_TURRET, "gatling", "Uses 3 power, holds its fire without");
         says(Faction::Apa, APA_SILO, "silo", "Uses 10 power, neither charges nor fires without");
+        says(Faction::Aoc, AOC_POND, "pond", "Uses 10 power, neither charges nor fires without");
         says(Faction::Eu, EU_SUPPLY, "supply", "Uses 1 power");
     }
 

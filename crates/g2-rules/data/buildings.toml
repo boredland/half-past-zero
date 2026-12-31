@@ -1033,6 +1033,7 @@ sight = 200
 body = [104, 104]
 experience = 400
 needs = ["aoc_tech_lab"]
+needs_power = true
 
 # ---- Nobody's: soldiers may hold them ------------------------------------------------------
 # Ours: Zero Hour has some two hundred civilian buildings, nine in ten of 2000 hit points, most with 10 places. Which one a map's

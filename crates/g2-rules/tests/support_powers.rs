@@ -513,6 +513,40 @@ fn a_superweapon_needs_power_to_fire() {
     assert!(w.player(P0).power_supply < w.player(P0).power_drain);
 }
 
+/// The AntiOrcCoalition's superweapon at the left edge, with as many Generators as it needs.
+const POND: [(u8, &str, i64, i64); 6] = [
+    (0, "AOC Flamingo Pond", 60, 340),
+    (0, "AOC Generator", 60, 60),
+    (0, "AOC Generator", 60, 110),
+    (0, "AOC Generator", 60, 160),
+    (0, "AOC Generator", 60, 210),
+    (0, "AOC Generator", 60, 260),
+];
+
+/// Every superweapon needs power, whoever the general, but the GLA's, who have none. The Flamingo Pond without
+/// it doesn't charge, and once ready doesn't launch.
+#[test]
+fn a_pond_needs_power() {
+    let ready = |w: &World| wait(w, "The Flamboyance").unwrap();
+    for d in rules().defs.iter().filter(|d| d.role() == Some(g2_sim::BuildingRole::Superweapon)) {
+        assert_eq!(d.needs_power, d.faction != Some(Faction::Gla), "{}", d.name);
+    }
+    for charged in [false, true] {
+        let mut w = scene(Faction::Aoc, ALL, &POND);
+        (0..if charged { ready(&w) } else { S }).for_each(|_| w.step());
+        assert!(w.entity(the(&w, P0, "AOC Flamingo Pond")).unwrap().powered);
+        let generator = the(&w, P0, "AOC Generator");
+        order(&mut w, P0, CommandKind::Sell { building: generator });
+        run(&mut w, 10);
+        assert!(w.player(P0).power_supply < w.player(P0).power_drain);
+        let left = ready(&w);
+        run(&mut w, 20);
+        assert_eq!(ready(&w), left, "it charges on");
+        assert_eq!(left <= 1, charged);
+        assert_eq!(fire(&mut w, "The Flamboyance", SPOT), Some(Reject::PowerNotReady));
+    }
+}
+
 /// The missile does 3,500 where it lands and less and less out to 300 at 52, and the ground
 /// there kills those who stay on it.
 #[test]
@@ -843,8 +877,8 @@ fn attack_ems_fly_in_and_can_be_shot_down() {
 #[test]
 fn a_flamboyance_needs_its_pond() {
     for stands in [true, false] {
-        let forces =
-            [(0, "AOC Flamingo Pond", 60, 340), (0, "AOC Generator", 90, 370), (1, "GLA Command Center", 200, 200)];
+        let mut forces = POND.to_vec();
+        forces.push((1, "GLA Command Center", 200, 200));
         let mut w = scene(Faction::Aoc, ALL, &forces);
         let pond = the(&w, P0, "AOC Flamingo Pond");
         let wait = wait(&w, "The Flamboyance").expect("a pond");

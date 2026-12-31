@@ -157,7 +157,7 @@ side the roof is open; the disguise makes a closed model needless.
 | Crowdfunder | Black Market | 2500 | 1000 | 0 | $20 every 2 s |
 | Pitchfork | Patriot, as Prism's laser | 1000 | 1000 | -5 | laser at **ground and air**, 225 and 350 |
 | Eavesdropper | Speaker Tower's price, Listening Outpost's ear | 500 | 300 | -1 | detects within 300 |
-| Flamingo Pond | Scud Storm | 5000 | 4000 | -10 | the superweapon |
+| Flamingo Pond | Scud Storm | 5000 | 4000 | -10 | the superweapon; without power it neither charges nor launches |
 
 Their ground follows the rule of the others' (`buildings.toml`): Zero Hour's box, but never less than our model covers; the Dugout,
 Cafe and Garage keep their exits free. The Ramp always faces the water, however it is turned.
