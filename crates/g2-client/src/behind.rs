@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use bevy::camera::primitives::{Aabb, Frustum, Sphere};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     AsBindGroup, CompareFunction, RenderPipelineDescriptor, SpecializedMeshPipelineError,
@@ -21,6 +21,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 
 use crate::camera::RtsCamera;
+use crate::rehearse::{self, Rehearse, Stage};
 use crate::sim::Sim;
 use crate::view::{Assets3d, Mirror, SimRef, ViewSet};
 
@@ -38,7 +39,8 @@ const MARGIN: f32 = 0.15;
 
 pub fn plugin(app: &mut App) {
     bevy::asset::embedded_asset!(app, "behind.wesl");
-    app.add_plugins(MaterialPlugin::<Hidden>::default()).add_systems(Update, find.after(ViewSet));
+    rehearse::material::<Hidden>(app);
+    app.add_systems(Update, find.after(ViewSet)).add_systems(Rehearse, rehearse);
 }
 
 /// One hidden unit's paint: boxes are matrices from the world to a cube from -1 to 1.
@@ -314,7 +316,7 @@ fn find(
                 let (Ok((_, mesh, _)), Ok(worn)) = (parts.get(which[1]), worn.get(which[1])) else { continue };
                 // The same but for its place in the frame: nothing shows through it.
                 let look = glazed.get(&worn.id()).cloned().or_else(|| {
-                    let look = StandardMaterial { alpha_mode: AlphaMode::Blend, ..plain.get(worn)?.clone() };
+                    let look = glaze(plain.get(worn)?);
                     let look = plain.add(look);
                     glazed.insert(worn.id(), look.clone());
                     Some(look)
@@ -327,6 +329,28 @@ fn find(
     }
     if assets.is_added() {
         glazed.retain(|&id, _| plain.contains(id));
+    }
+}
+
+/// `worn` as an aircraft before a silhouette has it.
+fn glaze(worn: &StandardMaterial) -> StandardMaterial {
+    StandardMaterial { alpha_mode: AlphaMode::Blend, ..worn.clone() }
+}
+
+fn rehearse(
+    mut stage: Stage,
+    assets: Option<Res<Assets3d>>,
+    mut plain: ResMut<Assets<StandardMaterial>>,
+    mut paints: ResMut<Assets<Hidden>>,
+) {
+    let Some((mesh, made_of)) = assets.and_then(|a| a.examples(&plain)) else { return };
+    let walls = [Mat4::IDENTITY; WALLS];
+    let paint = paints.add(Hidden { color: LinearRgba::NONE, count: UVec4::ZERO, own: Mat4::IDENTITY, walls });
+    stage.show(&mesh, &paint, &paints, false);
+    for worn in made_of {
+        let Some(look) = plain.get(&worn).map(glaze) else { continue };
+        let look = plain.add(look);
+        stage.show(&mesh, &look, &plain, false);
     }
 }
 

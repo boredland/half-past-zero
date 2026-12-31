@@ -14,7 +14,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension,
@@ -25,6 +25,7 @@ use g2_sim::{TICKS_PER_SECOND, Vec2 as SimVec2};
 
 use crate::menu::MatchEntity;
 use crate::quality::Level;
+use crate::rehearse::{self, Rehearse, Stage};
 use crate::sim::Sim;
 
 const SHADER: &str = "embedded://g2_client/fx/shapes.wesl";
@@ -39,8 +40,10 @@ const LAST: f32 = 1.2;
 
 pub fn plugin(app: &mut App) {
     bevy::asset::embedded_asset!(app, "shapes.wesl");
-    app.add_plugins((MaterialPlugin::<Shape>::default(), super::bursts::plugin))
+    rehearse::material::<Shape>(app);
+    app.add_plugins(super::bursts::plugin)
         .add_systems(Startup, setup)
+        .add_systems(Rehearse, rehearse)
         .add_systems(Update, draw.after(crate::view::ViewSet));
 }
 
@@ -65,6 +68,20 @@ pub(super) enum Part {
 }
 
 impl Part {
+    const ALL: [Part; 11] = [
+        Part::Wall,
+        Part::Fire,
+        Part::Shaft,
+        Part::Foot,
+        Part::Ball,
+        Part::Front,
+        Part::Pulse,
+        Part::Hull,
+        Part::Line,
+        Part::Phones,
+        Part::Feed,
+    ];
+
     fn def(self) -> &'static str {
         ["WALL", "FIRE", "SHAFT", "FOOT", "BALL", "FRONT", "PULSE", "HULL", "LINE", "PHONES", "FEED"][self as usize]
     }
@@ -351,6 +368,17 @@ pub(super) fn ground(sim: &Sim, at: Vec3, reach: f32) -> Ground {
 #[derive(Component)]
 struct Glow;
 
+/// Each part once. Its shader places its points itself, some of them without asking for a size, so
+/// all corners of the sample are one point.
+fn rehearse(mut stage: Stage, kit: Option<Res<Kit>>, mut all: ResMut<Assets<Shape>>) {
+    let Some(kit) = kit else { return };
+    let point = stage.meshes.add(grid(&[0.0], 1, 1, |_, _, _| (Vec3::ZERO, Vec2::ZERO)));
+    for part in Part::ALL {
+        let shape = all.add(Shape::new(Vec4::ZERO, Vec4::ZERO, default(), kit.noise.clone(), part));
+        stage.show(&point, &shape, &all, false);
+    }
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn draw(
     mut commands: Commands,
@@ -445,6 +473,14 @@ fn draw(
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    /// None is left out of the rehearsal, which goes by the list.
+    #[test]
+    fn every_part_is_listed_once() {
+        use bevy::reflect::Typed;
+        let parts: std::collections::HashSet<Part> = Part::ALL.into();
+        assert_eq!(parts.len(), Part::type_info().as_enum().unwrap().variant_len());
+    }
 
     /// What is further from the eye is drawn first, and nothing reaches past the shape's own size but
     /// for the ragged edge of what lies on the ground.

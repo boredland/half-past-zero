@@ -188,6 +188,10 @@ don't count, and when no level is quicker than High (something else holds the ga
 High, Medium and Low in the options hold one level. `?density=1` at the end of the address still draws fewer
 pixels, the HUD's included, at every level.
 
+**Shaders.** A browser compiles a shader when something is first drawn with it and holds the game up
+meanwhile. So all that a match may draw later is drawn once, too small to be seen, behind the loading page
+(`rehearse.rs`), which takes a second or more longer for it.
+
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and
 `wasm-opt` (binaryen) for the small download. The optimised build takes a long time;
