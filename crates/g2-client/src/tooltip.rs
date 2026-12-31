@@ -565,9 +565,11 @@ fn place(at: At, button: Rect, panel: Rect, screen: Vec2, scale: crate::hud::Hud
     let mut node = match at {
         // A phone's build tray leaves no room above it, but beside it, under the buttons at the top.
         At::Slot(_) | At::Card if scale.compact => crate::hud::abs(auto(), px(left_of), px(scale.under_bar()), auto()),
-        At::Slot(_) => crate::hud::abs(auto(), px((screen.x - button.max.x).max(EDGE)), auto(), over),
+        At::Slot(n) if n < crate::hud::GRID_CELLS => {
+            crate::hud::abs(auto(), px((screen.x - button.max.x).max(EDGE)), auto(), over)
+        }
         // The powers stand over the card's right end.
-        At::Card => crate::hud::abs(auto(), px(left_of), auto(), over),
+        At::Slot(_) | At::Card => crate::hud::abs(auto(), px(left_of), auto(), over),
         At::Power(_) if scale.compact => {
             crate::hud::abs(px(button.min.x.min(screen.x - wide - EDGE)), auto(), auto(), over)
         }
@@ -719,7 +721,7 @@ fn show(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The APA war factory's Warlord: name, price and time, armour, gun and what it is for, and
@@ -813,9 +815,19 @@ mod tests {
     /// A match's HUD laid out for real on a screen, by `bevy_ui`, for a player of `side` without money and with
     /// their constructor selected, whose build tray is the fullest there is.
     fn on_screen(screen: UVec2, side: g2_sim::Faction, general: Option<g2_sim::defs::GeneralId>) -> App {
+        on_map(screen, side, general, g2_rules::crater_ridge())
+    }
+
+    /// `on_screen`, on `map`.
+    pub(crate) fn on_map(
+        screen: UVec2,
+        side: g2_sim::Faction,
+        general: Option<g2_sim::defs::GeneralId>,
+        map: g2_sim::map::MapDef,
+    ) -> App {
         let mut players = Sim::players([side, g2_sim::Faction::Eu], false);
         (players[0].general, players[0].starting_credits) = (general, 0);
-        let sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
+        let sim = Sim::new(map, None, 1, players);
         let builder =
             sim.world.entities().find(|e| e.owner == Some(sim.local) && sim.world.rules.def(e.def).is_constructor());
         let sel = Selection(vec![builder.unwrap().id]);

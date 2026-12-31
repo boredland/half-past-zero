@@ -404,6 +404,7 @@ fn tray(
     fonts: Option<Res<crate::theme::Fonts>>,
     carried: (Option<Res<Placement>>, Option<Res<PowerAim>>),
     old: Query<Entity, With<Tray>>,
+    window: Query<&Window, With<PrimaryWindow>>,
     (scale, settings): (Option<Res<crate::hud::HudScale>>, Res<crate::settings::Settings>),
     mut shown: Local<Vec<(Tool, String, bool)>>,
 ) {
@@ -428,13 +429,24 @@ fn tray(
     }
     let scale = scale.map_or_else(Default::default, |s| *s);
     let k = scale.over();
-    // Beside the powers up the right edge. Three to a column on a phone, the first ones at the
-    // edge, so they end above a build tray of four rows.
-    let column = if scale.compact { 3 } else { 9 };
+    // Beside the powers up the right edge, the first ones at the edge. On a phone they end above a
+    // build tray of four rows: three to a column, a little flatter on a small one, else two.
+    let top = (if scale.compact { 6.0 } else { 10.0 }) * k;
+    let (mut column, mut tall, mut gap) = (9, 36.0 * k, 5.0 * k);
+    if scale.compact {
+        let screen = window.single().map_or(390.0, Window::height);
+        let room = screen - scale.tray_up() - top - 2.0;
+        if room < 3.0 * tall + 2.0 * gap {
+            gap = 3.0;
+        }
+        let each = |n: usize| ((room + gap) / n as f32 - gap).min(tall);
+        column = if each(3) >= 30.0 { 3 } else { 2 };
+        tall = each(column).max(26.0);
+    }
     let tray = Node {
         position_type: PositionType::Absolute,
         right: px((6.0 + crate::hud::powers_width(&sim, scale.compact)) * k),
-        top: px((if scale.compact { 6.0 } else { 10.0 }) * k),
+        top: px(top),
         flex_direction: FlexDirection::RowReverse,
         align_items: AlignItems::FlexStart,
         column_gap: px(5.0 * k),
@@ -442,7 +454,7 @@ fn tray(
     };
     commands.spawn((crate::menu::MatchEntity, Tray, tray, HudPanel)).with_children(|row| {
         for tools in want.chunks(column) {
-            row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5.0 * k), ..default() }).with_children(
+            row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() }).with_children(
                 |t| {
                     for (tool, label, on) in tools {
                         let font = crate::theme::font(fonts.as_deref(), FontSize::Px(14.0 * k), true);
@@ -450,7 +462,7 @@ fn tray(
                             *tool,
                             Node {
                                 min_width: px(78.0 * k),
-                                height: px(36.0 * k),
+                                height: px(tall),
                                 padding: UiRect::horizontal(px(6.0 * k)),
                                 border: UiRect::all(px(1)),
                                 border_radius: BorderRadius::all(px(crate::theme::ROUND_SMALL * k)),
@@ -474,10 +486,17 @@ fn tray(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use bevy::input::touch::{TouchInput, TouchPhase};
     use g2_sim::Faction;
+
+    /// Where the tray's buttons are, in pixels.
+    pub(crate) fn tool_boxes(app: &mut App) -> Vec<Rect> {
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Tool>>();
+        q.iter(w).map(|(n, tf)| Rect::from_center_size(tf.translation, n.size())).collect()
+    }
 
     const SIZE: Vec2 = Vec2::new(844.0, 390.0);
     const FRAME: f64 = 0.05;
