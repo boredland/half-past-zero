@@ -72,15 +72,12 @@ mod tests {
     use std::collections::BTreeSet;
 
     use g2_sim::DefId;
-    use g2_sim::defs::{AbilityKind, GeneralId};
+    use g2_sim::defs::{AbilityKind, GeneralId, PowerKind};
 
     use super::*;
 
-    /// The sides whose every entry has a text. Add one here once its texts are written.
-    const COMPLETE: [Faction; 1] = [Faction::Aoc];
-
-    /// Everything a player of `side`, under any of its generals or none, can build, train, research or use: its
-    /// kind, its name and its text.
+    /// Everything a player of `side`, under any of its generals or none, can build, train, research, use or have
+    /// left standing: its kind, its name and its text.
     fn reachable(side: Faction) -> BTreeSet<(&'static str, &'static str, Option<&'static str>)> {
         let r = g2_rules::rules();
         let generals = (0..r.generals.len() as u16).map(GeneralId).filter(|&g| r.general(g).faction == side);
@@ -88,6 +85,12 @@ mod tests {
         for general in generals.map(Some).chain([None]) {
             let mut seen: BTreeSet<DefId> = BTreeSet::new();
             let mut open = vec![r.own(general, r.starting_constructor(side))];
+            let powers = r.support_powers(side, general);
+            // What a power puts on the map to stay.
+            open.extend(powers.iter().filter_map(|p| match p.kind {
+                PowerKind::Ambush { def, .. } | PowerKind::Raise { def, .. } => Some(r.own(general, def)),
+                _ => None,
+            }));
             while let Some(id) = open.pop() {
                 if !seen.insert(id) {
                     continue;
@@ -104,31 +107,23 @@ mod tests {
                     }
                 }
                 open.extend(r.offers_for(general, id));
-                open.extend(d.comes_with.map(|c| r.own(general, c)));
+                open.extend(d.comes_with.into_iter().chain(d.wreck).map(|c| r.own(general, c)));
             }
-            for p in r.support_powers(side, general) {
+            for p in powers {
                 all.insert(("powers", p.name, find(Some(side), "powers", p.name)));
             }
         }
         all
     }
 
-    /// All that a player of a finished side can reach says what it is for: whoever adds something writes its text.
+    /// All that a player can reach says what it is for: whoever adds or renames something writes its text.
     #[test]
     fn everything_in_reach_says_what_it_is_for() {
-        for side in COMPLETE {
+        for side in Faction::ALL {
             let all = reachable(side);
             assert!(all.len() > 50, "{side:?}: {}", all.len());
             let bare: Vec<_> = all.iter().filter(|e| e.2.is_none()).map(|e| (e.0, e.1)).collect();
-            assert!(bare.is_empty(), "no text in about.toml: {bare:?}");
-        }
-        // What the other sides still lack: `cargo test -p g2-client says_what_it_is_for -- --nocapture`.
-        for side in Faction::ALL.into_iter().filter(|s| !COMPLETE.contains(s)) {
-            for kind in ["made", "research", "abilities", "powers"] {
-                let bare: Vec<_> =
-                    reachable(side).iter().filter(|e| e.0 == kind && e.2.is_none()).map(|e| e.1).collect();
-                println!("{side:?}, {kind}: {} without a text: {}", bare.len(), bare.join(", "));
-            }
+            assert!(bare.is_empty(), "{side:?}: no text in about.toml: {bare:?}");
         }
     }
 

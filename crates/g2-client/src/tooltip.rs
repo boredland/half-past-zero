@@ -758,6 +758,7 @@ pub(crate) mod tests {
         let text: Vec<Line> = lines(&sim, &Selection(vec![cc]), Slot::Def(APA_WARLORD), &Keys::default());
         let want = [
             Line::Title("APA Warlord Tank".into()),
+            Line::Purpose(crate::about::made(g2_rules::rules().def(APA_WARLORD)).unwrap()),
             Line::Info("$800  ·  10 s".into()),
             Line::Info("Heavy armour, 400 hp".into()),
             Line::Info("Weapon 60, range 38, every 2 s, ground only".into()),
