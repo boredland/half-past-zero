@@ -14,7 +14,8 @@ differences marked, and the worst spots enlarged. Whether a change is good is fo
 Exit code: 0 nothing differs, 1 something does, 2 it could not be told.
 
 The same model gives the same picture to the bit, whatever was drawn before it, so there is no
-tolerance: one pixel off by one is a difference. That holds for one graphics driver, and each has
+tolerance: one pixel off by one is a difference. (One exception is known: a pixel of the APA Airfield
+going up, with --also built, can be off by one after a long run.) That holds for one graphics driver, and each has
 its own store. The base's pictures are kept by commit in ~/.cache/half-past-zero/models, which can be
 deleted at any time. Every client is started through scripts/igpu-only/run.sh.
 """
@@ -200,7 +201,7 @@ def differ(before, after):
 
 def marked(after, off):
     """`after` in dim grey, the pixels that are `off` in colour, the more the brighter."""
-    dim = after.convert("L").point(lambda v: 30 + v // 3).convert("RGB")
+    dim = after.convert("L").point(lambda v: 40 + v // 2).convert("RGB")
     return Image.composite(Image.new("RGB", after.size, MARK), dim, off.point(lambda v: min(255, 110 + v * 3) if v else 0))
 
 
@@ -219,23 +220,19 @@ def extent(*shots):
 def spots(off, size, most):
     """The middles of the places that differ most, none within another's `size`."""
     cell = 10
+    wide, high = (v // cell for v in size)
     # Added up by cells, then by windows of them.
-    rough = off.resize((off.width // cell, off.height // cell), Image.BOX, (0, 0, *(v // cell * cell for v in off.size))).convert("F")
-    wide, high = size[0] // cell, size[1] // cell
+    cells = off.convert("F").resize((off.width // cell, off.height // cell), Image.BOX)
+    sums = cells.load()
+    left = {(x, y): sums[x, y] for x in range(cells.width) for y in range(cells.height) if sums[x, y] > 0}
     found = []
-    values = list(rough.getdata())
-    at = lambda x, y: values[y * rough.width + x] if 0 <= x < rough.width and 0 <= y < rough.height else 0
-    window = lambda x, y: sum(at(x + i, y + k) for i in range(-(wide // 2), wide // 2 + 1) for k in range(-(high // 2), high // 2 + 1))
-    sums = {(x, y): window(x, y) for x in range(rough.width) for y in range(rough.height)}
-    while sums and len(found) < most:
-        x, y = max(sums, key=sums.get)
-        if not sums[x, y]:
-            break
-        found.append((x * cell + cell // 2, y * cell + cell // 2))
-        sums = {(i, k): v for (i, k), v in sums.items() if abs(i - x) >= wide or abs(k - y) >= high}
-    # A lone pixel's average over a cell can round to nothing.
-    if not found and (box := off.getbbox()):
-        found.append(((box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
+    while left and len(found) < most:
+        near = lambda x, y: [(i, k) for i in range(x - wide // 2, x + wide // 2 + 1) for k in range(y - high // 2, y + high // 2 + 1) if (i, k) in left]
+        inside = near(*max(left, key=lambda at: sum(left[c] for c in near(*at))))
+        weight = sum(left[c] for c in inside)
+        x, y = (sum(left[c] * (c[k] + 0.5) for c in inside) / weight for k in (0, 1))
+        found.append((int(x * cell), int(y * cell)))
+        left = {c: v for c, v in left.items() if abs(c[0] + 0.5 - x) >= wide or abs(c[1] + 0.5 - y) >= high}
     return found
 
 
@@ -282,8 +279,9 @@ def overview(rows, path):
     for k, (title, before, after) in enumerate(rows):
         before, after = opened(before), opened(after)
         at = (k % 3 * tile[0], k // 3 * tile[1])
-        shown = marked(after, strongest(ImageChops.difference(before, after)))
-        out.paste(shown.resize(tile, Image.LANCZOS), at)
+        shown = marked(after, strongest(ImageChops.difference(before, after))).crop(extent(before, after))
+        shown.thumbnail((tile[0] - 6, tile[1] - 24), Image.LANCZOS)
+        out.paste(shown, (at[0], at[1] + 22))
         write(ImageDraw.Draw(out), (at[0] + 6, at[1] + 4), title, 13)
     out.save(path)
 
@@ -306,6 +304,10 @@ def main():
     commit = None if args.check else git("rev-parse", "--verify", f"{args.base or git('merge-base', 'HEAD', 'origin/main')}^{{commit}}")
     # The locks last as long as these names do.
     lock_here = locked(store_here())
+    (store_here() / "checkout").write_text(str(ROOT))
+    for of in STORE.glob("here/*/checkout"):
+        if not Path(of.read_text()).exists():
+            shutil.rmtree(of.parent)
     program = build(ROOT, Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target").resolve())
     # One model first: which card and driver draw here says whose pictures these can stand beside.
     probe = Client(program, None, args.software)

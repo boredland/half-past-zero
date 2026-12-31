@@ -15,8 +15,12 @@ scripts/model-diff.py --also far,snow,built,doors   # also from far off, in wint
 ```
 
 It builds this checkout, uncommitted changes included, and starts the client through
-`scripts/igpu-only/run.sh` itself. The first run on a machine also builds the base from nothing, so
-give it a long timeout or run it in the background; later ones mostly wait for cargo.
+`scripts/igpu-only/run.sh` itself. The first run on a machine also builds the base from nothing (a quarter
+of an hour, 3 GB), so run that in the background. Later ones wait one to three minutes for cargo; drawing
+all models takes some 15 seconds.
+
+Bake the shade first if you moved anything (`G2_BAKE=1 cargo test --release -p g2-client shade`): until then
+a model whose number of vertices stayed the same is drawn with the shade of its old shape.
 
 ## Reading it
 
@@ -30,6 +34,7 @@ picture: .../report/EU Barracks.png
 
 - `pixels`: how many differ, of the 648,000 in a model's picture; `mean` and `most`: by how much, of
   255. The most changed come first. There is no noise: every model listed did change.
+  (One exception: `APA Airfield (built)` with a single pixel off by 1.)
 - **First read the list**: is there a model on it you didn't mean to change? Then look at
   `overview.png` (all that changed, small, the differences in pink) and at single pictures only
   where you need them. Each has before, after, the differences, and the three worst spots enlarged.
