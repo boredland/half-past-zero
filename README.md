@@ -96,13 +96,18 @@ match has its one model where it stands:
 g2-client --screenshot shot.png --ticks 5400 --view base   # base|map|selected|at:X,Z; --reveal, --no-hud, --camera closest
 g2-client --screenshot shot.png --select "EU War Factory"  # select the first entity of that kind
 g2-client --screenshot shot.png --quality low              # high|medium|low, as in the options
-g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models
+g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models; --sides: from all four sides
 g2-client --frames 900 --screenshot "clip/{}.png"          # a clip, one tick a frame, the camera drifting after the fighting
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json WGPU_BACKEND=vulkan g2-client --screenshot shot.png   # on the CPU
 ```
 
 The discrete GPU of the build host hangs whatever opens it: every GPU command there goes through
 `scripts/igpu-only/run.sh`, which leaves only the integrated one to be found.
+
+**What a change did to the models.** `scripts/model-diff.py` (Python with Pillow) renders all models before and
+after a change, lists those that differ and makes before/after pictures of them. It wraps `run.sh` itself; `--software` draws on
+the CPU, `--help` tells the rest. It keeps the base commit's checkout, build and pictures in `~/.cache/half-past-zero/models`,
+which can be deleted at any time.
 
 ## Layout
 
@@ -115,6 +120,7 @@ crates/g2-frostbite reader for the 2013 alpha's Frostbite data (your own copy): 
 crates/g2-tools    CLI: verify / record / bench / summary / maps / alpha
 web/               the page the game runs in; site/ the website around it
 server/            the multiplayer server: a Cloudflare Worker with Durable Objects (server/moved: the old address's redirect)
+scripts/model-diff.py compares the models before and after a change by picture
 scripts/igpu-only/ LD_PRELOAD shim + wrapper that restricts Vulkan to the integrated GPU on the build host
 archive/           research material, local-only and untracked (fetch scripts in scripts/)
 patches/           changes to upstream code, and the patched bevy_pbr the game is built with (patches/README.md)

@@ -442,6 +442,14 @@ impl Assets3d {
         }
     }
 
+    /// Those of the models called `names` and no others, for a model sheet: any before them go.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn stock_only(&mut self, names: &[String], snow: bool, meshes: &mut Assets<Mesh>) {
+        self.sculpts = SculptMeshes::default();
+        self.sites.clear();
+        names.iter().for_each(|name| self.sculpts.stock(name, snow, meshes));
+    }
+
     /// The table `key` is in: sculpted pieces have their own.
     fn table(&self, p: &Part) -> &PartMeshes {
         if matches!(p.prim, Prim::Sculpt { .. }) { &self.sculpts.pieces } else { &self.parts }
@@ -530,7 +538,7 @@ pub(crate) fn setup_scene(
     cache: Option<Res<crate::alpha::Cache>>,
     server: Res<AssetServer>,
     before: Option<ResMut<Assets3d>>,
-    (sim, sheet): (Option<Res<Sim>>, Option<Res<crate::studio::Sheet>>),
+    sim: Option<Res<Sim>>,
     sky: Option<Res<crate::sky::Sky>>,
 ) {
     let mut table = BTreeMap::new();
@@ -626,9 +634,6 @@ pub(crate) fn setup_scene(
     };
     if let Some(sim) = sim {
         assets.stock_match(&sim, &mut meshes);
-    }
-    for sheet in sheet.iter() {
-        sheet.models.iter().for_each(|name| assets.sculpts.stock(name, sheet.snow, &mut meshes));
     }
     commands.insert_resource(assets);
     if textured {
