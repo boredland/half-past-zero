@@ -26,7 +26,7 @@ impl World {
     /// What building `e` fires with itself, and who is inside, reaching from its middle.
     fn guns_of_building(&self, e: &Entity) -> Vec<Weapon> {
         let d = self.rules.def(e.def);
-        if !e.is_complete() || !e.powered || e.stunned() {
+        if !e.is_complete() || !e.works(self.rules) {
             return Vec::new();
         }
         let mut guns = self.guns_inside(e);

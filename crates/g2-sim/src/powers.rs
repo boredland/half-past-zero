@@ -8,7 +8,7 @@ use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
 use crate::world::{
-    Event, POWER_SOURCE, PendingBlast, PendingField, ShellInFlight, ShellSource, World, edge_point, perpendicular,
+    Event, Lift, POWER_SOURCE, PendingBlast, PendingField, ShellInFlight, ShellSource, World, edge_point, perpendicular,
 };
 
 /// Something coming down at `at` on tick `lands` that isn't a blast: a soldier on a parachute, a
@@ -260,7 +260,10 @@ impl World {
         let (tick, source) = (self.tick, ShellSource::Power { player, slot });
         match power.kind {
             PowerKind::Shelling { shells, delay_ticks, every_ticks, speed, spread, blast } => {
-                let from = self.power_site(player, power).map_or(at, |s| s.1);
+                let base = self.power_site(player, power);
+                let from = base.map_or(at, |s| s.1);
+                // One alone is on its way at once.
+                let site = base.map(|b| b.0).filter(|_| shells > 1);
                 for k in 0..shells {
                     let spot = self.scatter(at, spread);
                     let fired = tick + delay_ticks + k * every_ticks;
@@ -274,7 +277,7 @@ impl World {
                         lands: fired + flight,
                         blast,
                         on: None,
-                        launch: flies.then_some((fired, from)),
+                        launch: flies.then_some(Lift { tick: fired, from, site }),
                     });
                 }
             }
@@ -423,17 +426,33 @@ impl World {
         }
     }
 
-    /// Beams move and burn, until their time is up or what sends them is gone or out of power.
+    /// What a building has yet to fire of a volley waits while it doesn't work, as a Scud Storm's rockets do in
+    /// Zero Hour: the building fires them itself, one by one.
+    pub(crate) fn hold_volleys(&mut self) {
+        let (tick, entities, rules) = (self.tick, &self.entities, self.rules);
+        let held =
+            |site: Option<EntityId>| site.and_then(|s| entities.get(s)).is_some_and(|e| e.hp > 0 && !e.works(rules));
+        for l in self.launches.iter_mut().filter(|l| held(l.site)) {
+            l.at_tick += 1;
+        }
+        for b in self.blasts.iter_mut() {
+            if let Some(l) = b.launch.as_mut().filter(|l| l.tick >= tick && held(l.site)) {
+                l.tick += 1;
+                b.lands += 1;
+            }
+        }
+    }
+
+    /// Beams move and burn, until their time is up or what sends them is gone or doesn't work.
     pub(crate) fn update_beams(&mut self) {
         let tick = self.tick;
         for mut b in core::mem::take(&mut self.beams) {
             let kind = self.power_in(b.owner, b.slot).map(|p| p.kind);
             let Some(PowerKind::Beam { pulses, damage, kind, length, sway, speed, .. }) = kind else { continue };
             if tick >= b.until
-                || self
-                    .entities
-                    .get(b.site)
-                    .is_none_or(|e| e.hp <= 0 || e.selling.is_some() || !e.powered || e.owner != Some(b.owner))
+                || self.entities.get(b.site).is_none_or(|e| {
+                    e.hp <= 0 || e.selling.is_some() || !e.works(self.rules) || e.owner != Some(b.owner)
+                })
             {
                 continue;
             }
