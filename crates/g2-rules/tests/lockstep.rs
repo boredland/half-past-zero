@@ -6,8 +6,8 @@ use std::collections::VecDeque;
 
 use g2_rules::{crater_ridge, rules};
 use g2_sim::net::{
-    Chair, DELAY_TURNS, Handover, Lockstep, MAX_DELAY_TURNS, Message, NetError, PROTOCOL, Regain, TURN_TICKS, To, Turn,
-    Word, build_id,
+    Chair, DELAY_TURNS, Handover, Lockstep, MAX_DELAY_TURNS, Message, NetError, PROTOCOL, Regain, START_DELAY_TURNS,
+    TURN_TICKS, To, Turn, Word, build_id,
 };
 use g2_sim::{CommandKind, Faction, MatchSetup, PlayerId, PlayerSetup, Vec2, World, verify_replay};
 
@@ -286,7 +286,7 @@ fn machines_stay_in_step_over_a_slow_link() {
     }
 }
 
-/// The delay follows the wishes: up at once to the largest, down a turn at a time, each change
+/// The delay follows the wishes: up at once to the largest, down by halves, each change
 /// taking effect on the same turn on every machine, which stay in step throughout (any difference
 /// would fail a hash check). Over a link of 9 frames each way (a 600 ms round trip at 30 frames a
 /// second) with jitter, a delay raised to fit it ends nearly every stall.
@@ -311,10 +311,10 @@ fn the_delay_changes_on_the_same_turn_on_every_machine() {
             assert_eq!(sa[..common], sb[..common], "{what}: all switch on the same turns");
         }
         let delays: Vec<u32> = sa.iter().map(|&(_, d)| d).collect();
-        assert_eq!(delays[..7], [2, 7, 6, 5, 4, 3, 2], "{what}: up at once, down a turn at a time");
+        assert_eq!(delays[..7], [3, 2, 7, 5, 4, 3, 2], "{what}: up at once, down by halves");
         assert!(sa.windows(2).all(|w| w[0].0 < w[1].0), "{what}: turns in order");
         // Up at once: in force within a round trip and a few turns of the joiner's wish.
-        assert!(sa[1].0 * TURN_TICKS <= 300 + 2 * link + 2 * jitter + 6 * TURN_TICKS, "{what}: {sa:?}");
+        assert!(sa[2].0 * TURN_TICKS <= 300 + 2 * link + 2 * jitter + 6 * TURN_TICKS, "{what}: {sa:?}");
     }
     // The stalls a long link causes, with the delay the protocol had before and with one wished
     // for it: 9 frames each way need 7 turns of delay.
@@ -406,7 +406,7 @@ fn random_match(case: u64) -> [u32; 4] {
                 back_at[i] = now + dice.roll(60) as u32;
             }
             let kinds = if m[i].lost.is_some() { Vec::new() } else { some_orders(&m[i].world, m[i].me) };
-            m[i].net.set_wish(2 + (now / 170 + i as u32) * 5 % 9);
+            m[i].net.set_wish(DELAY_TURNS + (now / 170 + i as u32) * 5 % (MAX_DELAY_TURNS - DELAY_TURNS + 1));
             match room.run(now, i, &mut m[i], kinds) {
                 // Whoever still had the match left: nothing to go on with.
                 Err(NetError::Nobody) => room.leave(now, i),
@@ -477,42 +477,42 @@ fn a_machine_waits_for_the_others_and_refuses_gaps() {
     let turn = |turn: u32, check: Option<(u32, u64)>| Turn { turn, commands: vec![], check, wish: 2, delay: None };
     let mut a = Machine::new(0, 3);
     let hash = a.world.state_hash();
-    // Nothing from the others: the first `DELAY_TURNS` turns need no orders, then it waits. It
-    // has sent its orders for each turn up to `DELAY_TURNS` ahead of where it stands.
+    // Nothing from the others: the first `START_DELAY_TURNS` turns need no orders, then it waits. It
+    // has sent its orders for each turn up to `START_DELAY_TURNS` ahead of where it stands.
     let mut sent = Vec::new();
     for _ in 0..100 {
         sent.extend(a.frame().unwrap());
     }
-    assert_eq!(a.world.tick(), DELAY_TURNS * TURN_TICKS);
+    assert_eq!(a.world.tick(), START_DELAY_TURNS * TURN_TICKS);
     let turns: Vec<u32> = sent
         .iter()
         .map(|(to, m)| if let (To(0b110), Message::Turn(t)) = (to, m) { t.turn } else { panic!() })
         .collect();
-    assert_eq!(turns, (DELAY_TURNS..=2 * DELAY_TURNS).collect::<Vec<_>>());
+    assert_eq!(turns, (START_DELAY_TURNS..=2 * START_DELAY_TURNS).collect::<Vec<_>>());
     // One of the two is not enough.
-    hear(&mut a, 1, turn(DELAY_TURNS, Some((0, hash)))).unwrap();
+    hear(&mut a, 1, turn(START_DELAY_TURNS, Some((0, hash)))).unwrap();
     a.frame().unwrap();
-    assert_eq!((a.world.tick(), a.net.waits_for(&a.world)), (DELAY_TURNS * TURN_TICKS, vec![PlayerId(2)]));
-    hear(&mut a, 2, turn(DELAY_TURNS, Some((0, hash)))).unwrap();
+    assert_eq!((a.world.tick(), a.net.waits_for(&a.world)), (START_DELAY_TURNS * TURN_TICKS, vec![PlayerId(2)]));
+    hear(&mut a, 2, turn(START_DELAY_TURNS, Some((0, hash)))).unwrap();
     a.frame().unwrap();
-    assert_eq!(a.world.tick(), DELAY_TURNS * TURN_TICKS + 1);
+    assert_eq!(a.world.tick(), START_DELAY_TURNS * TURN_TICKS + 1);
     let refused = |r: Result<_, NetError>| matches!(r, Err(NetError::Protocol(_)));
-    assert!(refused(hear(&mut a, 1, turn(DELAY_TURNS + 2, None))));
+    assert!(refused(hear(&mut a, 1, turn(START_DELAY_TURNS + 2, None))));
     // The checks come in order, and don't stay away.
     for check in [Some((3, 1)), Some((30, 1))] {
-        assert!(refused(hear(&mut Machine::new(0, 2), 1, turn(DELAY_TURNS, check))), "{check:?}");
+        assert!(refused(hear(&mut Machine::new(0, 2), 1, turn(START_DELAY_TURNS, check))), "{check:?}");
     }
     let mut b = Machine::new(0, 2);
-    let silent = (DELAY_TURNS..60).find_map(|t| hear(&mut b, 1, turn(t, None)).err());
+    let silent = (START_DELAY_TURNS..60).find_map(|t| hear(&mut b, 1, turn(t, None)).err());
     assert!(matches!(silent, Some(NetError::Protocol(_))));
     // Only the leader sets the delay, and only within its bounds.
-    let first = |delay: u32| Turn { delay: Some(delay as u8), ..turn(DELAY_TURNS, Some((0, hash))) };
+    let first = |delay: u32| Turn { delay: Some(delay as u8), ..turn(START_DELAY_TURNS, Some((0, hash))) };
     assert!(refused(hear(&mut Machine::new(0, 3), 1, first(4))));
     assert!(refused(hear(&mut Machine::new(1, 3), 2, first(4))));
     assert!(refused(hear(&mut Machine::new(1, 3), 0, first(MAX_DELAY_TURNS + 1))));
     assert!(hear(&mut Machine::new(1, 3), 0, first(4)).is_ok());
     // Nobody speaks who isn't in the match.
-    assert!(refused(hear(&mut Machine::new(1, 3), 5, turn(DELAY_TURNS, None))));
+    assert!(refused(hear(&mut Machine::new(1, 3), 5, turn(START_DELAY_TURNS, None))));
 }
 
 /// A handover from another version, a damaged one, or one that makes no sense is refused.
@@ -547,8 +547,8 @@ fn an_unsound_handover_is_refused() {
         players(&|p| p.player = JOINER),
         players(&|p| p.player = PlayerId(6)),
         Handover { schedule: vec![], ..h.clone() },
-        Handover { schedule: vec![(0, 2), (9, 200)], ..h.clone() },
-        Handover { schedule: vec![(0, 2), (9, 3), (9, 2)], ..h.clone() },
+        Handover { schedule: vec![(0, 3), (9, 200)], ..h.clone() },
+        Handover { schedule: vec![(0, 3), (9, 4), (9, 2)], ..h.clone() },
     ] {
         assert!(Lockstep::restore(JOINER, &bad).is_err());
     }
