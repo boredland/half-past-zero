@@ -117,8 +117,8 @@ pub struct Stage<'w, 's> {
 
 impl Stage<'_, '_> {
     /// Has `mesh` drawn in `worn`, one of `all`, and with `shadow` its shadow too, unless something
-    /// drawn the same way was shown already. It is scaled to nothing; a shader that places its points
-    /// by itself must be given settings that leave it no size either.
+    /// drawn the same way was shown already. It is scaled to nothing; for a shader that places its
+    /// points by itself, show a mesh whose corners are all one point.
     pub fn show<M: Material>(&mut self, mesh: &Handle<Mesh>, worn: &Handle<M>, all: &Assets<M>, shadow: bool)
     where
         M::Data: Hash,

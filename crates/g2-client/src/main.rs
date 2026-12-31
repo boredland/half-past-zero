@@ -761,7 +761,9 @@ mod headless {
                 crate::sim::collect_shots(&sim.world, &fire, &mut past);
                 let age = (ticks - t) as f32 / g2_sim::TICKS_PER_SECOND as f32;
                 aftermath.0.extend(past.0.into_iter().filter_map(|s| match s {
-                    crate::sim::Shot::Blast { .. } | crate::sim::Shot::Hit { killed: true, .. } => Some((s, age)),
+                    crate::sim::Shot::Blast { .. }
+                    | crate::sim::Shot::Field { .. }
+                    | crate::sim::Shot::Hit { killed: true, .. } => Some((s, age)),
                     _ => None,
                 }));
             }
