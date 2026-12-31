@@ -106,6 +106,9 @@ impl Prop {
         let (kind, size) = if tree {
             if has(&["stump"]) {
                 (Kind::Stump, 1.0)
+            } else if has(&["acacia"]) {
+                // Only our own random maps have them.
+                (Kind::Acacia, if has(&["young"]) { 0.65 } else { 1.0 })
             } else if has(&["palm"]) {
                 (Kind::Palm, if has(&["short"]) { 0.75 } else { 1.0 })
             } else if has(&["pine", "fir", "spruce", "cypress"]) {

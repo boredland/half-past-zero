@@ -3,7 +3,8 @@
 //!
 //! The tones were picked by measuring: a type's tone lies near the average colour of the original
 //! texture (types that look alike share one), and `Fleck` says what is scattered over it. Only the
-//! types' names are the original's, as they stand in its map files; no texture of it is used.
+//! types' names are the original's, as they stand in its map files; no texture of it is used. Random maps
+//! bring types of our own.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -39,6 +40,14 @@ impl Fleck {
 /// Tone (sRGB), what is scattered over it, and the terrain types that have it, in lower case.
 #[rustfmt::skip]
 const TONES: &[([u8; 3], Fleck, &str)] = &[
+    // The savanna of our own random maps (`g2_maps::random`), near the built-in map's (`Layout::ground`).
+    ([158, 128, 78], Fleck::Plain, "grasssavanna"),
+    ([184, 156, 100], Fleck::Plain, "grasssavannastraw"),
+    ([122, 112, 64], Fleck::Plain, "grasssavannaolive"),
+    ([166, 126, 82], Fleck::Plain, "dirtsavanna"),
+    ([164, 108, 72], Fleck::Plain, "dirtsavannared"),
+    ([206, 168, 114], Fleck::Tufts, "sandsavanna"),
+    ([146, 116, 88], Fleck::Plain, "rocksavanna"),
     // Grass
     ([100, 105, 45], Fleck::Frost, "grasslargetype1snow"),
     ([90, 98, 55], Fleck::Leaves, "grassmediumtype12leaves"),

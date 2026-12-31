@@ -1,0 +1,438 @@
+//! Random maps: a whole map from a seed, ours from the first cliff to the last bush.
+//!
+//! The name says everything about one: `random:<version>:<seed>:<size>:<players>`, for instance
+//! `random:1:7:400:2`. Replays and online games carry only that, so the same name must give the same
+//! map on every machine: all that ends up in the `MapDef` is made with whole numbers, the sim's fixed
+//! point and its random numbers. `VERSION` goes up with every change that alters a map (a test has the
+//! hashes of a few).
+//!
+//! How one is made: a `Lay` says where the high ground is and noise gives it its shape (`relief`);
+//! starts, supplies, buildings to capture and villages are chosen by rule for the first player
+//! (`places`); roads join them (`roads`), and the ways the computer's armies follow are looked for
+//! (`ways`). The other half is the first turned by half a turn about the middle, exactly. If anything
+//! is missing or can't be reached, the seed's next attempt has its turn. Then the ground is painted and
+//! planted (`dress`), and everything goes into a `MapFile`, which the client draws like an imported one.
+//!
+//! So far there is one size, for two players, in the savanna. More sizes are more `Size`s, more climates
+//! other paint and plants in `dress`, more players other turns than `Size::turn`.
+//!
+//! The idea of laying out a coarse plan first and putting the noise into it comes from
+//! WaveFunctionCollapse and ProceduralTerrains (both MIT); no code of either is used.
+
+mod dress;
+mod grid;
+mod places;
+mod relief;
+mod roads;
+mod ways;
+
+use g2_sim::map::{Heights, TechSite, Way};
+use g2_sim::rng::Pcg32;
+use g2_sim::{Angle, Fx, MapDef, Vec2};
+
+use crate::{MapFile, MapObject, Props, SAGE_PER_CELL, SAGE_PER_HEIGHT_STEP, SAGE_PER_WORLD, TextureClass};
+use grid::P;
+use places::{Chooser, Ground, HOUSES, PILE, obstacle};
+pub use relief::Lay;
+use relief::{FLOOR, Relief};
+
+/// Goes up with every change that alters a map: an old replay's map is then refused, not mistaken.
+pub const VERSION: u32 = 1;
+
+/// Seeds and the fingerprints of their maps. When these change, so does every map there is a replay of, and
+/// `VERSION` has to go up with them. A test compares them, natively and in WebAssembly.
+pub const KNOWN: &[(u64, u64)] = &[
+    (1, 0x67987ad1274e80e2),
+    (2, 0x8ea57b3e3d490ae0),
+    (3, 0xc41dca7bf269d1e4),
+    (4, 0x087f55818612a831),
+    (5, 0xa35893746be3b581),
+    (6, 0xe764dbd300293154),
+    (7, 0xc128bdb95cc51833),
+    (8, 0x84e13ccffbdb8c20),
+    (9, 0x49d45c06e3fd62fc),
+    (10, 0xbf19d3c8710089a2),
+    (2138022361802702867, 0x884631e209e2b98f),
+];
+
+/// Whether this machine makes the maps of `KNOWN` as they are written down.
+pub fn check_known() -> Result<(), String> {
+    let mut now = Vec::new();
+    for &(seed, _) in KNOWN {
+        now.push((seed, Recipe::new(seed).make()?.def.fingerprint()));
+    }
+    let list: String = now.iter().map(|(seed, print)| format!("    ({seed}, 0x{print:016x}),\n")).collect();
+    let what = "maps changed: raise `VERSION` and write these down";
+    if now == KNOWN { Ok(()) } else { Err(format!("{what}\n{list}")) }
+}
+
+/// What the names of random maps begin with.
+pub const PREFIX: &str = "random:";
+
+/// How many times a seed is tried before it is given up: far more than any has needed.
+const ATTEMPTS: u64 = 200;
+
+/// SAGE units, in which everything is laid out, to a world unit and to a height cell.
+const WORLD: i64 = SAGE_PER_WORLD;
+const CELL: i64 = SAGE_PER_CELL;
+/// Height cells the land goes on for past the map, for the eye.
+const BORDER: i64 = 36;
+/// World units between the sim's height samples: a cell of its grid, which divides the map evenly, as the
+/// height map's cells don't in fixed point.
+const SAMPLE: i64 = g2_sim::nav::CELL;
+
+/// How large a map is, in height cells. A multiple of 6 on either side, so that it ends with a cell of
+/// the sim's grid too and is the same turned round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Size {
+    across: i64,
+    down: i64,
+}
+
+impl Size {
+    /// 400 by 400, as Crater Ridge.
+    pub const MEDIUM: Size = Size { across: 240, down: 240 };
+
+    /// The size with that number of world units a side.
+    fn named(world: &str) -> Option<Size> {
+        (world == "400").then_some(Size::MEDIUM)
+    }
+
+    fn w(self) -> i64 {
+        self.across * CELL
+    }
+
+    fn h(self) -> i64 {
+        self.down * CELL
+    }
+
+    fn middle(self) -> P {
+        P::new(self.w() / 2, self.h() / 2)
+    }
+
+    /// Where `p` is for the other player.
+    fn turn(self, p: P) -> P {
+        P::new(self.w() - p.x, self.h() - p.y)
+    }
+
+    /// What `of` gives for `p` and for the other player's `p` together, the same for both.
+    fn even(self, p: P, of: impl Fn(P) -> i64) -> i64 {
+        (of(p) + of(self.turn(p))) * 5 / 7
+    }
+
+    /// Whether `p` is on the map and `margin` from its edge.
+    fn inside(self, p: P, margin: i64) -> bool {
+        p.x >= margin && p.y >= margin && p.x <= self.w() - margin && p.y <= self.h() - margin
+    }
+}
+
+/// Which random map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recipe {
+    pub seed: u64,
+    pub size: Size,
+}
+
+/// Why an attempt came to nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Miss {
+    /// No way between the starts.
+    Apart,
+    /// Nowhere to put a player's supplies.
+    Supplies,
+    /// Nowhere to put a derrick.
+    Tech,
+    /// Too little ground to build a base on.
+    Cramped,
+    /// Something is there that nobody gets to.
+    CutOff,
+    /// Every way between the starts leads through the same gap.
+    OneWay,
+}
+
+/// A finished map.
+#[derive(Debug)]
+pub struct Made {
+    pub def: MapDef,
+    pub lay: Lay,
+    /// What was wrong with the attempts before.
+    pub misses: Vec<Miss>,
+    file: MapFile,
+}
+
+impl Made {
+    /// The map for drawing, with the sim's in it (`MapFile::to_map_def`).
+    pub fn into_file(self) -> MapFile {
+        MapFile { made: Some(Box::new(self.def)), ..self.file }
+    }
+}
+
+impl Recipe {
+    /// A two-player map of the one size there is.
+    pub fn new(seed: u64) -> Recipe {
+        Recipe { seed, size: Size::MEDIUM }
+    }
+
+    pub fn name(self) -> String {
+        format!("{PREFIX}{VERSION}:{}:{}:2", self.seed, self.size.across * CELL / WORLD)
+    }
+
+    /// The map called `name`; an error says what this version can't make of it.
+    pub fn named(name: &str) -> Result<Recipe, String> {
+        let bad = |what: &str| format!("map {name:?}: {what}");
+        let parts: Vec<&str> = name.strip_prefix(PREFIX).ok_or_else(|| bad("not a random map"))?.split(':').collect();
+        let [version, seed, size, players] = parts[..] else {
+            return Err(bad("expected random:<version>:<seed>:<size>:<players>"));
+        };
+        if version != VERSION.to_string() {
+            return Err(bad(&format!("made by version {version} of the generator, this is {VERSION}")));
+        }
+        if players != "2" {
+            return Err(bad("only for 2 players so far"));
+        }
+        let size = Size::named(size).ok_or_else(|| bad("the only size so far is 400"))?;
+        let recipe = Recipe { seed: seed.parse().map_err(|_| bad("the seed is no number"))?, size };
+        // One map, one name: replays compare them.
+        if recipe.name() == name { Ok(recipe) } else { Err(bad("the seed is oddly written")) }
+    }
+
+    /// Makes the map: the first of the seed's attempts that comes out right.
+    pub fn make(self) -> Result<Made, String> {
+        let mut misses = Vec::new();
+        for attempt in 0..ATTEMPTS {
+            match self.attempt(attempt) {
+                Ok(made) => return Ok(Made { misses, ..made }),
+                Err(miss) => misses.push(miss),
+            }
+        }
+        Err(format!("{}: nothing came of {ATTEMPTS} attempts", self.name()))
+    }
+
+    fn attempt(self, attempt: u64) -> Result<Made, Miss> {
+        let size = self.size;
+        let mut rng = Pcg32::new(self.seed, attempt);
+        let rng = &mut rng;
+        let lay = Lay::of(self.seed);
+        let start = start(size, rng);
+        let starts = [start, size.turn(start)];
+        let relief = Relief::new(size, lay, starts, rng)?;
+
+        let mut ground = Ground::of(&relief);
+        let mut chooser = Chooser::new(&ground, size, starts);
+        let mut places = chooser.choose(rng)?;
+        // Roads go to the villages first, then to what pays.
+        let to: Vec<P> = (places.villages.iter().copied())
+            .chain(places.supplies.iter().map(|s| s.0))
+            .chain(places.tech.iter().map(|t| t.0))
+            .collect();
+        let winding = rng.next_u32();
+        let wind = |p| (size.even(p, |p| grid::noise(p, 150, 2, winding)) + 700).clamp(0, 1400) / 25;
+        let roads = roads::Roads::new(size, &ground, starts, &to, wind);
+        chooser.settle(rng, &relief, &roads, &mut places);
+
+        let half = Angle(32_768);
+        let both = |p: P| [p, size.turn(p)];
+        let homes: Vec<places::Home> = (places.homes.iter())
+            .flat_map(|&h| [h, places::Home { at: size.turn(h.at), facing: h.facing.plus(half), ..h }])
+            .collect();
+        let mut taken: Vec<_> = homes.iter().map(|h| h.obstacle()).collect();
+        taken.extend(places.supplies.iter().flat_map(|s| both(s.0)).map(|p| obstacle(p, PILE, [0; 2], Angle(0))));
+        for &(p, kind, facing) in &places.tech {
+            taken.extend(both(p).map(|p| obstacle(p, places::reach(kind), [0; 2], facing)));
+        }
+        ground.build_on(&taken);
+        check(&relief, &ground, start, &places)?;
+        if !ways::two(&ground, starts) {
+            return Err(Miss::OneWay);
+        }
+
+        let mut ways = Vec::new();
+        for (side, line) in ways::to_first(&ground, starts) {
+            let line = |turned: bool| line.iter().map(|&p| if turned { size.turn(p) } else { p }.world()).collect();
+            ways.push(Way { to: 0, side, points: line(false) });
+            ways.push(Way { to: 1, side, points: line(true) });
+        }
+        ways.sort_by_key(|w| (w.to, w.side));
+
+        let house = |h: &places::Home| {
+            let kind = &HOUSES[h.kind];
+            let body = [fixed(kind.wide), fixed(kind.long)];
+            g2_sim::map::House { at: h.at.world(), radius: fixed(kind.radius), body, facing: h.facing }
+        };
+        let def = MapDef {
+            name: self.name(),
+            width: Fx::from_int(size.w() / WORLD),
+            height: Fx::from_int(size.h() / WORLD),
+            spawns: starts.map(P::world).to_vec(),
+            supply_piles: places.supplies.iter().flat_map(|&(p, n)| both(p).map(|p| (p.world(), n))).collect(),
+            tech: (places.tech.iter())
+                .flat_map(|&(p, kind, facing)| {
+                    [(p, facing), (size.turn(p), facing.plus(half))].map(|(p, facing)| TechSite {
+                        kind,
+                        at: p.world(),
+                        facing,
+                    })
+                })
+                .collect(),
+            terrain: Ground::of(&relief).blocked,
+            water: Vec::new(),
+            decks: Vec::new(),
+            civilians: homes.iter().map(house).collect(),
+            bridges: Vec::new(),
+            heights: heights(&relief),
+            trains: Vec::new(),
+            ways,
+        };
+
+        let paint = dress::paint(&relief, &roads, rng);
+        let mut clear: Vec<(P, i64)> = starts.map(|s| (s, 26 * WORLD)).to_vec();
+        clear.extend(places.supplies.iter().flat_map(|s| both(s.0)).map(|p| (p, 13 * WORLD)));
+        clear.extend(places.tech.iter().flat_map(|t| both(t.0)).map(|p| (p, 15 * WORLD)));
+        clear.extend(homes.iter().map(|h| (h.at, HOUSES[h.kind].radius * 3 / 2 + 3 * WORLD)));
+        let dresser = dress::Dresser { relief: &relief, roads: &roads, clear };
+        let villages: Vec<P> = places.villages.iter().flat_map(|&p| both(p)).collect();
+        let mut things = dresser.litter(&homes, &villages, rng);
+        things.extend(dresser.grow(rng));
+        let file = file(&relief, &paint, &roads, &homes, &things);
+        Ok(Made { def, lay, misses: Vec::new(), file })
+    }
+}
+
+/// Where the first player starts: near a corner, or towards the middle of a side. Never level with the middle
+/// of the map: the computer lays out its base towards that, and there the two would go the same way.
+fn start(size: Size, rng: &mut Pcg32) -> P {
+    let whole = |v: i64| v / WORLD;
+    let (w, h) = (whole(size.w()), whole(size.h()));
+    let near = grid::roll(rng, 66, 86);
+    let along = |rng: &mut Pcg32, n: i64| {
+        if rng.below(5) < 3 { grid::roll(rng, 66, 100) } else { grid::roll(rng, n * 3 / 8, n / 2 - 6) }
+    };
+    // Even, so that it stands between cells whichever way round.
+    let even = |v: i64| v / 2 * 2 * WORLD;
+    let p = if rng.below(2) == 0 { (near, along(rng, h)) } else { (along(rng, w), near) };
+    let p = P::new(even(p.0), even(p.1));
+    // Either half may be the first: which corner a player gets must not follow from their number.
+    let p = if rng.below(2) == 0 { P::new(size.w() - p.x, p.y) } else { p };
+    if rng.below(2) == 0 { size.turn(p) } else { p }
+}
+
+/// Whether the first player gets everywhere they have to and can build at home. The second is no
+/// worse off, with the same map turned round.
+fn check(relief: &Relief, ground: &Ground, start: P, places: &places::Places) -> Result<(), Miss> {
+    let size = ground.size();
+    let far = ground.reach(start);
+    let gets = |p: P, r: i64| {
+        let near = |i: usize| ground.centre(i).far(p) <= r + 4 * WORLD;
+        (0..ground.blocked.len()).any(|i| far.cost[i].is_some() && near(i))
+    };
+    // The first half's and the second's alike: either player may want the other's.
+    let all = (places.supplies.iter().map(|s| (s.0, PILE)))
+        .chain(places.tech.iter().map(|t| (t.0, places::reach(t.1))))
+        .chain(places.homes.iter().map(|h| (h.at, HOUSES[h.kind].radius * 3 / 2)));
+    if !gets(size.turn(start), 0) || !all.into_iter().all(|(p, r)| gets(p, r) && gets(size.turn(p), r)) {
+        return Err(Miss::CutOff);
+    }
+    // Spots a large building may stand on, tried 6 world units apart: off the command centre and all that
+    // stands there from the start, with the way out of either left free.
+    let stands = (places.supplies.iter().map(|s| (s.0, PILE)))
+        .chain(places.tech.iter().map(|t| (t.0, places::reach(t.1))))
+        .chain(places.homes.iter().map(|h| (h.at, HOUSES[h.kind].radius)));
+    let stands: Vec<(P, i64)> = stands.chain([(start, COMMAND)]).collect();
+    let free = |p: P| {
+        stands.iter().all(|&(at, r)| (p.x - at.x).abs() >= r + LARGE || (p.y - at.y).abs() >= r + LARGE + WAY_OUT)
+    };
+    let spots = (-10..=10).flat_map(|y| (-10..=10).map(move |x| P::new(x * 6 * WORLD, y * 6 * WORLD)));
+    let spots = spots.filter(|by| by.far(P::new(0, 0)) <= 60 * WORLD).map(|by| start.plus(by));
+    let room = spots.filter(|&p| ground.room_at(p) >= LARGE && relief.level_about(p, LARGE) && free(p)).count();
+    if room >= YARD { Ok(()) } else { Err(Miss::Cramped) }
+}
+
+/// Half a large building, half a command centre, and what both keep free before their doors.
+const LARGE: i64 = 12 * WORLD;
+const COMMAND: i64 = 17 * WORLD;
+const WAY_OUT: i64 = 8 * WORLD;
+
+/// How many such spots there are within 60 of a start at least, of 317. By the sim's own measure
+/// (`g2-tools figures`) that leaves 65 or more for a factory; the tightest of the two-player maps we import
+/// has 68.
+const YARD: usize = 85;
+
+/// `v` SAGE units in world units.
+fn fixed(v: i64) -> Fx {
+    Fx::from_ratio(v, WORLD)
+}
+
+/// The sim's height samples, between those of the relief.
+fn heights(relief: &Relief) -> Heights {
+    let size = relief.size;
+    let step = SAMPLE * WORLD;
+    let (w, h) = (size.w() / step + 1, size.h() / step + 1);
+    let z = (0..w * h)
+        .map(|i| {
+            let p = P::new(i % w * step, i / w * step);
+            let (c, tx, ty) = (relief.corner(p), p.x % CELL, p.y % CELL);
+            let at = |dx: usize, dy: usize| (relief.z[c + dy * relief.w + dx] - FLOOR) as i64;
+            let row = |dy: usize| at(0, dy) * (CELL - tx) + at(1, dy) * tx;
+            let steps = row(0) * (CELL - ty) + row(1) * ty;
+            // A step is ten sixteenths of a SAGE unit (`SAGE_PER_HEIGHT_STEP`).
+            Fx::from_ratio(steps * 10, CELL * CELL * 16 * WORLD)
+        })
+        .collect();
+    Heights { step: Fx::from_int(SAMPLE), w: w as u32, h: h as u32, z }
+}
+
+/// The map as the importer would have read it, for the picture. SAGE's y runs up the map.
+fn file(
+    relief: &Relief,
+    paint: &[u8],
+    roads: &roads::Roads,
+    homes: &[places::Home],
+    things: &[dress::Thing],
+) -> MapFile {
+    let size = relief.size;
+    let (w, h) = (relief.w - 1, relief.h - 1);
+    let samples =
+        |of: &dyn Fn(usize) -> usize| (0..w * h).map(|i| (h - of(i / w)) * relief.w + i % w).collect::<Vec<_>>();
+    let (points, cells) = (samples(&|row| row), samples(&|row| row + 1));
+    let object = |name: &str, p: P, turn: Angle, flags: i32| MapObject {
+        name: name.to_owned(),
+        x: p.x as f32,
+        y: (size.h() - p.y) as f32,
+        // From east to north there, from down the map to east here.
+        angle: turn.minus(Angle(16_384)).0 as f32 / 65_536.0 * std::f32::consts::TAU,
+        flags,
+        props: Props::new(),
+    };
+    let mut objects: Vec<MapObject> =
+        homes.iter().map(|h| object(HOUSES[h.kind].template, h.at, h.facing, 0)).collect();
+    for line in roads.lines() {
+        for piece in line.windows(2) {
+            objects.push(object("DirtRoad3", piece[0], Angle(0), 0x2));
+            objects.push(object("DirtRoad3", piece[1], Angle(0), 0x4));
+        }
+    }
+    objects.extend(things.iter().map(|&(name, p, turn)| object(name, p, Angle(turn), 0)));
+    MapFile {
+        grid_w: w as u32,
+        grid_h: h as u32,
+        border: BORDER as u32,
+        heights: points.iter().map(|&i| relief.z[i].clamp(0, 255) as u8).collect(),
+        base_height: FLOOR as f32 * SAGE_PER_HEIGHT_STEP,
+        tiles: cells.iter().map(|&i| (paint[i] as u16) << 2).collect(),
+        texture_classes: (dress::PAINT.iter().enumerate())
+            .map(|(k, name)| TextureClass { first_tile: k as i32, num_tiles: 1, name: name.to_string() })
+            .collect(),
+        cliffs: cells.iter().map(|&i| relief.cliff(i)).collect(),
+        water: Vec::new(),
+        world: Props::new(),
+        objects,
+        bridges: Vec::new(),
+        links: Vec::new(),
+        made: None,
+    }
+}
+
+/// Where `v` is for the other player, for tests and tools.
+pub fn turned(map: &MapDef, v: Vec2) -> Vec2 {
+    Vec2::new(map.width - v.x, map.height - v.y)
+}

@@ -7,12 +7,17 @@
 //!   g2-tools artillery LEVEL [--map NAME]             where LEVEL's artillery stands in its fights, against Easy
 //!   g2-tools movement [scenes | play [--map NAME]...] how units get along on the move: staged scenes, Normal-vs-Normal play
 //!   g2-tools summary <file.g2rp>                      print the final economy of a replay
+//!   g2-tools seats [--map NAME]... [--seeds A..B] [--jobs N] [--log FILE]   Hard against itself, the same side on both seats: wins by seat
+//!   g2-tools figures NAME...                          how far apart, how rich and how open maps are, side by side
+//!   g2-tools chart NAME                               a map from above as the sim has it, as a PPM picture
+//!   g2-tools random FIRST COUNT                       makes the random maps of COUNT seeds: how long it takes, what was wrong with failed attempts
 //!   g2-tools maps                                     list importable Generals / Zero Hour maps
 //!   g2-tools map-index                                the skirmish maps' names and starts, for the browser build (scripts/build-web.sh)
 //!   g2-tools relief NAME                              a map's heights as a PGM picture, water black (scripts/make-films.py)
 //!   g2-tools alpha DIR [import [OUT] [--wanted] | dump SUBSTR]   index a 2013 alpha install you own; import decodes it into the client cache, dump prints matching ebx assets' fields
 //!
-//! `--map` takes "Crater Ridge" (built in, the default) or `<gen|zh>:<name>` from `maps`.
+//! `--map` takes "Crater Ridge" (built in, the default), `<gen|zh>:<name>` from `maps` or a random map's
+//! name, `random:1:<seed>:400:2`.
 //! `--factions` entries may name a general: `eu:bulldog,gla:junkyard`. AI levels: easy,
 //! normal (`--ai`, default easy, applies to every player).
 
@@ -42,6 +47,10 @@ fn main() -> ExitCode {
         Some("summary") => summary(&args[1..]),
         Some("artillery") => artillery(&args[1..]),
         Some("movement") => movement(&args[1..]),
+        Some("seats") => seats(&args[1..]),
+        Some("figures") => figures(&args[1..]),
+        Some("chart") => chart(&args[1..]),
+        Some("random") => random(&args[1..]),
         Some("maps") => maps(),
         Some("map-index") => map_index(),
         Some("relief") => relief(&args[1..]),
@@ -57,7 +66,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: g2-tools <verify FILE | record OUT [--ticks N] [--seed S] [--factions A,B] [--ai L] [--map NAME] | bench [--ticks N] [--ai L] [--map NAME] | survey A B [--side F] [--seeds N] [--map NAME] | generals [--general NAME] [--map NAME]... | artillery LEVEL [--map NAME] | movement [scenes | play [--map NAME]...] | summary FILE | maps | map-index | relief NAME | alpha DIR [import [OUT] [--wanted] | dump SUBSTRING]>";
+const USAGE: &str = "usage: g2-tools <verify FILE | record OUT [--ticks N] [--seed S] [--factions A,B] [--ai L] [--map NAME] | bench [--ticks N] [--ai L] [--map NAME] | survey A B [--side F] [--seeds N] [--map NAME] | generals [--general NAME] [--map NAME]... | artillery LEVEL [--map NAME] | movement [scenes | play [--map NAME]...] | summary FILE | seats [--map NAME]... [--seeds A..B] [--jobs N] [--log FILE] | figures NAME... | chart NAME | random FIRST COUNT | maps | map-index | relief NAME | alpha DIR [import [OUT] [--wanted] | dump SUBSTRING]>";
 
 fn level(s: &str) -> Result<AiLevel, String> {
     match s.to_ascii_lowercase().as_str() {
@@ -1069,5 +1078,282 @@ fn movement_play_map(map: &g2_sim::MapDef) -> [u64; 6] {
 fn map_index() -> Result<(), String> {
     let maps = g2_maps::skirmish_maps(&g2_maps::vendored_root());
     print!("{}", g2_maps::index_text(&maps[1..]));
+    Ok(())
+}
+
+/// Hard against Hard with the same side on both seats, so that only the seat and the map differ:
+/// every side on every `--map` (repeatable; default Crater Ridge) for each of `--seeds` (`1..5` is one
+/// to five), 40 minutes at most, `--jobs` at a time (default 2). With `--log` each match is written down as it
+/// ends and not played again, so a long series can be stopped and taken up.
+fn seats(args: &[String]) -> Result<(), String> {
+    const CAP: u32 = 40 * 60 * TICKS_PER_SECOND;
+    let mut names = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a == "--map" {
+            names.push(args.get(i + 1).ok_or("--map needs a name")?.clone());
+        }
+    }
+    if names.is_empty() {
+        names.push("Crater Ridge".to_owned());
+    }
+    let seeds: String = flag(args, "--seeds", "1..1".to_owned())?;
+    let bounds = seeds.split_once("..").and_then(|(a, b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)));
+    let (first, last) = bounds.ok_or("--seeds needs two numbers, as in 1..5")?;
+    let jobs: usize = flag(args, "--jobs", 2usize)?;
+    let log: String = flag(args, "--log", String::new())?;
+    let known = if log.is_empty() { String::new() } else { std::fs::read_to_string(&log).unwrap_or_default() };
+    let key = |name: &str, side: Faction, seed: u64| format!("{name}\t{side:?}\t{seed}\t");
+    let matches: Vec<(usize, Faction, u64)> = (first..=last)
+        .flat_map(|seed| Faction::ALL.map(|side| (side, seed)))
+        .flat_map(|(side, seed)| (0..names.len()).map(move |m| (m, side, seed)))
+        .collect();
+    let maps = &names.iter().map(|n| resolve(n)).collect::<Result<Vec<_>, _>>()?;
+    let todo: Vec<_> = matches
+        .iter()
+        .filter(|&&(m, side, seed)| !known.lines().any(|l| l.starts_with(&key(&names[m], side, seed))))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(known);
+    std::thread::scope(|s| {
+        for _ in 0..jobs.clamp(1, 16) {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&&(m, side, seed)) = todo.get(k) else { return };
+                    let player = PlayerSetup {
+                        faction: side,
+                        starting_credits: START_CREDITS,
+                        ai: Some(AiLevel::Hard),
+                        general: None,
+                        team: 0,
+                        start: None,
+                        colour: None,
+                    };
+                    let players = vec![player.clone(), player];
+                    let setup = MatchSetup { map: maps[m].clone(), seed, players, options: Default::default() };
+                    let mut w = World::new(&setup, rules());
+                    while w.winner().is_none() && w.tick() < CAP {
+                        w.step();
+                    }
+                    let won = w.winner().map_or("-".to_owned(), |p| p.0.to_string());
+                    let line = format!("{}{won}\t{}\n", key(&names[m], side, seed), w.tick() / TICKS_PER_SECOND);
+                    let mut done = done.lock().unwrap();
+                    done.push_str(&line);
+                    if !log.is_empty() {
+                        let file = std::fs::OpenOptions::new().create(true).append(true).open(&log);
+                        file.and_then(|mut f| f.write_all(line.as_bytes())).expect("the log can be written");
+                    }
+                }
+            });
+        }
+    });
+    let done = done.into_inner().unwrap();
+    println!(
+        "{:<24} {:>6} {:>6} {:>9}  {:>6} {:>6} {:>6}  by side (first-second-undecided)",
+        "map", "first", "second", "undecided", "short", "median", "long"
+    );
+    let mut all = [0u32; 3];
+    for (m, name) in names.iter().enumerate() {
+        let mut sides = [[0u32; 3]; Faction::ALL.len()];
+        let mut lengths = Vec::new();
+        for &(_, side, seed) in matches.iter().filter(|k| k.0 == m) {
+            let key = key(name, side, seed);
+            let Some(line) = done.lines().find_map(|l| l.strip_prefix(&key)) else { continue };
+            let (won, seconds) = line.split_once('\t').ok_or("a broken line in the log")?;
+            sides[side as usize][match won {
+                "0" => 0,
+                "1" => 1,
+                _ => 2,
+            }] += 1;
+            if won != "-" {
+                lengths.push(seconds.parse::<u32>().map_err(|e| e.to_string())?);
+            }
+        }
+        lengths.sort();
+        let sum = [0, 1, 2].map(|k| sides.iter().map(|s| s[k]).sum::<u32>());
+        (0..3).for_each(|k| all[k] += sum[k]);
+        let at = |k: usize| lengths.get(k).copied().unwrap_or(0);
+        let by: Vec<String> = Faction::ALL
+            .iter()
+            .map(|&f| (f, sides[f as usize]))
+            .map(|(f, [a, b, c])| format!("{f:?} {a}-{b}-{c}"))
+            .collect();
+        println!(
+            "{name:<24} {:>6} {:>6} {:>9}  {:>6} {:>6} {:>6}  {}",
+            sum[0],
+            sum[1],
+            sum[2],
+            at(0),
+            at(lengths.len() / 2),
+            at(lengths.len().max(1) - 1),
+            by.join(", ")
+        );
+    }
+    println!("{:<24} {:>6} {:>6} {:>9}", "all", all[0], all[1], all[2]);
+    Ok(())
+}
+
+/// What maps are like, a line each: size, how far apart the first two starts are as the crow flies and on
+/// foot, the first start's nearest supplies, all supplies and buildings to capture, the share of the map one can
+/// walk on and that nothing lies in 12 units of, and spots a war factory may stand on within 60 of
+/// each of the two starts, tried 6 apart.
+fn figures(args: &[String]) -> Result<(), String> {
+    use g2_sim::{Angle, Vec2, nav::Grid};
+    println!(
+        "{:<26} {:>9} {:>5} {:>5} {:>15} {:>5} {:>7} {:>4} {:>6} {:>5} {:>5} {:>9} {:>14}",
+        "map",
+        "size",
+        "apart",
+        "walk",
+        "near supplies",
+        "piles",
+        "worth",
+        "tech",
+        "houses",
+        "free%",
+        "open%",
+        "sites",
+        "ways"
+    );
+    for name in args {
+        let map = resolve(name)?;
+        let [a, b, ..] = map.spawns[..] else { return Err(format!("{name} is no map for a skirmish")) };
+        let grid = Grid::new(map.width, map.height, &[], &map.terrain);
+        let walk = |from: Vec2, to: Vec2| {
+            let way = grid.find(from, to, |c| c.distance(to).to_f32() < 3.0).unwrap_or_default();
+            let line: Vec<Vec2> = std::iter::once(from).chain(way).collect();
+            line.windows(2).map(|w| w[0].distance(w[1]).to_f32()).sum::<f32>()
+        };
+        let mut near: Vec<i32> = map.supply_piles.iter().map(|p| p.0.distance(a).to_f32() as i32).collect();
+        near.sort();
+        let cells: Vec<(i32, i32)> = (0..grid.h).flat_map(|y| (0..grid.w).map(move |x| (x, y))).collect();
+        let free = cells.iter().filter(|c| !grid.blocked(c.0, c.1)).count();
+        let clear = |v: i32, n: i32| v >= 6 && v + 6 < n;
+        let open = cells.iter().filter(|&&(x, y)| clear(x, grid.w) && clear(y, grid.h));
+        let open = open.filter(|&&(x, y)| !grid.any_blocked_in((x - 6, y - 6), (x + 6, y + 6))).count();
+        let players = [Faction::Eu; 2].map(|faction| PlayerSetup {
+            faction,
+            starting_credits: START_CREDITS,
+            ai: None,
+            general: None,
+            team: 0,
+            start: None,
+            colour: None,
+        });
+        let w = World::new(
+            &MatchSetup { map: map.clone(), seed: 1, players: players.to_vec(), options: Default::default() },
+            rules(),
+        );
+        let sites = |s: Vec2| {
+            let spots = (-10..=10).flat_map(|y| (-10..=10).map(move |x| Vec2::from_int(x * 6, y * 6)));
+            let spots = spots.filter(|p| p.length().to_f32() <= 60.0);
+            spots.filter(|&p| w.check_placement(g2_rules::ids::EU_FACTORY, s + p, Angle(0)).is_ok()).count()
+        };
+        let ways: Vec<String> = (map.ways.iter().filter(|w| w.to == 0))
+            .map(|w| {
+                format!(
+                    "{}:{:.0}>{:.0}",
+                    w.points.len(),
+                    w.points[0].distance(b).to_f32(),
+                    w.points[w.points.len() - 1].distance(a).to_f32()
+                )
+            })
+            .collect();
+        println!(
+            "{name:<26} {:>9} {:>5.0} {:>5.0} {:>15} {:>5} {:>7} {:>4} {:>6} {:>5} {:>5} {:>9} {:>14}",
+            format!("{:.0}x{:.0}", map.width.to_f32(), map.height.to_f32()),
+            a.distance(b).to_f32(),
+            walk(a, b),
+            near.iter().take(4).map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+            map.supply_piles.len(),
+            map.supply_piles.iter().map(|p| p.1).sum::<i64>(),
+            map.tech.len(),
+            map.civilians.len(),
+            free * 100 / cells.len(),
+            open * 100 / cells.len(),
+            format!("{}/{}", sites(a), sites(b)),
+            ways.join(" ")
+        );
+    }
+    Ok(())
+}
+
+/// Writes a map from above to the standard output as a PPM picture, two pixels to a world unit: the ground
+/// lit from the upper left, what nobody can walk on dark, supplies yellow, buildings to capture blue, houses
+/// white, starts red, and the ways to the first start.
+fn chart(args: &[String]) -> Result<(), String> {
+    let map = resolve(args.first().ok_or(USAGE)?)?;
+    let (w, h) = (map.width.floor_int() * 2, map.height.floor_int() * 2);
+    let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+    let at = |x: i64, y: i64| g2_sim::Vec2::new(g2_sim::Fx::from_ratio(x, 2), g2_sim::Fx::from_ratio(y, 2));
+    let line = |p: g2_sim::Vec2, a: g2_sim::Vec2, b: g2_sim::Vec2| {
+        let [p, a, b] = [p, a, b].map(|v| (v.x.to_f32(), v.y.to_f32()));
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
+        (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let p = at(x, y);
+            let near = |q: g2_sim::Vec2, r: f32| p.distance(q).to_f32() < r;
+            let z = |dx: i64, dy: i64| map.heights.ground(map.clamp(at(x + dx * 4, y + dy * 4))).to_f32();
+            let light = 150.0 + z(0, 0) * 5.0 + (z(-1, -1) - z(1, 1)) * -9.0;
+            let mut c = [light, light * 0.86, light * 0.6];
+            if !map.walkable(p) {
+                c = c.map(|v| v * 0.45);
+            }
+            for way in map.ways.iter().filter(|w| w.to == 0) {
+                if way.points.windows(2).any(|s| line(p, s[0], s[1]) < 0.8) {
+                    c = [[255.0, 120.0, 40.0], [60.0, 220.0, 120.0], [200.0, 90.0, 255.0]][way.side as usize];
+                }
+            }
+            if map.civilians.iter().any(|c| c.distance(p).to_f32() <= 0.0) {
+                c = [245.0; 3];
+            }
+            if map.supply_piles.iter().any(|s| near(s.0, if s.1 >= 30_000 { 6.0 } else { 3.5 })) {
+                c = [255.0, 220.0, 0.0];
+            }
+            if map.tech.iter().any(|t| near(t.at, 5.0)) {
+                c = [40.0, 120.0, 255.0];
+            }
+            if map.spawns.iter().any(|&s| near(s, 10.0)) {
+                c = [230.0, 20.0, 20.0];
+            }
+            out.extend(c.map(|v| v.clamp(0.0, 255.0) as u8));
+        }
+    }
+    std::io::stdout().write_all(&out).map_err(|e| e.to_string())
+}
+
+/// Makes the random maps of a row of seeds and says how that went.
+fn random(args: &[String]) -> Result<(), String> {
+    use g2_maps::random::Recipe;
+    let number = |i: usize| args.get(i).and_then(|v| v.parse::<u64>().ok()).ok_or(USAGE);
+    let (first, count) = (number(0)?, number(1)?);
+    let (mut times, mut misses) = (Vec::new(), std::collections::BTreeMap::new());
+    let (mut lays, mut most) = (std::collections::BTreeMap::new(), 0);
+    let mut again = 0;
+    for seed in first..first + count {
+        let start = Instant::now();
+        let made = Recipe::new(seed).make()?;
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+        *lays.entry(format!("{:?}", made.lay)).or_insert(0) += 1;
+        most = most.max(made.misses.len());
+        again += usize::from(!made.misses.is_empty());
+        made.misses.iter().for_each(|m| *misses.entry(format!("{m:?}")).or_insert(0) += 1);
+        if count <= 12 {
+            println!(
+                "{}  {:?}, fingerprint {:016x}, after {:?}",
+                made.def.name,
+                made.lay,
+                made.def.fingerprint(),
+                made.misses
+            );
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    println!("{count} maps: {lays:?}");
+    println!("{again} took more than one attempt, {} at most; what was wrong: {misses:?}", most + 1);
+    println!("{:.0} ms a map (median), {:.0} ms the slowest", times[times.len() / 2], times[times.len() - 1]);
     Ok(())
 }
