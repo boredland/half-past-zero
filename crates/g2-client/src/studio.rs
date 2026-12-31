@@ -150,7 +150,7 @@ pub fn run(mut sheet: Sheet, path: String) -> AppExit {
     let camera = apps
         .main
         .world_mut()
-        .spawn((crate::look::camera_bundle(), target.clone(), look_at(&sheet)))
+        .spawn((crate::look::camera_bundle(), target.clone(), look_at(&pages[0].0)))
         // The sheet shows what a phone's browser would, which has no ambient occlusion pass.
         .remove::<(bevy::pbr::ScreenSpaceAmbientOcclusion, bevy::pbr::DistanceFog, bevy::post_process::effect_stack::Vignette)>()
         .id();
