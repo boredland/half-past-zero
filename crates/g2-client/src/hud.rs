@@ -270,9 +270,10 @@ impl Plugin for HudPlugin {
             .add_systems(Update, (measure.before(crate::menu::MenuSet), selection_panel.after(spawn)))
             .add_systems(
                 Update,
-                (update_fields, tags, minimap, overlays, popups, grid_icons, selection_portrait, alpha_power_icons)
-                    .after(spawn),
+                (update_fields, tags, minimap, grid_icons, selection_portrait, alpha_power_icons).after(spawn),
             )
+            // Where this frame's camera sees them, or they trail what they hang on as the view glides.
+            .add_systems(Update, (overlays, popups).after(spawn).after(crate::camera::fit_view))
             .add_systems(
                 Update,
                 (
@@ -414,7 +415,7 @@ fn popups(
     time: Res<Time>,
     scale: Res<HudScale>,
     mut deliveries: ResMut<crate::sim::Deliveries>,
-    cam: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
+    cam: Query<(&Camera, &Transform), With<RtsCamera>>,
     mut live: Query<(Entity, &mut Popup, &mut Node, &mut TextColor)>,
 ) {
     let k = scale.over();
@@ -426,7 +427,8 @@ fn popups(
             Popup { depot, age: 0.0 },
         ));
     }
-    let Ok((camera, cam_tf)) = cam.single() else { return };
+    let Ok((camera, tf)) = cam.single() else { return };
+    let cam_tf = &GlobalTransform::from(*tf);
     for (id, mut p, mut node, mut color) in &mut live {
         p.age += time.delta_secs();
         let anchor = sim.world.entity(p.depot).map(|e| crate::view::overlay_anchor(&sim, e));
@@ -525,6 +527,13 @@ impl HudScale {
         HudScale { k, compact }
     }
 
+    /// How much of the screen's height a phone's build tray takes, all four rows under the selection's
+    /// card: the buttons for a finger stay above it.
+    pub fn tray_up(&self) -> f32 {
+        let rows = 4.0 * SMALL.cell.1 + 3.0 * GAP;
+        (SMALL.margin + 2.0 * SMALL.pad + SMALL.more.1 + 4.0 + rows) * self.k + 2.0
+    }
+
     /// For text and marks over the battlefield: as the HUD, but never smaller than laid out.
     pub fn over(&self) -> f32 {
         self.k.max(1.0)
@@ -544,6 +553,8 @@ struct Sizes {
     minimap: f32,
     /// A build-tray button.
     cell: (f32, f32),
+    /// A button in the selection's card, for what the build tray has no cell left for.
+    more: (f32, f32),
     /// A support-power tile's face.
     power: f32,
     /// The selection card's width; on a phone it lies over the build tray and is as wide.
@@ -560,10 +571,18 @@ impl Sizes {
     }
 }
 
-const FULL: Sizes =
-    Sizes { minimap: MINIMAP, cell: (104.0, 65.0), power: 56.0, card: 226.0, margin: MARGIN, pad: 10.0 };
+const FULL: Sizes = Sizes {
+    minimap: MINIMAP,
+    cell: (104.0, 65.0),
+    more: (104.0, 40.0),
+    power: 56.0,
+    card: 226.0,
+    margin: MARGIN,
+    pad: 10.0,
+};
 /// A finger needs about 44 px each way.
-const SMALL: Sizes = Sizes { minimap: 108.0, cell: (88.0, 44.0), power: 46.0, card: 0.0, margin: 6.0, pad: 6.0 };
+const SMALL: Sizes =
+    Sizes { minimap: 108.0, cell: (88.0, 44.0), more: (88.0, 42.0), power: 46.0, card: 0.0, margin: 6.0, pad: 6.0 };
 /// Between the build tray's buttons.
 const GAP: f32 = 5.0;
 /// Between the minimap and its panel's edge.
@@ -662,14 +681,17 @@ struct SelectionPanel;
 #[derive(Component)]
 struct Tray;
 
-/// In the compact layout, shows the selection's panel with a selection, the build tray with
-/// something in it, and only the tray's rows with something in them.
+/// Shows the card's cells with something in them; and in the compact layout, the selection's panel
+/// with a selection, the build tray with something in it, and only the tray's rows with something
+/// in them.
+#[allow(clippy::type_complexity)]
 fn selection_panel(
     sim: Res<Sim>,
     sel: Res<Selection>,
     scale: Res<HudScale>,
     mut panels: Query<&mut Visibility, With<SelectionPanel>>,
     mut trays: Query<&mut Node, (With<Tray>, Without<GridButton>)>,
+    mut more: Query<&mut Node, (With<More>, Without<Tray>, Without<GridButton>)>,
     mut cells: Query<(&GridButton, &mut Node), Without<GridIcon>>,
 ) {
     for mut v in &mut panels {
@@ -685,9 +707,13 @@ fn selection_panel(
     for mut node in &mut trays {
         show(&mut node, menu.iter().any(Option::is_some), Display::Grid);
     }
+    for mut node in &mut more {
+        show(&mut node, menu.len() > GRID_CELLS, Display::Flex);
+    }
     for (b, mut node) in &mut cells {
         let row = b.0 / 3 * 3;
-        let used = !scale.compact || (row..row + 3).any(|i| menu.get(i).is_some_and(Option::is_some));
+        let there = |i: usize| menu.get(i).is_some_and(Option::is_some);
+        let used = if b.0 >= GRID_CELLS { there(b.0) } else { !scale.compact || (row..row + 3).any(there) };
         show(&mut node, used, Display::Flex);
     }
 }
@@ -843,7 +869,7 @@ fn spawn(
     let points = points::any(world);
     let buttons = |g: &mut ChildSpawnerCommands| {
         for i in 0..GRID_CELLS {
-            grid_button(g, &pen, &art, i);
+            grid_button(g, &pen, &art, i, None);
         }
     };
     let tray = Node {
@@ -954,53 +980,82 @@ fn spawn(
     });
 }
 
-/// The selection's card: its picture beside its name and health, then its status and what it is
-/// training. A phone's has no picture.
+/// The card's cells for what the build tray has no room for, there only while there is such.
+#[derive(Component)]
+struct More;
+
+/// The selection's card, which says what the selected is for when pointed at (`tooltip.rs`).
+#[derive(Component)]
+pub(crate) struct SelectionCard;
+
+/// The selection's card: its picture beside its name and health, then its status, what the build
+/// tray has no cell left for, and what it is training. A phone's has no picture, and those cells
+/// beside the name, so the panel is as tall with them as without.
 fn selection_card(c: &mut ChildSpawnerCommands, pen: &Pen, art: &HudArt, trim: Color) {
     let compact = pen.sizes.compact();
     let small = if compact { 12.0 } else { 13.0 };
-    c.spawn(Node { column_gap: pen.px(10.0), ..default() }).with_children(|top| {
-        top.spawn((
-            Node {
-                width: pen.px(PORTRAIT * crate::thumbs::ASPECT),
-                height: pen.px(PORTRAIT),
-                flex_shrink: 0.0,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border_radius: pen.round(),
-                overflow: Overflow::clip(),
-                display: if compact { Display::None } else { Display::Flex },
-                ..default()
-            },
-            BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                ColorStop::auto(trim.mix(&Color::BLACK, 0.55)),
-                ColorStop::auto(trim.mix(&Color::BLACK, 0.86)),
-            ])),
-        ))
-        .with_child((
-            Node { height: percent(PORTRAIT_GLYPH), aspect_ratio: Some(1.0), ..default() },
-            ImageNode::new(art.icon(Icon::Building)),
-            Visibility::Hidden,
-            Portrait,
-        ));
-        let names = Node {
-            flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::Center,
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            row_gap: pen.px(4.0),
-            ..default()
-        };
-        top.spawn(names).with_children(|col| {
-            col.spawn((
-                pen.text("", if compact { 14.0 } else { 16.0 }, TEXT, true),
-                LineHeight::RelativeToFont(1.1),
-                Field::SelName,
+    let about = |c: &mut ChildSpawnerCommands| {
+        c.spawn((Node { column_gap: pen.px(10.0), ..default() }, SelectionCard)).with_children(|top| {
+            top.spawn((
+                Node {
+                    width: pen.px(PORTRAIT * crate::thumbs::ASPECT),
+                    height: pen.px(PORTRAIT),
+                    flex_shrink: 0.0,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border_radius: pen.round(),
+                    overflow: Overflow::clip(),
+                    display: if compact { Display::None } else { Display::Flex },
+                    ..default()
+                },
+                BackgroundGradient::from(LinearGradient::to_bottom(vec![
+                    ColorStop::auto(trim.mix(&Color::BLACK, 0.55)),
+                    ColorStop::auto(trim.mix(&Color::BLACK, 0.86)),
+                ])),
+            ))
+            .with_child((
+                Node { height: percent(PORTRAIT_GLYPH), aspect_ratio: Some(1.0), ..default() },
+                ImageNode::new(art.icon(Icon::Building)),
+                Visibility::Hidden,
+                Portrait,
             ));
-            pen.meter(col, Node::default(), 5.0, GOOD, Meter::Health);
+            let names = Node {
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                flex_grow: 1.0,
+                flex_basis: px(0),
+                row_gap: pen.px(4.0),
+                ..default()
+            };
+            top.spawn(names).with_children(|col| {
+                col.spawn((
+                    pen.text("", if compact { 14.0 } else { 16.0 }, TEXT, true),
+                    LineHeight::RelativeToFont(1.1),
+                    Field::SelName,
+                ));
+                pen.meter(col, Node::default(), 5.0, GOOD, Meter::Health);
+            });
         });
-    });
-    c.spawn((pen.text("", small, MUTED, false), Field::SelInfo));
+        c.spawn((pen.text("", small, MUTED, false), Field::SelInfo));
+    };
+    let more = |c: &mut ChildSpawnerCommands| {
+        let hidden = Node { column_gap: pen.px(GAP), flex_shrink: 0.0, display: Display::None, ..default() };
+        c.spawn((hidden, More)).with_children(|row| {
+            for i in GRID_CELLS..SLOTS {
+                grid_button(row, pen, art, i, Some(pen.sizes.more));
+            }
+        });
+    };
+    if compact {
+        c.spawn(Node { column_gap: pen.px(GAP), ..default() }).with_children(|row| {
+            row.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), ..default() })
+                .with_children(about);
+            more(row);
+        });
+    } else {
+        about(c);
+        more(c);
+    }
     // Training: hidden (display none) until the selection has something queued.
     c.spawn((
         Node { flex_direction: FlexDirection::Column, row_gap: pen.px(4.0), display: Display::None, ..default() },
@@ -1014,14 +1069,17 @@ fn selection_card(c: &mut ChildSpawnerCommands, pen: &Pen, art: &HudArt, trim: C
 
 /// One build-tray button, filled by the slot's picture (its class icon until the picture is
 /// taken), with its name along the top and price at the foot on a shade, the progress of what the selection is training from it
-/// along the bottom edge, and the count queued.
-fn grid_button(g: &mut ChildSpawnerCommands, pen: &Pen, art: &HudArt, i: usize) {
-    let (_, tall) = pen.sizes.cell;
+/// along the bottom edge, and the count queued. One in the selection's card has its own `size`,
+/// and is there only while it holds something.
+fn grid_button(g: &mut ChildSpawnerCommands, pen: &Pen, art: &HudArt, i: usize, size: Option<(f32, f32)>) {
+    let (_, tall) = size.unwrap_or(pen.sizes.cell);
     let compact = pen.sizes.card == 0.0;
     let (fill, edge) = Face::Empty.colors();
     g.spawn((
         Node {
+            width: size.map_or(auto(), |s| pen.px(s.0)),
             height: pen.px(tall),
+            display: if size.is_some() { Display::None } else { Display::Flex },
             padding: UiRect::new(pen.px(7.0), pen.px(4.0), pen.px(if compact { 2.0 } else { 4.0 }), pen.px(4.0)),
             border: UiRect::all(px(1)),
             border_radius: pen.round(),
@@ -1248,10 +1306,10 @@ fn spawn_alpha_extras(commands: &mut Commands, k: f32) {
 }
 
 /// The alpha's 6×3 ability grid, filled with this game's build slots along its first two
-/// rows. Each button is the alpha's build icon for that def, with the price in its corner.
+/// rows, and what those have no room for in the third. Each button is the alpha's build icon for that def, with the price in its corner.
 pub(crate) fn alpha_grid(g: &mut ChildSpawnerCommands, w: f32, h: f32) {
     let (cw, ch) = (w / 6.0, h / 3.0);
-    for i in 0..GRID_CELLS {
+    for i in 0..SLOTS {
         let (col, row) = (i % 6, i / 6);
         g.spawn((
             Node {
@@ -1406,8 +1464,8 @@ fn grid_faces(
             open && (researching(slot) || slot_cost(&sim, slot) <= credits)
         })
     };
-    let mut pictured = [false; GRID_CELLS];
-    let mut states = [Face::Off; GRID_CELLS];
+    let mut pictured = [false; SLOTS];
+    let mut states = [Face::Off; SLOTS];
     for (button, cursor, mut fill, mut edge) in &mut faces {
         let slot = menu.get(button.0).copied().flatten();
         // A headless shot's `--hover-slot` lights its button as the cursor would.
@@ -1791,7 +1849,10 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
 }
 
 /// Cells in the build grid: two rows of six, a phone's four of three.
-const GRID_CELLS: usize = 12;
+pub(crate) const GRID_CELLS: usize = 12;
+/// Those and the ones in the selection's card, for what is left over: a constructor's last
+/// abilities. They stay out of the grid, so that every cell there keeps its place.
+pub(crate) const SLOTS: usize = GRID_CELLS + 2;
 
 /// Why `player` can't have a `def` yet, whatever their money: in a word for its button, and in
 /// a sentence for its tooltip.
@@ -2331,7 +2392,7 @@ fn overlays(
     mut commands: Commands,
     sim: Res<Sim>,
     sel: Res<Selection>,
-    cam: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
+    cam: Query<(&Camera, &Transform), With<RtsCamera>>,
     labels: Query<Entity, With<WorldLabel>>,
     bars: Query<Entity, With<Overlay>>,
     panels: Panels,
@@ -2347,7 +2408,8 @@ fn overlays(
     if ui.is_some_and(|u| u.screen != crate::menu::Screen::Match) {
         return;
     }
-    let Ok((camera, cam_tf)) = cam.single() else { return };
+    let Ok((camera, tf)) = cam.single() else { return };
+    let cam_tf = &GlobalTransform::from(*tf);
     let view = camera.logical_viewport_size().unwrap_or(Vec2::ZERO);
     // An anchor outside the viewport draws no overlay: clamping one to the edge would detach it
     // from what it labels. For an anchor on screen, only the width is kept inside, and a label
@@ -2640,6 +2702,83 @@ mod tests {
                     let entries = offers + if d.is_building() { d.researches.len() + d.abilities.len() + 1 } else { 0 };
                     assert!(entries <= super::GRID_CELLS, "{}: {entries} entries", d.name);
                 }
+            }
+        }
+    }
+
+    /// Whatever anybody can select has a button for everything it offers, laid out for real by `bevy_ui` from a
+    /// phone to a desktop: each is on the screen, big enough for a finger on a phone, and clear of the others
+    /// and of the buttons for a finger at the top.
+    #[test]
+    fn every_entry_has_a_button_on_every_screen() {
+        use super::*;
+        use g2_sim::defs::GeneralId;
+        let r = g2_rules::rules();
+        let generals: Vec<_> =
+            std::iter::once(None).chain((0..r.generals.len() as u16).map(|g| Some(GeneralId(g)))).collect();
+        // The most there can be of each: on a map with water, with nothing researched yet, whoever holds it.
+        for (i, d) in r.defs.iter().enumerate() {
+            for &general in &generals {
+                let offers = r.offers_for(general, g2_sim::DefId(i as u16)).len();
+                let building = if d.is_building() { d.researches.len() + 1 } else { 0 };
+                let entries = offers + d.abilities.len() + building;
+                assert!(entries <= SLOTS, "{}: {entries} entries", d.name);
+            }
+        }
+        let screens = [(1280, 720), (1920, 1080), (1024, 768), (932, 430), (844, 390), (667, 375), (568, 320)];
+        // Each screen on its own thread: laying out takes a while.
+        std::thread::scope(|threads| {
+            for (w, h) in screens {
+                threads.spawn(move || {
+                    for side in g2_sim::Faction::ALL {
+                        for water in [false, true] {
+                            buttons_fit(w, h, side, water);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    fn buttons_fit(w: u32, h: u32, side: g2_sim::Faction, water: bool) {
+        use super::*;
+        use crate::settings::HudSize;
+        let mut map = g2_rules::crater_ridge();
+        if water {
+            let (across, down) = g2_sim::nav::Grid::dims(map.width, map.height);
+            // A strip down the edge.
+            map.water = (0..across * down).map(|i| i % across < 3).collect();
+            map.terrain = map.water.clone();
+        }
+        let mut app = crate::tooltip::tests::on_map(UVec2::new(w, h), side, None, map);
+        app.init_resource::<crate::touch::Touch>().add_plugins(crate::touch::TouchPlugin);
+        app.world_mut().resource_mut::<crate::touch::Touch>().active = true;
+        for size in [HudSize::Normal, HudSize::Large] {
+            app.world_mut().resource_mut::<crate::settings::Settings>().hud = size;
+            (0..4).for_each(|_| app.update());
+            let of = format!("{w}x{h} {size:?} {side:?}, water: {water}");
+            let menu = build_menu(app.world().resource::<Sim>(), app.world().resource::<Selection>());
+            let used: Vec<usize> = (0..menu.len()).filter(|&i| menu[i].is_some()).collect();
+            let compact = app.world().resource::<HudScale>().compact;
+            let world = app.world_mut();
+            let mut cells = world.query::<(&GridButton, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>();
+            let boxes: Vec<(usize, Rect)> = cells
+                .iter(world)
+                .filter(|c| c.3.get() && used.contains(&c.0.0))
+                .map(|(b, n, tf, _)| (b.0, Rect::from_center_size(tf.translation, n.size())))
+                .collect();
+            assert_eq!(boxes.len(), used.len(), "{of}: {menu:?}");
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let tools = crate::touch::tests::tool_boxes(&mut app);
+            assert!(!tools.is_empty());
+            assert!(tools.iter().all(|t| t.height() >= 26.0), "{of}: {tools:?}");
+            for (n, (i, b)) in boxes.iter().enumerate() {
+                assert!(screen.contains(b.min) && screen.contains(b.max), "{of}: cell {i} at {b:?}");
+                let tall = if compact { 33.0 } else { 30.0 };
+                assert!(b.width() >= 70.0 && b.height() >= tall, "{of}: cell {i} is {}", b.size());
+                let clear = |o: &Rect| b.intersect(*o).is_empty();
+                assert!(boxes[..n].iter().all(|o| clear(&o.1)), "{of}: cell {i} lies on another");
+                assert!(tools.iter().all(clear), "{of}: cell {i} at {b:?} is under a touch button: {tools:?}");
             }
         }
     }

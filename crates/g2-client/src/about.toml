@@ -1,0 +1,382 @@
+# What things are for: the sentence under the name in a tooltip (tooltip.rs), read by about.rs.
+#
+# A table for each side and kind: `made` (units and buildings), `research`, `abilities` and `powers`
+# (the tiles at the screen's edge). An entry goes by its name in the rules, without the side's tag. A
+# general's own version with a name of its own needs an entry of its own; one that only differs in its
+# figures has the side's. A test (about.rs) wants one for all a player of any side can reach.
+#
+# How to write one:
+# - What it is for comes first, plain enough for somebody who has never played. A dry aside may follow.
+# - The jokes are the AntiOrcCoalition's. The other sides' texts are plain, and sober where the GLA's
+#   means are ugly ones: what a thing does in the game, no real group or event, nothing to learn from.
+# - In our own words, never the original game's.
+# - The jokes are on the invading army, or on ourselves: never on a people, a faith or an origin.
+# - No figures: the lines below the sentence have them, straight from the rules. They also say what a
+#   building makes, researches and allows, what a weapon is good against, and who is hidden.
+# - Two short sentences, 170 letters at most: a phone has little room.
+# These texts are the client's alone. In the rules files they would change what the online version
+# check compares (`g2_sim::net::build_id`).
+
+[eu.made]
+# Buildings.
+"Command Center" = "Your headquarters: Bulldozers come from here, and the powers you buy with points are called from here. Lose it and you have neither."
+"Power Plant" = "Makes the power your other buildings run on. Build the next one before you run short, or your turrets fall silent and everything is built more slowly."
+"Supply Center" = "Harvesters bring supplies here, and here they turn into money. Build it close to a supply pile, and another one when that pile runs low."
+"Barracks" = "Trains your soldiers, from plain riflemen to the Commando. It is cheap, and usually among the first things to build."
+"War Factory" = "Builds your tanks and other vehicles, and works on better equipment for them."
+"Airfield" = "Builds your aircraft and is home to your planes: they come back here to load new weapons and be repaired."
+"Tech Lab" = "Opens the way to your strongest units and buildings. It also sets the battle plan that your whole army follows."
+"Supply Drop Zone" = "Earns money for as long as it stands, without Harvesters. A plane drops the supplies, and the enemy can shoot it down."
+"Rocket Turret" = "Guards your base with rockets, against vehicles and aircraft. Build several close together, for they help each other out."
+"Pulse Turret" = "Guards your base with missiles that do little harm but stop a vehicle where it is. Put other guns beside it to finish the job."
+"Laser Turret" = "Guards your base with a laser, against whatever comes by land or by air. Nothing can shoot down its beam, but it takes a strong power supply."
+"Cannon Turret" = "Guards your base against attacks on the ground, and works without power. The soldiers you put inside add their own fire."
+"Orbital Cannon" = "Your superweapon: a beam from orbit that burns a path through a base anywhere on the map. You can steer it while it burns."
+
+# On foot.
+"Recon Trooper" = "Your basic rifleman: quickly trained, and good against other soldiers. With research, Recon Troopers also take over buildings or clear them of soldiers."
+"Rocket Trooper" = "Your soldier against tanks and aircraft, with rockets from the shoulder. Keep riflemen beside them for everything smaller."
+"Sniper" = "Picks off enemy soldiers from far away and is hard to notice. Keep Snipers clear of vehicles, for they can do nothing about those."
+"Commando" = "Your best soldier, made to work alone behind the enemy's lines: against soldiers with a rifle or a knife, against buildings and vehicles with charges."
+
+# On the ground.
+"Bulldozer" = "Puts up all your buildings, repairs them and clears mines. Keep at least two, in case one is lost."
+"Fox LRV" = "A fast, light vehicle for scouting and for chasing soldiers. With research it gets a missile for bigger targets."
+"APC" = "Goes along with your army and mends the soldiers and vehicles around it. Where it stands, it also washes poison and radiation away."
+"Aegis Tank" = "Your standard battle tank, for fights with other vehicles. Leave soldiers and aircraft to somebody else."
+"Laser Tank" = "Your battle tank, with a laser in place of a cannon. It runs on your base's power, so build plants along with your army."
+"Heavy Assault Laser" = "A battle tank with a small laser that shoots down rockets on their way to it and its neighbours. Good at the head of an attack."
+"Assault APC" = "Protects those around it: its lasers shoot down aircraft and missiles. On the ground it does no harm itself, but shows the others where to fire."
+"Railgun Tank" = "Shuts an enemy building down, turrets too, so that your army can move in. Soldiers who come near it burn, even those inside a building."
+"Howitzer" = "Fires missiles at buildings and groups from beyond the reach of most turrets. It can't hit what is close, so keep it behind the others."
+"Sentry Drone" = "A robot on guard: it waits by a road or a base, unnoticed, and finds hidden enemies. It only watches until research gives it a gun."
+
+# In the air.
+"Harvester" = "Flies supplies from the piles on the map to your Supply Center, which makes money of them. It can also carry soldiers and vehicles."
+"Longbow" = "An attack helicopter that hunts vehicles with missiles and soldiers with its gun. Watch out for anything that shoots upwards."
+"Fighter" = "A fast jet that strikes one target at a time, in the air or on the ground, and flies home to reload. It is your best answer to enemy aircraft."
+"Storm Fighter" = "A tougher jet with more missiles than most, for targets in the air or on the ground. Its lasers shoot down missiles that come after it."
+"Stealth Helicopter" = "Strikes a turret or a vehicle and is gone again, seen only while it fires. It flies home to reload and can do nothing about aircraft."
+"Bomber" = "Drops one big bomb on a building or a group. Hardly anything stops it on the way in, but it flies home slowly and breaks easily."
+"Battle Drone" = "Flies along with one of your vehicles, keeps repairing it and shoots at soldiers nearby."
+"Scout Drone" = "Flies along with one of your vehicles as an extra pair of eyes, and warns it of an ambush."
+"Hellfire Drone" = "Flies along with one of your vehicles and adds missiles to its fire. Best for those that can do little about tanks."
+"Spy Drone" = "Hovers where you sent it and keeps watch. It can neither move on nor fight."
+
+[eu.research]
+"Capture Building" = "Teaches your Recon Troopers to take over buildings: the enemy's, and the oil wells and workshops on the map that belong to nobody."
+"Flash Bangs" = "Gives your Recon Troopers grenades, for soldiers who have taken cover in a building or stand close together."
+"Sentry Drone Gun" = "Arms your Sentry Drones, so that they fight soldiers off and no longer only watch."
+"TOW Missile" = "Fits a missile to your Foxes, so that they can also take on tanks, buildings and aircraft."
+"Rocket Pods" = "Gives your Longbows rockets to cover a whole area, for groups and crowded bases."
+"Laser Missiles" = "Better missiles for your jets and Stealth Helicopters, so that the same target takes fewer flights."
+"Countermeasures" = "Flares for your aircraft, which lead some of the missiles astray. Worth it once the enemy has rockets in numbers."
+"Bunker Busters" = "Lets the missiles of your Stealth Helicopters harm the soldiers inside a building, not only its walls."
+"Longbow Stealth" = "Hides your Longbows until they open fire, so that they get to their target unhindered."
+"Heavy Fuel Air Bomb" = "Makes your Fuel Air Bomb destroy a wider area. It is of no use until you have bought that power with a point."
+"Composite Armour" = "Stronger plates for your tanks, so that more of them come back from a fight."
+"Drone Armour" = "Makes your drones harder to destroy, those on guard as well as those that fly along with your vehicles."
+"Advanced Training" = "Lets your units learn faster in battle. Those with experience hit harder, last longer and in time mend themselves."
+"Chemical Suits" = "Protects your soldiers from poison and radiation. Worth it against an enemy who uses either."
+"Supply Lines" = "Gets you more money out of every load your Harvesters bring, and out of the oil derricks you hold."
+
+[eu.abilities]
+"Clear Mines" = "Makes a mined spot safe to drive over again. Do it before the rest of your army follows."
+"Capture Building" = "Makes a building yours without a shot, and everything it can do with it. The soldier must be left in peace until it is done."
+"Flash Bangs" = "Changes from the rifle to grenades, for soldiers in a building or close together. Press it again for the rifle."
+"Combat Drop" = "Lands Recon Troopers by rope, to clear a house of its defenders or to get behind the enemy."
+"Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
+"Remote Charge" = "A charge that waits for your word. Place several of them, then set them all off together."
+"Detonate Charges" = "Sets off all the remote charges this Commando has placed. Get clear first."
+"Knife Attack" = "Takes out one soldier without a shot, so that nobody notices the Commando."
+"Battle Drone" = "Buys this vehicle a small drone of its own, which keeps repairing it and shoots at soldiers nearby."
+"Scout Drone" = "Buys this vehicle a small drone of its own, which looks ahead and warns it of an ambush."
+"Hellfire Drone" = "Buys this vehicle a small drone of its own, which adds missiles to its fire."
+"Rocket Pods" = "Covers a whole area with rockets, against a group or a crowded base. After that the pods are empty for a while."
+"Control Rods" = "Gets more power out of this plant for good. It costs less than another plant and takes up no room."
+"Bombardment" = "The battle plan for an attack: your army hits harder. Everybody stands still for a moment when you change plans."
+"Hold the Line" = "The battle plan for a defence: your army lasts longer under fire. Everybody stands still for a moment when you change plans."
+"Search and Destroy" = "The battle plan for the first shot: your army sees and fires further, and this lab finds hidden enemies around it."
+"Intelligence" = "Lets you look through your enemies' eyes for a while, and so shows you where their units and buildings are."
+"Spy Satellite" = "Looks at any spot on the map for a few seconds, to see what the enemy is building or where an attack is coming from."
+
+[eu.powers]
+"Spy Drone" = "Posts an unseen drone above any spot on the map. It stays there, keeps watch and finds hidden enemies."
+"Paradrop" = "Drops Recon Troopers by parachute on a spot you have explored, to help out there or to open a second front. The plane can be shot down."
+"Missile Strike" = "Sends jets with heavy missiles at a spot you have explored: a turret, a group of tanks or one important building."
+"Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
+"Fuel Air Bomb" = "One very big bomb that destroys most of what stands around a spot, buildings too. The plane that carries it can be shot down."
+"Doomscroll" = "Drops phones on parachutes. Whoever they reach stops to look and neither moves nor fires for a while, which is the time for your attack."
+"Gunship" = "A big plane that circles above a spot for a while and shoots at the enemies there. You can turn its guns elsewhere meanwhile."
+"Orbital Cannon" = "Your superweapon: burns a path through whatever you aim at, anywhere on the map. While it burns, you can send it elsewhere."
+"Carpet Bombing" = "A plane drops a row of bombs across a spot: for a base, or for a column on the road."
+
+[apa.made]
+# Buildings.
+"Command Center" = "Your headquarters: Cranes come from here, and the powers you buy with points are called from here. Lose it and you have neither."
+"Power Plant" = "Makes the power your other buildings run on. When you run short it can be overcharged, which wears it out."
+"Breeder Reactor" = "Makes far more power than an ordinary plant, so a few supply a whole base. All the more reason to guard each of them."
+"Supply Center" = "Harvesters bring supplies here, and here they turn into money. Build it close to a supply pile, and another one when that pile runs low."
+"Barracks" = "Trains your soldiers, from riflemen to people who fight with a computer. Many of them together are your strength."
+"War Factory" = "Builds your vehicles, from troop carriers to artillery, and works on hotter fire for them."
+"Airfield" = "Builds your jets and transports. The jets come back here to load new missiles and be repaired."
+"Tech Lab" = "Opens the way to your strongest units and buildings, and teaches your soldiers and tanks to fight better in large groups."
+"Feed Tower" = "Plays one short clip after another to those around it, and they love it: soldiers and vehicles recover and fire faster. Put it where your army gathers or holds a line."
+# The Feed Tower's name until the rules have the new one; goes with the rename.
+"Propaganda Tower" = "Plays one short clip after another to those around it, and they love it: soldiers and vehicles recover and fire faster. Put it where your army gathers or holds a line."
+"Network Center" = "A safe place for Saboteurs, who earn money faster in here than outside. With research it also shows you what your enemies see."
+"Bunker" = "Shelters soldiers while they fire out, and works without power. It has no gun of its own, so it is worth as much as those you put in."
+"Stronghold" = "A larger bunker with mines around it, which works without power. It has no gun of its own, so it is worth as much as those you put in."
+"Gatling Turret" = "Guards your base against soldiers and aircraft. It does little to tanks, so put something else beside it."
+"Nuclear Silo" = "Launches your superweapon, the Nuclear Missile, at any spot on the map. Keep it apart, for it blows up if destroyed."
+
+# On foot.
+"Red Guard" = "Your basic rifleman, cheap and trained in pairs. Weak alone, so send them in a crowd."
+"Minigunner" = "Your basic soldier, with a gun that fires faster the longer it goes on. Good against soldiers and aircraft, and better still in a crowd."
+"Tank Hunter" = "Your soldier against tanks and aircraft, with rockets from the shoulder. Keep several together, with riflemen beside them."
+"Saboteur" = "Shuts down enemy buildings from a distance, or sits in a quiet place and earns you money, all by computer. Unarmed, so keep them out of the fight."
+"Commando" = "An unarmed spy who takes over buildings, stops vehicles and steals money, all from a distance. Best sent into the enemy's base alone."
+
+# On the ground.
+"Crane" = "Puts up all your buildings, repairs them and clears mines. Keep at least two, in case one is lost."
+"Harvester" = "Drives supplies from the piles on the map to your Supply Center, which makes money of them. It is unarmed, so guard its road."
+"Warlord Tank" = "Your standard battle tank: cheap, and best in a group. Leave soldiers and aircraft to somebody else."
+"Fission Tank" = "A fast battle tank whose shells leave radiation behind. It blows up when it is destroyed, so don't keep them too close together."
+"Heavy Tank" = "Slow, but very hard to stop, and more than a match for other tanks. Fit it with a gun, a loudspeaker or a bunker to suit your army."
+"Heavy Tank (Gatling)" = "The Heavy Tank with a second gun on top, against soldiers and aircraft. That gun also finds hidden enemies."
+"Heavy Tank (Speaker)" = "The Heavy Tank with a loudspeaker on top: those who fight beside it recover and fire faster."
+"Heavy Tank (Bunker)" = "The Heavy Tank with a bunker on top for soldiers, who take on what its cannon is no good against."
+"Colossus Tank" = "Slow, but very hard to stop, with a loudspeaker built in: those who fight beside it recover and fire faster. Fit it with a gun against aircraft."
+"Colossus Tank (Gatling)" = "The Colossus with its loudspeaker and a second gun on top, against soldiers and aircraft. That gun also finds hidden enemies."
+"Gatling Tank" = "Keeps soldiers and aircraft off your army, and fires faster the longer it goes on. It does little to tanks."
+"Dragon Tank" = "Drives soldiers out with a flamethrower, even out of buildings. It has to get close, so don't send it against tanks alone."
+"Thunderfist" = "Artillery that sets fire to groups and buildings from far away. It can't hit what is close, so keep it behind the others."
+"Troop Carrier" = "Brings soldiers to the front and heals them on the way, with the first squad already aboard. It has no gun of its own."
+"Assault Carrier" = "Brings soldiers to the front, who fire out on the way, and mends those around it. The first squad is already aboard."
+"Listening Post" = "Finds hidden enemies, so that the others can shoot at them. The soldiers aboard fire out, so it can hold a spot for a while."
+"Shadow Tank" = "Stops an enemy vehicle and throws missiles off course around it. It destroys nothing itself, so bring somebody who does."
+"Sunstorm" = "Heavy artillery that flattens buildings from far away and leaves radiation behind. It has to set up first and can't hit what is close."
+
+# In the air.
+"Fighter" = "A fast jet that strikes targets in the air or on the ground and flies home to reload. Send several together."
+"Air Transport" = "A big helicopter that carries soldiers or a vehicle over any ground. Fit it with a gun, a loudspeaker or a bunker for a second job."
+"Air Transport (Gatling)" = "The Air Transport with a heavier gun, against soldiers and aircraft. It still carries soldiers or a vehicle."
+"Air Transport (Speaker)" = "The Air Transport with a loudspeaker: those who fight below it recover and fire faster. It still carries soldiers or a vehicle."
+"Air Transport (Bunker)" = "The Air Transport with a bunker, from which the soldiers aboard fire out as it flies."
+
+[apa.research]
+"Capture Building" = "Teaches your riflemen to take over buildings: the enemy's, and the oil wells and workshops on the map that belong to nobody."
+"Black Napalm" = "Makes the fire of your vehicles and jets burn hotter."
+"Nationalism" = "Makes soldiers and battle tanks who fight in a large group fire faster still. Keep them together to make use of it."
+"Fanaticism" = "Makes your soldiers fire faster still when they fight in a large group. Keep them together to make use of it."
+"Autoloader" = "Lets your Warlord Tanks reload sooner, so that they win more fights against other tanks."
+"Uranium Shells" = "Harder shells for your tanks, so that they win more fights against other tanks."
+"Nuclear Tanks" = "Makes your tanks faster, but they also blow up when they are destroyed. Leave some room between them."
+"Isotope Stability" = "Stops your tanks from blowing up when they are destroyed, so that losing one does no harm to the next."
+"Subliminal Messaging" = "Makes the towers that lift your army's spirits, and the loudspeakers you fit to tanks and transports, help those around them more."
+"Chain Guns" = "Better ammunition for all your Gatling guns, on tanks, turrets and transports."
+"Neutron Mines" = "Turns the mines around your buildings into a way to win vehicles: the crew dies, and your soldiers can take over what is left."
+"Neutron Shells" = "Gives your Sunstorms a second kind of shell, which kills soldiers and crews and leaves buildings and vehicles whole."
+"Air Transport Bomb" = "Gives your Air Transports a bomb to drop on what is right below them."
+"Aircraft Armour" = "Stronger plates for your jets, so that more of them come home."
+"Tactical Nukes" = "Much stronger missiles for your jets, so that the same target takes fewer flights."
+"Satellite Hack 1" = "Shows you what your enemies see around their headquarters, for as long as the Network Center stands."
+"Satellite Hack 2" = "Shows you everything your enemies see, for a short time every few minutes."
+
+[apa.abilities]
+"Clear Mines" = "Makes a mined spot safe to drive over again. Do it before the rest of your army follows."
+"Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must be left in peace until it is done."
+"Mines" = "Lays mines around this building, against whoever comes too close. Your own army can pass."
+"Overcharge" = "Gets more power out of this plant at once, but wears it down until it blows up. Switch it off again in time."
+"Disable Building" = "Shuts down an enemy building for as long as the Saboteur keeps at it: a turret, or a power plant, just before you attack."
+"Disable Vehicle" = "Stops an enemy vehicle for a while, so that others can catch up with it or it can't join a fight."
+"Hack for Cash" = "Earns a little money again and again, from any quiet place. The more experience the Saboteur has, the more it brings."
+"Steal Cash" = "Moves money from an enemy to you. It works again and again, for as long as nobody notices."
+"Fire Wall" = "Puts a strip of fire across a road or a gate, so that no soldier gets through."
+"Storm" = "One order for the whole squad aboard: attack that. Those who are hurt come back to be treated and go out again."
+"Gatling Cannon" = "Adds a second gun on top, against soldiers and aircraft. A tank takes only one such extra, and keeps it."
+"Propaganda Tower" = "Adds a loudspeaker, so that those who fight beside it recover and fire faster. A tank takes only one such extra, and keeps it."
+"Battle Bunker" = "Adds a bunker, so that the soldiers aboard can fire out. Each takes only one such extra, and keeps it."
+"Gatling Gun" = "Adds a heavier gun, against soldiers and aircraft. A transport takes only one such extra, and keeps it."
+"Propaganda Speaker" = "Adds a loudspeaker, so that those who fight below recover and fire faster. A transport takes only one such extra, and keeps it."
+"Napalm Bomb" = "Drops a fire bomb on what is right below, best on a group. Fly there first."
+"Nuke Bomb" = "Drops a small nuclear bomb on what is right below. The ground stays deadly for a while, for your own soldiers too."
+"Neutron Shells" = "Changes to shells that kill soldiers and crews and leave the rest whole for you to take. Press it again for the usual ones."
+
+[apa.powers]
+"Artillery Barrage" = "Shells rain down around a spot you have explored: good against turrets and buildings, less so against what can drive away."
+"Carpet Bombing" = "A plane drops a row of bombs across a spot: for a base, or for a column on the road."
+"Cash Hack" = "Moves money from an enemy to you. Aim at a supply center of theirs that you can see."
+"Cluster Mines" = "Strews hidden mines over a spot, a road or a supply pile for example, against the next enemy who comes along."
+"Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
+"Frenzy" = "Makes your units around a spot hit harder for a short while. Use it as the fight begins."
+"Infantry Drop" = "Drops Minigunners by parachute on a spot you have explored, to help out there or to open a second front. The plane can be shot down."
+"Tank Drop" = "Drops battle tanks by parachute on a spot you have explored, to attack where nobody expects it. The plane can be shot down."
+"Nuclear Missile" = "Your superweapon: one missile that destroys the better part of a base, anywhere on the map, and leaves radiation. Keep your own army away."
+"Pulse Bomb" = "Shuts down enemy buildings and vehicles around a spot for a while, so that your army can move in. Aircraft in the air there crash."
+
+[gla.made]
+# Buildings.
+"Command Center" = "Your headquarters: the powers you buy with points are called from here. It also trains Workers."
+"Supply Stash" = "Workers bring supplies here, and here they turn into money. Build it close to a supply pile, and another one when that pile runs low."
+"Barracks" = "Trains your soldiers, from cheap riflemen to spies and other specialists."
+"War Factory" = "Builds your vehicles. Most are light and cheap, and many get better by what they pick up on the battlefield."
+"Tech Lab" = "Opens the way to your strongest units and buildings. Soldiers can also hold it like a bunker."
+"Black Market" = "Earns money by itself for as long as it stands, and improves your weapons and vehicles."
+"Tunnel Network" = "All your tunnels are connected: go in at one, recover, and come out at another. The gun on top guards the entrance."
+"Sneak Tunnel" = "One more way out of your tunnels, right where you need it. It has no gun, so send somebody through to hold it."
+"Rocket Site" = "Guards your base with rockets, against vehicles and aircraft. Its crew falls one by one, and after a while others take their place."
+"Demo Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near."
+"Blast Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near. Cheap enough to build many."
+"Scud Storm" = "Launches your superweapon: a volley of rockets at any spot on the map."
+"Battle Bus Wreck" = "What is left of a Battle Bus. The soldiers inside can hold out in it, or get out and walk."
+
+# On foot.
+"Worker" = "Puts up all your buildings, repairs them, and gathers the supplies you live on. You need many of them, so keep training more."
+"Rebel" = "Your basic rifleman: cheap, quickly trained, and good against other soldiers. With research, Rebels also take over buildings."
+"Toxin Rebel" = "Your basic soldier, who sprays poison: deadly for other soldiers, even inside a building, but of little use against tanks."
+"Phantom" = "Your basic rifleman, seen by nobody before the first shot. Good for an ambush, or for taking over buildings."
+"RPG Trooper" = "Your soldier against tanks and aircraft, with rockets from the shoulder. Keep riflemen beside them for everything smaller."
+"Terrorist" = "Runs up to a target and explodes, and so works only once. Vehicles and buildings suffer most, but a few riflemen stop the attack in time."
+"Angry Mob" = "A crowd that fights as one. It gets weaker as it loses people, but others keep joining, so pull it back in time."
+"Hijacker" = "Takes an enemy vehicle and drives it for you from then on. Unarmed, so wait in hiding and let the vehicle come close."
+"Saboteur" = "Slips into an enemy building and puts it out of action, or robs a supply center. Each one can do it only once."
+"Agent" = "Your best soldier: picks off soldiers from far away, unnoticed, and stops a vehicle by killing its crew."
+
+# On the ground.
+"Technical" = "A fast, cheap car with a gun, for scouting and for chasing soldiers."
+"Combat Cycle" = "Faster than anything else on the ground: for scouting, and for raids on soldiers and collectors. It fires only when told to."
+"Scorpion Tank" = "Your standard battle tank: light and cheap, so send several. Leave soldiers and aircraft to somebody else."
+"Toxin Tank" = "A light, cheap battle tank whose shells leave poison behind, so that soldiers can't stay where they are."
+"Shrapnel Tank" = "A heavier tank for fights with other tanks. Its gun doesn't turn by itself, so attacks from the side catch it off guard."
+"Gun Truck" = "Keeps soldiers and aircraft off your army. It does little to tanks."
+"Rocket Buggy" = "Fires a volley of rockets from far away and is gone again. It breaks easily, so never let anything catch it."
+"Mobile Chemist" = "Sprays poison at soldiers, even at those inside a building. It has to get close, and does little to tanks."
+"Radar Van" = "Finds hidden enemies around it, so that the others can shoot at them. It has no gun, so keep it behind them."
+"Battle Bus" = "Brings soldiers to the front, who fire out on the way. If it is destroyed, they fight on from the wreck."
+"Bomb Truck" = "Drives up to a target and explodes, which few buildings survive. It is lost if it is stopped on the way, so disguise it."
+"Bomb Truck (High Explosive)" = "The Bomb Truck with a far stronger charge, for the biggest buildings or several at once."
+"Bomb Truck (Bio)" = "The Bomb Truck with poison in its charge: where it went off, no soldier can stay for a while."
+"Rocket Artillery" = "Fires a heavy rocket at buildings and groups from far away. It can't hit what is close, so keep it behind the others."
+
+[gla.research]
+"Capture Building" = "Teaches your riflemen to take over buildings: the enemy's, and the oil wells and workshops on the map that belong to nobody."
+"Booby Trap" = "Lets your Rebels protect a building with a trap, against whoever comes to take it."
+"Camouflage" = "Hides your Rebels until they fire, so that they can wait for the enemy or walk past its guards."
+"Camouflage Netting" = "Hides your buildings: the enemy can't attack them without bringing somebody who finds hidden things."
+"AP Bullets" = "Better ammunition for your riflemen and gun vehicles."
+"AP Rockets" = "Better rockets for everybody of yours who fires them, on foot, on wheels or from a Rocket Site."
+"Buggy Ammo" = "Lets your Rocket Buggies carry more rockets, for a longer volley before they have to reload."
+"Junk Repair" = "Lets your vehicles mend themselves, slowly but anywhere."
+"Radar Scan" = "Lets your Radar Vans take a short look at any spot on the map."
+"Worker Shoes" = "Makes your Workers walk faster and lets them bring home more money with each load."
+"Fortified Structures" = "Makes your buildings withstand more fire. Tunnels and Rocket Sites get nothing out of it."
+"Arm the Mob" = "Gives everybody in your Angry Mobs a rifle, so that the crowd hits harder and from further away."
+"Scorpion Rocket" = "Adds a rocket to your Scorpion Tanks, for the first blow against something bigger."
+"Toxin Shells" = "Lets the shells of your tanks leave a little poison behind, so that soldiers can't stay where they are."
+"Anthrax Beta" = "Makes the poison of your vehicles and of your superweapon stronger."
+"Stronger Toxins" = "Makes the poison of your soldiers, vehicles and tunnels stronger."
+"Demolitions" = "Makes your units blow up when they are destroyed, or when you tell them to, and take enemies nearby along."
+"Trap Explosives" = "A stronger charge for all your Blast Traps, those already laid included."
+
+[gla.abilities]
+"Clear Mines" = "Makes a mined spot safe to drive over again. Do it before the rest of your army follows."
+"Capture Building" = "Makes a building yours without a shot, and everything it can do with it. The soldier must be left in peace until it is done."
+"Booby Trap" = "Protects a building while you are away, your own or one that belongs to nobody."
+"Camouflage Netting" = "Hides this building, so that the enemy walks into its fire unwarned."
+"Hijack Vehicle" = "Makes an enemy vehicle yours for good, without a scratch. The Hijacker stays in it."
+"Sabotage Building" = "Stops a factory, puts all the power plants out at once or sets a superweapon back to the start. It uses up the Saboteur."
+"Kill Vehicle Crew" = "Leaves the vehicle standing without a scratch. Send a soldier in, and it is yours."
+"Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
+"Car Bomb" = "Turns a vehicle without a crew against the enemy, for one last drive."
+"Disguise" = "Makes it look like another vehicle, so that the enemy lets it pass."
+"High Explosive Bomb" = "Gives the truck a far stronger charge, for the biggest buildings. It takes only one of the two, and keeps it."
+"Bio Bomb" = "Adds poison to the charge, against soldiers around the target. The truck takes only one of the two, and keeps it."
+"Toxin Warhead" = "Changes to a warhead that does less damage but leaves poison behind, against soldiers. Press it again for the usual one."
+"Radar Scan" = "Takes a short look at any spot on the map, to see what the enemy is doing there."
+"Set Off" = "Sets the trap off now, without waiting for the enemy to come closer."
+"Self-destruct" = "Gives this unit up to harm the enemies around it. For when it is lost anyway."
+
+[gla.powers]
+"Rebel Ambush" = "Rebels appear at a spot you have explored, even in the middle of the enemy's base."
+"Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
+"GPS Scrambler" = "Hides your soldiers and vehicles around a spot for good. After that, only shooting gives them away, or somebody who finds hidden things."
+"Sneak Attack" = "Opens a tunnel at a spot you have explored. Whoever is in your tunnels can come out there, even behind the enemy's lines."
+"Toxin Bomb" = "One bomb that leaves a large cloud of poison: deadly for soldiers, not for buildings. The plane that carries it can be shot down."
+"Scud Storm" = "Your superweapon: a volley of rockets on any spot on the map, best on the middle of a base. They spread out, so don't aim at one small thing."
+
+[aoc.made]
+# Buildings.
+"Dugout" = "Your headquarters: Tractors come from here, and the powers you buy with points are called from here. Lose it and you have neither."
+"Generator" = "Makes the power that most other buildings run on. Each gives only a little, so build several: nobody puts the lights out in one go."
+"Post Office" = "Combines bring their supplies here, and here they turn into money. The first Combine comes with the building, postage paid."
+"Internet Cafe" = "Trains everybody who goes on foot, from riflemen to spies. The coffee is terrible, the connection is excellent."
+"Garage" = "Builds your vehicles and works out how to keep them alive. Most of them had another job before the war."
+"Drone Meadow" = "Builds the big drones that you fly yourself. It needs no runway, only somebody to mow it now and then."
+"Boat Ramp" = "Builds boats, for a fight on the water or for whatever stands beside it."
+"Think Shed" = "Works on better weapons, and opens the way to your strongest units and buildings. Two people, one whiteboard, no sleep."
+"Crowdfunder" = "Earns money by itself for as long as it stands, with nobody driving out to fetch it. Thank you to all our backers."
+"Pitchfork" = "Guards your base with a laser, against whatever comes by land or by air. An old farm tool, lightly improved."
+"Eavesdropper" = "Listens for spies and other hidden enemies. Put one near your guns: they can't shoot at somebody nobody has noticed."
+"Flamingo Pond" = "Launches your superweapon, the Flamboyance: a flock of pink cruise missiles at any spot on the map. Each can be shot down, so aim where the sky is badly guarded."
+"Paddling Pool" = "Launches your superweapon, the Flamboyance, at any spot on the map: pink cruise missiles that can be shot down. Cheaper than a pond, and sooner ready again."
+"Garden Gnome" = "Listens for spies and other hidden enemies, for your guns can't shoot at somebody nobody has noticed. Nobody ever suspects the gnome."
+
+# On foot.
+"Volunteer" = "Your basic rifleman: cheap, quickly trained, and the one to send in numbers. Nobody had to be asked twice."
+"Passer-By" = "Your basic rifleman, dressed like anybody on the way home. The enemy finds out when the shooting starts."
+"Can Opener" = "Stops tanks and shoots at aircraft with rockets from the shoulder. Keep a few beside whatever you would like to keep."
+"Gamer" = "Stays far behind the front and flies exploding drones into the enemy. They fly further than a Gamer sees, so send somebody ahead to look."
+"Pro Gamer" = "Stays far behind the front and flies exploding drones into the enemy, more at once than a Gamer can. Send somebody ahead to look for targets."
+"Nosy Neighbour" = "An unarmed spy who wanders into the enemy's base to listen in, to point things out and to break them. Only came to borrow some sugar."
+"Beekeeper" = "Your best soldier, made to work alone behind the enemy's lines: against buildings, vehicles and their crews. The bees come along."
+
+# On wheels, tracks and springs.
+"Tractor" = "Puts up all your buildings, and repairs them. Keep more than one: without a Tractor or a Dugout to make one, no new building goes up."
+"Combine" = "Collects supplies from the piles on the map and takes them to the Post Office, which makes money of them. More Combines, more money."
+"Hand-Me-Down" = "Your only tank, and a cheap one: it holds the front against other vehicles. Five careful owners, and then you."
+"Doorstop" = "A guard robot for a gate or a corner: it keeps soldiers out and finds spies. Set up, it shoots further but stays where it is."
+"Dry-Dock Torpedo" = "Drives into the enemy and blows up, best among buildings or slow tanks. It was told there would be water."
+"Special Delivery" = "A truck that brings drones and soldiers to the enemy's door, disguised as one of their own vehicles. No signature needed."
+"Budget Cruise" = "Fires cruise missiles at buildings and vehicles from far away. It can't hit what is close, so keep it behind the others."
+"Two-for-One Cruise" = "Fires cruise missiles from far away, always a pair, so one may get through where the other is shot down. It can't hit what is close."
+"Loaner" = "A borrowed heavy gun that flattens buildings and groups from very far away. It has to set up first and can't hit what is close. Please return it clean."
+
+# In the air and on the water.
+"Babushka" = "A heavy drone that flies over the enemy and drops bombs on whatever is below. It can do nothing about aircraft. Dinner is served."
+"Great-Babushka" = "A heavy drone that drops bombs on whatever is below, more of them than a Babushka before it needs a rest. Nobody leaves the table hungry."
+"Swatter" = "A small drone that keeps aircraft and other drones off you: a cheap answer to something expensive. It ignores the ground."
+"Bathtub" = "A gunboat: it shoots at soldiers on the shore and has missiles for aircraft. Mind the tiles."
+"Rubber Duck" = "Blows a hole in a ship, or in what stands at the water's edge. It looks harmless. It practised."
+"Lookout" = "Hangs in the sky where you posted it and keeps watch. It can neither move on nor fight, and it has seen what you had for lunch."
+
+[aoc.research]
+"Capture Building" = "Teaches your riflemen to take over buildings: the enemy's, and the oil wells and workshops on the map that belong to nobody."
+"Fibre Optics" = "Hangs your drones on a long thread in place of a radio, for when the enemy jams them. The thread has an end, so they don't fly as far."
+"Endless Fibre" = "Hangs your drones on a long thread in place of a radio, for when the enemy jams them. This one has no end, so they fly as far as ever."
+"Cope Cages" = "Welds a cage around your tanks and trucks, so that rockets and drones do them less harm. It looks silly until the first hit."
+"Duct Tape" = "Brings damaged fighting vehicles back into shape without a workshop: leave them alone for a while. There is nothing it doesn't hold together."
+"Turret on Backwards" = "Gives your tank a rocket that it fires before the gun, for the first blow against something big. Nobody admits to fitting it that way round."
+"Night Shift" = "Lets your bombers come unseen: the enemy notices them only when the bombs fall. Paid by the hour."
+"Armour-piercing Memes" = "Better bullets for your riflemen and Doorstops. Nobody is immune to a good one."
+"Bigger Batteries" = "Lets your bombers and exploding drones carry a heavier charge. It also comes with a torch."
+
+[aoc.abilities]
+"Clear Mines" = "Makes a mined spot safe to drive over again. Slow work, and nobody else wants it."
+"Tow Vehicle" = "Makes a vehicle yours that has lost its crew, whoever drove it before. Farmers do this every day."
+"Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must stand there until it is done."
+"Bug Building" = "Lets you look out of an enemy building without its owner knowing, to see who comes and goes around it."
+"Sabotage Building" = "Stops an enemy building when it hurts most, or robs a supply center. She doesn't come back from this one."
+"Timed Charge" = "Blows up a building or a vehicle once you are well away from it. Plant it, walk off, don't look back."
+"Kill Vehicle Crew" = "Empties a vehicle without a scratch on it, so that your Tractor can tow it home. There are bees in the hatch."
+"Disguise" = "Point at any vehicle to look like it, and drive past the enemy's guns. Nobody ever checks a delivery truck."
+"Lay Mines" = "Spoils a road or a gate for the next enemy who comes along. Your own people know where to step."
+
+[aoc.powers]
+"Neighbourhood Watch" = "Posts a hidden lookout in the sky above any spot on the map, to see what goes on there and who is hiding. The curtains never move."
+"Attack 'Ems" = "Sends heavy missiles from off the map onto a spot you have explored: a building, or a group that stands still. Permission was granted, eventually."
+"Torpedo Run" = "Sends exploding ducks up the nearest water, at a bridge or something else that stands beside it."
+"Cobweb" = "Lets a swarm of drones loose above any spot you have explored, even deep in the enemy's land, and each finds an enemy there."
+"The Flamboyance" = "Your superweapon: a flock of pink cruise missiles onto any spot on the map, best on the middle of a base. Each can be shot down."
+"Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
+"Nobody Home" = "Hides your soldiers and vehicles around a spot for good. They show themselves only when they shoot. Leave the radio on."

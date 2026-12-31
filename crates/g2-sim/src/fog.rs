@@ -163,6 +163,13 @@ pub fn hidden(rules: &Rules, e: &Entity, tick: u32) -> bool {
     quiet && (d.stealth && still || e.scrambled || e.disguise.is_some())
 }
 
+/// Whether `e` can look for what hides, if its def finds any: finished, out in the open, and with
+/// power if it needs that. Sight stays without power, as in Zero Hour.
+pub(crate) fn finds(rules: &Rules, e: &Entity) -> bool {
+    let powered = e.powered || !rules.def(e.def).needs_power;
+    e.hp > 0 && e.is_complete() && e.inside.is_none() && powered
+}
+
 /// What players see besides what their own see for themselves.
 #[derive(Default)]
 pub struct Extra {
@@ -205,7 +212,7 @@ pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: 
     }
     let detectors: Vec<(PlayerId, Vec2, Fx)> = entities
         .iter()
-        .filter(|e| e.hp > 0 && e.is_complete() && e.inside.is_none())
+        .filter(|e| finds(rules, e))
         .filter_map(|e| {
             let r = extra.sights.get(&e.id).map_or(rules.def(e.def).detection, |s| s.1);
             Some((e.owner?, e.pos, r))

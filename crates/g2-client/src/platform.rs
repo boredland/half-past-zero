@@ -66,6 +66,15 @@ mod imp {
         None
     }
 
+    /// Only a page can tell (`quality.rs`).
+    pub fn pace() -> Option<f32> {
+        None
+    }
+
+    pub fn hidden() -> bool {
+        false
+    }
+
     /// Hands over a pack of sounds (`voice.rs`).
     pub fn pack(which: Pack, got: impl FnOnce(Vec<u8>) + Send + 'static) {
         got(match which {
@@ -163,6 +172,16 @@ mod imp {
     /// Whether the page still plays a film.
     pub fn filming() -> bool {
         page("filming", "").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    /// How long the display shows a frame, in seconds, as the page saw before the game ran.
+    pub fn pace() -> Option<f32> {
+        page("pace", "").and_then(|v| v.as_f64()).map(|ms| (ms / 1000.0) as f32)
+    }
+
+    /// Whether the page is in a tab nobody sees.
+    pub fn hidden() -> bool {
+        page("unseen", "").and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
     /// `window[f](arg)`.

@@ -9,7 +9,8 @@
 //!   shows which way that is to face, as dragging the mouse does, and the tray's Turn turns it an
 //!   eighth, under a thumb while the other hand carries.
 //! - On the HUD and in menus a tap is a click (on the nearest button, if it just misses one),
-//!   and holding a build-grid cell is the right click that cancels one.
+//!   and holding a build-grid cell is the right click that cancels one; whatever is held shows
+//!   its tooltip until the finger lifts.
 //! - A tray of buttons stands in for the keys: whatever the selection can do now.
 //!
 //! Gestures become the cursor, mouse buttons and keys every other system reads, ahead of the
@@ -41,6 +42,8 @@ pub struct Touch {
     pub queue: bool,
     /// Where in the window a second finger is that shows what the carried building is to face.
     pub toward: Option<Vec2>,
+    /// The button a finger is held on in a match: its tooltip is up until it lifts.
+    pub reads: Option<Vec2>,
 }
 
 /// A finger that strays less than this (logical pixels) is tapping, not dragging.
@@ -244,6 +247,7 @@ fn fingers(
                         let right = MouseButton::Right;
                         let (spot, _) = snap(start, &buttons);
                         steps.extend([Step::Press(right, spot), Step::Release(right), Step::Away]);
+                        touch.reads = Some(spot);
                         Gesture::Spent
                     } else {
                         point(Some(start));
@@ -317,6 +321,8 @@ fn fingers(
         Gesture::Carry { other: Some((other, true)), .. } => at(other),
         _ => None,
     };
+    // As long as the same finger rests about there.
+    touch.reads = touch.reads.filter(|spot| down.len() == 1 && down[0].1.distance(*spot) <= 2.0 * SLOP + REACH);
     if *gesture == Gesture::Spent && down.is_empty() {
         *gesture = Gesture::None;
     }
@@ -398,6 +404,7 @@ fn tray(
     fonts: Option<Res<crate::theme::Fonts>>,
     carried: (Option<Res<Placement>>, Option<Res<PowerAim>>),
     old: Query<Entity, With<Tray>>,
+    window: Query<&Window, With<PrimaryWindow>>,
     (scale, settings): (Option<Res<crate::hud::HudScale>>, Res<crate::settings::Settings>),
     mut shown: Local<Vec<(Tool, String, bool)>>,
 ) {
@@ -422,13 +429,24 @@ fn tray(
     }
     let scale = scale.map_or_else(Default::default, |s| *s);
     let k = scale.over();
-    // Beside the powers up the right edge. Three to a column on a phone, the first ones at the
-    // edge, so they end above a build tray of four rows.
-    let column = if scale.compact { 3 } else { 9 };
+    // Beside the powers up the right edge, the first ones at the edge. On a phone they end above a
+    // build tray of four rows: three to a column, a little flatter on a small one, else two.
+    let top = (if scale.compact { 6.0 } else { 10.0 }) * k;
+    let (mut column, mut tall, mut gap) = (9, 36.0 * k, 5.0 * k);
+    if scale.compact {
+        let screen = window.single().map_or(390.0, Window::height);
+        let room = screen - scale.tray_up() - top - 2.0;
+        if room < 3.0 * tall + 2.0 * gap {
+            gap = 3.0;
+        }
+        let each = |n: usize| ((room + gap) / n as f32 - gap).min(tall);
+        column = if each(3) >= 30.0 { 3 } else { 2 };
+        tall = each(column).max(26.0);
+    }
     let tray = Node {
         position_type: PositionType::Absolute,
         right: px((6.0 + crate::hud::powers_width(&sim, scale.compact)) * k),
-        top: px((if scale.compact { 6.0 } else { 10.0 }) * k),
+        top: px(top),
         flex_direction: FlexDirection::RowReverse,
         align_items: AlignItems::FlexStart,
         column_gap: px(5.0 * k),
@@ -436,7 +454,7 @@ fn tray(
     };
     commands.spawn((crate::menu::MatchEntity, Tray, tray, HudPanel)).with_children(|row| {
         for tools in want.chunks(column) {
-            row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5.0 * k), ..default() }).with_children(
+            row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() }).with_children(
                 |t| {
                     for (tool, label, on) in tools {
                         let font = crate::theme::font(fonts.as_deref(), FontSize::Px(14.0 * k), true);
@@ -444,7 +462,7 @@ fn tray(
                             *tool,
                             Node {
                                 min_width: px(78.0 * k),
-                                height: px(36.0 * k),
+                                height: px(tall),
                                 padding: UiRect::horizontal(px(6.0 * k)),
                                 border: UiRect::all(px(1)),
                                 border_radius: BorderRadius::all(px(crate::theme::ROUND_SMALL * k)),
@@ -468,10 +486,17 @@ fn tray(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use bevy::input::touch::{TouchInput, TouchPhase};
     use g2_sim::Faction;
+
+    /// Where the tray's buttons are, in pixels.
+    pub(crate) fn tool_boxes(app: &mut App) -> Vec<Rect> {
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Tool>>();
+        q.iter(w).map(|(n, tf)| Rect::from_center_size(tf.translation, n.size())).collect()
+    }
 
     const SIZE: Vec2 = Vec2::new(844.0, 390.0);
     const FRAME: f64 = 0.05;
@@ -501,7 +526,7 @@ mod tests {
             let mut w = Window::default();
             w.resolution.set(SIZE.x, SIZE.y);
             let window = app.world_mut().spawn((w, PrimaryWindow)).id();
-            let rts = RtsCamera { pivot: at, distance: 80.0, yaw: 0.0, pitch: crate::look::PITCH };
+            let rts = RtsCamera::new(at, 80.0);
             let projection = bevy::camera::PerspectiveProjection {
                 fov: crate::look::FOV_DEGREES.to_radians(),
                 aspect_ratio: SIZE.x / SIZE.y,
@@ -573,6 +598,31 @@ mod tests {
         assert!(p.app.world().resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left));
         p.frames(1);
         assert_eq!(p.selected(), [p.dozer]);
+    }
+
+    /// A finger held on the HUD reads the tooltip there until it lifts or slides off; a tap doesn't.
+    #[test]
+    fn a_held_finger_reads_the_hud() {
+        let mut p = Phone::new();
+        p.app.world_mut().spawn((
+            HudPanel,
+            ComputedNode { size: Vec2::new(200.0, 100.0), inverse_scale_factor: 1.0, ..ComputedNode::DEFAULT },
+            UiGlobalTransform::from_translation(Vec2::new(700.0, 300.0)),
+            InheritedVisibility::VISIBLE,
+        ));
+        let at = Vec2::new(690.0, 310.0);
+        let reads = |p: &Phone| p.app.world().resource::<Touch>().reads;
+        p.tap(at);
+        assert_eq!(reads(&p), None, "a tap");
+        for slides in [false, true] {
+            p.finger(1, TouchPhase::Started, at);
+            p.frames(12);
+            assert_eq!(reads(&p), Some(at));
+            let phase = if slides { TouchPhase::Moved } else { TouchPhase::Ended };
+            p.finger(1, phase, at + Vec2::X * if slides { 60.0 } else { 0.0 });
+            p.frames(2);
+            assert_eq!(reads(&p), None, "slides: {slides}");
+        }
     }
 
     /// At a frame a second the finger is down for two frames of a quick tap.

@@ -41,6 +41,7 @@ what does another job than in Zero Hour, unit by unit.
   One button fills the free seats with random AIs, a list makes the teams, and you can let an AI play for you and watch. The last
   setup is there again next time (`$G2_SETUP`, else `setup` in the game's data folder).
 - **Fog of war**: each player sees what their units see, and for five seconds what they saw last, and remembers the buildings they saw. The AI too, but its attack teams know where to find the enemy, like the original's.
+- **Behind buildings**: what a building hides of a unit you can see shows through it in its side's colour.
 - **AI** in three levels. Easy sends a few small teams. Normal and Hard attack in Zero Hour's waves, with teams that
   answer what the enemy builds; they expand, spend their points and use their general's units, powers and
   superweapons, and Hard is given extra money.
@@ -72,6 +73,7 @@ what does another job than in Zero Hour, unit by unit.
   other player's game sends whoever comes back the turns they missed, or the whole match to play through.
 - **Look** (`crates/g2-client`, [docs/STYLE.md](docs/STYLE.md)): Bevy 0.20 on WebGL 2. Every model is
   sculpted by code (`sculpt/`), every texture made at startup or in the build, the interface our own.
+  Every building of the four sides and every house of a map falls apart in its own pieces.
   Effects are cut from public-domain recordings (`sound/`).
   The music follows the fighting; units and each side's announcer speak lines of our own (`voice/`, text-to-speech).
   In a browser the original soundtrack plays from a YouTube playlist, in a small player over the game that folds to a bar with play and next, each side with its own pieces (but the AntiOrcCoalition, which has our own music); our own music plays until it is there, when it fails and once that player is closed.
@@ -94,13 +96,19 @@ match has its one model where it stands:
 ```
 g2-client --screenshot shot.png --ticks 5400 --view base   # base|map|selected|at:X,Z; --reveal, --no-hud, --camera closest
 g2-client --screenshot shot.png --select "EU War Factory"  # select the first entity of that kind
-g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models
+g2-client --screenshot shot.png --quality low              # high|medium|low, as in the options
+g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models; --sides: from all four sides
 g2-client --frames 900 --screenshot "clip/{}.png"          # a clip, one tick a frame, the camera drifting after the fighting
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json WGPU_BACKEND=vulkan g2-client --screenshot shot.png   # on the CPU
 ```
 
 The discrete GPU of the build host hangs whatever opens it: every GPU command there goes through
 `scripts/igpu-only/run.sh`, which leaves only the integrated one to be found.
+
+**What a change did to the models.** `scripts/model-diff.py` (Python with Pillow) renders all models before and
+after a change, lists those that differ and makes before/after pictures of them. It wraps `run.sh` itself; `--software` draws on
+the CPU, `--help` tells the rest. It keeps the base commit's checkout, build and pictures in `~/.cache/half-past-zero/models`,
+which can be deleted at any time.
 
 ## Layout
 
@@ -113,6 +121,7 @@ crates/g2-frostbite reader for the 2013 alpha's Frostbite data (your own copy): 
 crates/g2-tools    CLI: verify / record / bench / summary / maps / alpha
 web/               the page the game runs in; site/ the website around it
 server/            the multiplayer server: a Cloudflare Worker with Durable Objects (server/moved: the old address's redirect)
+scripts/model-diff.py compares the models before and after a change by picture
 scripts/igpu-only/ LD_PRELOAD shim + wrapper that restricts Vulkan to the integrated GPU on the build host
 archive/           research material, local-only and untracked (fetch scripts in scripts/)
 patches/           changes to upstream code, and the patched bevy_pbr the game is built with (patches/README.md)
@@ -168,8 +177,16 @@ ambient occlusion, and online matches need the server below.
 **HUD size.** The HUD follows the screen: its scale comes from the window's height, and below 500
 pixels (a phone on its side) it switches to a compact layout with bigger touch targets: a small
 minimap, the build grid only while something that builds is selected, no portrait. Interface size in the
-options makes it smaller or larger. The menus widen the same way. On a slow phone, `?density=1` at the
-end of the address draws fewer pixels. Fingers: see Touch.
+options makes it smaller or larger. The menus widen the same way. Fingers: see Touch.
+
+**Picture quality.** Automatic, the default, draws everything as long as that runs smoothly. When a match
+stays under 45 frames a second for four seconds it steps down, from High to Medium to Low, and tries the
+next level up after half a minute of smooth play, then ever more seldom. The next visit starts at the level
+it settled on (a line `settled` in the settings file, apart from the player's choice); if that isn't smooth,
+it compares it with High once. A display slower than that, a hidden tab, the loading page and the menus
+don't count, and when no level is quicker than High (something else holds the game up) it goes back there.
+High, Medium and Low in the options hold one level. `?density=1` at the end of the address still draws fewer
+pixels, the HUD's included, at every level.
 
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and
@@ -205,7 +222,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | Right click | Enemy → attack (unarmed units in the selection walk there; turrets and bunkers fire if it is in their reach, and the men in a vehicle fire along); supply pile → gather; an oil derrick, a hospital or the like → capture it (infantry that has learnt how); own foundation → help build; a damaged building of your side → repair (constructors); a building that trains the damaged unit's kind → get mended there; ground → move, and with your production buildings selected, sets their rally point. Given on release: a right-button drag that panned the camera orders nothing |
 | Ctrl + right click | Attack-move: armed units fight what comes into their reach on the way, but leave buildings that can't fight alone; those are attacked on an order. On an empty house, a vehicle without a crew or a bridge: fire at it |
 | Shift, or L held, + an order | The units do it after the orders they have already (up to 32 in line); without Shift an order replaces them all. Works for moves, attacks, attack-moves, gathering, building, repairs, getting in, holding and guarding. A selected unit's line shows on the ground. L is there for Firefox, which opens its own menu on Shift and a right click |
-| Click the build grid | Constructor selected: choose a building, left click places: press on the spot, drag to turn the building toward the cursor, as in Zero Hour, and let go (a turned building's units come out of its front, where the arrow points; with Shift held one after another, and the constructor builds them in that order), Esc / right click cancels. Building selected: queue production; right click a cell cancels one of that item (the last queued, full refund), Backspace the last item queued. A cell fills along its bottom edge as its item trains or researches; an upgrade being researched keeps its cell (paid for, so it stays lit) until it is done. A foundation selected: its Cancel cell removes it and pays its price back in full, as Zero Hour's (it is replay command v20's `CancelConstruction`, the right-click cancel its `CancelItem`). A building's last cell is Sell: click it, then click again on "Sure?". Hover for the tooltip, which says when a right click cancels |
+| Click the build grid | Constructor selected: choose a building, left click places: press on the spot, drag to turn the building toward the cursor, as in Zero Hour, and let go (a turned building's units come out of its front, where the arrow points; with Shift held one after another, and the constructor builds them in that order), Esc / right click cancels. Building selected: queue production; right click a cell cancels one of that item (the last queued, full refund), Backspace the last item queued. A cell fills along its bottom edge as its item trains or researches; an upgrade being researched keeps its cell (paid for, so it stays lit) until it is done. A foundation selected: its Cancel cell removes it and pays its price back in full, as Zero Hour's (it is replay command v20's `CancelConstruction`, the right-click cancel its `CancelItem`). A building's last cell is Sell: click it, then click again on "Sure?". Hover for the tooltip, which says what the thing is for (`about.toml`, so far for the AntiOrcCoalition), its figures and when a right click cancels; a power's tile and the selection's card have one too. On a touch screen it stays up while a finger is held there |
 | `1`–`0` | Select control group (OpenRA's defaults throughout); twice within 250 ms also centres the camera on it |
 | Ctrl + `1`–`0` | Make the selection that control group (Meta on macOS) |
 | Shift + `1`–`0` / Ctrl + Shift + `1`–`0` | Add the group to the selection / add the selection to the group |
@@ -224,7 +241,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | K | Guard: the next left click picks a spot, or one of your side's units or buildings to stay with. The armed units there drive off enemies that come near, chase them only so far, and go back. Not for planes |
 | Y | Formation: from now on the selected units keep their places when they are sent somewhere together, and the slowest one's pace; without one everybody goes at their own. Again, and they fall out. Not for aircraft |
 | T | Deploy what is selected and can be (a Battle Bus turns into its bunker), or pack it up |
-| R / F / C / G | The selected units' first to fourth ability, also cells of the build grid. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
+| R / F / C / G | The selected units' first to fourth ability, also cells of the build grid, or, where that is full, buttons in the selection's card. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
 | U | Everyone out of the selected buildings and vehicles |
 | B | Open the sheet your general's points are spent on |
 | F1-F9 | Arm a power, in the order of the tiles up the right edge, once a point has bought it and it is charged; left click aims it, right click / Esc disarms. A superweapon is one of them once it stands. While an orbital beam or a gunship is at work, its key gives it a new aim |
@@ -252,6 +269,7 @@ The main menu and the pause menu open **Options**, OpenRA's camera and input set
 | Zoom Speed | 3 of 7 (OpenRA's 0.04 on its 0.01-0.4 exponential slider): the zoom per wheel notch, compounded so in and out cancel |
 | Zoom Modifier | None, Alt, Ctrl, Meta, Shift: a key to hold for the wheel to zoom |
 | Fullscreen | Off, On (borderless) |
+| Glide when Zooming and Jumping | On, Off (as OpenRA: in one step). A zoom takes about 0.1 s and a jump of up to one and a half screens' widths about 0.2 s; further ones cut. With a touchpad or on a touch screen they take half as long. Panning, dragging and pinching are always direct |
 | Sound Volume / Music Volume | 100% / 60%, down to off |
 
 ### Touch

@@ -296,7 +296,7 @@ fn a_fuel_air_bomb_levels_a_block() {
 fn leaflets_stop_an_army() {
     let mut w = scene(Faction::Eu, ALL, &[EYES, (1, "GLA Scorpion Tank", 200, 200), (1, "GLA Rebel", 190, 200)]);
     let (tank, rebel) = (the(&w, P1, "GLA Scorpion Tank"), the(&w, P1, "GLA Rebel"));
-    use_new(&mut w, &["Leaflet Drop"], "Leaflet Drop");
+    use_new(&mut w, &["Doomscroll"], "Doomscroll");
     let stunned = |w: &World| [tank, rebel].map(|e| w.entity(e).unwrap().stunned());
     let (mut held, mut full) = (0, 0);
     for _ in 0..60 * S {
@@ -475,6 +475,42 @@ fn a_superweapon_needs_power_to_charge() {
     let before = wait(&w, "Nuclear Missile").unwrap();
     run(&mut w, 10);
     assert_eq!(wait(&w, "Nuclear Missile"), Some(before - 10 * S));
+}
+
+/// One that is ready can't fire while its side is short of power, and can at once when there is enough again;
+/// a beam goes out with the power (Zero Hour's paused special powers and `ParticleUplinkCannonUpdate`).
+#[test]
+fn a_superweapon_needs_power_to_fire() {
+    let grid = [
+        (0, "EU Orbital Cannon", 60, 300),
+        (0, "EU Power Plant", 60, 230),
+        (0, "EU Power Plant", 130, 230),
+        (0, "EU Tech Lab", 200, 340),
+        (0, "EU Power Plant", 130, 300),
+        EYES,
+    ];
+    let mut w = scene(Faction::Eu, ALL, &grid);
+    run(&mut w, 241);
+    assert_eq!(wait(&w, "Orbital Cannon"), Some(0));
+    let plant = the(&w, P0, "EU Power Plant");
+    order(&mut w, P0, CommandKind::Sell { building: plant });
+    run(&mut w, 10);
+    assert!(w.player(P0).power_supply < w.player(P0).power_drain);
+    assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), Some(Reject::PowerNotReady));
+    let lab = the(&w, P0, "EU Tech Lab");
+    order(&mut w, P0, CommandKind::Sell { building: lab });
+    run(&mut w, 10);
+    assert_eq!(wait(&w, "Orbital Cannon"), Some(0), "no time is lost");
+    assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), None);
+    run(&mut w, 1);
+    assert_eq!(w.beams().len(), 1);
+    let plant = the(&w, P0, "EU Power Plant");
+    order(&mut w, P0, CommandKind::Sell { building: plant });
+    for _ in 0..15 * S {
+        w.step();
+        assert!(w.beams().is_empty() || w.entity(the(&w, P0, "EU Orbital Cannon")).unwrap().powered);
+    }
+    assert!(w.player(P0).power_supply < w.player(P0).power_drain);
 }
 
 /// The missile does 3,500 where it lands and less and less out to 300 at 52, and the ground

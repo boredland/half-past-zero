@@ -1,13 +1,15 @@
 //! The build grid's tooltip: hovering a button shows what it makes in one of our panels above
 //! the grid (both HUDs: the alpha's bottom bar has a tooltip proxy over its ability grid, but
-//! its tooltip layouts draw abilities this game doesn't have). Name, price and build time
-//! after the player's modifiers, armour and hit points, the weapon and what it is strong or
-//! weak against, power, and why
-//! the button would do nothing right now.
+//! its tooltip layouts draw abilities this game doesn't have). The name and, where we have written
+//! it down (`about.rs`), what it is for; then from the rules its price and build time after the
+//! player's modifiers, armour and hit points, the weapon and what it is strong or weak against,
+//! what a building makes, researches and allows, power, and why the button would do nothing right
+//! now. A power's tile and the selection's card say what theirs is for as well. A finger held on
+//! any of them does what the cursor over it does (`touch.rs`).
 
 use bevy::prelude::*;
 use g2_sim::defs::HP_SCALE;
-use g2_sim::{Armour, Class, Weapon};
+use g2_sim::{Armour, Class, DefId, PlayerId, Weapon, World};
 
 use crate::hud::Slot;
 use crate::input::Selection;
@@ -19,10 +21,16 @@ use crate::theme::{BAD, MUTED, TEXT};
 #[derive(Resource)]
 pub struct HoverSlot(pub usize);
 
+/// Headless only (`--hover-power N`): the same for the power in slot N.
+#[derive(Resource)]
+pub struct HoverPower(pub usize);
+
 /// One line of a tooltip, by how it is drawn.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Line {
     Title(String),
+    /// What it is for, in our own words.
+    Purpose(&'static str),
     Info(String),
     /// Why the button would do nothing now.
     Warn(String),
@@ -93,6 +101,11 @@ fn against(kind: g2_sim::defs::DamageKind) -> &'static str {
 
 /// "Weapon 40, range 35, every 1.5 s, ground only" and what its damage is for.
 fn weapon_lines(label: &str, w: Weapon) -> Vec<Line> {
+    // It harms nobody, it only points.
+    if w.damage == 0 && w.mark.is_some() {
+        let line = format!("Points out enemies at range {}: everyone fires faster at those", w.range.to_f32().round());
+        return vec![Line::Info(line)];
+    }
     let reach = match w.targets {
         g2_sim::defs::Targets::Ground => ", ground only",
         g2_sim::defs::Targets::Air => ", air only",
@@ -276,12 +289,104 @@ pub fn tech_effect(def: &g2_sim::Def) -> Option<String> {
     })
 }
 
+/// What a building of `player` makes, researches and is needed for, a line each.
+fn leads_to(world: &World, player: PlayerId, building: DefId) -> Vec<String> {
+    let rules = world.rules;
+    let short = |d: DefId| crate::dossier::short(rules.def(d).name);
+    let p = world.player(player);
+    let builds = world.offers_of(player, rules.own(p.general, rules.starting_constructor(p.faction)));
+    let trains = builds.iter().flat_map(|&b| world.offers_of(player, b));
+    let needy = |d: &DefId| rules.def(*d).needs.iter().any(|group| rules.names(group, building));
+    let mut allows: Vec<&str> = builds.iter().copied().chain(trains).filter(needy).map(short).collect();
+    let mut seen = Vec::new();
+    allows.retain(|n| !seen.contains(n) && (seen.push(*n), true).1);
+    let makes: Vec<&str> = world.offers_of(player, building).into_iter().map(short).collect();
+    let researches: Vec<&str> = rules.def(building).researches.iter().map(|&u| rules.upgrade(u).name).collect();
+    let all = [("Makes", makes), ("Researches", researches), ("Allows", allows)];
+    all.iter().filter(|l| !l.1.is_empty()).map(|(what, names)| format!("{what}: {}", names.join(", "))).collect()
+}
+
+/// Whether `def` is hidden by nature, and until when.
+fn hiding(def: &g2_sim::Def) -> Option<&'static str> {
+    let strikes = def.weapon().is_some_and(|w| w.damage > 0) && !def.quiet;
+    def.stealth.then_some(match (strikes, def.still) {
+        (true, true) => "Hidden while it stands still, until it fires",
+        (true, false) => "Hidden until it fires",
+        (false, true) => "Hidden while it stands still",
+        (false, false) => "Hidden from the enemy",
+    })
+}
+
+/// What `def` leaves off while its owner is short of power, if it needs any.
+fn without_power(def: &g2_sim::Def) -> Option<&'static str> {
+    use g2_sim::defs::BuildingRole;
+    let finds = def.detection > g2_sim::Fx::ZERO;
+    (def.needs_power || def.drain > 0).then_some(match def.role() {
+        Some(BuildingRole::Superweapon) => "neither charges nor fires",
+        _ if def.weapon().is_some() && finds && def.needs_power => "holds its fire and finds nobody",
+        _ if def.weapon().is_some() => "holds its fire",
+        _ if finds => "finds nobody",
+        _ => "does nothing",
+    })
+}
+
+/// The tooltip of the power in `slot` of the local player's.
+fn power_lines(sim: &Sim, slot: usize) -> Vec<Line> {
+    let rules = sim.world.rules;
+    let Some(power) = sim.powers().get(slot).copied().flatten() else { return Vec::new() };
+    let mut out = vec![Line::Title(power.name.to_owned())];
+    out.extend(crate::about::power(rules, sim.world.player(sim.local).faction, &power).map(Line::Purpose));
+    let again = crate::hud::clock(power.cooldown_ticks);
+    out.push(Line::Info(match power.requires {
+        Some(d) => {
+            format!("Called from the {}, ready {again} after each use", crate::dossier::short(rules.def(d).name))
+        }
+        None => format!("Ready {again} after each use"),
+    }));
+    // Of several one with power is enough.
+    let world = &sim.world;
+    let launchers = world.launchers(sim.local, slot as u8);
+    let stopped = |id| world.entity(id).is_some_and(|e| e.is_complete() && !e.powered);
+    if !launchers.is_empty() && launchers.iter().all(|l| stopped(l.0)) {
+        out.push(Line::Warn("Short of power: neither charges nor fires".into()));
+    }
+    out
+}
+
+/// What the selection's card says when pointed at: what the selected thing is for, if we have a word for it, and
+/// what it does on command, or why it does nothing. A Tractor has more to build and do than the tray has cells.
+fn card_lines(sim: &Sim, sel: &Selection, keys: &Keys) -> Vec<Line> {
+    let Some(e) = sel.0.first().filter(|_| sel.0.len() == 1).and_then(|&id| sim.world.entity(id)) else {
+        return Vec::new();
+    };
+    let def = sim.world.rules.def(e.def);
+    let Some(purpose) = crate::about::made(def) else { return Vec::new() };
+    let mut out = vec![Line::Title(def.name.to_owned()), Line::Purpose(purpose)];
+    if e.owner == Some(sim.local) {
+        out.extend(ability_lines(def, keys).into_iter().map(Line::Info));
+        if let Some(stops) = without_power(def).filter(|_| e.is_complete() && !e.powered) {
+            out.push(Line::Warn(format!("Short of power: {stops}")));
+        }
+    }
+    out
+}
+
 /// The tooltip of build-grid `slot` for the local player and the selection.
 pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
     let world = &sim.world;
     let rules = world.rules;
     let me = sim.local;
     let mut out = vec![Line::Title(slot.name(rules).to_owned())];
+    let focus = sel.0.first().and_then(|&id| world.entity(id));
+    // An upgrade is explained as its building's side has it: it may be a captured one.
+    let side = focus.map_or(Some(world.player(me).faction), |e| rules.def(e.def).faction);
+    let purpose = match slot {
+        Slot::Def(d) => crate::about::made(rules.def(d)),
+        Slot::Upgrade(u) => crate::about::research(side, rules.upgrade(u).name),
+        Slot::Ability(d, _) => crate::about::ability(rules.def(d).faction, slot.name(rules)),
+        Slot::Cancel | Slot::Sell => None,
+    };
+    out.extend(purpose.map(Line::Purpose));
     let (cost, ticks) = match slot {
         Slot::Def(d) => (world.price(me, d), world.build_ticks_of(d)),
         Slot::Upgrade(u) => (rules.upgrade(u).cost.credits, rules.upgrade(u).research_ticks.max(1)),
@@ -303,7 +408,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             return out;
         }
         Slot::Cancel => {
-            if sel.0.first().and_then(|&id| world.entity(id)).is_some_and(|e| e.hole.is_some()) {
+            if focus.is_some_and(|e| e.hole.is_some()) {
                 out.push(Line::Info("Takes the building down; the hole stays, and it all begins again".into()));
                 return out;
             }
@@ -320,7 +425,6 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
         }
     };
     out.push(Line::Info(format!("${}  ·  {}", crate::hud::thousands(cost), seconds(ticks))));
-    let focus = sel.0.first().and_then(|&id| world.entity(id));
     match slot {
         Slot::Def(d) => {
             let def = rules.def(d);
@@ -350,6 +454,22 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             if let Some(dep) = def.deploy {
                 out.extend(weapon_lines("Deployed", dep.weapon));
             }
+            if def.is_building() {
+                out.extend(leads_to(world, me, d).into_iter().map(Line::Info));
+            }
+            out.extend(hiding(def).map(|s| Line::Info(s.into())));
+            if def.detection > g2_sim::Fx::ZERO {
+                out.push(Line::Info(format!("Finds hidden enemies within {}", def.detection.to_f32().round())));
+            }
+            if let Some(g) = def.garrison {
+                let who = if g.only.is_empty() {
+                    if g.vehicles > 0 { "soldiers or vehicles".to_owned() } else { "soldiers".to_owned() }
+                } else {
+                    g.only.iter().map(|&d| crate::dossier::short(rules.def(d).name)).collect::<Vec<_>>().join(", ")
+                };
+                let fires = if g.fires { ", who fire from inside" } else { "" };
+                out.push(Line::Info(format!("Room for {}: {who}{fires}", g.capacity)));
+            }
             if let Some((credits, every)) = def.income {
                 out.push(Line::Info(format!("Pays ${credits} every {}", seconds(every))));
             }
@@ -371,9 +491,11 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
                 let who = if h.same { "of them" } else { "such soldiers" };
                 out.push(Line::Info(format!("{} {who} together fire {}% faster", h.count, h.rate - 100)));
             }
-            if def.crusher > 2 {
+            // A boat meets nobody on foot.
+            let crusher = if def.floats { 0 } else { def.crusher };
+            if crusher > 2 {
                 out.push(Line::Info("Runs over soldiers and vehicles".into()));
-            } else if def.crusher > 0 {
+            } else if crusher > 0 {
                 out.push(Line::Info("Runs over soldiers".into()));
             }
             if def.rebuilt.is_some() {
@@ -397,13 +519,16 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             {
                 match power {
                     p if p > 0 => out.push(Line::Info(format!("Supplies {p} power"))),
-                    p if p < 0 => out.push(Line::Info(format!("Uses {} power", -p))),
+                    p if p < 0 => {
+                        let stops = without_power(def).map_or(String::new(), |s| format!(", {s} without"));
+                        out.push(Line::Info(format!("Uses {} power{stops}", -p)));
+                    }
                     _ => {}
                 }
             }
         }
         Slot::Upgrade(u) => {
-            let mut what = crate::dossier::improves(rules, world.player(me).general, u);
+            let mut what = crate::dossier::improves(rules, world.player(me).faction, world.player(me).general, u);
             what[..1].make_ascii_uppercase();
             out.push(Line::Info(what));
         }
@@ -439,19 +564,149 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
     out
 }
 
-/// Rebuilds the tooltip every frame: over the hovered grid button (or `HoverSlot`), above the
-/// HUD panel that holds the button (so it never covers the selection's name over the grid),
-/// its right edge in line with the button's, kept on screen.
+/// What the cursor, or a finger held there, points at.
+#[derive(Clone, Copy, PartialEq)]
+enum At {
+    Slot(usize),
+    Power(u8),
+    Card,
+}
+
+/// Where the tooltip goes, by what it belongs to and the HUD panel that is in: never over that panel, its
+/// edge in line with the button's, kept on the screen. `k` is its own scale, a little smaller on a phone.
+fn place(at: At, button: Rect, panel: Rect, screen: Vec2, scale: crate::hud::HudScale) -> (Node, f32) {
+    const GAP: f32 = 6.0;
+    const EDGE: f32 = 4.0;
+    let k = scale.over() * if scale.compact { 0.86 } else { 1.0 };
+    // A phone has room beside its tray, but little up and down: as wide as it goes, short of the minimap unless
+    // that leaves too little.
+    let beside = scale.compact && !matches!(at, At::Power(_));
+    let (free, minimap) = (panel.min.x - GAP - EDGE, 132.0 * scale.k);
+    let wide = if beside { (500.0 * k).min((free - minimap).max(free.min(360.0 * k))) } else { 360.0 * k };
+    // Beside a panel, and over it.
+    let (left_of, over) = (screen.x - panel.min.x + GAP, px(screen.y - panel.min.y + GAP));
+    let mut node = match at {
+        // A phone's build tray leaves no room above it, but beside it, under the buttons at the top.
+        At::Slot(_) | At::Card if scale.compact => crate::hud::abs(auto(), px(left_of), px(scale.under_bar()), auto()),
+        At::Slot(n) if n < crate::hud::GRID_CELLS => {
+            crate::hud::abs(auto(), px((screen.x - button.max.x).max(EDGE)), auto(), over)
+        }
+        // The powers stand over the card's right end.
+        At::Slot(_) | At::Card => crate::hud::abs(auto(), px(left_of), auto(), over),
+        At::Power(_) if scale.compact => {
+            crate::hud::abs(px(button.min.x.min(screen.x - wide - EDGE)), auto(), auto(), over)
+        }
+        At::Power(_) => crate::hud::abs(auto(), px(left_of), auto(), px((screen.y - button.max.y).max(EDGE))),
+    };
+    // One width, or a line that wraps is not counted into the height.
+    node.width = px(wide);
+    node.flex_direction = FlexDirection::Column;
+    node.row_gap = px(2.0 * k);
+    (node, k)
+}
+
+/// `lines` without the last of the figures, if a phone hasn't the height for them all: the name, what it is for
+/// and what is missing always stay. `node` and `k` as `place` gives them. Reckoned by letters, with some to spare.
+fn within(mut lines: Vec<Line>, node: &Node, k: f32, screen: Vec2) -> Vec<Line> {
+    let (Val::Px(top), Val::Px(wide)) = (node.top, node.width) else { return lines };
+    let room = screen.y - top - 24.0 * k - 4.0;
+    let height = |l: &Line| {
+        let (s, size) = match l {
+            Line::Title(s) => (s.as_str(), 18.0),
+            Line::Purpose(s) => (*s, 14.0),
+            Line::Info(s) | Line::Warn(s) => (s.as_str(), 14.0),
+        };
+        // Half a word a row is lost where it wraps.
+        let a_row = (wide - 26.0 * k) / (0.48 * size * k) - 3.0;
+        (s.chars().count() as f32 / a_row).ceil() * (1.2 * size * k).ceil() + 2.0 * k
+    };
+    while lines.iter().map(height).sum::<f32>() > room
+        && let Some(last) = lines.iter().rposition(|l| matches!(l, Line::Info(_)))
+    {
+        lines.remove(last);
+    }
+    lines
+}
+
+/// The tooltip itself.
+fn tip(commands: &mut Commands, node: Node, k: f32, lines: &[Line]) {
+    commands.spawn((crate::menu::MatchEntity, crate::hud::panel_node(node, k), GlobalZIndex(20), Tip)).with_children(
+        |p| {
+            for line in lines {
+                let (s, size, color) = match line {
+                    Line::Title(s) => (s.as_str(), 18.0, TEXT),
+                    Line::Purpose(s) => (*s, 14.0, TEXT),
+                    Line::Info(s) => (s.as_str(), 14.0, MUTED),
+                    Line::Warn(s) => (s.as_str(), 14.0, BAD),
+                };
+                p.spawn(crate::hud::text(s, size * k, color));
+            }
+        },
+    );
+}
+
+/// What can be pointed at.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Pointed<'w, 's> {
+    window: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
+    headless: Option<Res<'w, crate::hud::HeadlessScreen>>,
+    touch: Option<Res<'w, crate::touch::Touch>>,
+    slot: Option<Res<'w, HoverSlot>>,
+    power: Option<Res<'w, HoverPower>>,
+    #[allow(clippy::type_complexity)]
+    nodes: Query<
+        'w,
+        's,
+        (
+            Option<&'static crate::hud::GridButton>,
+            Option<&'static crate::hud::PowerTile>,
+            &'static ComputedNode,
+            &'static bevy::ui::UiGlobalTransform,
+            &'static InheritedVisibility,
+        ),
+        Or<(With<crate::hud::GridButton>, With<crate::hud::PowerTile>, With<crate::hud::SelectionCard>)>,
+    >,
+}
+
+/// A node's box in logical pixels.
+fn area(n: &ComputedNode, tf: &bevy::ui::UiGlobalTransform) -> Rect {
+    let s = n.inverse_scale_factor();
+    Rect::from_center_size(tf.translation * s, n.size() * s)
+}
+
+impl Pointed<'_, '_> {
+    fn screen(&self) -> Option<Vec2> {
+        self.window.single().ok().map(Window::size).or_else(|| self.headless.as_ref().map(|h| h.0))
+    }
+
+    /// What is pointed at, and its box.
+    fn at(&self) -> Option<(At, Rect)> {
+        let finger = self.touch.as_ref().and_then(|t| t.reads);
+        let cursor = finger.or_else(|| self.window.single().ok().and_then(Window::cursor_position));
+        self.nodes.iter().filter(|n| n.4.get()).find_map(|(cell, tile, n, tf, _)| {
+            let at = match (cell, tile) {
+                (Some(b), _) => At::Slot(b.0),
+                (_, Some(p)) => At::Power(p.0),
+                _ => At::Card,
+            };
+            let on = match (&self.slot, &self.power) {
+                (Some(f), _) => at == At::Slot(f.0),
+                (_, Some(f)) => at == At::Power(f.0 as u8),
+                _ => cursor.is_some_and(|c| n.contains_point(*tf, c / n.inverse_scale_factor())),
+            };
+            on.then(|| (at, area(n, tf)))
+        })
+    }
+}
+
+/// Rebuilds the tooltip every frame, for the button, power or card under the cursor.
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
     sim: Res<Sim>,
     sel: Option<Res<Selection>>,
-    forced: Option<Res<HoverSlot>>,
-    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    headless: Option<Res<crate::hud::HeadlessScreen>>,
+    pointed: Pointed,
     ui: Option<Res<crate::menu::Ui>>,
-    buttons: Query<(&crate::hud::GridButton, &ComputedNode, &bevy::ui::UiGlobalTransform, &InheritedVisibility)>,
     panels: crate::hud::Panels,
     old: Query<Entity, With<Tip>>,
     scale: Option<Res<crate::hud::HudScale>>,
@@ -464,57 +719,32 @@ fn show(
     if ui.is_some_and(|u| u.paused || u.screen != crate::menu::Screen::Match) {
         return;
     }
-    let screen = match (window.single(), &headless) {
-        (Ok(w), _) => w.size(),
-        (Err(_), Some(h)) => h.0,
-        _ => return,
+    let (Some(screen), Some((at, button))) = (pointed.screen(), pointed.at()) else { return };
+    let lines = match at {
+        At::Slot(n) => match crate::hud::build_menu(&sim, &sel).get(n) {
+            Some(&Some(slot)) => lines(&sim, &sel, slot, &settings.keys),
+            _ => return,
+        },
+        At::Power(n) => power_lines(&sim, n as usize),
+        At::Card => card_lines(&sim, &sel, &settings.keys),
     };
-    let cursor = window.single().ok().and_then(Window::cursor_position);
-    let hovered = buttons.iter().find(|(b, n, tf, v)| {
-        v.get()
-            && match (&forced, cursor) {
-                (Some(f), _) => b.0 == f.0,
-                (None, Some(c)) => n.contains_point(**tf, c / n.inverse_scale_factor()),
-                _ => false,
-            }
-    });
-    let Some((button, node, tf, _)) = hovered else { return };
-    let Some(&slot) = crate::hud::build_menu(&sim, &sel).get(button.0).and_then(Option::as_ref) else { return };
-    // Boxes in logical pixels: the button's, and the top of the HUD panel under its top edge
-    // (our bottom-right panel, or the alpha bar's art around its grid).
-    let rect = |n: &ComputedNode, tf: &bevy::ui::UiGlobalTransform| {
-        let s = n.inverse_scale_factor();
-        (tf.translation * s - n.size() * s / 2.0, tf.translation * s + n.size() * s / 2.0)
-    };
-    let (lo, hi) = rect(node, tf);
-    let probe = Vec2::new((lo.x + hi.x) / 2.0, lo.y + 1.0);
-    let top = panels
+    if lines.is_empty() {
+        return;
+    }
+    // The HUD panel under the button's top edge (our tray's, or the alpha bar's art around its grid).
+    let probe = Vec2::new(button.center().x, button.min.y + 1.0);
+    let panel = panels
         .iter()
         .filter(|(n, t, v)| v.get() && n.contains_point(**t, probe / n.inverse_scale_factor()))
-        .map(|(n, t, _)| rect(n, t).0.y)
-        .fold(lo.y, f32::min);
-    let mut tip = crate::hud::abs(auto(), px((screen.x - hi.x).max(4.0)), auto(), px(screen.y - top + 6.0));
-    tip.flex_direction = FlexDirection::Column;
-    let k = scale.map_or(1.0, |s| s.over());
-    tip.row_gap = px(2.0 * k);
-    // One width, or a line that wraps is not counted into the height.
-    tip.width = px(360.0 * k);
-    commands.spawn((crate::menu::MatchEntity, crate::hud::panel_node(tip, k), GlobalZIndex(20), Tip)).with_children(
-        |p| {
-            for line in lines(&sim, &sel, slot, &settings.keys) {
-                let (s, size, color) = match line {
-                    Line::Title(s) => (s, 18.0, TEXT),
-                    Line::Info(s) => (s, 14.0, MUTED),
-                    Line::Warn(s) => (s, 14.0, BAD),
-                };
-                p.spawn(crate::hud::text(&s, size * k, color));
-            }
-        },
-    );
+        .map(|(n, t, _)| area(n, t))
+        .fold(button, |all, p| all.union(p));
+    let (node, k) = place(at, button, panel, screen, scale.map_or_else(Default::default, |s| *s));
+    let lines = within(lines, &node, k, screen);
+    tip(&mut commands, node, k, &lines);
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The APA war factory's Warlord: name, price and time, armour, gun and what it is for, and
@@ -529,6 +759,7 @@ mod tests {
         let text: Vec<Line> = lines(&sim, &Selection(vec![cc]), Slot::Def(APA_WARLORD), &Keys::default());
         let want = [
             Line::Title("APA Warlord Tank".into()),
+            Line::Purpose(crate::about::made(g2_rules::rules().def(APA_WARLORD)).unwrap()),
             Line::Info("$800  ·  10 s".into()),
             Line::Info("Heavy armour, 400 hp".into()),
             Line::Info("Weapon 60, range 38, every 2 s, ground only".into()),
@@ -543,6 +774,24 @@ mod tests {
             Line::Warn("Not enough money: $300 short".into()),
         ];
         assert_eq!(text, want);
+    }
+
+    /// What stops without power says so on its button, and on the card while there is too little.
+    #[test]
+    fn a_tooltip_says_what_stops_without_power() {
+        use g2_rules::ids::*;
+        use g2_sim::Faction;
+        let says = |side, def, name: &str, words: &str| {
+            let sim = Sim::new(g2_rules::crater_ridge(), None, 1, Sim::players([side, Faction::Gla], false));
+            let cc = sim.world.entities().find(|e| e.owner == Some(sim.local)).unwrap().id;
+            let text = lines(&sim, &Selection(vec![cc]), Slot::Def(def), &Keys::default());
+            assert!(text.contains(&Line::Info(words.into())), "{name}: {text:?}");
+        };
+        says(Faction::Aoc, AOC_EAVESDROPPER, "ear", "Uses 1 power, finds nobody without");
+        says(Faction::Eu, EU_ROCKET_TURRET, "turret", "Uses 3 power, holds its fire and finds nobody without");
+        says(Faction::Apa, APA_GATLING_TURRET, "gatling", "Uses 3 power, holds its fire without");
+        says(Faction::Apa, APA_SILO, "silo", "Uses 10 power, neither charges nor fires without");
+        says(Faction::Eu, EU_SUPPLY, "supply", "Uses 1 power");
     }
 
     /// Damage as the cards state it (the rules count in hundredths), and what a building or unit
@@ -603,5 +852,186 @@ mod tests {
         }
         assert!(done(&sim), "the plant was never finished");
         assert!(!locked(&sim));
+    }
+
+    /// A match's HUD laid out for real on a screen, by `bevy_ui`, for a player of `side` without money and with
+    /// their constructor selected, whose build tray is the fullest there is.
+    fn on_screen(screen: UVec2, side: g2_sim::Faction, general: Option<g2_sim::defs::GeneralId>) -> App {
+        on_map(screen, side, general, g2_rules::crater_ridge())
+    }
+
+    /// `on_screen`, on `map`.
+    pub(crate) fn on_map(
+        screen: UVec2,
+        side: g2_sim::Faction,
+        general: Option<g2_sim::defs::GeneralId>,
+        map: g2_sim::map::MapDef,
+    ) -> App {
+        let mut players = Sim::players([side, g2_sim::Faction::Eu], false);
+        (players[0].general, players[0].starting_credits) = (general, 0);
+        let sim = Sim::new(map, None, 1, players);
+        let builder =
+            sim.world.entities().find(|e| e.owner == Some(sim.local) && sim.world.rules.def(e.def).is_constructor());
+        let sel = Selection(vec![builder.unwrap().id]);
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            WindowPlugin {
+                primary_window: Some(Window { resolution: (screen.x, screen.y).into(), ..default() }),
+                exit_condition: bevy::window::ExitCondition::DontExit,
+                close_when_requested: false,
+                ..default()
+            },
+            ImagePlugin::default(),
+            bevy::camera::CameraPlugin,
+            bevy::text::TextPlugin,
+            bevy::ui::UiPlugin,
+        ))
+        .add_plugins((
+            bevy::input::InputPlugin,
+            bevy::input_focus::InputFocusPlugin,
+            bevy::a11y::AccessibilityPlugin,
+            bevy::mesh::MeshPlugin,
+            bevy::image::TextureAtlasPlugin,
+        ))
+        .insert_resource(sim)
+        .insert_resource(sel)
+        .init_resource::<crate::input::Placement>()
+        .init_resource::<crate::sim::Deliveries>()
+        .init_resource::<crate::settings::Settings>()
+        .add_systems(PreStartup, crate::theme::load_fonts)
+        .add_plugins(crate::hud::HudPlugin);
+        let viewport = bevy::camera::Viewport { physical_size: screen, ..default() };
+        app.world_mut().spawn((Camera2d, Camera { viewport: Some(viewport), ..default() }));
+        (0..4).for_each(|_| app.update());
+        app
+    }
+
+    /// The boxes of all that is there of `C`, on the screen.
+    fn boxes<C: Component>(app: &mut App) -> Vec<Rect> {
+        let w = app.world_mut();
+        let mut q = w.query_filtered::<(&ComputedNode, &bevy::ui::UiGlobalTransform, &InheritedVisibility), With<C>>();
+        q.iter(w).filter(|n| n.2.get()).map(|(n, tf, _)| area(n, tf)).collect()
+    }
+
+    /// Everything any side can build, train, research or do has a tooltip that fits the screen, from a phone
+    /// to a desktop, and leaves the tray it belongs to free: even with every line at once that says why not.
+    #[test]
+    fn every_tooltip_fits_every_screen() {
+        use g2_sim::defs::{GeneralId, UpgradeId};
+        let r = g2_rules::rules();
+        for (w, h) in [(1280, 720), (1920, 1080), (1024, 768), (932, 430), (844, 390), (667, 375), (568, 320)] {
+            for side in g2_sim::Faction::ALL {
+                let theirs = (0..r.generals.len() as u16).map(GeneralId).find(|&g| r.general(g).faction == side);
+                let mut app = on_screen(UVec2::new(w, h), side, theirs);
+                let (scale, screen) = (*app.world().resource::<crate::hud::HudScale>(), Vec2::new(w as f32, h as f32));
+                let cells = boxes::<crate::hud::GridButton>(&mut app);
+                let button = cells[0];
+                let panels = boxes::<crate::hud::HudPanel>(&mut app);
+                let panel = *panels.iter().find(|p| p.contains(button.center())).expect("the tray is in a panel");
+                let defs = (0..r.defs.len() as u16).map(DefId).filter(|&d| r.def(d).faction == Some(side));
+                let made = defs.filter(|&d| r.def(d).cost.credits > 0);
+                let can = |d: DefId| (0..r.def(d).abilities.len() as u8).map(move |n| Slot::Ability(d, n));
+                let mut slots: Vec<Slot> = made.flat_map(|d| [Slot::Def(d)].into_iter().chain(can(d))).collect();
+                slots.extend((0..r.upgrades.len() as u16).map(|u| Slot::Upgrade(UpgradeId(u))));
+                let sim = app.world().resource::<Sim>();
+                let (keys, sel) = (Keys::default(), Selection(app.world().resource::<Selection>().0.clone()));
+                let all: Vec<Vec<Line>> = slots
+                    .iter()
+                    .map(|&slot| {
+                        let mut all = lines(sim, &sel, slot, &keys);
+                        all.extend(
+                            ["Queue full (9 items)", "Short of power: works at 50%"].map(|s| Line::Warn(s.into())),
+                        );
+                        all
+                    })
+                    .collect();
+                let (node, k) = place(At::Slot(0), button, panel, screen, scale);
+                let mut commands = app.world_mut().commands();
+                for (l, slot) in all.iter().zip(&slots) {
+                    let shown = within(l.clone(), &node, k, screen);
+                    // Ours fit a usual phone whole, and everybody's anything larger.
+                    let ours = side == g2_sim::Faction::Aoc && w >= 844;
+                    let name = slot.name(r);
+                    assert!(shown.len() == l.len() || !(ours || h > 500), "{w}x{h}: {name} is cut short");
+                    tip(&mut commands, node.clone(), k, &shown);
+                }
+                app.world_mut().flush();
+                (0..2).for_each(|_| app.update());
+                let tips = boxes::<Tip>(&mut app);
+                assert_eq!(tips.len(), slots.len());
+                let tallest = (0..tips.len()).max_by(|&a, &b| tips[a].height().total_cmp(&tips[b].height())).unwrap();
+                println!("{w}x{h} {side:?}: {} at {:?}", slots[tallest].name(r), tips[tallest]);
+                for (t, slot) in tips.iter().zip(&slots) {
+                    let name = slot.name(r);
+                    let fits = t.min.x >= 0.0 && t.min.y >= 0.0 && t.max.x <= screen.x && t.max.y <= screen.y;
+                    assert!(fits, "{w}x{h}: {name}: {t:?}");
+                    assert!(t.intersect(panel).is_empty(), "{w}x{h}: {name} lies over the tray");
+                    assert!(t.height() > 30.0, "{w}x{h}: {name} has no height");
+                }
+            }
+        }
+    }
+
+    /// Pointing at a cell, at a power and at the selection's card brings up what each is for, clear of the
+    /// panel it is in; a finger held there does as well.
+    #[test]
+    fn whatever_is_pointed_at_says_what_it_is_for() {
+        for screen in [UVec2::new(1280, 720), UVec2::new(844, 390)] {
+            let mut app = on_screen(screen, g2_sim::Faction::Aoc, None);
+            app.init_resource::<crate::touch::Touch>().add_plugins(TooltipPlugin);
+            let w = app.world_mut();
+            let mut cells = w.query::<(&crate::hud::GridButton, &ComputedNode, &bevy::ui::UiGlobalTransform)>();
+            let cell = cells.iter(w).find(|c| c.0.0 == 0).map(|(_, n, tf)| area(n, tf)).unwrap();
+            let power = boxes::<crate::hud::PowerTile>(&mut app)[0];
+            let card = boxes::<crate::hud::SelectionCard>(&mut app)[0];
+            for (spot, want) in
+                [(cell, "Makes the power"), (power, "Your superweapon"), (card, "Puts up all your buildings")]
+            {
+                app.world_mut().resource_mut::<crate::touch::Touch>().reads = Some(spot.center());
+                (0..2).for_each(|_| app.update());
+                let tips = boxes::<Tip>(&mut app);
+                assert_eq!(tips.len(), 1, "{screen}: {want}");
+                let clear = |p: &&Rect| p.contains(spot.center()) && !p.intersect(tips[0]).is_empty();
+                assert_eq!(boxes::<crate::hud::HudPanel>(&mut app).iter().find(clear), None, "{screen}: {want}");
+                let w = app.world_mut();
+                let told = w.query::<&Text>().iter(w).any(|t| t.0.starts_with(want));
+                assert!(told, "{screen}: {want}");
+            }
+            app.world_mut().resource_mut::<crate::touch::Touch>().reads = None;
+            app.update();
+            assert!(boxes::<Tip>(&mut app).is_empty(), "gone with the finger");
+        }
+    }
+
+    /// What the rules say by themselves: what a building leads to, as the player's general has it, and who only
+    /// points.
+    #[test]
+    fn a_tooltip_says_what_a_building_leads_to() {
+        use g2_rules::ids::*;
+        let r = g2_rules::rules();
+        let told = |general: Option<&str>, d| {
+            let mut players = Sim::players([g2_sim::Faction::Aoc, g2_sim::Faction::Eu], false);
+            players[0].general = general.and_then(|g| r.find_general(g));
+            let sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
+            let own = r.own(sim.world.player(sim.local).general, d);
+            lines(&sim, &Selection(Vec::new()), Slot::Def(own), &Keys::default())
+        };
+        let info = |s: &str| Line::Info(s.into());
+        let shed = told(None, AOC_TECH_LAB);
+        assert!(matches!(shed[1], Line::Purpose(_)), "right under the name: {shed:?}");
+        let allows = "Allows: Crowdfunder, Flamingo Pond, Beekeeper, Special Delivery, Budget Cruise, Loaner";
+        assert!(shed.contains(&info(allows)), "{shed:?}");
+        assert!(
+            told(Some("Hive Mind"), AOC_FACTORY)
+                .contains(&info("Makes: Doorstop, Dry-Dock Torpedo, Special Delivery, Budget Cruise"))
+        );
+        let spy = told(None, AOC_NEIGHBOUR);
+        assert!(spy.contains(&info("Points out enemies at range 50: everyone fires faster at those")), "{spy:?}");
+        assert!(
+            told(Some("Open Secret"), AOC_DOORSTOP).contains(&info("Hidden while it stands still, until it fires"))
+        );
     }
 }

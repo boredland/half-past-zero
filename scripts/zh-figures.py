@@ -72,7 +72,7 @@ APA building ChinaBarracks | APA Barracks | as_barracks
 APA building ChinaWarFactory | APA War Factory | as_warfactory
 APA building ChinaAirfield | APA Airfield | as_airfield
 APA building ChinaPropagandaCenter | APA Tech Lab | as_techstructurea
-APA building ChinaSpeakerTower | APA Propaganda Tower | as_propagandatower
+APA building ChinaSpeakerTower | APA Feed Tower | as_propagandatower
 APA building ChinaInternetCenter | APA Network Center | as_warfactoryadvanced
 APA building ChinaBunker | APA Bunker | as_bunker
 APA building ChinaGattlingCannon | APA Gatling Turret | as_basedefensegun

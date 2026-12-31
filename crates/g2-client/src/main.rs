@@ -3,12 +3,14 @@
 //!   g2-client [--map NAME] [--faction eu|apa|gla|aoc] [--enemy eu|apa|gla|aoc] [--general NAME]
 //!             [--enemy-general NAME] [--seed N] [--spectate] [--reveal] [--record FILE]
 //!   g2-client [match flags] --teams 1122                    a team game: a team digit (0-4) per player
-//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [...]
+//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--hover-power N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [--quality LEVEL] [...]
 //!             headless: simulate N ticks, render one frame (or, with --frames, a clip of frames
 //!             to a path holding {}, e.g. clip/{}.png); `--hover-slot N` shows the tooltip of
-//!             build-grid button N (from 0) as if hovered, for the `--select`ed building;
+//!             build-grid button N (from 0) as if hovered, for the `--select`ed building,
+//!             `--hover-power N` that of power N (from 0);
 //!             `--place DEF` holds a building over the middle of the view, about to be placed,
-//!             facing DEGREES counterclockwise from down the map
+//!             facing DEGREES counterclockwise from down the map; `--quality high|medium|low`
+//!             draws at that picture quality (High by default)
 //!
 //! `--mission N|KEY` plays a mission of the campaign (1-13, or its key, e.g. `first-light`) on
 //! its own map and forces instead of a skirmish, at `--difficulty easy|normal|hard` (Normal by
@@ -32,10 +34,12 @@
 //! import`, found in `$G2_ALPHA_CACHE` or `~/.local/share/generals2/alpha`), the client draws its
 //! models and plays its sounds, voices and menu music (`alpha.rs`); the match itself is the same either way.
 
+mod about;
 mod alerts;
 mod alpha;
 mod alpha_hud;
 mod audio;
+mod behind;
 mod birds;
 mod camera;
 mod challenge;
@@ -64,11 +68,13 @@ mod net;
 mod platform;
 mod procanim;
 mod profile;
+mod quality;
 mod rejoin;
 mod remember;
 mod rig;
 mod ropes;
 mod saves;
+mod screen;
 mod sculpt;
 mod select;
 mod settings;
@@ -76,6 +82,7 @@ mod sim;
 mod site;
 mod sky;
 mod skyfall;
+#[cfg(not(target_arch = "wasm32"))]
 mod studio;
 mod surface;
 mod target;
@@ -116,6 +123,7 @@ struct Args {
     select: Option<String>,
     /// Headless only: show the tooltip of this build-grid button, as if hovered.
     hover_slot: Option<usize>,
+    hover_power: Option<usize>,
     place: Option<(String, u16)>,
     /// Headless only: the power or ability being aimed at the middle of the view (`PowerAim`).
     aim: Option<u8>,
@@ -127,8 +135,10 @@ struct Args {
     no_hud: bool,
     /// Headless only: show the sheet generals' points are spent on.
     points: bool,
-    /// Def names for a model sheet (`studio.rs`) instead of a match.
+    /// Def names for a model sheet (`studio.rs`) instead of a match, or `all`, or `list`.
     models: Vec<String>,
+    /// `--sides`: the models of `--models` from the left and the right as well.
+    sides: bool,
     /// The stages of construction to show them at, 0 to 1.
     built: Vec<f32>,
     /// How far open their doors are, 0 to 1.
@@ -143,6 +153,8 @@ struct Args {
     /// wheel goes (`--camera closest`: half of Close, where infantry poses can be read).
     battlefield: settings::Battlefield,
     closest: bool,
+    /// Headless only: the picture quality.
+    quality: settings::Quality,
     screenshot: Option<String>,
     record: Option<String>,
     ticks: u32,
@@ -175,6 +187,7 @@ fn parse_args() -> Result<Args, String> {
         paused: false,
         select: None,
         hover_slot: None,
+        hover_power: None,
         place: None,
         aim: None,
         movie_frame: None,
@@ -182,6 +195,7 @@ fn parse_args() -> Result<Args, String> {
         no_hud: false,
         points: false,
         models: Vec::new(),
+        sides: false,
         built: Vec::new(),
         doors: Vec::new(),
         pitch: 40.0,
@@ -190,6 +204,7 @@ fn parse_args() -> Result<Args, String> {
         snow: false,
         battlefield: settings::Battlefield::Close,
         closest: false,
+        quality: settings::Quality::High,
         screenshot: None,
         record: None,
         ticks: 900,
@@ -296,6 +311,10 @@ fn parse_args() -> Result<Args, String> {
                 a.hover_slot =
                     Some(it.next().and_then(|v| v.parse().ok()).ok_or("--hover-slot needs a grid button number")?)
             }
+            "--hover-power" => {
+                a.hover_power =
+                    Some(it.next().and_then(|v| v.parse().ok()).ok_or("--hover-power needs a power's number")?)
+            }
             "--movie-frame" => {
                 a.movie_frame =
                     Some(it.next().and_then(|v| v.parse().ok()).ok_or("--movie-frame needs a frame number")?)
@@ -304,6 +323,7 @@ fn parse_args() -> Result<Args, String> {
                 let names = it.next().ok_or("--models needs def names, separated by commas")?;
                 a.models = names.split(',').map(|n| n.trim().to_string()).collect();
             }
+            "--sides" => a.sides = true,
             "--built" => {
                 let v = it.next().ok_or("--built needs shares of the work, separated by commas")?;
                 let share =
@@ -336,6 +356,13 @@ fn parse_args() -> Result<Args, String> {
                     Some("far") => settings::Battlefield::Far,
                     other => return Err(format!("--camera expects closest|close|medium|far, got {other:?}")),
                 }
+            }
+            "--quality" => {
+                let v = it.next().unwrap_or_default();
+                a.quality = settings::Quality::ALL
+                    .into_iter()
+                    .find(|q| *q != settings::Quality::Automatic && q.name() == v)
+                    .ok_or_else(|| format!("--quality expects high|medium|low, got {v:?}"))?;
             }
             "--frames" => a.frames = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--frames needs a count")?),
             "--size" => {
@@ -407,12 +434,15 @@ fn main() -> AppExit {
         }
     };
     match args.screenshot {
+        #[cfg(not(target_arch = "wasm32"))]
         Some(path) if !args.models.is_empty() => studio::run(
             studio::Sheet {
                 models: args.models,
                 size: args.size,
                 pitch: args.pitch,
                 zoom: args.zoom,
+                sides: args.sides,
+                apart: path.contains("{}"),
                 far: args.far,
                 snow: args.snow,
                 built: args.built,
@@ -469,6 +499,7 @@ fn main() -> AppExit {
                 size: args.size,
                 select: args.select,
                 hover_slot: args.hover_slot,
+                hover_power: args.hover_power,
                 place: args.place,
                 aim: args.aim,
                 movie_frame: args.movie_frame,
@@ -476,6 +507,7 @@ fn main() -> AppExit {
                 no_hud: args.no_hud,
                 battlefield: args.battlefield,
                 closest: args.closest,
+                quality: args.quality,
             };
             headless::run(sim, ui, net, capture)
         }
@@ -603,6 +635,7 @@ fn windowed(
             (movie::MoviePlugin, film::FilmPlugin),
             rig::RigPlugin,
             touch::TouchPlugin,
+            quality::plugin,
         ))
         .add_systems(Startup, (spawn_camera, lobby::follow_invitation))
         .add_systems(Last, saves::autosave_on_exit)
@@ -661,6 +694,7 @@ mod headless {
         pub size: (u32, u32),
         pub select: Option<String>,
         pub hover_slot: Option<usize>,
+        pub hover_power: Option<usize>,
         /// A building held over the middle of the view, as if about to be placed.
         pub place: Option<(String, u16)>,
         /// A power aimed there (`PowerAim`).
@@ -670,6 +704,7 @@ mod headless {
         pub no_hud: bool,
         pub battlefield: crate::settings::Battlefield,
         pub closest: bool,
+        pub quality: crate::settings::Quality,
     }
 
     pub fn run(mut sim: Sim, ui: crate::menu::Ui, net: crate::lobby::Net, capture: Capture) -> AppExit {
@@ -680,6 +715,7 @@ mod headless {
             size,
             select,
             hover_slot,
+            hover_power,
             place,
             aim,
             movie_frame,
@@ -687,6 +723,7 @@ mod headless {
             no_hud,
             battlefield,
             closest,
+            quality,
         } = capture;
         // The wheel zooms in to half the default view (`camera.rs`).
         let distance = battlefield.distance() * if closest { 0.5 } else { 1.0 };
@@ -724,7 +761,9 @@ mod headless {
                 crate::sim::collect_shots(&sim.world, &fire, &mut past);
                 let age = (ticks - t) as f32 / g2_sim::TICKS_PER_SECOND as f32;
                 aftermath.0.extend(past.0.into_iter().filter_map(|s| match s {
-                    crate::sim::Shot::Blast { .. } | crate::sim::Shot::Hit { killed: true, .. } => Some((s, age)),
+                    crate::sim::Shot::Blast { .. }
+                    | crate::sim::Shot::Field { .. }
+                    | crate::sim::Shot::Hit { killed: true, .. } => Some((s, age)),
                     _ => None,
                 }));
             }
@@ -781,7 +820,7 @@ mod headless {
         .insert_resource(ui)
         .insert_resource(net)
         // Shots look the same on every machine: the player's saved settings stay out of them.
-        .insert_resource(crate::settings::Settings::default())
+        .insert_resource(crate::settings::Settings { quality, ..Default::default() })
         .add_plugins((
             crate::sim::SimPlugin,
             crate::menu::MenuPlugin { blocking: true },
@@ -795,6 +834,7 @@ mod headless {
             crate::rig::RigPlugin,
             crate::ghost::GhostPlugin,
             crate::target::TargetPlugin,
+            crate::quality::plugin,
         ))
         .insert_resource(hits)
         .insert_resource(fire)
@@ -834,6 +874,9 @@ mod headless {
         if let Some(n) = hover_slot {
             app.insert_resource(crate::tooltip::HoverSlot(n));
         }
+        if let Some(n) = hover_power {
+            app.insert_resource(crate::tooltip::HoverPower(n));
+        }
         if let Some(frame) = movie_frame {
             let Some(cache) = app.world().get_resource::<crate::alpha::Cache>().cloned() else {
                 eprintln!("--movie-frame: no imported alpha");
@@ -855,23 +898,15 @@ mod headless {
         let cam = {
             let sim = world.resource::<Sim>();
             match view {
-                View::Battle if let Some(f) = fight => RtsCamera {
-                    pivot: Vec3::new(f.x, sim.ground_y(f.x, f.y), f.y),
-                    distance,
-                    yaw: crate::look::YAW,
-                    pitch: crate::look::PITCH,
-                },
+                View::Battle if let Some(f) = fight => {
+                    RtsCamera::new(Vec3::new(f.x, sim.ground_y(f.x, f.y), f.y), distance)
+                }
                 // On the `--select`ed entity, so one unit can be looked at closely.
                 View::Selected if let Some(e) = selected.and_then(|id| sim.world.entity(id)) => {
                     let at = sim.to_world(e.pos);
-                    RtsCamera { pivot: at, distance, yaw: crate::look::YAW, pitch: crate::look::PITCH }
+                    RtsCamera::new(at, distance)
                 }
-                View::At(x, z) => RtsCamera {
-                    pivot: Vec3::new(x, sim.ground_y(x, z), z),
-                    distance,
-                    yaw: crate::look::YAW,
-                    pitch: crate::look::PITCH,
-                },
+                View::At(x, z) => RtsCamera::new(Vec3::new(x, sim.ground_y(x, z), z), distance),
                 View::Base | View::Battle | View::Selected => {
                     // The command center, not the first own entity: depleted piles free low
                     // entity slots, which later units reuse.
@@ -881,21 +916,11 @@ mod headless {
                         .find(|e| rules.def(e.def).role() == Some(g2_sim::BuildingRole::CommandCenter))
                         .or_else(|| mine().next())
                         .map_or(Vec3::ZERO, |e| sim.to_world(e.pos));
-                    RtsCamera {
-                        pivot: home + Vec3::new(12.0, 0.0, 4.0),
-                        distance,
-                        yaw: crate::look::YAW,
-                        pitch: crate::look::PITCH,
-                    }
+                    RtsCamera::new(home + Vec3::new(12.0, 0.0, 4.0), distance)
                 }
                 View::Map => {
                     let (w, h) = (sim.world.map.width.to_f32(), sim.world.map.height.to_f32());
-                    RtsCamera {
-                        pivot: Vec3::new(w / 2.0, sim.ground_y(w / 2.0, h / 2.0), h / 2.0),
-                        distance: w.max(h) * 2.4,
-                        yaw: crate::look::YAW,
-                        pitch: crate::look::PITCH,
-                    }
+                    RtsCamera::new(Vec3::new(w / 2.0, sim.ground_y(w / 2.0, h / 2.0), h / 2.0), w.max(h) * 2.4)
                 }
             }
         };
