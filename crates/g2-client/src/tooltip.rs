@@ -675,6 +675,7 @@ impl Pointed<'_, '_> {
 }
 
 /// Rebuilds the tooltip every frame, for the button, power or card under the cursor.
+#[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
     sim: Res<Sim>,

@@ -2,7 +2,6 @@
 //! `about.toml`, beside this file; figures stay with the lines `tooltip.rs` works out from the rules. They are
 //! the client's alone, not the rules': whatever stands there is part of the online version check.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -13,11 +12,9 @@ use toml::de::{DeTable, DeValue};
 /// By side, kind and name.
 type Texts = BTreeMap<(&'static str, &'static str, &'static str), &'static str>;
 
-fn fixed(s: &Cow<'static, str>) -> &'static str {
-    match s {
-        Cow::Borrowed(s) => s,
-        Cow::Owned(s) => Box::leak(s.clone().into_boxed_str()),
-    }
+/// Read once and kept for good.
+fn fixed(s: &str) -> &'static str {
+    Box::leak(s.into())
 }
 
 fn texts() -> &'static Texts {
