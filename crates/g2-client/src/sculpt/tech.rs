@@ -723,3 +723,116 @@ pub(super) fn reinforcement_pad(c: &mut Clay) -> Finish {
     flag(c, v(-8.75, G, 3.6), 5.0);
     Finish { dusty: 0.45, reach: 2.0, ..plain() }
 }
+
+/// A fat green rocket over its shaft, a grin painted round its nose, in a scaffold of whatever was at
+/// hand; and beside it the vats of what it is filled with, on hoses.
+pub(super) fn rocket_silo(c: &mut Clay) -> Finish {
+    apron(c, [-4.3, 4.3, -4.4, 4.4], 0.9);
+    let green = rgb(0.24, 0.40, 0.20);
+    let shaft = v(0.5, G, 0.4);
+    // The collar, striped for danger, and the dark under the engine.
+    c.bevel = 0.05;
+    concrete(c, 0.62).turned(shaft, Vec3::Y, &[(0.0, 3.0), (0.45, 2.8), (0.55, 2.5), (0.55, 1.75), (0.1, 1.75)], 28);
+    for k in 0..14 {
+        c.paint(if k % 2 == 0 { yellow() } else { rgb(0.08, 0.08, 0.08) });
+        c.set(shaft + Vec3::Y * 0.55, turn(k as f32 * TAU / 14.0, 0.0, 0.0), |c| {
+            c.cuboid(v(0.0, 0.03, 2.15), v(0.92, 0.06, 0.55));
+        });
+    }
+    c.matte(rgb(0.02, 0.03, 0.02)).turned(shaft + Vec3::Y * 0.12, Vec3::Y, &[(0.0, 1.8), (0.04, 1.8)], 24);
+    // The rocket: a bell, a body, a team band, a blunt nose.
+    let foot = shaft + Vec3::Y * 0.5;
+    c.metal(iron_grey()).turned(foot, Vec3::Y, &[(0.0, 0.85), (0.5, 0.5), (0.9, 0.45)], 18);
+    c.paint(green);
+    let r = 1.12;
+    let hull = [
+        (0.8, r * 0.85),
+        (1.1, r),
+        (5.4, r),
+        (6.3, r * 0.93),
+        (7.1, r * 0.72),
+        (7.7, r * 0.42),
+        (8.0, 0.1),
+        (8.05, 0.0),
+    ];
+    c.turned(foot, Vec3::Y, &hull, 24);
+    c.team().turned(foot + Vec3::Y * 2.3, Vec3::Y, &[(0.0, r + 0.02), (0.7, r + 0.02)], 24);
+    c.paint(cream()).turned(foot + Vec3::Y * 4.3, Vec3::Y, &[(0.0, r + 0.02), (0.16, r + 0.02)], 24);
+    for k in 0..4 {
+        c.set(foot, turn(PI / 4.0 + k as f32 * PI / 2.0, 0.0, 0.0), |c| {
+            c.paint(oxide()).tapered(0.25, [-0.06, 0.06, 0.85, 2.0], 2.7, [-0.06, 0.06, 0.95, 1.15]);
+        });
+    }
+    // The grin: two rows of teeth on a red gum, toward the front, and a small mean eye either side.
+    let mouth = foot + Vec3::Y * 5.0;
+    for k in 0..9 {
+        let a = (k as f32 - 4.0) * 0.24;
+        c.set(mouth, turn(a, 0.0, 0.0), |c| {
+            c.matte(rgb(0.42, 0.05, 0.05)).cuboid(v(0.0, 0.0, r + 0.0), v(0.3, 0.62, 0.06));
+            c.matte(rgb(0.85, 0.82, 0.70));
+            c.cuboid(v(0.0, 0.2, r + 0.03), v(0.19, 0.2, 0.05));
+            c.cuboid(v(0.0, -0.2, r + 0.03), v(0.19, 0.2, 0.05));
+        });
+    }
+    for a in [-0.62, 0.62] {
+        c.set(mouth + Vec3::Y * 0.78, turn(a, 0.0, 0.0), |c| {
+            c.matte(rgb(0.85, 0.82, 0.70)).cuboid(v(0.0, 0.0, r + 0.01), v(0.42, 0.24, 0.06));
+            c.matte(rgb(0.04, 0.04, 0.04)).cuboid(v(0.0, -0.02, r + 0.04), v(0.14, 0.16, 0.05));
+        });
+    }
+    // The scaffold behind it: poles, planks, a ladder, and arms that hold the thing upright.
+    let back = v(0.5, G, -2.9);
+    c.metal(oxide());
+    for (x, z) in [(-1.1, -0.7), (1.1, -0.7), (1.1, 0.7), (-1.1, 0.7)] {
+        c.rod(back + v(x, 0.0, z), back + v(x, 7.4, z), 0.09, 6);
+    }
+    for k in 0..4 {
+        let y = 1.2 + k as f32 * 1.9;
+        c.metal(oxide());
+        for z in [-0.7, 0.7] {
+            c.rod(back + v(-1.1, y, z), back + v(1.1, y, z), 0.06, 5);
+            c.rod(back + v(-1.1, y - 1.1, z), back + v(1.1, y, z), 0.045, 5);
+        }
+        c.matte(rgb(0.36, 0.26, 0.15));
+        for p in 0..4 {
+            c.cuboid(back + v(-0.05 + 0.05 * (p % 2) as f32, y + 0.08, -0.52 + p as f32 * 0.35), v(2.5, 0.07, 0.3));
+        }
+    }
+    c.metal(iron_grey());
+    for y in [3.2, 5.1] {
+        for x in [-0.75, 0.75] {
+            c.rod(back + v(x, y, 0.6), back + v(x * 1.25, y, 2.9), 0.08, 6);
+        }
+    }
+    for s in [-0.22, 0.22] {
+        c.rod(back + v(1.35 + s, 0.0, 1.0), back + v(1.35 + s, 6.9, 0.8), 0.035, 4);
+    }
+    for k in 0..15 {
+        let y = 0.4 + k as f32 * 0.44;
+        c.rod(back + v(1.13, y, 1.0 - 0.029 * y), back + v(1.57, y, 1.0 - 0.029 * y), 0.025, 4);
+    }
+    // The vats, their brew glowing under a lid that does not fit.
+    for (k, (x, z, h)) in [(-3.2, 1.9, 1.7), (-3.2, -0.3, 2.1), (-3.0, -2.6, 1.5)].into_iter().enumerate() {
+        let at = v(x, G, z);
+        c.paint([cream() * 0.8, oxide(), cream() * 0.7][k]);
+        c.turned(at, Vec3::Y, &[(0.0, 0.92), (0.1, 0.98), (h, 0.98), (h + 0.04, 0.84), (h - 0.2, 0.84)], 18);
+        c.glow().turned(at + Vec3::Y * (h - 0.18), Vec3::Y, &[(0.0, 0.84), (0.04, 0.84)], 16);
+        c.metal(iron_grey());
+        for y in [0.4, h - 0.35] {
+            hoop(c, at + Vec3::Y * y, Vec3::Y, 1.0, 0.1);
+        }
+        c.set(at + v(0.3, h + 0.16, 0.25), turn(0.4, 0.22, 0.0), |c| {
+            c.turned(Vec3::ZERO, Vec3::Y, &[(0.0, 0.8), (0.06, 0.8)], 14);
+        });
+        c.matte(rgb(0.07, 0.07, 0.07));
+        c.wire(
+            &[at + v(0.95, 0.5, 0.0), at + v(1.5, 0.15, 0.2), v(-1.0, G + 0.9, 0.5), v(-0.5, G + 2.6, 0.4)],
+            0.09,
+            8,
+        );
+    }
+    floodlight(c, v(3.9, G, -3.9), 3.4, -PI / 4.0);
+    floodlight(c, v(3.9, G, 3.9), 2.8, -PI * 0.75);
+    flag(c, v(3.7, G, 0.3), 4.6);
+    Finish { dusty: 0.6, reach: 2.0, ..plain() }
+}

@@ -15,6 +15,7 @@ use g2_sim::defs::{AbilityAim, AbilityKind, Cargo, PowerKind};
 use crate::camera::RtsCamera;
 use crate::ghost::HeldAt;
 use crate::input::{ABILITY, GUARD, PowerAim, Selection};
+use crate::rehearse::{Rehearse, Stage};
 use crate::sim::{Sim, to_sim};
 
 /// Stronger than the interface's own, which the light over the battlefield washes out.
@@ -27,13 +28,14 @@ pub struct TargetPlugin;
 
 impl Plugin for TargetPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, draw.after(crate::input::InputSet).after(crate::view::ViewSet));
+        app.add_systems(Update, draw.after(crate::input::InputSet).after(crate::view::ViewSet))
+            .add_systems(Rehearse, rehearse);
     }
 }
 
 /// What is aimed: where, how far it reaches, whether it may go there, and the beam's way.
 #[derive(Component, Clone, PartialEq, Debug)]
-struct Target {
+pub struct Target {
     at: Vec3,
     reach: f32,
     color: Color,
@@ -138,16 +140,7 @@ fn draw(
         }
         return;
     }
-    let material = materials.add(StandardMaterial {
-        base_color: color.with_alpha(throb),
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
-        cull_mode: None,
-        fog_enabled: false,
-        // After the fog of war's sheet, which would hide it where nobody has been: some may be aimed there.
-        depth_bias: 1e4,
-        ..default()
-    });
+    let material = materials.add(paint(color.with_alpha(throb)));
     commands.spawn((
         crate::menu::MatchEntity,
         Mesh3d(meshes.add(lay(&sim, &want))),
@@ -157,6 +150,25 @@ fn draw(
         NotShadowReceiver,
         want,
     ));
+}
+
+fn paint(base_color: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color,
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        fog_enabled: false,
+        // After the fog of war's sheet, which would hide it where nobody has been: some may be aimed there.
+        depth_bias: 1e4,
+        ..default()
+    }
+}
+
+fn rehearse(mut stage: Stage, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let mesh = stage.meshes.add(sheet(vec![[0.0; 3]; 3], vec![[1.0; 4]; 3], vec![0, 1, 2]));
+    let paint = materials.add(paint(REFUSED));
+    stage.show(&mesh, &paint, &materials, false);
 }
 
 /// Strips of the target, each point on the ground with how strongly it shows there.
@@ -232,12 +244,16 @@ fn lay(sim: &Sim, t: &Target) -> Mesh {
             s.line(&[tip + Vec2::from_angle(turn).rotate(on) * 3.5, tip], 0.9, 0.1);
         }
     }
-    let up = vec![[0.0, 1.0, 0.0]; s.points.len()];
+    sheet(s.points, s.colors, s.faces)
+}
+
+fn sheet(points: Vec<[f32; 3]>, colors: Vec<[f32; 4]>, faces: Vec<u32>) -> Mesh {
+    let up = vec![[0.0, 1.0, 0.0]; points.len()];
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, s.points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, s.colors)
-        .with_inserted_indices(Indices::U32(s.faces))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_indices(Indices::U32(faces))
 }
 
 #[cfg(test)]

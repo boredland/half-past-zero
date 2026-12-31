@@ -390,6 +390,19 @@ impl Assets3d {
         Mesh3d(self.sculpts.far.get(&near.id()).unwrap_or(&near.0).clone())
     }
 
+    /// A mesh like all the sculpted models', and of what they are made of a material with surface maps and
+    /// one without; `None` under an imported alpha.
+    pub(crate) fn examples(
+        &self,
+        all: &Assets<StandardMaterial>,
+    ) -> Option<(Handle<Mesh>, Vec<Handle<StandardMaterial>>)> {
+        let mesh = self.sculpts.pieces.parts.values().next()?;
+        let mapped = |m: &&Handle<StandardMaterial>| all.get(*m).is_some_and(|m| m.normal_map_texture.is_some());
+        let with = self.materials.values().find(mapped);
+        let without = self.materials.values().find(|m| !mapped(m));
+        Some((mesh.clone(), with.into_iter().chain(without).cloned().collect()))
+    }
+
     /// Whether the models are our own and not an imported alpha's.
     pub(crate) fn sculpted_look(&self) -> bool {
         !self.parts.parts.is_empty()
@@ -547,6 +560,19 @@ impl SlotKey {
         }
     }
 }
+
+/// What units and buildings are made of, on their models and on the simple shapes: mines, a wreck's
+/// slabs, planks.
+fn rehearse(mut stage: crate::rehearse::Stage, assets: Option<Res<Assets3d>>, all: Res<Assets<StandardMaterial>>) {
+    let Some(assets) = assets else { return };
+    let sculpt = assets.examples(&all).map(|e| e.0);
+    for worn in assets.materials.values().chain(&assets.team).chain(&assets.screen).chain([&assets.rubble]) {
+        for mesh in sculpt.iter().chain([&assets.cube]) {
+            stage.show(mesh, worn, &all, true);
+        }
+    }
+}
+
 /// The view's frame systems, so others (`rig.rs`) can run after the mirror is in sync.
 #[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ViewSet;
@@ -561,6 +587,7 @@ impl Plugin for ViewPlugin {
             crate::contact::plugin,
             crate::fx::shapes::plugin,
         ));
+        app.add_systems(crate::rehearse::Rehearse, (rehearse, crate::fx::rehearse));
         app.init_resource::<Mirror>().init_resource::<FarView>().add_systems(
             Update,
             (

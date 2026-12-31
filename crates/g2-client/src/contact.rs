@@ -15,7 +15,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues};
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor,
@@ -59,8 +59,8 @@ pub fn plugin(app: &mut App) {
         return;
     }
     bevy::asset::embedded_asset!(app, "contact.wesl");
+    crate::rehearse::material::<Patches>(app);
     app.init_resource::<Laid>()
-        .add_plugins(MaterialPlugin::<Patches>::default())
         .add_systems(Update, (begin.run_if(crate::menu::scene_start), measure, lay).chain().after(ViewSet));
 }
 
@@ -266,8 +266,8 @@ fn begin(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
             Carpet,
             Mesh3d(mesh.clone()),
             MeshMaterial3d(materials.add(Patches { darken })),
-            // It is wherever the camera looks. And it is drawn from the start, though nothing may be
-            // in view, so that no match waits for its shader later.
+            // It is wherever the camera looks. And it is there from the start, though nothing may be in
+            // view, so that the rehearsal finds it (`rehearse.rs`).
             NoFrustumCulling,
             NotShadowCaster,
             NotShadowReceiver,

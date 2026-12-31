@@ -10,6 +10,7 @@ use g2_sim::defs::Cargo;
 use g2_sim::{Fx, TICKS_PER_SECOND, Vec2 as SimVec2};
 
 use crate::menu::MatchEntity;
+use crate::rehearse::{Rehearse, Stage};
 use crate::sim::Sim;
 use crate::view::SUPPORT_HEIGHT;
 
@@ -17,7 +18,9 @@ pub struct SkyfallPlugin;
 
 impl Plugin for SkyfallPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(Update, (falling, charges, scans).after(crate::menu::MenuSet));
+        app.add_systems(Startup, setup)
+            .add_systems(Update, (falling, charges, scans).after(crate::menu::MenuSet))
+            .add_systems(Rehearse, rehearse);
     }
 }
 
@@ -77,6 +80,13 @@ fn setup(
         goods: meshes.add(Cuboid::new(1.5, 1.1, 1.5)),
         ring: meshes.add(Torus::new(0.985, 1.0)),
     });
+}
+
+fn rehearse(mut stage: Stage, kit: Option<Res<Kit>>, all: Res<Assets<StandardMaterial>>) {
+    let Some(kit) = kit else { return };
+    kit.cloth.iter().for_each(|m| stage.show(&kit.canopy, m, &all, true));
+    stage.show(&kit.cylinder, &kit.dark, &all, true);
+    [&kit.glow, &kit.red].iter().for_each(|m| stage.show(&kit.cylinder, m, &all, false));
 }
 
 /// A parachute's canopy of radius 1: twelve gores, each bulging between its cords, the top open.

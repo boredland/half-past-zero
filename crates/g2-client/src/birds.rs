@@ -234,6 +234,8 @@ fn flock_mesh(corners: &[[f32; 3]]) -> Mesh {
 fn write_mesh(mesh: &mut Mesh, corners: Vec<[f32; 3]>) {
     let n = corners.len();
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n]);
+    // For no picture: laid out like a parachute, they are drawn by the same shaders.
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32; 2]; n]);
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, corners);
     mesh.insert_indices(Indices::U32((0..n as u32).collect()));
 }

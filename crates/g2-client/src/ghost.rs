@@ -13,6 +13,7 @@ use g2_sim::{Angle, BuildingRole, Class, Def, DefId};
 
 use crate::camera::RtsCamera;
 use crate::input::{Placement, Turning};
+use crate::rehearse::{Rehearse, Stage};
 use crate::sim::{Sim, radians, to_sim};
 use crate::theme::{BAD, GOOD};
 
@@ -24,7 +25,8 @@ pub struct GhostPlugin;
 
 impl Plugin for GhostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (hold, outlines).chain().after(crate::input::InputSet).after(crate::view::ViewSet));
+        app.add_systems(Update, (hold, outlines).chain().after(crate::input::InputSet).after(crate::view::ViewSet))
+            .add_systems(Rehearse, rehearse);
     }
 }
 
@@ -108,13 +110,7 @@ fn hold(
     for (e, ..) in &ghosts {
         commands.entity(e).despawn();
     }
-    let fill = materials.add(StandardMaterial {
-        base_color: color.with_alpha(0.45),
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
-        cull_mode: None,
-        ..default()
-    });
+    let fill = materials.add(fill(color));
     let refused =
         (!ok).then(|| materials.add(StandardMaterial { base_color: BAD, perceptual_roughness: 0.9, ..default() }));
     let me = world.player(sim.local).faction;
@@ -136,6 +132,22 @@ fn hold(
                 }
             });
         });
+}
+
+/// What the ground it would take is painted with.
+fn fill(color: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: color.with_alpha(0.45),
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        ..default()
+    }
+}
+
+fn rehearse(mut stage: Stage, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let (mesh, fill) = (stage.meshes.add(sheet(vec![[0.0; 3]; 3], vec![0, 1, 2])), materials.add(fill(GOOD)));
+    stage.show(&mesh, &fill, &materials, false);
 }
 
 /// Outlines the ground the building would take and what its neighbours have, their ways out with
@@ -240,10 +252,17 @@ fn ground(sim: &Sim, d: &Def, at: Vec3, turned: Quat) -> Mesh {
             faces.extend([a + k, a + next, b + k, a + next, b + next, b + k]);
         }
     }
+    sheet(points, faces)
+}
+
+fn sheet(points: Vec<[f32; 3]>, faces: Vec<u32>) -> Mesh {
     let up = vec![[0.0, 1.0, 0.0]; points.len()];
+    // For no picture: laid out like a puff of smoke, it is drawn by the same shaders.
+    let uv = vec![[0.0; 2]; points.len()];
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
         .with_inserted_indices(Indices::U32(faces))
 }
 

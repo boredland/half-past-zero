@@ -123,6 +123,20 @@ apa = { plane = "apa_cargo_plane", unit = "apa_warlord" }
 gla = { plane = "gla_cargo_plane", unit = "gla_scorpion" }
 aoc = { plane = "gla_cargo_plane", unit = "aoc_hand_me_down" }
 
+# A rocket that nobody should launch, for the missions: neither fired at nor owned until somebody
+# captures it. src: Zero Hour's `BioRocketPad`.
+[[building]]
+id = "rocket_silo"
+name = "Rocket Silo"
+role = "silo"
+hp = 2000
+resists = "structure"
+radius = 36
+sight = 100
+body = [70, 72]
+burns = 25
+experience = 0
+
 # ---- EU ---------------------------------------------------------------------------------
 
 [[building]]
@@ -461,6 +475,7 @@ cost = 1200
 build_time = 25
 radius = 16
 sight = 360
+detection = 200
 body = [29, 29]
 turret = 180
 experience = 200
@@ -1033,6 +1048,7 @@ sight = 200
 body = [104, 104]
 experience = 400
 needs = ["aoc_tech_lab"]
+needs_power = true
 
 # ---- Nobody's: soldiers may hold them ------------------------------------------------------
 # Ours: Zero Hour has some two hundred civilian buildings, nine in ten of 2000 hit points, most with 10 places. Which one a map's

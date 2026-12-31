@@ -47,7 +47,8 @@ pub(crate) fn places(sim: &Sim, k: usize, alpha: f32) -> Vec<(Transform, bool)> 
     let vision = sim.world.vision(sim.local);
     let cars = line.cars.iter().map(|half| {
         let whole = 2.0 * half.to_f32();
-        let ends = [front, front - whole].map(|v| v.rem_euclid(line.length().to_f32()));
+        let length = line.length().to_f32();
+        let ends = [front, front - whole].map(|v| if line.open { v.clamp(0.0, length) } else { v.rem_euclid(length) });
         front -= whole;
         let caves = ends.map(|v| tunnel(line, v));
         // Some mouths stand clear of the hill: what is further in than they are deep is left out.

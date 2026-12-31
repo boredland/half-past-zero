@@ -53,7 +53,7 @@
   #film { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; cursor: pointer; }
   #film video { width: 100%; height: 100%; object-fit: contain; }
   #film video::cue { font: 18px system-ui, sans-serif; background: #000a; }
-  #film p { position: absolute; left: 10px; top: 10px; max-width: 24em; padding: 4px 10px; font-size: 12px; background: #000a; border-radius: 6px; }
+  #film p { position: absolute; right: calc(100px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); max-width: 24em; padding: 4px 10px; font-size: 12px; background: #000a; border-radius: 6px; }
   #skip { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); padding: 8px 20px; font-size: 14px;
     color: #f0f4f7; background: #151c24cc; border-color: #ffffff2b; }
   /* Between Start and the match. Only `transform` moves: browsers animate that while the game holds the thread. */
