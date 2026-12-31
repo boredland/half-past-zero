@@ -22,6 +22,7 @@ use puffs::Sheet;
 #[cfg(test)]
 mod fluid;
 mod puffs;
+pub mod shapes;
 
 /// How a weapon is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -823,7 +824,8 @@ pub fn setup(
         base_color_texture: Some(sprite.clone()),
         perceptual_roughness: 1.0,
         alpha_mode: AlphaMode::Blend,
-        depth_bias: 1.0,
+        // Under whatever else lies on the ground (`fx/shapes.rs`).
+        depth_bias: -80.0,
         ..default()
     };
     // Full strength for the first half of their life, then fading out over the rest.
@@ -2517,6 +2519,8 @@ pub struct Living {
     sent: std::collections::BTreeMap<g2_sim::EntityId, Flown>,
     /// When something last showed a hit.
     struck: std::collections::BTreeMap<g2_sim::EntityId, u32>,
+    /// Where a beam last charred the ground.
+    scorched: Option<Vec3>,
     frame: u32,
     /// The match tick the scene was last primed for (see `prime`).
     primed: Option<u32>,
@@ -2820,8 +2824,8 @@ pub fn clouds(sim: &Sim) -> impl Iterator<Item = &g2_sim::world::Cloud> {
     sim.world.clouds().iter().filter(move |c| c.from <= tick && (!sim.fog || vision.is_visible(c.at)))
 }
 
-/// What rises from the `clouds`: flames all over ground that burns, a wall of them that turns as it
-/// spreads where it is a firestorm, and fumes over poison and radiation. For `dt` seconds of match
+/// What rises from the `clouds`: flames all over ground that burns, loose fire and smoke off a
+/// firestorm (`shapes` draws the storm itself), and fumes over poison and radiation. For `dt` seconds of match
 /// time, or (`prime`) each one's last life at once. Counts against `budget`.
 fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, budget: &mut usize) {
     use g2_sim::defs::DamageKind;
@@ -2833,13 +2837,13 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
         let wall_of = c.drift != g2_sim::Vec2::ZERO;
         // How many a second, and how long each lives.
         let (rate, life) = match (flames, storm) {
-            (true, true) => (90.0 + r * 14.0, 0.9),
+            (true, true) => (10.0 + r * 6.0, 0.9),
             (true, false) if wall_of => (5.0, 0.9),
             (true, false) => (r * 9.0, 0.9),
             _ => ((r * 0.8).min(40.0), 2.2),
         };
         let light = Color::srgb(1.0, 0.5, 0.15);
-        if flames && (prime || rng.next() < dt * 9.0) && (!wall_of || rng.next() < 0.12) {
+        if flames && !storm && (prime || rng.next() < dt * 9.0) && (!wall_of || rng.next() < 0.12) {
             s.flare(sim.to_world(c.at) + Vec3::Y * (2.0 + r * 0.3), light, 1.5e6 * r.min(14.0) / 7.0, r * 3.5, 0.25);
         }
         let n = if prime { rate * life } else { rate * dt + rng.next() } as usize;
@@ -2849,11 +2853,18 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             }
             let a = rng.next() * std::f32::consts::TAU;
             let wall = storm && rng.next() < 0.75;
-            let out = if wall { rng.range(0.85, 1.0) } else { rng.next().sqrt() * if flames { 1.0 } else { 0.8 } };
+            let out = if wall {
+                rng.range(0.85, 1.0)
+            } else if storm {
+                // Up the funnel in the middle.
+                rng.range(0.0, 0.25)
+            } else {
+                rng.next().sqrt() * if flames { 1.0 } else { 0.8 }
+            };
             let at = sim.to_world(c.at) + Vec3::new(a.cos(), 0.0, a.sin()) * r * out;
             let at = at.with_y(sim.ground_y(at.x, at.z) + 0.5);
             let big = match (flames, storm) {
-                (true, true) => rng.range(3.5, 6.5),
+                (true, true) => rng.range(2.5, 5.5),
                 (true, false) if wall_of => rng.range(5.5, 8.5),
                 (true, false) => rng.range(1.4, 2.6),
                 _ => rng.range(1.2, 2.0),
@@ -2882,7 +2893,16 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             let age = if prime { rng.next() * life } else { 0.0 };
             s.card(at, puff, age).insert(Ambient);
             *budget -= 1;
-            if flames && rng.next() < if wall_of { 0.04 } else { 0.1 } {
+            if flames
+                && rng.next()
+                    < if wall_of {
+                        0.04
+                    } else if storm {
+                        0.3
+                    } else {
+                        0.1
+                    }
+            {
                 let soot = Particle {
                     life: life * 2.0,
                     size: (Vec3::splat(big * 0.6), Vec3::splat(big * 1.8)),
@@ -2891,6 +2911,56 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
                     ..puff
                 };
                 s.card(at + Vec3::Y * big, soot, age).insert(Ambient);
+                *budget -= 1;
+            }
+        }
+    }
+}
+
+/// What the orbital cannon's beams throw up where they burn: sparks, steam off the ground, and a
+/// charred trail behind them. For `dt` seconds, or (`prime`) the last of them at once.
+fn beam_feet(s: &mut Spawner, living: &mut Living, sim: &Sim, frame: u32, dt: f32, prime: bool, budget: &mut usize) {
+    let tick = sim.world.tick();
+    let burning = sim.world.beams().iter().filter(|b| (b.from..b.until).contains(&tick));
+    for (k, b) in burning.enumerate() {
+        let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame.wrapping_mul(0x85eb_ca6b) ^ 0xbea3 ^ (k as u32) << 8);
+        let (at, r) = (sim.to_world(b.foot), b.radius.to_f32());
+        // One as wide as the foot for every half of it that it moves.
+        let trail = !living.scorched.is_some_and(|p| p.distance(at) < r * 0.5);
+        if trail && !sim.over_water(b.foot) {
+            living.scorched = Some(at);
+            crater(s, living, at, r, 0.0, &mut rng);
+        }
+        for (rate, life, spark) in [(26.0, 0.7, true), (9.0, 1.8, false)] {
+            let n = if prime { rate * life } else { rate * dt + rng.next() } as usize;
+            for _ in 0..n {
+                if *budget == 0 {
+                    return;
+                }
+                let age = if prime { rng.next() * life } else { 0.0 };
+                let a = rng.next() * std::f32::consts::TAU;
+                let way = Vec3::new(a.cos(), 0.0, a.sin());
+                let puff = Particle {
+                    age: 0.0,
+                    life,
+                    vel: if spark {
+                        way * rng.range(4.0, 14.0) + Vec3::Y * rng.range(6.0, 16.0)
+                    } else {
+                        way * 4.0 + Vec3::Y * 3.0
+                    },
+                    drag: if spark { 0.3 } else { 1.2 },
+                    gravity: if spark { 26.0 } else { -1.0 },
+                    size: if spark {
+                        (Vec3::splat(0.5), Vec3::splat(0.2))
+                    } else {
+                        (Vec3::splat(1.6), Vec3::splat(6.0))
+                    },
+                    fade: if spark { Fade::Spark } else { Fade::Steam },
+                    spin: 0.6,
+                    ground: 0.0,
+                };
+                let out = if spark { 0.25 } else { rng.range(0.4, 0.95) };
+                s.card(at + way * r * out + Vec3::Y * 0.6, puff, age).insert(Ambient);
                 *budget -= 1;
             }
         }
@@ -3107,6 +3177,7 @@ pub fn live(
     in_flight(&mut s, sim, living, roots, false);
     status_cues(&mut s, sim, roots, dt, false, &mut budget);
     ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
+    beam_feet(&mut s, living, sim, frame, dt, false, &mut budget);
     building_sites(&mut s, living, tick, frame, dt, &mut budget);
     // Wrecks smoulder for their life, thinning out.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491) ^ frame);
@@ -3355,6 +3426,7 @@ fn prime(
     in_flight(s, sim, living, roots, true);
     status_cues(s, sim, roots, 0.0, true, &mut budget);
     ground_clouds(s, sim, 0, 0.0, true, &mut budget);
+    beam_feet(s, living, sim, 0, 0.0, true, &mut budget);
     // Wrecks: each column's last seconds, thinning as the wreck has aged.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491));
     for &(at, r, building, age, life) in &living.wrecks {

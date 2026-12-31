@@ -486,7 +486,7 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((crate::site::plugin, crate::behind::plugin));
+        app.add_plugins((crate::site::plugin, crate::behind::plugin, crate::fx::shapes::plugin));
         app.init_resource::<Mirror>().init_resource::<FarView>().add_systems(
             Update,
             (
