@@ -121,6 +121,25 @@ place = "in front of a nodding oil pump on a sunny dry plain by a blue river, or
 [set.radio]
 place = "behind the desk of a tacky little radio studio, a big silver microphone, coloured record sleeves on the walls, pink and turquoise neon tubes, a disco ball, a window with a sunny town behind"
 
+[set.dining]
+place = "at a table with a white cloth, a small lamp and one empty plate in the elegant wood-panelled dining car of the express train, green countryside behind the big window, warm daylight"
+[set.winter]
+place = "at the white counter on the platform of the same old European railway station in sunny winter, snow on the blue express train and the flower boxes, on the counter an open cardboard box with two umbrellas and a teddy bear"
+[set.halt]
+place = "at the white counter on the platform of a tiny railway halt with a wooden roof on a dry golden plain, a potted cactus, the blue express train behind, two nodding oil pumps far away, blue sky"
+[set.masks]
+place = "at the white counter on the platform of the same old European railway station, three pink gas masks on hooks at the pink ticket kiosk, a blue express train behind, warm daylight"
+[set.cheeses]
+place = "in the gaudy laboratory, peeping out between two enormous round cheese wheels that stand upright on the table"
+[set.soldout]
+place = "in the gaudy laboratory without any cheese, only an empty cheese board with crumbs under a glass dome"
+[set.rockets]
+place = "behind a table in a rocket hall with orange and turquoise walls, four fat green toy-like rockets standing upright on the floor"
+[set.bunker]
+place = "in front of a huge round steel door in a sunny rocky hillside, next to him a small robot wearing a straw hat"
+[set.terrace]
+place = "sitting at a small round table on a sunny cafe terrace by a blue river, violet parasols, on the table a glass with a single white peppermint in it"
+
 [set.office]
 place = "at a white counter in a bright modern parcel delivery office, sunlight through big windows, a conveyor belt with brown cardboard parcels, white shelves, a large blue touchscreen with a map, small white quadcopter drones, green houseplants and an espresso machine, airy daylight"
 [set.rainy]
@@ -448,7 +467,8 @@ key = "snow-business"
 title = "Snow Business"
 [[film.shot]]
 who = "penny"
-set = "platform"
+set = "winter"
+looks = "a glamorous confident woman railway announcer aged 35, sleek glossy black bob haircut with a fringe, plum lipstick, big round white earrings, a tight buttoned fuchsia pink blazer with a deep neckline and bare skin under it, a short white pencil skirt, a fluffy white scarf, a pink knitted bobble hat"
 does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
 says = "Lost property, please. In the GLA's safe our soldiers found a map, a laboratory, and a packet of mints. Unopened."
 [[film.shot]]
@@ -468,7 +488,7 @@ does = "sits with her legs crossed, both hands resting on her knee, and smiles t
 says = "Agent Peony, from the other side of the river. The doctor's files are mine, the mountain is yours. Whoever comes last pays for dinner."
 [[film.shot]]
 who = "halitosis"
-set = "smellab"
+set = "cheeses"
 does = "leans towards the camera, looks left and right and whispers loudly, both hands flat on the table"
 says = "They will never find my laboratory! It is behind the cheese! And nobody has ever gone behind the cheese!"
 [[film.shot]]
@@ -480,7 +500,8 @@ says_by = "formular"
 says = "Two camps with our own men in them. Open both, and they fight for you. Then up to the ledge, light the fuse, and walk away briskly."
 [[film.shot]]
 who = "penny"
-set = "platform"
+set = "winter"
+looks = "a glamorous confident woman railway announcer aged 35, sleek glossy black bob haircut with a fringe, plum lipstick, big round white earrings, a tight buttoned fuchsia pink blazer with a deep neckline and bare skin under it, a short white pencil skirt, a fluffy white scarf, a pink knitted bobble hat"
 close = true
 does = "gives a slow, knowing smile"
 says = "A word on the weather. Snow in the mountains, followed by the mountains. Wrap up warm, Commander, and mind the gap."
@@ -491,7 +512,7 @@ title = "All's Well That Oils Well"
 [[film.shot]]
 who = "penny"
 set = "platform"
-does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+does = "stands at the counter with both hands resting on it and gives the camera a friendly smile"
 says = "Good morning, passengers. The doctor's mountain is closed, but his wallet is not. He has twenty-two oil wells, and not one deodorant."
 [[film.shot]]
 who = "dolly"
@@ -506,11 +527,12 @@ says = "You're listening to Radio Kaboom! All bombs, no adverts! This song goes 
 [[film.shot]]
 who = "formular"
 set = "registry"
+looks = "a very tall skinny man aged 63 with a gigantic grey handlebar moustache, thin grey side-parted hair, small round reading glasses, a mustard yellow checked tweed suit, a turquoise bow tie, a row of ballpoint pens in his breast pocket, a small old orange radio on his paper towers"
 does = "stands stiffly with both hands flat on the desk and raises one eyebrow"
 says = "This station has no licence, Commander, and Gary has no parking permit. Switch it off. The paperwork is worse than the explosions."
 [[film.shot]]
 who = "halitosis"
-set = "smellab"
+set = "soldout"
 does = "stands with both hands flat on the table and wails at the camera"
 says = "My oil! My rockets! Do you know what garlic costs these days? I had to sell the cheese! The cheese, Commander! We were close!"
 [[film.shot]]
@@ -522,7 +544,8 @@ says_by = "dolly"
 says = "Your airstrip is down here, the radio is up there, and his base is in the corner. Take the wells on the way. And wipe your boots."
 [[film.shot]]
 who = "penny"
-set = "platform"
+set = "halt"
+looks = "a glamorous confident woman railway announcer aged 35, sleek glossy black bob haircut with a fringe, plum lipstick, big round white earrings, a tight buttoned fuchsia pink blazer with a deep neckline and bare skin under it, a short white pencil skirt, big white sunglasses pushed up on her hair"
 close = true
 does = "gives a slow, knowing smile"
 says = "Should you see a big lorry, please do not wave. Half Past Rail wishes you a pleasant journey, and a very quiet radio."
@@ -533,26 +556,29 @@ title = "A Breath of Fresh Air"
 [[film.shot]]
 who = "penny"
 set = "platform"
-does = "stands at the counter with both hands resting on it and gives the camera a dazzling smile"
+does = "stands at the counter with both hands resting on it and gives the camera a friendly smile"
 says = "Final call, passengers. The doctor has filled four rockets with his breath, and for once he leaves on time. In thirty minutes."
 [[film.shot]]
 who = "halitosis"
-set = "smellab"
+set = "rockets"
 does = "throws his head back and laughs, both hands flat on the table"
-says = "No money! No mountain! No mouthwash! But four rockets, and nobody can stop me! Open wide, Europe! Say aah! Aaah!"
+says = "No mountain! No mouthwash! But four rockets, and nobody can stop me! Open wide, Europe! Say aah! Aha ha ha!"
 [[film.shot]]
 who = "formular"
 set = "registry"
+looks = "a very tall skinny man aged 63 with a gigantic grey handlebar moustache, thin grey side-parted hair, small round reading glasses, a mustard yellow checked tweed suit, a turquoise bow tie, a row of ballpoint pens in his breast pocket, a yellow safety vest over the jacket, a white hard hat"
 does = "stands stiffly with both hands flat on the desk and looks over his glasses"
 says = "Do not shoot at the rockets, Commander. Go in by the door, and sign for them. And leave the caps attached. This once, I beg you."
 [[film.shot]]
 who = "brock"
-set = "snow"
+set = "bunker"
+looks = "a hugely muscular vain commando aged 41 with a perfect blond quiff, a chin with a deep dimple, very white teeth, a tight bright orange sleeveless vest"
 does = "stands with his arms crossed so that his muscles show and grins at the camera"
 says = "I once held my breath for eleven minutes, Commander. For a photograph. Point me at the door. And tell me when to exhale."
 [[film.shot]]
 who = "peony"
-set = "gondola"
+set = "terrace"
+looks = "an elegant sharp-witted woman spy aged 36, long wavy chestnut brown hair, violet lipstick, a white trouser suit, a violet beret"
 does = "sits with her legs crossed, both hands resting on her knee, and smiles thinly"
 says = "I left a peppermint in his toothbrush glass. In the morning it was still there. So was the dust. There has never been a toothbrush."
 [[film.shot]]
@@ -564,7 +590,8 @@ says_by = "formular"
 says = "Two silos in the north-east, two in the north. And a village in the east that would like to move house. It is on our side. It has tanks."
 [[film.shot]]
 who = "penny"
-set = "platform"
+set = "masks"
+looks = "a glamorous confident woman railway announcer aged 35, sleek glossy black bob haircut with a fringe, plum lipstick, big round white earrings, a tight buttoned fuchsia pink blazer with a deep neckline and bare skin under it, a short white pencil skirt, a shiny pink gas mask pushed up on top of her head"
 close = true
 does = "gives a slow, knowing smile"
 says = "If all goes well, expect fresh air in half an hour. If not, please close the windows. Goodbye, Commander. And mind the gap."

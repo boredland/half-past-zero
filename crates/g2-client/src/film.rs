@@ -13,7 +13,7 @@ pub const ENDING: &str = "ending";
 
 /// Whether the mission `key` is briefed by a film.
 pub fn briefs(key: &str) -> bool {
-    matches!(key, "youve-got-mail" | "signed-for" | "strait-talk" | "aid-and-abet" | "mind-the-gap")
+    matches!(key, "youve-got-mail" | "signed-for" | "strait-talk" | "aid-and-abet" | "mind-the-gap" | "snow-business")
 }
 
 /// Whether our own campaign ends with mission `key`, and its film follows.
@@ -59,7 +59,7 @@ mod tests {
     fn every_film_is_there() {
         let missions = g2_rules::rules().missions.iter().map(|m| m.key).filter(|k| briefs(k));
         let films: Vec<&str> = missions.chain([ENDING]).collect();
-        assert_eq!(films.len(), 6);
+        assert_eq!(films.len(), 7);
         for key in films {
             let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("film");
             let film = std::fs::metadata(folder.join(format!("{key}.webm"))).expect("the film");
