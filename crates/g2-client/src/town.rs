@@ -279,20 +279,32 @@ impl Stand {
 
     /// Its parts about its middle, before it is turned.
     pub fn parts(&self) -> Vec<Part> {
-        let (nx, nz) = self.rows;
-        let half = Vec2::new(self.size[0] / nx as f32, self.size[1] / nz as f32);
-        let size = [half.x, half.y, self.size[2]];
+        let size = self.one();
         let mut one = sculpt::parts_in(self.model, size);
         one.extend(sculpt::snow_in(self.model, size).filter(|_| self.snow));
-        let mut out = Vec::with_capacity(one.len() * (nx * nz) as usize);
-        for i in 0..nx {
-            for j in 0..nz {
-                let place = |k: u32, n: u32, half: f32| (2.0 * k as f32 + 1.0 - n as f32) * half;
-                let by = Vec3::new(place(i, nx, half.x), 0.0, place(j, nz, half.y));
-                out.extend(one.iter().map(|p| Part { at: p.at + by, motion: p.motion.moved(by), ..*p }));
-            }
-        }
-        out
+        let copy = |by| one.iter().map(move |p| Part { at: p.at + by, motion: p.motion.moved(by), ..*p });
+        self.places().into_iter().flat_map(copy).collect()
+    }
+
+    /// The box of one of its copies.
+    fn one(&self) -> [f32; 3] {
+        let [long, wide, high] = self.size;
+        [long / self.rows.0 as f32, wide / self.rows.1 as f32, high]
+    }
+
+    /// Where each of its copies stands about its middle, before it is turned.
+    pub fn places(&self) -> Vec<Vec3> {
+        let (nx, nz) = self.rows;
+        let [x, z, _] = self.one();
+        let place = |k: u32, n: u32, half: f32| (2.0 * k as f32 + 1.0 - n as f32) * half;
+        let row = |i| (0..nz).map(move |j| Vec3::new(place(i, nx, x), 0.0, place(j, nz, z)));
+        (0..nx).flat_map(row).collect()
+    }
+
+    /// How far each copy is stretched from its model's own size.
+    pub fn stretch(&self) -> Vec3 {
+        let [x, z, y] = self.one();
+        sculpt::body(self.model).map_or(Vec3::ONE, |own| Vec3::new(x / own[0], y / own[2], z / own[1]))
     }
 }
 

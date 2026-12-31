@@ -167,6 +167,10 @@ pub struct Chunk {
 }
 
 impl Collapse {
+    fn height(&self, age: f32) -> f32 {
+        self.tall.0 + (self.tall.1 - self.tall.0) * ease(age / 2.0)
+    }
+
     /// Whether it has yet to give off some of its dust.
     pub fn falls(&self) -> bool {
         !self.puffs.is_empty()
@@ -187,6 +191,8 @@ impl Chunk {
 #[derive(Component)]
 pub struct Collapse {
     puffs: Vec<Puff>,
+    /// How far it was stretched upward, and how far its rubble is: a high house leaves no higher one.
+    tall: (f32, f32),
     radius: f32,
 }
 
@@ -268,14 +274,15 @@ pub(crate) fn spawn(
     puffs.sort_by(|a, b| b.at.total_cmp(&a.at));
     let mut tf = root;
     wreck.sink(&mut tf);
-    c.spawn((crate::menu::MatchEntity, tf, Visibility::default(), wreck, Collapse { puffs, radius })).with_children(
-        |c| {
-            for (k, chunk) in chunks {
-                let tf = chunk.place(age);
-                dress(c, k, chunk, tf);
-            }
-        },
-    );
+    let tall = (root.scale.y, root.scale.y.min(root.scale.x.max(1.0)));
+    let collapse = Collapse { puffs, tall, radius };
+    tf.scale.y = collapse.height(age);
+    c.spawn((crate::menu::MatchEntity, tf, Visibility::default(), wreck, collapse)).with_children(|c| {
+        for (k, chunk) in chunks {
+            let tf = chunk.place(age);
+            dress(c, k, chunk, tf);
+        }
+    });
 }
 
 /// Moves what is coming down and lets the dust fly. Runs after `view::age_wrecks`, whose clock it goes
@@ -287,7 +294,7 @@ pub(crate) fn fall(
     palette: Option<Res<Palette>>,
     level: Option<Res<crate::quality::Level>>,
     far: Res<crate::view::FarView>,
-    mut wrecks: Query<(&mut Wreck, &mut Collapse, &Transform, Ref<Children>), Without<Chunk>>,
+    mut wrecks: Query<(&mut Wreck, &mut Collapse, &mut Transform, Ref<Children>), Without<Chunk>>,
     mut chunks: Query<(&Chunk, &mut Transform)>,
 ) {
     let Some(palette) = palette else { return };
@@ -299,7 +306,10 @@ pub(crate) fn fall(
         _ => 2,
     };
     let crowd = wrecks.iter().filter(|w| w.1.falls()).count().div_ceil(CROWD).max(1);
-    for (mut wreck, mut collapse, root, parts) in &mut wrecks {
+    for (mut wreck, mut collapse, mut root, parts) in &mut wrecks {
+        if collapse.tall.0 != collapse.tall.1 {
+            root.scale.y = collapse.height(wreck.age);
+        }
         for &part in &parts {
             let Ok((chunk, mut tf)) = chunks.get_mut(part) else { continue };
             tf.set_if_neq(chunk.place(wreck.age));
