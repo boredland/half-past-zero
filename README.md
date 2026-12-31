@@ -155,7 +155,7 @@ cargo run -p g2-tools --release -- bench
 cargo run -p g2-tools --release -- record match.g2rp --factions apa,gla --ticks 18000 --map "gen:Alpine Assault"
 cargo run -p g2-tools --release -- verify match.g2rp
 cargo run -p g2-tools --release -- survey normal easy --map "Crater Ridge"   # AI levels against each other
-cargo run -p g2-tools --release -- seats --map random:1:7:400:2 --seeds 1..5 --log seats.log   # the same side on both seats: which wins?
+cargo run -p g2-tools --release -- seats --map random:1:7:400:2 --map random:1:8:400:2 --log seats.log   # the same side on both seats: which wins? (seeds hardly matter, maps do)
 cargo run -p g2-tools --release -- figures "Crater Ridge" random:1:7:400:2   # distances, supplies, open ground of maps, side by side
 cargo run -p g2-client --release -- --map random:1:7:400:2   # play on a random map
 cargo run -p g2-tools --release -- generals          # every general against a whole side, Hard against Hard (--map NAME)

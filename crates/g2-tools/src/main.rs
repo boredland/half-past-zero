@@ -1085,6 +1085,9 @@ fn map_index() -> Result<(), String> {
 /// every side on every `--map` (repeatable; default Crater Ridge) for each of `--seeds` (`1..5` is one
 /// to five), 40 minutes at most, `--jobs` at a time (default 2). With `--log` each match is written down as it
 /// ends and not played again, so a long series can be stopped and taken up.
+///
+/// A match between computers hardly depends on its seed: many come out the same to the second for every one.
+/// So take many maps rather than many seeds, or repeats pass for evidence.
 fn seats(args: &[String]) -> Result<(), String> {
     const CAP: u32 = 40 * 60 * TICKS_PER_SECOND;
     let mut names = Vec::new();
