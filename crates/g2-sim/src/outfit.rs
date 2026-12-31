@@ -11,7 +11,7 @@ use crate::entity::{DeployState, Entity, EntityId, Order, PlayerId, Route};
 use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
 use crate::powers::PendingDrop;
-use crate::world::{Event, PendingBlast, SLACK, ShellSource, TICKS_PER_SECOND, World, around};
+use crate::world::{Event, Lift, PendingBlast, SLACK, ShellSource, TICKS_PER_SECOND, World, around};
 
 /// The slot of a plane that brings supplies (`Def::supplied_by`), and of its crates.
 pub const SUPPLIES: u8 = u8::MAX;
@@ -274,7 +274,7 @@ impl World {
                         lands: fired + flight,
                         blast,
                         on: None,
-                        launch: Some((fired, from)),
+                        launch: Some(Lift { tick: fired, from, site: None }),
                     });
                 }
             }
@@ -522,7 +522,7 @@ impl World {
                 continue;
             }
             let who = &mut x.taps[owner.0 as usize];
-            if let Some(t) = d.taps.filter(|_| e.powered && !e.stunned()) {
+            if let Some(t) = d.taps.filter(|_| e.works(self.rules)) {
                 let has = |u| self.player(owner).upgrades.contains(&u);
                 who.0 |= has(t.first);
                 who.1 |= has(t.second) && tick % t.every < t.ticks;

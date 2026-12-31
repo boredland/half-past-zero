@@ -310,6 +310,32 @@ fn leaflets_stop_an_army() {
     assert_eq!((full, stunned(&w)), (370, [false, false]));
 }
 
+/// A Radar Van that reads leaflets, or that a pulse has stopped, finds nobody until it goes on.
+#[test]
+fn a_stopped_van_finds_nobody() {
+    // The first goes by either name.
+    let leaflets = ["Leaflet Drop", "Doomscroll"].into_iter().find(|n| rules().find_science(n).is_some()).unwrap();
+    for (side, name) in [(Faction::Eu, leaflets), (Faction::Apa, "Pulse Bomb")] {
+        let eyes = if side == Faction::Eu { "EU Bulldozer" } else { "APA Crane" };
+        let forces = [(0, eyes, 200, 225), (1, "GLA Radar Van", 200, 200), (0, "EU Sniper", 230, 190)];
+        let mut w = scene(side, ALL, &forces);
+        let (van, sniper) = (the(&w, P1, "GLA Radar Van"), the(&w, P0, "EU Sniper"));
+        let found = |w: &World| w.sees(P1, w.entity(sniper).unwrap());
+        run(&mut w, 1);
+        assert!(found(&w));
+        use_new(&mut w, &[name], name);
+        let mut held = 0;
+        for _ in 0..60 * S {
+            w.step();
+            held = if w.entity(van).unwrap().stunned() { held + 1 } else { 0 };
+            assert!(held < 3 || !found(&w), "{name}");
+            if held == 0 && w.tick() > 50 * S {
+                assert!(found(&w), "{name}: it finds again");
+            }
+        }
+    }
+}
+
 /// The gunship circles for fifteen seconds firing at what is near the point, first at what is
 /// nearest to where it is told to aim, then leaves.
 #[test]
