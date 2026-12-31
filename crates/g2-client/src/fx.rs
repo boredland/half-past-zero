@@ -25,7 +25,7 @@ mod fluid;
 mod puffs;
 pub mod shapes;
 
-pub use bursts::{is_pulse, reach_of};
+pub use bursts::{Feeds, is_pulse, reach_of};
 
 /// How a weapon is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1696,11 +1696,12 @@ pub fn spawn_shots(
                     s.flare(up, Color::srgb(0.75, 0.85, 1.0), 3.0e7, radius.to_f32() * 1.6, 0.5);
                     continue;
                 }
-                let mut rng = Rng::at(at, 0xf1e1 ^ sim.world.tick());
+                if hostile {
+                    // The Doomscroll is all `bursts.rs`'s: nothing goes off.
+                    continue;
+                }
                 let (base, r) = (sim.to_world(at) + Vec3::Y * 0.4, radius.to_f32());
-                // A ring sweeping out over the whole area: an orange shockwave for a strike on
-                // the enemy (Leaflet Drop), a pale blue pulse for a buff (Emergency Repair, Frenzy).
-                let fade = if hostile { Fade::Fire } else { Fade::Plasma };
+                // A pale blue ring sweeping out over the whole area, for a buff (Emergency Repair, Frenzy).
                 let ring = |life: f32, from: f32| Particle {
                     age: 0.0,
                     life,
@@ -1708,30 +1709,13 @@ pub fn spawn_shots(
                     drag: 0.0,
                     gravity: 0.0,
                     size: (Vec3::new(r * from, 0.4, r * from), Vec3::new(r, 0.05, r)),
-                    fade,
+                    fade: Fade::Plasma,
                     spin: 0.0,
                     ground: 0.0,
                 };
                 s.particle(&s.p.ring.clone(), base, Quat::IDENTITY, ring(0.6, 0.1));
                 s.particle(&s.p.ring.clone(), base + Vec3::Y * 0.3, Quat::IDENTITY, ring(0.9, 0.3));
-                if hostile {
-                    s.explosion(base, (r * 0.35).min(8.0), &mut rng, Blast::Fire);
-                    // Dust thrown out by the shockwave all round its edge.
-                    for k in 0..16 {
-                        let a = k as f32 / 16.0 * std::f32::consts::TAU + rng.range(-0.15, 0.15);
-                        let out = Vec3::new(a.cos(), 0.0, a.sin());
-                        s.puff(
-                            base + out * r * 0.8,
-                            out * 5.0 + Vec3::Y,
-                            rng.range(1.0, 1.8),
-                            (1.5, 3.5),
-                            Fade::Dust,
-                            -0.3,
-                        );
-                    }
-                } else {
-                    s.flare(base + Vec3::Y * 4.0, Color::srgb(0.6, 0.8, 1.0), 4.0e6, r * 2.0, 0.6);
-                }
+                s.flare(base + Vec3::Y * 4.0, Color::srgb(0.6, 0.8, 1.0), 4.0e6, r * 2.0, 0.6);
             }
             Shot::RunOver { at, .. } => {
                 if !seen(at) {
@@ -2723,7 +2707,8 @@ struct Source {
 
 /// A cue each status on an entity shows (`g2_sim::entity::Status`), cheap enough for a whole
 /// army under one power: a stun sparks over a soldier (`bursts.rs` has arcs jump about a vehicle or
-/// a building, and about what is jammed in the air), a damage buff a glow of embers over
+/// a building, and about what is jammed in the air, and a phone in the hands of whom a Doomscroll
+/// holds), a damage buff a glow of embers over
 /// its gun and a damage cut grey soot.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Cue {
@@ -2822,7 +2807,7 @@ fn status_cues(
         let at = roots(e.id).map_or(ground, |(at, _)| at);
         let r = def.radius.to_f32();
         let mut rng = Rng(e.id.index.wrapping_mul(0x2c1b_3c6d) ^ tick.wrapping_mul(0x297a_2d39) ^ dt.to_bits());
-        let arcs = bursts::crackles(sim, e);
+        let arcs = bursts::crackles(sim, e) || bursts::scrolls(sim, e);
         let cues = e.statuses.iter().filter_map(Cue::of).filter(|c| !arcs || *c != Cue::Stun);
         for cue in cues.chain(e.sick.map(|_| Cue::Sick)) {
             let (rate, life) = cue.rate();

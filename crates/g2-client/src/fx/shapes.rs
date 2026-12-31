@@ -59,11 +59,14 @@ pub(super) enum Part {
     Pulse,
     Hull,
     Line,
+    /// And the Doomscroll: phones coming down on parachutes, and the one in a held unit's hands.
+    Phones,
+    Feed,
 }
 
 impl Part {
     fn def(self) -> &'static str {
-        ["WALL", "FIRE", "SHAFT", "FOOT", "BALL", "FRONT", "PULSE", "HULL", "LINE"][self as usize]
+        ["WALL", "FIRE", "SHAFT", "FOOT", "BALL", "FRONT", "PULSE", "HULL", "LINE", "PHONES", "FEED"][self as usize]
     }
 
     fn lies(self) -> bool {
@@ -76,6 +79,7 @@ impl Part {
             Part::Fire | Part::Foot | Part::Front | Part::Pulse => &["ROUND", "GROUND"],
             Part::Wall => &["ROUND"],
             Part::Hull | Part::Line => &["ARC"],
+            Part::Phones | Part::Feed => &["PHONE"],
             Part::Shaft | Part::Ball => &[],
         }
     }

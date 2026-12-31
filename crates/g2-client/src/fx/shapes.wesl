@@ -1,8 +1,9 @@
 // The firestorm and the orbital cannon's beam (`shapes.rs`), a part of either at a time: the wall
 // of flames and the fire on the ground inside it, the shaft of light and what its foot does to the
 // ground. Then what goes off (`bursts.rs`): a big blast's ball of fire and the front it sends along
-// the ground, an electromagnetic pulse, and arcs that jump about a hull or along a line. All of it is flame or light worked out from one sheet of noise that slides past as the
-// match goes on.
+// the ground, an electromagnetic pulse, arcs that jump about a hull or along a line. All of it is
+// flame or light worked out from one sheet of noise that slides past as the match goes on. Last, the
+// Doomscroll: phones on parachutes, and the one whoever it holds looks at.
 
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
@@ -37,6 +38,12 @@ struct Drawn {
     @location(0) place: vec2<f32>,
     // Which of the wall's sheets.
     @location(1) @interpolate(flat) sheet: f32,
+@if(PHONE)
+    // How much of its parachute is still open; how much of a sign there is, a heart's more than 0.
+    @location(4) @interpolate(flat) open: f32,
+@if(FEED)
+    // Which card about one who is held.
+    @location(5) @interpolate(flat) card: f32,
 @if(BALL)
     // Where on the ball, in its own size, and which way that faces.
     @location(2) body: vec3<f32>,
@@ -127,6 +134,78 @@ fn vertex(packed: Vertex) -> Drawn {
     p += side * v.position.z * 0.34 * far * there;
     out.place = vec2(v.position.z, 1.0 - 0.7 * fract(beat));
     out.sheet = 0.0;
+}
+@if(PHONES) {
+    // Out of the plane in a bunch, each on a parachute of its own; they spread as they sink, land
+    // about when the power takes hold (2.5 s) and are picked up one by one.
+    let pick = vec2(v.uv.x * 0.61, shape.now.z * 7.0 + 1.0);
+    let t = shape.now.x;
+    let round = chance(pick);
+    let leaves = chance(pick + 1.3) * 0.35;
+    let lands = mix(2.0, 2.8, chance(pick + 2.9));
+    let sunk = clamp((t - leaves) / (lands - leaves), 0.0, 1.0);
+    let aloft = 1.0 - sunk;
+    let off = 0.97 * sqrt(chance(pick + 4.7)) * mix(0.12, 1.0, 1.0 - aloft * aloft * aloft);
+    let way = vec2(sin(round * TAU), cos(round * TAU)) * off * reach;
+    let down = smoothstep(0.0, 0.35, t - lands);
+    let gone = smoothstep(0.0, 0.4, t - lands - 0.5 - 3.0 * chance(pick + 8.3));
+    // It swings under its parachute; once down it tips over and lies with its screen up.
+    let eye = normalize(view.world_position - (p + vec3(way.x, 0.0, way.y)));
+    let right = normalize(cross(vec3(0.0, 1.0, 0.0), eye));
+    let above = cross(eye, right);
+    let beyond = normalize(vec3(-eye.x, 0.12, -eye.z));
+    let swing = sin(t * mix(2.2, 3.4, chance(pick + 5.9)) + round * 40.0) * 0.30 * (1.0 - down);
+    let lean = down * (chance(pick + 7.1) - 0.5) * 2.4;
+    let turn = swing + lean;
+    let up = mix(above, beyond, down);
+    let x = right * cos(turn) + up * sin(turn);
+    let z = up * cos(turn) - right * sin(turn);
+    let card = vec2(v.position.x * 3.2, (v.position.z + 0.5) * 4.7);
+    let hook = vec2(0.0, 4.0 * (1.0 - down));
+    let size = 0.9 * smoothstep(0.0, 0.12, sunk) * (1.0 - gone);
+    p += vec3(way.x, ground_at(round, off) + aloft * 21.0 + 0.15, way.y);
+    p += (x * (card.x - hook.x) + z * (card.y - hook.y) + above * hook.y) * size;
+    p += eye * 0.5;
+    out.place = card;
+    out.open = 1.0 - down;
+    out.sheet = v.uv.x + 1.0;
+}
+@if(FEED) {
+    // About one who is held, each card in its turn: the light of the screen, the phone, and signs
+    // that float up now and then.
+    let model = get_world_from_local(packed.instance_index);
+    let size = length(model[0].xyz);
+    let t = shape.now.x;
+    let card = v.uv.x;
+    let own = fract(model[3].x * 0.137 + model[3].z * 0.291) * 50.0;
+    let phone = (model * vec4(0.0, 1.0, 1.0, 1.0)).xyz;
+    let eye = normalize(view.world_position - phone);
+    let right = normalize(cross(vec3(0.0, 1.0, 0.0), eye));
+    let above = cross(eye, right);
+    let ahead = normalize(model[2].xyz);
+    var x = right;
+    var z = above;
+    var wide = vec2(2.9 + size);
+    p = phone + eye * 0.4;
+    out.open = 1.0;
+    if card > 0.5 && card < 1.5 {
+        // Held out flat enough that its screen shows from above.
+        x = normalize(cross(vec3(0.0, 1.0, 0.0), ahead));
+        z = normalize(ahead * 0.75 + vec3(0.0, 0.66, 0.0));
+        wide = vec2(1.15, 1.95) * size;
+    } else if card > 1.5 {
+        let beat = t / 3.4 + own + card * 0.47;
+        let pick = vec2(floor(beat) % 89.0, own + card);
+        let up = fract(beat) * 1.6;
+        out.open = select(0.0, smoothstep(0.0, 0.12, up) * (1.0 - smoothstep(0.7, 1.0, up)), chance(pick) < 0.4);
+        wide = vec2(1.7) * mix(0.6, 1.0, smoothstep(0.0, 0.25, up)) * step(0.01, out.open);
+        p += vec3(0.0, 1.0 + 3.6 * up, 0.0) + right * (sin(up * 5.0 + own) * 0.35 + (chance(pick + 3.1) - 0.5) * 1.2);
+        out.open *= select(-1.0, 1.0, chance(pick + 6.3) < 0.6);
+    }
+    p += x * v.position.x * wide.x + z * v.position.z * wide.y;
+    out.place = vec2(v.position.x, v.position.z) * 2.0;
+    out.sheet = card + own * 4.0;
+    out.card = card;
 }
 @if(BALL) {
     let turned = get_world_from_local(packed.instance_index)[2];
@@ -219,20 +298,115 @@ fn noise(p: vec2<f32>) -> vec4<f32> {
 }
 
 @if(PULSE)
-/// Bolts from the middle outwards, one in each of `many` slices of the way round, with `bends` bends.
-fn bolts(round: f32, out: f32, many: f32, bends: f32, beat: f32) -> f32 {
-    let place = fract(round) * many;
-    let slice = floor(place);
-    let k = floor(out * bends);
-    let pick = vec2(slice + beat * 1.3, k * 1.7 + beat);
-    let ends = vec2(chance(pick), chance(pick + vec2(0.0, 1.7)));
-    // How far off it is, in the world's own measure and square to the way it runs there.
-    let wide = TAU / many * out;
-    let slant = 0.64 * (ends.y - ends.x) * wide * bends;
-    let off = (place - slice - 0.18 - 0.64 * mix(ends.x, ends.y, fract(out * bends))) * wide * shape.at.w
-        / sqrt(1.0 + slant * slant);
-    let there = step(0.55, chance(vec2(slice, beat))) * step(0.25, chance(pick + 7.7));
-    return (exp(-off * off / 0.035) + 0.16 * exp(-off * off / 0.6)) * there * smoothstep(0.03, 0.12, out);
+/// Joint `k` of a strand, the first of them where it begins.
+fn bend(k: f32, begins: vec2<f32>, lean: f32, long: f32, pick: vec2<f32>) -> vec2<f32> {
+    let off = (chance(pick + k * 1.7) - 0.5) * 1.1 * min(k, 1.0);
+    return begins + vec2(lean * k + off, k) * long;
+}
+
+@if(PULSE)
+/// How far `p` is from the line between `a` and `b`.
+fn beside(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let way = b - a;
+    return distance(p, a + way * clamp(dot(p - a, way) / dot(way, way), 0.0, 1.0));
+}
+
+@if(PULSE)
+/// The light at `p` of a jagged strand that `begins` somewhere and runs on for `length`, leaning to
+/// one side, in joints `long` each. It is `full` strong at first, thins out and dims to nothing
+/// towards its end.
+fn strand(p: vec2<f32>, begins: vec2<f32>, lean: f32, length: f32, long: f32, pick: vec2<f32>, full: f32) -> f32 {
+    let along = (p.y - begins.y) / long;
+    if length <= 0.0 || along < -1.0 || along * long > length + long {
+        return 0.0;
+    }
+    // The nearest two of its pieces, so that they meet at the joint between them.
+    let k = max(floor(along), 0.0);
+    let next = max(k + select(-1.0, 1.0, fract(along) > 0.5), 0.0);
+    let off = min(
+        beside(p, bend(k, begins, lean, long, pick), bend(k + 1.0, begins, lean, long, pick)),
+        beside(p, bend(next, begins, lean, long, pick), bend(next + 1.0, begins, lean, long, pick)),
+    );
+    let left = full * (1.0 - smoothstep(0.25, 1.0, max(along, 0.0) * long / length));
+    let wide = 0.07 + 0.15 * left;
+    return (exp(-off * off / (wide * wide)) + 0.16 * exp(-off * off / 0.6)) * left;
+}
+
+@if(PULSE)
+/// Bolts that have got `front` far from the middle: one stem in most slices of the way round, with
+/// two branches that grow out of joints of it.
+fn bolts(round: f32, p: vec2<f32>, front: f32, beat: f32) -> f32 {
+    let many = 11.0;
+    let long = shape.at.w / 13.0;
+    var light = 0.0;
+    for (var i = -1.0; i < 1.5; i += 1.0) {
+        let slice = floor(fract(round) * many) + i;
+        let pick = vec2((slice + many) % many + beat * 1.3, beat * 0.7 + 3.0);
+        if chance(pick) < 0.25 {
+            continue;
+        }
+        let a = (slice + 0.25 + 0.5 * chance(pick + 1.1)) / many * TAU;
+        let q = vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a));
+        let far = min(shape.at.w * mix(0.65, 1.0, chance(pick + 2.3)), front);
+        light = max(light, strand(q, vec2(0.0), 0.0, far, long, pick, 1.0));
+        for (var b = 0.0; b < 1.5; b += 1.0) {
+            let one = pick + vec2(17.0 + b * 5.0, b * 3.0);
+            let at = 2.0 + b * 4.0 + floor(chance(one) * 3.0);
+            let side = select(-1.0, 1.0, chance(one + 4.1) > 0.5);
+            let reach = min(shape.at.w * mix(0.18, 0.34, chance(one + 6.7)), far - at * long);
+            let begins = bend(at, vec2(0.0), 0.0, long, pick);
+            // No thicker than the stem is where it leaves it.
+            let stem = 1.0 - smoothstep(0.25, 1.0, at * long / max(far, 0.01));
+            let lean = side * mix(0.45, 0.95, chance(one + 5.3));
+            light = max(light, strand(q, begins, lean, reach, long * 0.8, one, stem * 0.9));
+        }
+    }
+    return light;
+}
+
+@if(PHONE)
+/// How far `p` is outside a box with round corners, `half` its size about the middle.
+fn box(p: vec2<f32>, half: vec2<f32>, round: f32) -> f32 {
+    let q = abs(p) - half + round;
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - round;
+}
+
+@if(PHONE)
+/// What a phone shows at `p` (-1 to 1 each way), `own` its number: one bright picture after another,
+/// each pushed up by the next.
+fn screen(p: vec2<f32>, own: f32) -> vec3<f32> {
+    let run = shape.now.x * 1.1 + own * 0.37;
+    let flick = floor(run) + smoothstep(0.55, 1.0, fract(run));
+    let y = (p.y * -0.5 + 0.5) + flick;
+    let one = vec2(floor(y) % 83.0, own % 97.0);
+    let hue = chance(one);
+    let a = mix(vec3(1.7, 0.42, 0.08), vec3(1.05, 0.16, 1.25), smoothstep(0.2, 0.5, hue));
+    let light = mix(a, vec3(1.25, 0.85, 0.22), smoothstep(0.7, 0.9, hue));
+    let part = fract(y);
+    let blob = 1.0 - smoothstep(0.25, 0.8, length(vec2(p.x * 0.6, part - 0.45) * 2.0));
+    // Under each a line or two of text.
+    let text = step(part, 0.24) * step(0.08, part) * step(abs(p.x + 0.2), 0.6);
+    return (light * (0.45 + 1.0 * blob) + vec3(0.9) * text) * smoothstep(0.0, 0.06, part) + vec3(0.12);
+}
+
+@if(FEED)
+/// How far `p` is outside a heart, or a thumb that points up, about one each way.
+fn heart(p: vec2<f32>) -> f32 {
+    let q = vec2(abs(p.x), p.y + 0.05);
+    let lobe = length(q - vec2(0.33, 0.25)) - 0.38;
+    // Down to its tip from the lobes.
+    let side = max(dot(q - vec2(0.0, -0.75), normalize(vec2(0.80, -0.62))), q.y - 0.3);
+    return min(lobe, side);
+}
+
+@if(FEED)
+fn thumb(p: vec2<f32>) -> f32 {
+    let fist = box(p - vec2(0.16, -0.24), vec2(0.42, 0.40), 0.16);
+    let c = 0.95;
+    let q = p - vec2(-0.02, 0.32);
+    let up = box(vec2(q.x * c + q.y * 0.30, q.y * c - q.x * 0.30), vec2(0.17, 0.46), 0.17);
+    let cuff = box(p - vec2(-0.56, -0.24), vec2(0.13, 0.42), 0.05);
+    return min(min(fist, up), cuff);
 }
 
 /// The colour of fire by how hot it is.
@@ -389,19 +563,66 @@ fn fragment(in: Drawn) -> @location(0) vec4<f32> {
 }
 
 @if(PULSE) {
-    // A discharge that leaps outwards over the ground in jagged bolts, somewhere else at each beat.
+    // A discharge that leaps outwards over the ground in branching bolts, others at each beat.
     let age = t / shape.now.w;
     let beat = floor(t * 15.0) % 61.0;
-    let near = noise((flat_place(u, v, 0.0) + shape.at.xz) / 26.0);
-    let behind = (1.0 - exp(-age * 5.0)) * 1.01 - v + (near.g - 0.5) * 0.06;
+    let place = flat_place(u, v, 0.0);
+    let near = noise((place + shape.at.xz) / 26.0);
+    let front = (1.0 - exp(-age * 5.0)) * 1.01;
+    let behind = front - v + (near.g - 0.5) * 0.06;
     let fades = pow(1.0 - age, 1.4);
-    let past = smoothstep(0.0, 0.02, behind);
-    let lead = past * exp(-max(behind, 0.0) * 14.0);
-    let sparks = (bolts(u, v, 13.0, 9.0, beat) + bolts(u, v, 29.0, 15.0, beat + 0.5) * 0.7)
-        * past * exp(-max(behind, 0.0) * 2.6);
+    let lead = smoothstep(0.0, 0.02, behind) * exp(-max(behind, 0.0) * 14.0);
+    let sparks = bolts(u, place, front * shape.at.w, beat) * (1.0 - smoothstep(0.96, 1.05, v));
     let lit = exp(-t * 10.0) * exp(-v * 3.4) * (1.0 - smoothstep(0.4, 1.0, v));
     glow = (vec3(2.4, 2.7, 3.2) * sparks + vec3(0.07, 0.12, 0.26) * lead) * fades + vec3(1.6, 1.9, 2.4) * lit;
     cover = clamp(sparks * 0.7 + lead * 0.05, 0.0, 0.8) * fades;
+}
+
+@if(PHONES) {
+    // The phone, its cords, and the parachute over it.
+    let q = in.place - vec2(0.0, 0.85);
+    let frame = box(q, vec2(0.52, 0.85), 0.14);
+    let lit = box(q, vec2(0.40, 0.70), 0.06);
+    let body = 1.0 - smoothstep(0.0, 0.10, frame);
+    let on = 1.0 - smoothstep(0.0, 0.10, lit);
+    let halo = exp(-max(frame, 0.0) * 4.0) * (1.0 - body) * (1.0 - smoothstep(1.0, 1.6, abs(u)));
+    let light = screen(q / vec2(0.40, 0.70), in.sheet);
+    // Eight gores between scallops, every other one of them coloured.
+    let r = vec2(u / 1.5, (v - 3.1) / 1.45);
+    let gore = u / 1.5 * 4.0;
+    let hem = -0.10 + 0.16 * abs(sin(gore * TAU * 0.25));
+    let cloth = (1.0 - smoothstep(0.94, 1.0, length(r))) * smoothstep(hem - 0.03, hem + 0.05, r.y) * in.open;
+    let dye = mix(vec3(0.80, 0.78, 0.72), vec3(0.62, 0.20, 0.30), step(0.5, fract(gore * 0.25 + 0.25)));
+    let cord = abs(abs(u) - mix(0.30, 1.32, clamp((v - 1.7) / 1.45, 0.0, 1.0)));
+    let cords = (1.0 - smoothstep(0.03, 0.10, cord)) * step(1.6, v) * step(v, 3.2) * in.open * 0.7 * (1.0 - cloth);
+    let shade = 0.45 + 0.55 * clamp(r.y * 0.7 - r.x * 0.35 + 0.35, 0.0, 1.0);
+    glow = mix(vec3(0.012), light, on) * body + light * halo * 0.16 + dye * shade * cloth + vec3(0.10) * cords;
+    cover = max(max(body, cloth), cords);
+}
+
+@if(FEED) {
+    if in.card < 0.5 {
+        // The light of what they watch, on them and around them; it changes with every picture.
+        let far = length(in.place);
+        let light = screen(vec2(0.0), in.sheet + 1.0);
+        let shines = max(1.0 - far, 0.0);
+        glow = light * shines * shines * (0.24 + 0.07 * sin(t * 23.0 + in.sheet));
+    } else if in.card < 1.5 {
+        let q = in.place * vec2(0.5, 0.85);
+        let frame = box(q, vec2(0.48, 0.83), 0.12);
+        let on = 1.0 - smoothstep(0.0, 0.08, box(q, vec2(0.37, 0.70), 0.05));
+        cover = 1.0 - smoothstep(-0.04, 0.0, frame);
+        glow = mix(vec3(0.012), screen(q / vec2(0.37, 0.70), in.sheet) * 1.25, on) * cover;
+    } else {
+        // Our own two signs, with a pale rim to stand out from any ground.
+        let q = in.place * 1.12;
+        let loved = in.open > 0.0;
+        let far = select(thumb(q), heart(q), loved);
+        let there = abs(in.open);
+        let inside = 1.0 - smoothstep(-0.10, -0.02, far);
+        cover = (1.0 - smoothstep(0.03, 0.12, far)) * there;
+        glow = mix(vec3(1.5), select(vec3(1.6, 0.85, 0.05), vec3(1.7, 0.08, 0.16), loved), inside) * cover;
+    }
 }
 
 @if(ARC) {

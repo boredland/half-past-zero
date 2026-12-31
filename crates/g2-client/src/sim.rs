@@ -44,6 +44,8 @@ pub struct Sim {
     pub points_open: bool,
     /// Vehicles coming out of their factories.
     pub exits: crate::leave::Exits,
+    /// Who is held by a phone and not by a discharge.
+    pub feeds: crate::fx::Feeds,
 }
 
 /// The replay behind a match being watched.
@@ -102,6 +104,7 @@ impl Sim {
             selling: None,
             points_open: false,
             exits: default(),
+            feeds: default(),
         }
     }
 
@@ -109,6 +112,7 @@ impl Sim {
     pub fn step(&mut self) {
         self.world.step();
         self.exits.observe(&self.world);
+        self.feeds.observe(&self.world);
     }
 
     /// Whether the replay being watched has been shown to its end (or has gone astray).
@@ -484,9 +488,8 @@ pub enum Shot {
     DigIn { at: g2_sim::Vec2 },
     /// A vehicle ran over `man`, or another vehicle, at `at`; the `Hit` comes with it.
     RunOver { man: g2_sim::EntityId, at: g2_sim::Vec2 },
-    /// An area power took effect at `at` over `radius`: against the enemy (`hostile`, a
-    /// shockwave) or for the player's own units (a pulse of light). `pulse`: it is an
-    /// electromagnetic one.
+    /// An area power took effect at `at` over `radius`: against the enemy (`hostile`), as leaflets
+    /// or, with `pulse`, an electromagnetic one, or for the player's own units (a pulse of light).
     Field { at: g2_sim::Vec2, radius: g2_sim::Fx, hostile: bool, pulse: bool },
 }
 
