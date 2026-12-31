@@ -343,12 +343,12 @@ fn power_lines(sim: &Sim, slot: usize) -> Vec<Line> {
         }
         None => format!("Ready {again} after each use"),
     }));
-    // Of several one with power is enough.
+    // Of several one at work is enough.
     let world = &sim.world;
-    let launchers = world.launchers(sim.local, slot as u8);
-    let stopped = |id| world.entity(id).is_some_and(|e| e.is_complete() && !e.powered);
-    if !launchers.is_empty() && launchers.iter().all(|l| stopped(l.0)) {
-        out.push(Line::Warn("Short of power: neither charges nor fires".into()));
+    let sites: Vec<_> = world.launchers(sim.local, slot as u8).iter().filter_map(|l| world.entity(l.0)).collect();
+    if !sites.is_empty() && !sites.iter().any(|e| e.works(world.rules)) {
+        let why = if sites.iter().any(|e| e.stunned()) { "Shut down for now" } else { "Short of power" };
+        out.push(Line::Warn(format!("{why}: neither charges nor fires")));
     }
     out
 }
@@ -789,8 +789,9 @@ pub(crate) mod tests {
         };
         says(Faction::Aoc, AOC_EAVESDROPPER, "ear", "Uses 1 power, finds nobody without");
         says(Faction::Eu, EU_ROCKET_TURRET, "turret", "Uses 3 power, holds its fire and finds nobody without");
-        says(Faction::Apa, APA_GATLING_TURRET, "gatling", "Uses 3 power, holds its fire without");
+        says(Faction::Apa, APA_GATLING_TURRET, "gatling", "Uses 3 power, holds its fire and finds nobody without");
         says(Faction::Apa, APA_SILO, "silo", "Uses 10 power, neither charges nor fires without");
+        says(Faction::Aoc, AOC_POND, "pond", "Uses 10 power, neither charges nor fires without");
         says(Faction::Eu, EU_SUPPLY, "supply", "Uses 1 power");
     }
 

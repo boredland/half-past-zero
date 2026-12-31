@@ -163,11 +163,10 @@ pub fn hidden(rules: &Rules, e: &Entity, tick: u32) -> bool {
     quiet && (d.stealth && still || e.scrambled || e.disguise.is_some())
 }
 
-/// Whether `e` can look for what hides, if its def finds any: finished, out in the open, and with
-/// power if it needs that. Sight stays without power, as in Zero Hour.
+/// Whether `e`, unit or building, can look for what hides, if its def finds any: finished, out in the
+/// open and at work. Sight stays when it doesn't work, as in Zero Hour.
 pub(crate) fn finds(rules: &Rules, e: &Entity) -> bool {
-    let powered = e.powered || !rules.def(e.def).needs_power;
-    e.hp > 0 && e.is_complete() && e.inside.is_none() && powered
+    e.hp > 0 && e.is_complete() && e.inside.is_none() && e.works(rules)
 }
 
 /// What players see besides what their own see for themselves.

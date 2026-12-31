@@ -483,6 +483,11 @@ impl World {
             if let Some(on) = b.on {
                 id(&mut h, on);
             }
+            // Only what a building may hold back, so matches without a Scud Storm hash as before.
+            if let Some((l, site)) = b.launch.and_then(|l| Some((l, l.site?))) {
+                h.u64(0x6c69_6674_0000_0000 | l.tick as u64);
+                id(&mut h, site);
+            }
         }
         // Only while a mine lies, so matches without them hash as before.
         for m in &self.mines {
