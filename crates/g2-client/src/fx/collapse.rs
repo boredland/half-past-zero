@@ -150,21 +150,34 @@ impl Way {
 
 /// How long cloth takes to settle.
 const SLUMP: f32 = 1.3;
+/// So many buildings coming down at once are drawn in full; more of them hide in each other's dust, and
+/// make do with their plainer shapes and with less of it.
+pub(crate) const CROWD: usize = 3;
 /// How much later the upper part of what breaks on the way down lies there.
 const LATE: f32 = 0.22;
 
-/// On a chunk until it lies still: its way, what it is laid out about, and how much lower or higher
-/// the ground is where it ends.
+/// On a chunk until it lies still: its way, what it is laid out about, how much lower or higher the
+/// ground is where it ends, and how far it is all turned about the building's middle.
 #[derive(Component)]
 pub struct Chunk {
     way: Way,
     hub: Vec3,
     drop: f32,
+    turned: Quat,
+}
+
+impl Collapse {
+    /// Whether it has yet to give off some of its dust.
+    pub fn falls(&self) -> bool {
+        !self.puffs.is_empty()
+    }
 }
 
 impl Chunk {
     fn place(&self, age: f32) -> Transform {
         let mut tf = self.way.pose(self.hub, age);
+        tf.translation = self.turned * tf.translation;
+        tf.rotation = self.turned * tf.rotation;
         tf.translation.y += self.drop * ease(age / self.way.lands().unwrap_or(1.0));
         tf
     }
@@ -187,13 +200,14 @@ struct Puff {
     size: (f32, f32),
 }
 
-/// Puts the chunks of `fall` where a building stood, `root` its place on the ground, and has them come
-/// down; `bundle` makes what draws one. `wreck` keeps the time and takes them away in the end.
+/// Puts the chunks of `fall` where a building stood, `root` its place on the ground and `aim` the way
+/// its gun was turned, if it has one, and has them come down; `dress` makes what draws one. `wreck` keeps
+/// the time and takes them away in the end.
 pub(crate) fn spawn(
     c: &mut Commands,
     sim: &Sim,
     fall: &crate::sculpt::rubble::Fall,
-    root: Transform,
+    (root, aim): (Transform, f32),
     (at, radius): (SimVec2, f32),
     wreck: Wreck,
     dress: impl Fn(&mut ChildSpawnerCommands, usize, Chunk, Transform),
@@ -208,23 +222,25 @@ pub(crate) fn spawn(
         .enumerate()
         .map(|(k, c)| {
             let way = c.way.varied(std::array::from_fn(|_| rng.range(-1.0, 1.0)));
-            let lies = root.transform_point((c.rest.0 + c.rest.1) / 2.0);
+            let turned = Quat::from_rotation_y(if c.aims { aim } else { 0.0 });
+            let lies = root.transform_point(turned * ((c.rest.0 + c.rest.1) / 2.0));
             let drop = if way.lands().is_some() { ground(lies) / scale } else { 0.0 };
-            (k, Chunk { way, hub: c.hub, drop })
+            (k, Chunk { way, hub: c.hub, drop, turned })
         })
         .collect();
     let mut puffs = Vec::new();
     let all =
         fall.chunks.iter().map(|c| c.rest).fold(0.0f32, |r, (lo, hi)| r.max(lo.abs().max(hi.abs()).xz().max_element()));
-    // What is blown out from under it as it gives way.
+    // What is blown out from under it as it gives way; less of it from a gun or a trap.
+    let small = (all / 7.0).clamp(0.4, 1.0);
     for k in 0..9 {
         let out = Quat::from_rotation_y((k as f32 + rng.next()) / 9.0 * std::f32::consts::TAU) * Vec3::Z;
         puffs.push(Puff {
             at: rng.range(0.35, 0.9),
             from: out * all * 0.45 + Vec3::Y * 0.6,
-            vel: out * rng.range(5.0, 8.0) + Vec3::Y * 0.6,
+            vel: out * rng.range(5.0, 8.0) * small + Vec3::Y * 0.6,
             life: rng.range(2.0, 3.2),
-            size: (1.6, 5.2),
+            size: (1.6 * small, 5.2 * small),
         });
     }
     // Then a cloud wherever something heavy comes down.
@@ -282,6 +298,7 @@ pub(crate) fn fall(
         crate::quality::Level::Low => 3,
         _ => 2,
     };
+    let crowd = wrecks.iter().filter(|w| w.1.falls()).count().div_ceil(CROWD).max(1);
     for (mut wreck, mut collapse, root, parts) in &mut wrecks {
         for &part in &parts {
             let Ok((chunk, mut tf)) = chunks.get_mut(part) else { continue };
@@ -293,7 +310,7 @@ pub(crate) fn fall(
         let scale = root.scale.x;
         while let Some(p) = collapse.puffs.pop_if(|p| p.at <= wreck.age) {
             let since = wreck.age - p.at;
-            if since >= p.life || !collapse.puffs.len().is_multiple_of(every) {
+            if since >= p.life || !collapse.puffs.len().is_multiple_of(every * crowd) {
                 continue;
             }
             let from = root.transform_point(p.from);

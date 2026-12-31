@@ -371,11 +371,13 @@ struct Standing(
     std::collections::BTreeMap<g2_sim::EntityId, Stood>,
 );
 
-/// How a building stood: whose it was and the way it faced, radians.
+/// How a building stood: whose it was, the way it faced and how far from that its gun was turned,
+/// radians.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stood {
     pub owner: Option<PlayerId>,
     pub facing: f32,
+    pub aim: f32,
 }
 
 type Shots = std::collections::BTreeMap<g2_sim::EntityId, (u32, g2_sim::Vec2, u32)>;
@@ -408,11 +410,23 @@ impl Fire {
             let falls = || crate::sculpt::rubble::falls(world.rules.def(e.def).name);
             e.is_complete() && e.selling.is_none() && !e.is_hole() && falls()
         };
-        let stand = world.entities().filter(whole).map(|e| (e.id, Stood { owner: e.owner, facing: facing(e) }));
+        let stand =
+            world.entities().filter(whole).map(|e| (e.id, Stood { owner: e.owner, facing: facing(e), aim: 0.0 }));
         let now = stand.collect();
         self.2.0 = std::mem::replace(&mut self.2.1, now);
         self.0.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
         self.1.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
+    }
+
+    /// How `id`, that was destroyed at `at`, stood. Its gun still lay on what it last shot at, as a
+    /// defence's does (`procanim.rs`).
+    fn stood(&self, id: g2_sim::EntityId, at: g2_sim::Vec2) -> Option<Stood> {
+        let stood = *self.2.0.get(&id)?;
+        let aim = self.0.get(&id).map_or(0.0, |&(_, target, _)| {
+            let to = to_world(target) - to_world(at);
+            to.x.atan2(to.z) - stood.facing
+        });
+        Some(Stood { aim, ..stood })
     }
 
     /// Which shot of the fight `id`'s last one was.
@@ -709,7 +723,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                         .events()
                         .iter()
                         .any(|e| matches!(*e, g2_sim::world::Event::RunOver { man, .. } if man == target)),
-                    stood: fire.2.0.get(&target).copied().filter(|_| killed),
+                    stood: fire.stood(target, at).filter(|_| killed),
                 })
             }
             g2_sim::world::Event::Fired { shooter, from, at, lands, source } => hits.0.push(Shot::Shell {
@@ -827,7 +841,10 @@ mod tests {
         };
         assert_eq!(run(&mut sim, |e| !e.is_complete()).1, None);
         let (id, stood) = run(&mut sim, |e| e.is_complete());
-        assert_eq!(stood, Some(Stood { owner: Some(PlayerId(0)), facing: facing(sim.world.entity(id).unwrap()) }));
+        assert_eq!(
+            stood,
+            Some(Stood { owner: Some(PlayerId(0)), facing: facing(sim.world.entity(id).unwrap()), aim: 0.0 })
+        );
         sim.world.submit(PlayerId(0), g2_sim::CommandKind::Sell { building: id });
         assert_eq!(run(&mut sim, |e| e.selling.is_some()).1, None);
     }

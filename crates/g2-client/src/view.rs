@@ -291,7 +291,7 @@ struct SculptMeshes {
     pieces: PartMeshes,
     /// How high each model stands where, for its building site.
     reliefs: BTreeMap<u8, Relief>,
-    /// What each model that falls apart breaks into, its meshes taken out into `chunks`.
+    /// What each model that falls apart breaks into, with the meshes of each chunk.
     falls: BTreeMap<u8, (Fall, Vec<ChunkMeshes>)>,
 }
 
@@ -1352,17 +1352,21 @@ fn spawn_effects(
     ambient: Query<(), With<crate::fx::Ambient>>,
     camera: Query<&crate::camera::RtsCamera>,
     level: Option<Res<crate::quality::Level>>,
+    collapses: Query<&crate::fx::collapse::Collapse>,
 ) {
     let (Some(palette), Some(mut living)) = (palette, living) else { return };
     if let Some(mut aftermath) = aftermath {
         let past = std::mem::take(&mut aftermath.0);
         for (at, def, stood, age) in crate::fx::replay_aftermath(&mut commands, &palette, &sim, &mut living, past) {
-            spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, (at, def, stood), age);
+            spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, (at, def, stood), age, true);
         }
     }
+    let mut falling = collapses.iter().filter(|c| c.falls()).count();
     for killed in crate::fx::spawn_shots(&mut commands, &palette, &sim, &mut living, hits.0.drain(..), frozen.is_some())
     {
-        spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, killed, 0.0);
+        let fine = falling < crate::fx::collapse::CROWD;
+        spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, killed, 0.0, fine);
+        falling += killed.2.is_some() as usize;
     }
     let dt = time.delta_secs() * sim.speed as f32;
     let root =
@@ -1396,6 +1400,7 @@ fn spawn_wreck(
     living: &mut crate::fx::Living,
     (at, def, stood): (g2_sim::Vec2, g2_sim::DefId, Option<crate::sim::Stood>),
     age: f32,
+    fine: bool,
 ) {
     let d = sim.world.rules.def(def);
     let building = d.is_building();
@@ -1434,7 +1439,7 @@ fn spawn_wreck(
         wreck(0.3),
     ));
     if let Some(stood) = stood
-        && collapse(commands, assets, sim, at, d, stood, wreck(COLLAPSE_DEPTH))
+        && collapse(commands, assets, sim, (at, d, stood), wreck(COLLAPSE_DEPTH), fine)
     {
         return;
     }
@@ -1465,15 +1470,15 @@ fn spawn_wreck(
 /// How deep the pieces of a building sink, a little more than they lie high.
 const COLLAPSE_DEPTH: f32 = 2.6;
 
-/// Has the building `d` that stood at `at` come down in its own pieces, if it is one that does.
+/// Has the building `d` that stood at `at` come down in its own pieces, if it is one that does; unless
+/// `fine`, in their plainer shapes.
 fn collapse(
     commands: &mut Commands,
     assets: &Assets3d,
     sim: &Sim,
-    at: g2_sim::Vec2,
-    d: &g2_sim::Def,
-    stood: crate::sim::Stood,
+    (at, d, stood): (g2_sim::Vec2, &g2_sim::Def, crate::sim::Stood),
     wreck: Wreck,
+    fine: bool,
 ) -> bool {
     let found = crate::sculpt::model_of(d.name).filter(|_| !assets.alpha.contains_key(d.name));
     let Some((model, (fall, meshes))) = found.and_then(|m| Some((m, assets.sculpts.falls.get(&m)?))) else {
@@ -1489,9 +1494,10 @@ fn collapse(
     let team = stood.owner.map_or(models::NOBODYS, |o| sim.teams[o.0 as usize]);
     let faction = crate::sculpt::faction(model);
     let worn = [Slot::Paint, Slot::Team].map(|slot| assets.material(faction, team, slot));
-    crate::fx::collapse::spawn(commands, sim, fall, root, (at, r), wreck, |c, k, chunk, tf| {
+    crate::fx::collapse::spawn(commands, sim, fall, (root, stood.aim), (at, r), wreck, |c, k, chunk, tf| {
         c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
             for (team, [near, far]) in &meshes[k] {
+                let near = if fine { near } else { far };
                 let look = MeshMaterial3d(worn[*team as usize].clone());
                 c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
             }
@@ -1863,7 +1869,7 @@ mod tests {
             crushed: false,
             stood,
         };
-        let stood = Some(crate::sim::Stood { owner: Some(PlayerId(1)), facing: 0.5 });
+        let stood = Some(crate::sim::Stood { owner: Some(PlayerId(1)), facing: 0.5, aim: 0.0 });
         let start = |sim: Sim| {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, AssetPlugin::default()))
