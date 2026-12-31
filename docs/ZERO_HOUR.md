@@ -88,7 +88,8 @@ In the order they were built.
    points), one point each and three at the fifth. A point buys a science: a unit, training that
    makes a unit come out a veteran, a power or a better one, a bounty on kills. All of it is in
    `powers.toml`, with the three superweapons and their timers (orbital cannon 4:00, nuclear missile
-   6:00, Scud storm 5:00), which only run while the side has power enough. The planes that bring a
+   6:00, Scud storm 5:00), which only run while the side has power enough. Without it one that is ready
+   doesn't fire, and the orbital cannon's beam goes out, as Zero Hour's do. The planes that bring a
    power's load can be shot down before they let go of it; the orbital cannon's beam and the EU's
    gunship take a new aim while they are at work.
    Every superweapon has a timer of its own. Bombs grow with their upgrades and harm their own side too.
@@ -400,7 +401,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | APA War Factory | WarFactory | 2000 | 15 | 2000 | -1 |  | APA Supply Center | as_warfactory |
 | APA Airfield | Airfield | 1000 | 30 | 1500 | -1 |  | APA Supply Center | as_airfield |
 | APA Tech Lab | PropagandaCenter | 2000 | 45 | 1000 | -2 |  | APA War Factory | as_techstructurea |
-| APA Propaganda Tower | SpeakerTower | 500 | 10 | 300 | -1 |  | APA Tech Lab | as_propagandatower |
+| APA Feed Tower | SpeakerTower | 500 | 10 | 300 | -1 |  | APA Tech Lab | as_propagandatower |
 | APA Network Center | InternetCenter | 2500 | 30 | 2500 | 0 |  | APA War Factory | as_warfactoryadvanced |
 | APA Bunker | Bunker | 400 | 5 | 1000 | 0 |  | APA Barracks | as_bunker |
 | APA Gatling Turret | GattlingCannon | 1200 | 25 | 1000 | -3 | 10 gattling at 225, 250 ms | APA Power Plant | as_basedefensegun |

@@ -316,6 +316,19 @@ fn hiding(def: &g2_sim::Def) -> Option<&'static str> {
     })
 }
 
+/// What `def` leaves off while its owner is short of power, if it needs any.
+fn without_power(def: &g2_sim::Def) -> Option<&'static str> {
+    use g2_sim::defs::BuildingRole;
+    let finds = def.detection > g2_sim::Fx::ZERO;
+    (def.needs_power || def.drain > 0).then_some(match def.role() {
+        Some(BuildingRole::Superweapon) => "neither charges nor fires",
+        _ if def.weapon().is_some() && finds && def.needs_power => "holds its fire and finds nobody",
+        _ if def.weapon().is_some() => "holds its fire",
+        _ if finds => "finds nobody",
+        _ => "does nothing",
+    })
+}
+
 /// The tooltip of the power in `slot` of the local player's.
 fn power_lines(sim: &Sim, slot: usize) -> Vec<Line> {
     let rules = sim.world.rules;
@@ -329,11 +342,18 @@ fn power_lines(sim: &Sim, slot: usize) -> Vec<Line> {
         }
         None => format!("Ready {again} after each use"),
     }));
+    // Of several one with power is enough.
+    let world = &sim.world;
+    let launchers = world.launchers(sim.local, slot as u8);
+    let stopped = |id| world.entity(id).is_some_and(|e| e.is_complete() && !e.powered);
+    if !launchers.is_empty() && launchers.iter().all(|l| stopped(l.0)) {
+        out.push(Line::Warn("Short of power: neither charges nor fires".into()));
+    }
     out
 }
 
 /// What the selection's card says when pointed at: what the selected thing is for, if we have a word for it, and
-/// what it does on command. A Tractor has more to build and do than the tray has cells.
+/// what it does on command, or why it does nothing. A Tractor has more to build and do than the tray has cells.
 fn card_lines(sim: &Sim, sel: &Selection, keys: &Keys) -> Vec<Line> {
     let Some(e) = sel.0.first().filter(|_| sel.0.len() == 1).and_then(|&id| sim.world.entity(id)) else {
         return Vec::new();
@@ -343,6 +363,9 @@ fn card_lines(sim: &Sim, sel: &Selection, keys: &Keys) -> Vec<Line> {
     let mut out = vec![Line::Title(def.name.to_owned()), Line::Purpose(purpose)];
     if e.owner == Some(sim.local) {
         out.extend(ability_lines(def, keys).into_iter().map(Line::Info));
+        if let Some(stops) = without_power(def).filter(|_| e.is_complete() && !e.powered) {
+            out.push(Line::Warn(format!("Short of power: {stops}")));
+        }
     }
     out
 }
@@ -496,8 +519,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
                 match power {
                     p if p > 0 => out.push(Line::Info(format!("Supplies {p} power"))),
                     p if p < 0 => {
-                        let stops =
-                            if def.needs_power && def.weapon().is_some() { ", holds its fire without" } else { "" };
+                        let stops = without_power(def).map_or(String::new(), |s| format!(", {s} without"));
                         out.push(Line::Info(format!("Uses {} power{stops}", -p)));
                     }
                     _ => {}
@@ -736,6 +758,7 @@ pub(crate) mod tests {
         let text: Vec<Line> = lines(&sim, &Selection(vec![cc]), Slot::Def(APA_WARLORD), &Keys::default());
         let want = [
             Line::Title("APA Warlord Tank".into()),
+            Line::Purpose(crate::about::made(g2_rules::rules().def(APA_WARLORD)).unwrap()),
             Line::Info("$800  ·  10 s".into()),
             Line::Info("Heavy armour, 400 hp".into()),
             Line::Info("Weapon 60, range 38, every 2 s, ground only".into()),
@@ -750,6 +773,24 @@ pub(crate) mod tests {
             Line::Warn("Not enough money: $300 short".into()),
         ];
         assert_eq!(text, want);
+    }
+
+    /// What stops without power says so on its button, and on the card while there is too little.
+    #[test]
+    fn a_tooltip_says_what_stops_without_power() {
+        use g2_rules::ids::*;
+        use g2_sim::Faction;
+        let says = |side, def, name: &str, words: &str| {
+            let sim = Sim::new(g2_rules::crater_ridge(), None, 1, Sim::players([side, Faction::Gla], false));
+            let cc = sim.world.entities().find(|e| e.owner == Some(sim.local)).unwrap().id;
+            let text = lines(&sim, &Selection(vec![cc]), Slot::Def(def), &Keys::default());
+            assert!(text.contains(&Line::Info(words.into())), "{name}: {text:?}");
+        };
+        says(Faction::Aoc, AOC_EAVESDROPPER, "ear", "Uses 1 power, finds nobody without");
+        says(Faction::Eu, EU_ROCKET_TURRET, "turret", "Uses 3 power, holds its fire and finds nobody without");
+        says(Faction::Apa, APA_GATLING_TURRET, "gatling", "Uses 3 power, holds its fire without");
+        says(Faction::Apa, APA_SILO, "silo", "Uses 10 power, neither charges nor fires without");
+        says(Faction::Eu, EU_SUPPLY, "supply", "Uses 1 power");
     }
 
     /// Damage as the cards state it (the rules count in hundredths), and what a building or unit

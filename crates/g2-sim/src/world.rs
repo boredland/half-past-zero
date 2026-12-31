@@ -1172,7 +1172,7 @@ impl World {
     }
 
     /// The superweapons of kind `def` that `player` has each run down their own time while they
-    /// are at work; the power in `slot` is as ready as the first of them.
+    /// are at work, and are ready only with power; the power in `slot` is as ready as the first of them.
     fn charge_weapons(&mut self, player: PlayerId, slot: usize, def: DefId, first: u32) {
         let (tick, rules) = (self.tick, self.rules);
         let mut ready = None;
@@ -1184,6 +1184,8 @@ impl World {
             let at = match e.launch_at {
                 None => tick + first,
                 Some(t) if !works && t > tick => t + 1,
+                // One that is ready can't fire without power either: not on the next tick.
+                Some(_) if !e.powered => tick + 2,
                 Some(t) => t,
             };
             e.launch_at = Some(at);
