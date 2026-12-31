@@ -48,7 +48,6 @@ picture: .../report/EU Barracks.png
 - Not seen: undersides, what is inside, a soldier's or collector's load, poses in motion, and smoke,
   fire and other effects (`fx.rs`). For those take a clip with `--frames` (README.md).
 - To look at a model by itself: `g2-client --screenshot sheet.png --models "EU Barracks" --sides`,
-  through `run.sh`. Build it with `CARGO_INCREMENTAL=1` as this tool does, or cargo starts over
-  whenever you change between the two.
+  through `run.sh`.
 - `--check` compares the build with itself; do that if a result looks impossible.
 - The base's pictures are kept by commit in `~/.cache/half-past-zero/models`. Never commit pictures.

@@ -69,7 +69,7 @@ def locked(folder):
 def build(source, target):
     """The client of the checkout `source`."""
     say(f"building {source}")
-    # Incremental: a changed model is then seconds, not minutes.
+    # As Cargo.toml has it, for a base from before it did, too.
     env = os.environ | {"CARGO_INCREMENTAL": "1", "CARGO_TARGET_DIR": str(target)}
     cargo = ["nice", "-n", "15", "cargo", "build", "--release", "-p", "g2-client", "-j", str(JOBS)]
     if subprocess.run(cargo, cwd=source, env=env, stdout=sys.stderr).returncode:
