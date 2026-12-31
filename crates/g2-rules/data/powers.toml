@@ -96,8 +96,8 @@ rank = 5
 
 [[science]]
 id = "eu_leaflets"
-name = "Leaflet Drop"
-text = "Enemies there stop fighting for 20 seconds"
+name = "Doomscroll"
+text = "Phones rain down: enemies there stop fighting for 20 seconds"
 faction = "eu"
 rank = 5
 
@@ -235,10 +235,10 @@ fall = 2
 cargo = { bomb = { damage = 2000, kind = "explosion", radius = 100 } }
 better = [{ upgrade = "moab", kind = "flyby", aircraft = "eu_cargo_plane", fall = 2, cargo = { bomb = { damage = 2000, kind = "explosion", radius = 150 } } }]
 
-# Nobody it reaches moves or fires until they have read it.
+# Nobody it reaches moves or fires until they can put their phone down.
 [[support]]
 faction = "eu"
-name = "Leaflet Drop"
+name = "Doomscroll"
 circle = 110
 science = "eu_leaflets"
 requires = "eu_cc"

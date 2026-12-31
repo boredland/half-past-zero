@@ -73,6 +73,7 @@ what does another job than in Zero Hour, unit by unit.
   other player's game sends whoever comes back the turns they missed, or the whole match to play through.
 - **Look** (`crates/g2-client`, [docs/STYLE.md](docs/STYLE.md)): Bevy 0.20 on WebGL 2. Every model is
   sculpted by code (`sculpt/`), every texture made at startup or in the build, the interface our own.
+  Every building of the four sides and every house of a map falls apart in its own pieces.
   Effects are cut from public-domain recordings (`sound/`).
   The music follows the fighting; units and each side's announcer speak lines of our own (`voice/`, text-to-speech).
   In a browser the original soundtrack plays from a YouTube playlist, in a small player over the game that folds to a bar with play and next, each side with its own pieces (but the AntiOrcCoalition, which has our own music); our own music plays until it is there, when it fails and once that player is closed.
@@ -240,7 +241,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | K | Guard: the next left click picks a spot, or one of your side's units or buildings to stay with. The armed units there drive off enemies that come near, chase them only so far, and go back. Not for planes |
 | Y | Formation: from now on the selected units keep their places when they are sent somewhere together, and the slowest one's pace; without one everybody goes at their own. Again, and they fall out. Not for aircraft |
 | T | Deploy what is selected and can be (a Battle Bus turns into its bunker), or pack it up |
-| R / F / C / G | The selected units' first to fourth ability, also cells of the build grid. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
+| R / F / C / G | The selected units' first to fourth ability, also cells of the build grid, or, where that is full, buttons in the selection's card. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
 | U | Everyone out of the selected buildings and vehicles |
 | B | Open the sheet your general's points are spent on |
 | F1-F9 | Arm a power, in the order of the tiles up the right edge, once a point has bought it and it is charged; left click aims it, right click / Esc disarms. A superweapon is one of them once it stands. While an orbital beam or a gunship is at work, its key gives it a new aim |

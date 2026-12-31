@@ -283,13 +283,13 @@ fn demolitions_make_everyone_a_bomb() {
 fn powers_and_sciences_are_the_generals() {
     let r = rules();
     let rank = |name: &str, g| r.science_rank(r.find_science(name).unwrap(), g);
-    assert_eq!((rank("Leaflet Drop", None), rank("Leaflet Drop", Some(ZENITH))), (5, 3));
+    assert_eq!((rank("Doomscroll", None), rank("Doomscroll", Some(ZENITH))), (5, 3));
     assert_eq!((rank("Frenzy 1", None), rank("Frenzy 1", Some(TEN_THOUSAND))), (3, 1));
     let names = |f, g| r.support_powers(f, g).iter().map(|p| p.name).collect::<Vec<_>>();
     let cannon = |g| r.support_powers(Faction::Eu, g).into_iter().find(|p| p.name == "Orbital Cannon").unwrap();
     assert_eq!((cannon(None).cooldown_ticks, cannon(Some(ZENITH)).cooldown_ticks), (240 * S, 180 * S));
     // In the slot the side has it in, so its key is the same.
-    let place = |v: Vec<&str>| v.iter().position(|n| *n == "Leaflet Drop");
+    let place = |v: Vec<&str>| v.iter().position(|n| *n == "Doomscroll");
     assert_eq!(place(names(Faction::Eu, None)), place(names(Faction::Eu, Some(ZENITH))));
     assert!(!names(Faction::Eu, None).contains(&"Carpet Bombing"));
 
