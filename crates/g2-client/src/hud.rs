@@ -956,12 +956,16 @@ fn spawn(
     });
 }
 
+/// The selection's card, which says what the selected is for when pointed at (`tooltip.rs`).
+#[derive(Component)]
+pub(crate) struct SelectionCard;
+
 /// The selection's card: its picture beside its name and health, then its status and what it is
 /// training. A phone's has no picture.
 fn selection_card(c: &mut ChildSpawnerCommands, pen: &Pen, art: &HudArt, trim: Color) {
     let compact = pen.sizes.compact();
     let small = if compact { 12.0 } else { 13.0 };
-    c.spawn(Node { column_gap: pen.px(10.0), ..default() }).with_children(|top| {
+    c.spawn((Node { column_gap: pen.px(10.0), ..default() }, SelectionCard)).with_children(|top| {
         top.spawn((
             Node {
                 width: pen.px(PORTRAIT * crate::thumbs::ASPECT),

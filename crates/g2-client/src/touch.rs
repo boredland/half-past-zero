@@ -9,7 +9,8 @@
 //!   shows which way that is to face, as dragging the mouse does, and the tray's Turn turns it an
 //!   eighth, under a thumb while the other hand carries.
 //! - On the HUD and in menus a tap is a click (on the nearest button, if it just misses one),
-//!   and holding a build-grid cell is the right click that cancels one.
+//!   and holding a build-grid cell is the right click that cancels one; whatever is held shows
+//!   its tooltip until the finger lifts.
 //! - A tray of buttons stands in for the keys: whatever the selection can do now.
 //!
 //! Gestures become the cursor, mouse buttons and keys every other system reads, ahead of the
@@ -41,6 +42,8 @@ pub struct Touch {
     pub queue: bool,
     /// Where in the window a second finger is that shows what the carried building is to face.
     pub toward: Option<Vec2>,
+    /// The button a finger is held on in a match: its tooltip is up until it lifts.
+    pub reads: Option<Vec2>,
 }
 
 /// A finger that strays less than this (logical pixels) is tapping, not dragging.
@@ -244,6 +247,7 @@ fn fingers(
                         let right = MouseButton::Right;
                         let (spot, _) = snap(start, &buttons);
                         steps.extend([Step::Press(right, spot), Step::Release(right), Step::Away]);
+                        touch.reads = Some(spot);
                         Gesture::Spent
                     } else {
                         point(Some(start));
@@ -317,6 +321,8 @@ fn fingers(
         Gesture::Carry { other: Some((other, true)), .. } => at(other),
         _ => None,
     };
+    // As long as the same finger rests about there.
+    touch.reads = touch.reads.filter(|spot| down.len() == 1 && down[0].1.distance(*spot) <= 2.0 * SLOP + REACH);
     if *gesture == Gesture::Spent && down.is_empty() {
         *gesture = Gesture::None;
     }
@@ -573,6 +579,31 @@ mod tests {
         assert!(p.app.world().resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left));
         p.frames(1);
         assert_eq!(p.selected(), [p.dozer]);
+    }
+
+    /// A finger held on the HUD reads the tooltip there until it lifts or slides off; a tap doesn't.
+    #[test]
+    fn a_held_finger_reads_the_hud() {
+        let mut p = Phone::new();
+        p.app.world_mut().spawn((
+            HudPanel,
+            ComputedNode { size: Vec2::new(200.0, 100.0), inverse_scale_factor: 1.0, ..ComputedNode::DEFAULT },
+            UiGlobalTransform::from_translation(Vec2::new(700.0, 300.0)),
+            InheritedVisibility::VISIBLE,
+        ));
+        let at = Vec2::new(690.0, 310.0);
+        let reads = |p: &Phone| p.app.world().resource::<Touch>().reads;
+        p.tap(at);
+        assert_eq!(reads(&p), None, "a tap");
+        for slides in [false, true] {
+            p.finger(1, TouchPhase::Started, at);
+            p.frames(12);
+            assert_eq!(reads(&p), Some(at));
+            let phase = if slides { TouchPhase::Moved } else { TouchPhase::Ended };
+            p.finger(1, phase, at + Vec2::X * if slides { 60.0 } else { 0.0 });
+            p.frames(2);
+            assert_eq!(reads(&p), None, "slides: {slides}");
+        }
     }
 
     /// At a frame a second the finger is down for two frames of a quick tap.

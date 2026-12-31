@@ -2690,6 +2690,7 @@ dependencies = [
  "lewton",
  "roxmltree",
  "send_wrapper",
+ "toml",
  "wasm-bindgen",
  "web-sys",
 ]
