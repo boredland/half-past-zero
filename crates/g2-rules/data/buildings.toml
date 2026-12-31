@@ -461,6 +461,7 @@ cost = 1200
 build_time = 25
 radius = 16
 sight = 360
+detection = 200
 body = [29, 29]
 turret = 180
 experience = 200

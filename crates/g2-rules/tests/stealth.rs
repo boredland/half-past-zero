@@ -153,7 +153,7 @@ fn plants_for(finder: g2_sim::DefId) -> usize {
 fn finding_what_hides_takes_power() {
     let all = powered_finders();
     let names: Vec<_> = all.iter().map(|&d| rules().def(d).name).collect();
-    for name in ["EU Rocket Turret", "EU Laser Turret", "AOC Eavesdropper"] {
+    for name in ["EU Rocket Turret", "EU Laser Turret", "APA Gatling Turret", "AOC Eavesdropper"] {
         assert!(names.contains(&name), "{name}: {names:?}");
     }
     for finder in all {
@@ -188,6 +188,28 @@ fn finding_what_hides_takes_power() {
             agent(&w).pos.distance(Vec2::from_int(200, 200)) < rules().def(finder).detection,
             "{name}: he is there"
         );
+    }
+}
+
+/// The APA's Gatling Turret finds an Agent within 200 (50 here) of it and shoots him, whoever the general, and does
+/// neither without power.
+#[test]
+fn a_gatling_turret_finds_what_hides() {
+    let r = rules();
+    let own: Vec<_> = (0..r.generals.len() as u16)
+        .map(g2_sim::defs::GeneralId)
+        .filter(|&g| r.general(g).faction == Faction::Apa)
+        .map(|g| r.own(Some(g), APA_GATLING_TURRET))
+        .chain([APA_GATLING_TURRET])
+        .collect();
+    assert_eq!(own.len(), 4);
+    for turret in own {
+        assert_eq!(r.def(turret).detection, Fx::from_int(50), "{}", r.def(turret).name);
+        for (plants, away, dies) in [(1, 45, true), (1, 60, false), (0, 45, false)] {
+            let mut w = watched(turret, plants, false, away).w;
+            run(&mut w, 20 * S);
+            assert_eq!(all(&w, P0, GLA_AGENT).is_empty(), dies, "{plants} plants, {away} away");
+        }
     }
 }
 
