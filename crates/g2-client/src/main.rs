@@ -3,10 +3,11 @@
 //!   g2-client [--map NAME] [--faction eu|apa|gla|aoc] [--enemy eu|apa|gla|aoc] [--general NAME]
 //!             [--enemy-general NAME] [--seed N] [--spectate] [--reveal] [--record FILE]
 //!   g2-client [match flags] --teams 1122                    a team game: a team digit (0-4) per player
-//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [--quality LEVEL] [...]
+//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--hover-power N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [--quality LEVEL] [...]
 //!             headless: simulate N ticks, render one frame (or, with --frames, a clip of frames
 //!             to a path holding {}, e.g. clip/{}.png); `--hover-slot N` shows the tooltip of
-//!             build-grid button N (from 0) as if hovered, for the `--select`ed building;
+//!             build-grid button N (from 0) as if hovered, for the `--select`ed building,
+//!             `--hover-power N` that of power N (from 0);
 //!             `--place DEF` holds a building over the middle of the view, about to be placed,
 //!             facing DEGREES counterclockwise from down the map; `--quality high|medium|low`
 //!             draws at that picture quality (High by default)
@@ -33,6 +34,7 @@
 //! import`, found in `$G2_ALPHA_CACHE` or `~/.local/share/generals2/alpha`), the client draws its
 //! models and plays its sounds, voices and menu music (`alpha.rs`); the match itself is the same either way.
 
+mod about;
 mod alerts;
 mod alpha;
 mod alpha_hud;
@@ -79,6 +81,7 @@ mod sim;
 mod site;
 mod sky;
 mod skyfall;
+#[cfg(not(target_arch = "wasm32"))]
 mod studio;
 mod surface;
 mod target;
@@ -119,6 +122,7 @@ struct Args {
     select: Option<String>,
     /// Headless only: show the tooltip of this build-grid button, as if hovered.
     hover_slot: Option<usize>,
+    hover_power: Option<usize>,
     place: Option<(String, u16)>,
     /// Headless only: the power or ability being aimed at the middle of the view (`PowerAim`).
     aim: Option<u8>,
@@ -130,8 +134,10 @@ struct Args {
     no_hud: bool,
     /// Headless only: show the sheet generals' points are spent on.
     points: bool,
-    /// Def names for a model sheet (`studio.rs`) instead of a match.
+    /// Def names for a model sheet (`studio.rs`) instead of a match, or `all`, or `list`.
     models: Vec<String>,
+    /// `--sides`: the models of `--models` from the left and the right as well.
+    sides: bool,
     /// The stages of construction to show them at, 0 to 1.
     built: Vec<f32>,
     /// How far open their doors are, 0 to 1.
@@ -180,6 +186,7 @@ fn parse_args() -> Result<Args, String> {
         paused: false,
         select: None,
         hover_slot: None,
+        hover_power: None,
         place: None,
         aim: None,
         movie_frame: None,
@@ -187,6 +194,7 @@ fn parse_args() -> Result<Args, String> {
         no_hud: false,
         points: false,
         models: Vec::new(),
+        sides: false,
         built: Vec::new(),
         doors: Vec::new(),
         pitch: 40.0,
@@ -302,6 +310,10 @@ fn parse_args() -> Result<Args, String> {
                 a.hover_slot =
                     Some(it.next().and_then(|v| v.parse().ok()).ok_or("--hover-slot needs a grid button number")?)
             }
+            "--hover-power" => {
+                a.hover_power =
+                    Some(it.next().and_then(|v| v.parse().ok()).ok_or("--hover-power needs a power's number")?)
+            }
             "--movie-frame" => {
                 a.movie_frame =
                     Some(it.next().and_then(|v| v.parse().ok()).ok_or("--movie-frame needs a frame number")?)
@@ -310,6 +322,7 @@ fn parse_args() -> Result<Args, String> {
                 let names = it.next().ok_or("--models needs def names, separated by commas")?;
                 a.models = names.split(',').map(|n| n.trim().to_string()).collect();
             }
+            "--sides" => a.sides = true,
             "--built" => {
                 let v = it.next().ok_or("--built needs shares of the work, separated by commas")?;
                 let share =
@@ -420,12 +433,15 @@ fn main() -> AppExit {
         }
     };
     match args.screenshot {
+        #[cfg(not(target_arch = "wasm32"))]
         Some(path) if !args.models.is_empty() => studio::run(
             studio::Sheet {
                 models: args.models,
                 size: args.size,
                 pitch: args.pitch,
                 zoom: args.zoom,
+                sides: args.sides,
+                apart: path.contains("{}"),
                 far: args.far,
                 snow: args.snow,
                 built: args.built,
@@ -482,6 +498,7 @@ fn main() -> AppExit {
                 size: args.size,
                 select: args.select,
                 hover_slot: args.hover_slot,
+                hover_power: args.hover_power,
                 place: args.place,
                 aim: args.aim,
                 movie_frame: args.movie_frame,
@@ -676,6 +693,7 @@ mod headless {
         pub size: (u32, u32),
         pub select: Option<String>,
         pub hover_slot: Option<usize>,
+        pub hover_power: Option<usize>,
         /// A building held over the middle of the view, as if about to be placed.
         pub place: Option<(String, u16)>,
         /// A power aimed there (`PowerAim`).
@@ -696,6 +714,7 @@ mod headless {
             size,
             select,
             hover_slot,
+            hover_power,
             place,
             aim,
             movie_frame,
@@ -853,6 +872,9 @@ mod headless {
         app.insert_resource(crate::input::Turning::held(g2_sim::Angle::degrees(i64::from(degrees))));
         if let Some(n) = hover_slot {
             app.insert_resource(crate::tooltip::HoverSlot(n));
+        }
+        if let Some(n) = hover_power {
+            app.insert_resource(crate::tooltip::HoverPower(n));
         }
         if let Some(frame) = movie_frame {
             let Some(cache) = app.world().get_resource::<crate::alpha::Cache>().cloned() else {

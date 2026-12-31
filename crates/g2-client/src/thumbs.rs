@@ -130,7 +130,9 @@ struct Counts {
 pub struct Frames(Arc<Counts>);
 
 impl Frames {
-    /// How many of the latest frames in a row were drawn whole.
+    /// How many of the latest frames in a row were drawn whole. Only model sheets ask
+    /// (`studio.rs`), which the browser build leaves out.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn complete(&self) -> u32 {
         self.0.complete.load(Ordering::SeqCst)
     }
