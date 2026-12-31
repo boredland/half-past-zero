@@ -1294,6 +1294,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 ("repair_bay", Some(BuildingRole::Tech(Tech::RepairBay))),
                 ("artillery", Some(BuildingRole::Tech(Tech::Artillery))),
                 ("pad", Some(BuildingRole::Tech(Tech::Pad))),
+                ("silo", Some(BuildingRole::Tech(Tech::Silo))),
                 // Placed by the map, never built or owned.
                 ("supply_pile", None),
             ])

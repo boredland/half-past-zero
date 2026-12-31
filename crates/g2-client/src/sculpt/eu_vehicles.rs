@@ -13,6 +13,46 @@ fn prow(y: f32, w: f32, z0: f32, z1: f32, cut: f32) -> [Vec3; 6] {
     [v(-w, y, z0), v(w, y, z0), v(w, y, z1 - cut), v(n, y, z1), v(-n, y, z1), v(-w, y, z1 - cut)]
 }
 
+/// The Aid Lorry: a clean white box van with the owner's stripe, crates showing at the open tail, and a
+/// bottle on the roof, its cap attached.
+pub(super) fn aid_lorry(c: &mut Clay) -> Finish {
+    for z in [2.0, -1.0, -2.05] {
+        axle(c, 1.2, z, 0.5, 0.36, slate());
+    }
+    c.bevel = 0.05;
+    c.paint(dark()).cuboid(v(0.0, 0.78, -0.1), v(1.2, 0.28, 5.9));
+    cab(c, 2.1, 1.0, 3.1, 0.78, 2.3, 0.62, pale(), orange());
+    // The box, open at the back.
+    c.paint(pale() * 1.2);
+    c.cuboid(v(0.0, 1.0, -1.1), v(2.4, 0.14, 3.9));
+    c.cuboid(v(0.0, 2.72, -1.1), v(2.4, 0.12, 3.9));
+    c.cuboid(v(0.0, 1.85, 0.82), v(2.4, 1.7, 0.1));
+    c.both(|c| c.cuboid(v(1.16, 1.85, -1.1), v(0.1, 1.7, 3.9)));
+    c.team();
+    c.both(|c| c.cuboid(v(1.22, 1.45, -1.1), v(0.05, 0.36, 3.86)));
+    c.paint(orange());
+    c.both(|c| c.cuboid(v(1.22, 2.45, -1.1), v(0.05, 0.12, 3.86)));
+    for k in 0..6u32 {
+        let (col, up) = (k % 3, k / 3);
+        c.matte(rgb(0.46, 0.33, 0.19) * (0.85 + 0.3 * scatter(k)));
+        c.cuboid(v(col as f32 * 0.72 - 0.72, 1.4 + 0.68 * up as f32, -2.6), v(0.66, 0.62, 0.7));
+    }
+    // The bottle lies along the roof; its cap hangs on by a strap.
+    let neck = v(0.0, 3.15, 0.55);
+    glass(c).turned(
+        v(0.0, 3.15, -2.4),
+        Vec3::Z,
+        &[(0.0, 0.3), (0.1, 0.36), (2.1, 0.36), (2.5, 0.15), (2.95, 0.15)],
+        14,
+    );
+    c.paint(orange());
+    c.wire(&[neck, neck + v(0.22, 0.06, 0.02), neck + v(0.36, 0.0, 0.05)], 0.035, 5);
+    c.turned(neck + v(0.42, -0.02, -0.1), Vec3::Z, &[(0.0, 0.18), (0.18, 0.18), (0.19, 0.0)], 12);
+    c.paint(orange()).cuboid(v(0.0, 0.72, 3.13), v(2.2, 0.24, 0.12));
+    c.both(|c| headlight(c, v(0.78, 1.05, 3.13), 0.12, dark()));
+    finish()
+}
+
 /// The constructor: a tractor on tall three-cornered tracks behind a great curved blade, a glazed
 /// cab in a cage, a folded arm with a grab on its back.
 pub(super) fn bulldozer(c: &mut Clay) -> Finish {

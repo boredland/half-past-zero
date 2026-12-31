@@ -1,4 +1,4 @@
-//! The briefing films of the AntiOrcCoalition's last missions and the campaign's ending, made by
+//! The briefing films of the missions and the ending of our own campaign, made by
 //! `scripts/make-films.py` from `films/films.toml`. The page plays them over the game
 //! (`web/index.html`), and a key, a click or a tap skips the rest; what was asked for then goes on.
 //! Without a page there are none.
@@ -13,7 +13,18 @@ pub const ENDING: &str = "ending";
 
 /// Whether the mission `key` is briefed by a film.
 pub fn briefs(key: &str) -> bool {
-    matches!(key, "youve-got-mail" | "signed-for" | "strait-talk" | "aid-and-abet")
+    matches!(
+        key,
+        "youve-got-mail"
+            | "signed-for"
+            | "strait-talk"
+            | "aid-and-abet"
+            | "mind-the-gap"
+            | "meals-on-wheels"
+            | "snow-business"
+            | "oils-well"
+            | "fresh-air"
+    )
 }
 
 /// Whether our own campaign ends with mission `key`, and its film follows.
@@ -59,7 +70,7 @@ mod tests {
     fn every_film_is_there() {
         let missions = g2_rules::rules().missions.iter().map(|m| m.key).filter(|k| briefs(k));
         let films: Vec<&str> = missions.chain([ENDING]).collect();
-        assert_eq!(films.len(), 5);
+        assert_eq!(films.len(), 10);
         for key in films {
             let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("film");
             let film = std::fs::metadata(folder.join(format!("{key}.webm"))).expect("the film");

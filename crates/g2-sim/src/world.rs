@@ -698,7 +698,11 @@ impl World {
             assert!(rules.missions[id.0 as usize].seats(&setup.players), "the setup doesn't seat mission {}", id.0);
         }
         // The onslaught has no base, so it needs no start of its own.
-        let starts = setup.starts();
+        // On a map without enough starts a mission's side starts at the first thing it places.
+        let homes = mission.map(|(id, _)| rules.missions[id.0 as usize].homes());
+        let starts: Vec<Option<Vec2>> = (setup.starts().into_iter().enumerate())
+            .map(|(i, s)| s.map(|s| setup.map.spawns[s]).or_else(|| homes.as_ref()?[i]))
+            .collect();
         assert!(
             setup.players.iter().zip(&starts).all(|(p, s)| s.is_some() || p.ai == Some(AiLevel::Onslaught)),
             "map has fewer spawns than players"
@@ -723,7 +727,7 @@ impl World {
             rng: Pcg32::new(setup.seed, 0),
             players: Vec::new(),
             bridges: crate::bridge::Bridges::new(&setup.map.bridges),
-            trains: vec![Default::default(); setup.map.trains.len()],
+            trains: setup.map.trains.iter().map(crate::train::TrainDef::start).collect(),
             entities: Entities::default(),
             pending: Vec::new(),
             events: Vec::new(),
@@ -767,7 +771,7 @@ impl World {
             asked: Vec::new(),
             body_reach: Fx::ZERO,
             outage: None,
-            starts: starts.iter().map(|s| s.map(|s| setup.map.spawns[s])).collect(),
+            starts,
             superweapons: setup.options.superweapons,
         };
         for &(pos, amount) in &setup.map.supply_piles {
@@ -832,7 +836,7 @@ impl World {
         world
     }
 
-    fn blank_entity(id: EntityId, def: DefId, hp: i32, pos: Vec2) -> Entity {
+    pub(crate) fn blank_entity(id: EntityId, def: DefId, hp: i32, pos: Vec2) -> Entity {
         Entity {
             id,
             def,
@@ -2756,7 +2760,7 @@ impl World {
 
     /// Records the upgrade and gives entities the player already has the extra hit points of
     /// any health effect (Zero Hour's `ADD_CURRENT_HEALTH_TOO`: 400/500 becomes 500/600).
-    fn finish_research(&mut self, player: PlayerId, upgrade: UpgradeId) {
+    pub(crate) fn finish_research(&mut self, player: PlayerId, upgrade: UpgradeId) {
         let p = &mut self.players[player.0 as usize];
         let at = p.upgrades.binary_search(&upgrade).unwrap_or_else(|i| i);
         p.upgrades.insert(at, upgrade);
