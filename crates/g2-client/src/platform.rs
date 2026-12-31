@@ -75,6 +75,10 @@ mod imp {
         false
     }
 
+    pub fn handheld() -> bool {
+        false
+    }
+
     /// Hands over a pack of sounds (`voice.rs`).
     pub fn pack(which: Pack, got: impl FnOnce(Vec<u8>) + Send + 'static) {
         got(match which {
@@ -182,6 +186,11 @@ mod imp {
     /// Whether the page is in a tab nobody sees.
     pub fn hidden() -> bool {
         page("unseen", "").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    /// Whether it is a phone or a tablet, with their weaker graphics.
+    pub fn handheld() -> bool {
+        page("handheld", "").and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
     /// `window[f](arg)`.
