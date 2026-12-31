@@ -37,11 +37,23 @@ Headless Chromium 159 on the Radeon 890M, 1920x1080, High quality, no vsync, rel
 
 **Bevy draws no fewer calls with WebGPU.** It reports that only part of its work on the graphics chip is available there, so the thousands of draw calls remain.
 
-@@FIRST@@
+**First use of effects** (shaders compiled in the match, the driver's cache off):
 
-@@SIZE@@
+| Longest frame as the first explosion comes | WebGL 2 | WebGPU |
+|---|---|---|
+| before #115, three runs each | 861, 592, 568 ms | 178, 203, 170 ms |
+| with #115, started from the menu as a player does, one match each | nothing compiled in the match | nothing compiled in the match |
+| with #115, the loading page | 3.5 s | 3.0 s |
 
-@@SHADOW@@
+The last two rows are from one match each at 8x speed until the base fell, with the driver's cache on. When a script starts the match without the menu, the WebGL 2 build still compiled two programs late (up to 0.7 s) although #115 is in it; I didn't find out why, and no player starts that way.
+
+**Download**, packed, as deployed (the `web` profile with `wasm-opt`): **15.3 MB with WebGPU, 16.1 MB with WebGL 2**, 5% less. The limit of 25 MB for a file is far off. The quick `release` profile's WebGL 2 file is now just over it, which matters only for test builds.
+
+**Shadows.** Looked at in the same paused scene (a power station being built, with its crane):
+- WebGL 2 today, one map of 2048: soft edges, thin things such as the crane's lattice, railings and small tanks lose their shadow.
+- WebGPU, one cascade: the same.
+- WebGPU, four cascades of 2048: the lattice and small shadows are there.
+- **WebGL 2, one map of 4096: sharper than the four cascades.** In the battle it cost nothing that could be measured: 46.8 ms a frame against 46.8 ms (three runs each: 44.7 to 58.7 against 44.4 to 57.5, load 16 to 44).
 
 **Contact shadows (ambient occlusion).** Bevy says it isn't supported on WebGPU. It ran without an error on this card, but changed the picture by about 0.1 of 255 levels, so nothing to be seen. I didn't look into why.
 
@@ -67,11 +79,11 @@ Sources, read on 31 December 2026: [gpuweb's implementation status](https://gith
 - No device: the game panics, and the page says "The game crashed. Reload the page; Load game has the last autosave.", which loads the same build again. The page must ask for the device itself first.
 - The device is lost in a match: the picture freezes and the page says nothing. With WebGL 2 there is a message (`webglcontextlost`). The game would have to tell the page.
 
-**Build and deploy.** Two files of @@PACKED@@ in one deploy; the 25 MB limit is for each file, so it holds. A player still downloads one. The second build takes as long as the first (about half an hour here, on a busy machine), and CI would need a second clippy run for the browser. The page's download bar needs the size of the file it chose.
+**Build and deploy.** Two files of 15 to 16 MB in one deploy; the 25 MB limit is for each file, so it holds. A player still downloads one. The second build adds about as long as the first (11 and 20 minutes here with 8 jobs, on a busy machine), and CI would need a second clippy run for the browser. The page's download bar needs the size of the file it chose.
 
 ## Does it make #115 unnecessary?
 
-No. See "First use" above: WebGPU shortens the freeze but keeps it, and visitors without WebGPU need the rehearsal in any case.
+No. Alone, WebGPU cuts the freeze to about a third but keeps it, and visitors without WebGPU need the rehearsal in any case. With #115 neither build compiles anything in the match.
 
 ## `platform::WEB` and `wasm32` in the client
 
@@ -87,7 +99,7 @@ No. See "First use" above: WebGPU shortens the freeze but keeps it, and visitors
 
 ## Instead: better shadows on WebGL 2
 
-**First, one constant.** `SHADOW_MAP` at 4096 in the browser. Memory goes from 16 to 64 MB, the same as four cascades of 2048. The picture quality levels already make the map smaller for weak devices. An afternoon with a look at phones, which I can't test here.
+**First, one constant.** `SHADOW_MAP` at 4096 in the browser. Memory goes from 16 to 64 MB, the same as four cascades of 2048. The picture quality levels already make the map smaller for weak devices. An afternoon, and somebody has to look at it on a phone: a weak graphics chip may feel it where this machine, held up by its processor, doesn't.
 
 **Then, if that isn't enough: several cascades in one texture**, as PlayCanvas does. In our patched `bevy_pbr`:
 - `light.rs`: allow more than one cascade on WebGL 2; one texture in place of layers; the cascades share one attachment (the first use clears it, the rest draw into it, as Bevy's attachment already does); a viewport for each. About 60 lines.
