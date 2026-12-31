@@ -151,8 +151,8 @@ impl Way {
 /// How long cloth takes to settle.
 const SLUMP: f32 = 1.3;
 /// So many buildings coming down at once are drawn in full; more of them hide in each other's dust, and
-/// make do with their plainer shapes and with less of it, and their pieces cast no shadows: each piece
-/// that does is drawn twice.
+/// make do with their plainer shapes and with less of it, and their pieces cast no shadows, but for a
+/// map's houses: each piece that does is drawn twice.
 pub(crate) const CROWD: usize = 3;
 /// How much later the upper part of what breaks on the way down lies there.
 const LATE: f32 = 0.22;

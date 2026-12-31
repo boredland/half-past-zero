@@ -1571,6 +1571,9 @@ fn collapse(
     (fine, shaded): (bool, bool),
 ) -> bool {
     let house = sim.town.house(at).filter(|_| d.role() == Some(BuildingRole::Civilian));
+    // A block of flats stands clear of its neighbours and of the blast: its long shadow would be seen to go
+    // at a stroke.
+    let shaded = shaded || house.is_some();
     let found = house.map(|h| h.model()).or_else(|| crate::sculpt::model_of(d.name));
     let found = found.filter(|_| !assets.alpha.contains_key(d.name));
     let Some((model, (fall, meshes))) = found.and_then(|m| Some((m, assets.sculpts.falls.get(&m)?))) else {
