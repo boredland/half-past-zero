@@ -245,6 +245,8 @@ impl Relief {
         let bend = roll(rng, -60, 60) * WORLD;
         let passes = [roll(rng, 40, 75) * WORLD, roll(rng, 115, 150) * WORLD];
         // Not into the lake.
+        // A pass leads through at an angle.
+        let slant = roll(rng, 30, 75) * if rng.below(2) == 0 { 1 } else { -1 };
         let through = rng.below(2) == 0 && self.scene != Scene::Lake;
         let high = if lay == Lay::Crater { i64::MAX } else { roll(rng, 950, 1300) };
         let apart = starts[0].far(starts[1]);
@@ -265,6 +267,8 @@ impl Relief {
             let near = p.far(starts[0]).min(p.far(starts[1]));
             let (along, across) = middle.to(p).along(axis);
             let falls = |d: i64, half: i64, over: i64| ((half - d) * 1000 / over).clamp(-1100, 1000);
+            // Nothing is cut off along a straight line.
+            let cut = |v: i64| (v + size.even(p, |p| noise(p, 170, 2, seeds[1] ^ 9)) * 9 * WORLD / 1000).abs();
             match lay {
                 Lay::Heights => falls(near, (82 + wide / 8) * WORLD, 55 * WORLD),
                 Lay::Massif => {
@@ -274,10 +278,14 @@ impl Relief {
                 Lay::Ridge => {
                     // It bends the other way on the other side of the middle.
                     let line = bend * (across * (apart - across.abs().min(apart))) / (apart * apart / 4).max(1);
-                    let gap = passes.iter().map(|g| (across.abs() - g).abs()).min().unwrap();
-                    let gap = if through { gap.min(across.abs()) } else { gap };
+                    let gap = passes
+                        .iter()
+                        .map(|g| cut(across.abs() - g + slant * across.signum() * along / 100))
+                        .min()
+                        .unwrap();
+                    let gap = if through { gap.min(cut(across.abs())) } else { gap };
                     falls((along - line).abs(), (15 + wide / 10) * WORLD, 22 * WORLD)
-                        - ((17 * WORLD - gap).max(0) * 400 / WORLD).min(1800)
+                        - ((13 * WORLD - gap).max(0) * 400 / WORLD).min(1800)
                         + 150
                 }
                 Lay::Mesas => mesas(p) - 420 - wide * 2,
@@ -291,13 +299,14 @@ impl Relief {
                 }
                 Lay::Crater => {
                     let gap = if through { along.abs() } else { (across.abs() - along.abs()).abs() * 7 / 10 };
-                    let gap = gap.min(if wide > 50 { across.abs() } else { i64::MAX });
-                    falls((middle.far(p) - Lay::RIM).abs(), 9 * WORLD, 9 * WORLD) * 3 / 2
-                        - ((15 * WORLD - gap).max(0) * 400 / WORLD).min(4_000)
+                    falls((middle.far(p) - Lay::RIM).abs(), 10 * WORLD, 6 * WORLD) * 2
+                        - (((if through { 13 } else { 9 }) * WORLD - gap).max(0) * 400 / WORLD).min(4_000)
                 }
             }
         };
-        let low = self.on.low(self.scene, self.w, LOW + 8 * WORLD);
+        let low = self.on.low(self.scene, self.w, LOW + if self.scene == Scene::River { 14 } else { 8 } * WORLD);
+        // The crater stands by itself.
+        let aloof = |p: P| if lay == Lay::Crater { (90 * WORLD - middle.far(p)).max(0) * 60 / WORLD } else { 0 };
         let mut value: Vec<i64> = (0..self.z.len())
             .map(|i| {
                 let p = self.at(i);
@@ -305,7 +314,7 @@ impl Relief {
                 let out = (-p.x).max(-p.y).max(p.x - size.w()).max(p.y - size.h()) + 6 * WORLD;
                 // A plain has a few outcrops of its own.
                 let bare = matches!(lay, Lay::Heights | Lay::Massif | Lay::Ridge | Lay::Crater);
-                let shape = if bare { shape(p).max(mesas(p) - 1100) } else { shape(p) };
+                let shape = if bare { shape(p).max(mesas(p) - 1100 - aloof(p)) } else { shape(p) };
                 // Water and landmarks lie low, whatever the noise says.
                 let down = if low[i] { 6_000 } else { 0 };
                 shape + rough(p) + (out * 900 / (30 * WORLD)).clamp(0, 1800) - down
@@ -325,8 +334,12 @@ impl Relief {
         let mut first =
             clean(value.iter().enumerate().map(|(i, &v)| if yard(i) { lay.base() == 1 } else { v > 0 }).collect());
         // Cleaning may have closed the last of a gap.
-        let low = self.on.low(self.scene, self.w, LOW);
-        first.iter_mut().zip(&low).enumerate().for_each(|(i, (f, &low))| *f &= !low || yard(i));
+        let low = self.on.low(self.scene, self.w, LOW + if self.scene == Scene::River { 6 * WORLD } else { 0 });
+        first
+            .iter_mut()
+            .zip(&low)
+            .enumerate()
+            .for_each(|(i, (f, &low))| *f &= !low || starts.iter().any(|s| s.far(self.at(i)) < YARD));
         let inner = self.grown(&first, -42, 0);
         let second = clean(
             value.iter().zip(&inner).enumerate().map(|(i, (&v, &inner))| inner && v > high && !yard(i)).collect(),

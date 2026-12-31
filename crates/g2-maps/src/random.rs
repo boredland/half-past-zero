@@ -49,17 +49,17 @@ pub const VERSION: u32 = 2;
 /// Seeds and the fingerprints of their maps. When these change, so does every map there is a replay of, and
 /// `VERSION` has to go up with them. A test compares them, natively and in WebAssembly.
 pub const KNOWN: &[(u64, u64)] = &[
-    (1, 0x67987ad1274e80e2),
-    (2, 0x8ea57b3e3d490ae0),
-    (3, 0xc41dca7bf269d1e4),
-    (4, 0x087f55818612a831),
-    (5, 0xa35893746be3b581),
-    (6, 0xe764dbd300293154),
-    (7, 0xc128bdb95cc51833),
-    (8, 0x84e13ccffbdb8c20),
-    (9, 0x49d45c06e3fd62fc),
-    (10, 0xbf19d3c8710089a2),
-    (2138022361802702867, 0x884631e209e2b98f),
+    (1, 0x696205bd89346c6c),
+    (2, 0xde15bf27bcf4188e),
+    (3, 0xb9d770324eea9cc5),
+    (4, 0x58af4873a2ad36c8),
+    (5, 0x321fa0162c05a10e),
+    (6, 0x21332dba289a1270),
+    (7, 0x3e8b9a37a273b69b),
+    (8, 0x22174223350342e5),
+    (9, 0xa5eeb874b9940d2b),
+    (10, 0xa50031225e5885d6),
+    (2138022361802702867, 0xa4943e60554dc88b),
 ];
 
 /// Whether this machine makes the maps of `KNOWN` as they are written down.
@@ -237,11 +237,12 @@ impl Recipe {
         let wind = |p| (size.even(p, |p| grid::noise(p, 150, 2, winding)) + 700).clamp(0, 1400) / 25;
         let mut streets = relief.on.bridges.clone();
         if let Some((end, other)) = relief.on.line.filter(|_| scene == Scene::Town) {
-            streets.push((end, other));
-            // A street across each half of the town.
+            // The main street, with a street across each half of the town. They meet at `cross`.
             let along = grid::Way::of(end.to(other).bearing());
-            let cross = [-26, 26].map(|by| end.plus(along.go(28 * WORLD, by * WORLD)));
-            streets.extend([(cross[0], cross[1]), (size.turn(cross[0]), size.turn(cross[1]))]);
+            let cross = end.plus(along.go(28 * WORLD, 0));
+            let half = [end].into_iter().chain([-26, 26].map(|by| cross.plus(along.go(0, by * WORLD))));
+            streets.extend(half.flat_map(|p| [(cross, p), (size.turn(cross), size.turn(p))]));
+            streets.push((cross, size.turn(cross)));
         }
         let roads = roads::Roads::new(size, &ground, starts, &streets, &to, wind, winding);
         chooser.settle(rng, &relief, &roads, &mut places);
@@ -377,7 +378,7 @@ const WAY_OUT: i64 = 8 * WORLD;
 /// How many such spots there are within 60 of a start at least, of 317. By the sim's own measure
 /// (`g2-tools figures`) that leaves 65 or more for a factory; the tightest of the two-player maps we import
 /// has 68.
-const YARD: usize = 85;
+const YARD: usize = 92;
 
 /// `v` SAGE units in world units.
 fn fixed(v: i64) -> Fx {

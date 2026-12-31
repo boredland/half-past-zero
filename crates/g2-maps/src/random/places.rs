@@ -187,6 +187,8 @@ pub(super) const fn reach(tech: Tech) -> i64 {
         Tech::RepairBay => 58,
         Tech::Artillery => 47,
         Tech::Pad => 95,
+        // Only missions have one.
+        Tech::Silo => 101,
     }
 }
 
@@ -421,7 +423,7 @@ mod tests {
         let r = g2_rules::rules();
         let pile = r.def(g2_rules::ids::SUPPLY_PILE);
         assert!(pile.radius <= fixed(PILE), "a pile: {:?}", pile.radius);
-        for tech in [Tech::Derrick, Tech::Refinery, Tech::Hospital, Tech::RepairBay, Tech::Artillery, Tech::Pad] {
+        for tech in Tech::ALL {
             let def = r.def(r.tech(tech));
             let corner = def.body.map_or(def.radius, |[a, b]| Vec2::new(a, b).length());
             assert!(corner <= fixed(reach(tech)), "{tech:?}: {corner:?}");

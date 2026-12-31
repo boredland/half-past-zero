@@ -80,7 +80,7 @@ const TONES: &[([u8; 3], Fleck, &str)] = &[
     ([240, 236, 226], Fleck::Plain, "sandsavannasalt"),
     ([58, 52, 48], Fleck::Plain, "dirtsavannaash"),
     ([152, 148, 140], Fleck::Plain, "concretesavanna"),
-    ([184, 86, 52], Fleck::Plain, "rocksavannamonolith"),
+    ([160, 84, 58], Fleck::Plain, "rocksavannamonolith"),
     ([88, 134, 54], Fleck::Plain, "fieldsavannagreen"),
     ([150, 170, 72], Fleck::Plain, "fieldsavannalime"),
     ([214, 176, 80], Fleck::Plain, "fieldsavannagold"),

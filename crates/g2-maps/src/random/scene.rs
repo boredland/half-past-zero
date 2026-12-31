@@ -163,7 +163,8 @@ impl Scenery {
                 let at = |p: P| middle.to(p).along(axis).1.abs();
                 if scene == Scene::River {
                     out.wet = set(&|p| {
-                        off[relief.near(p)] < RIVER + rough(p, 170) * 2 * WORLD / 1000 && (at(p) - fords).abs() > FORD
+                        off[relief.near(p)] < RIVER + rough(p, 170) * 2 * WORLD / 1000
+                            && (at(p) - fords).abs() > FORD + rough(p, 80) * WORLD / 1000
                     });
                     // Square to the river, not to the way between the starts.
                     let k = line.len() / 2;
@@ -179,8 +180,11 @@ impl Scenery {
                     let half = roll(rng, 11, 15) * WORLD;
                     out.mark = set(&|p| off[relief.near(p)] < half + rough(p, 150) * 4 * WORLD / 1000);
                     out.wet = set(&|p| {
-                        let dry = at(p) < 16 * WORLD || (at(p) - fords).abs() < 20 * WORLD;
-                        off[relief.near(p)] < 6 * WORLD + rough(p, 90) * 2 * WORLD / 1000 && !dry && rough(p, 420) > 60
+                        let across = at(p) + rough(p, 110) * 9 * WORLD / 1000;
+                        let dry = across < 18 * WORLD || (across - fords).abs() < 22 * WORLD;
+                        off[relief.near(p)] < 7 * WORLD + rough(p, 90) * 2 * WORLD / 1000
+                            && !dry
+                            && rough(p, 420) > -260
                     });
                 }
             }
@@ -311,7 +315,7 @@ fn course(size: Size, axis: Way, rng: &mut Pcg32) -> Vec<P> {
             let s = k * step;
             let by: i64 = waves
                 .iter()
-                .map(|&(high, every)| (Angle((s * 65_536 / every).rem_euclid(65_536) as u16).ahead().y.0 * high) >> 16)
+                .map(|&(high, every)| (Angle((s * 65_536 / every).rem_euclid(65_536) as u16).ahead().x.0 * high) >> 16)
                 .sum();
             size.middle().plus(axis.go(by, s))
         })

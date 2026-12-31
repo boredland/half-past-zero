@@ -1,5 +1,6 @@
 //! Random maps: the same everywhere, the same for both players, and playable.
 
+use g2_maps::MapFile;
 use g2_maps::random::{Recipe, Scene, VERSION, turned};
 use g2_rules::rules;
 use g2_sim::defs::Faction;
@@ -148,6 +149,9 @@ fn fault(map: &MapDef) -> Option<String> {
         if way.is_empty() || long > b.a.distance(b.b) * Fx::from_int(2) {
             return Some("a bridge leads nowhere".to_owned());
         }
+        if !map.wet(Vec2::new((b.a.x + b.b.x) / Fx::from_int(2), (b.a.y + b.b.y) / Fx::from_int(2))) {
+            return Some("a bridge stands on dry land".to_owned());
+        }
     }
     if map.ways.len() != 6 || map.ways.iter().any(|w| w.points.iter().any(|&p| !map.walkable(p))) {
         return Some("the armies have no way".to_owned());
@@ -155,13 +159,47 @@ fn fault(map: &MapDef) -> Option<String> {
     None
 }
 
+/// Whether a road leads from one start to the other.
+fn joined(file: &MapFile, map: &MapDef) -> bool {
+    type P = (f32, f32);
+    // A bridge is a piece of road too.
+    let pieces: Vec<(P, P)> = file.roads().iter().chain(&file.bridges).map(|r| (r.a, r.b)).collect();
+    let starts = [0, 1].map(|s| (map.spawns[s].x.to_f32() * 6.0, (map.height - map.spawns[s].y).to_f32() * 6.0));
+    // How far a piece is from a point. The roads end at the command centre's edge.
+    let off = |(a, b): (P, P), p: P| {
+        let (x, y) = (b.0 - a.0, b.1 - a.1);
+        let t = (((p.0 - a.0) * x + (p.1 - a.1) * y) / (x * x + y * y).max(1.0)).clamp(0.0, 1.0);
+        (a.0 + x * t - p.0).hypot(a.1 + y * t - p.1)
+    };
+    let meet = |p: P, q: P| (p.0 - q.0).hypot(p.1 - q.1) < 6.0;
+    let mut seen: Vec<bool> = pieces.iter().map(|&r| off(r, starts[0]) < 130.0).collect();
+    let mut open: Vec<usize> = (0..pieces.len()).filter(|&k| seen[k]).collect();
+    while let Some(k) = open.pop() {
+        if off(pieces[k], starts[1]) < 130.0 {
+            return true;
+        }
+        let (a, b) = pieces[k];
+        for (j, &(c, d)) in pieces.iter().enumerate() {
+            if !seen[j] && [(a, c), (a, d), (b, c), (b, d)].iter().any(|&(p, q)| meet(p, q)) {
+                seen[j] = true;
+                open.push(j);
+            }
+        }
+    }
+    false
+}
+
 #[test]
 fn a_hundred_seeds_in_a_row_can_be_played() {
     let made: Vec<(u64, Scene, usize, Option<String>)> = std::thread::scope(|s| {
-        let part = |k: u64| (1..=100).filter(move |seed| seed % 4 == k);
+        let part = |k: u64| (0..100).filter(move |seed| seed % 4 == k);
         let one = |seed: u64| {
             let made = Recipe::new(seed).make().unwrap();
-            (seed, made.scene, made.misses.len(), fault(&made.def))
+            let (scene, misses, wrong) = (made.scene, made.misses.len(), fault(&made.def));
+            let file = made.into_file();
+            let apart =
+                || (!joined(&file, file.made.as_ref().unwrap())).then(|| "no road between the starts".to_owned());
+            (seed, scene, misses, wrong.or_else(apart))
         };
         let runs: Vec<_> = (0..4).map(|k| s.spawn(move || part(k).map(one).collect::<Vec<_>>())).collect();
         runs.into_iter().flat_map(|r| r.join().unwrap()).collect()

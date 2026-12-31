@@ -60,7 +60,9 @@ impl Roads {
             .map(|i| {
                 let p = roads.at(i);
                 let room = if size.inside(p, 8 * WORLD) { ground.room_at(p) } else { 0 };
-                (room > 4 * WORLD).then(|| 20 + (12 * WORLD - room).max(0) / 6 + rough(p))
+                // Through a gap only where there is no way round: this lattice is too coarse to miss one out.
+                let tight = if room > 4 * WORLD { 0 } else { 150 };
+                (room > WORLD).then(|| 20 + tight + (12 * WORLD - room).max(0) / 6 + rough(p))
             })
             .collect();
         let [a, b] = starts.map(|s| roads.node(s));
@@ -113,7 +115,9 @@ impl Roads {
     }
 
     fn node(&self, p: P) -> usize {
-        ((p.y + STEP / 2) / STEP) as usize * self.w + ((p.x + STEP / 2) / STEP) as usize
+        // Halfway between two it is the one farther out, so that both halves agree.
+        let near = |v: i64, all: i64| ((v + STEP / 2 - (v * 2 < all) as i64) / STEP) as usize;
+        near(p.y, self.size.h()) * self.w + near(p.x, self.size.w())
     }
 
     fn join(&mut self, a: usize, b: usize) {
