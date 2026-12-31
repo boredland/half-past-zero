@@ -79,6 +79,7 @@ mod sim;
 mod site;
 mod sky;
 mod skyfall;
+#[cfg(not(target_arch = "wasm32"))]
 mod studio;
 mod surface;
 mod target;
@@ -130,8 +131,10 @@ struct Args {
     no_hud: bool,
     /// Headless only: show the sheet generals' points are spent on.
     points: bool,
-    /// Def names for a model sheet (`studio.rs`) instead of a match.
+    /// Def names for a model sheet (`studio.rs`) instead of a match, or `all`, or `list`.
     models: Vec<String>,
+    /// `--sides`: the models of `--models` from the left and the right as well.
+    sides: bool,
     /// The stages of construction to show them at, 0 to 1.
     built: Vec<f32>,
     /// How far open their doors are, 0 to 1.
@@ -187,6 +190,7 @@ fn parse_args() -> Result<Args, String> {
         no_hud: false,
         points: false,
         models: Vec::new(),
+        sides: false,
         built: Vec::new(),
         doors: Vec::new(),
         pitch: 40.0,
@@ -310,6 +314,7 @@ fn parse_args() -> Result<Args, String> {
                 let names = it.next().ok_or("--models needs def names, separated by commas")?;
                 a.models = names.split(',').map(|n| n.trim().to_string()).collect();
             }
+            "--sides" => a.sides = true,
             "--built" => {
                 let v = it.next().ok_or("--built needs shares of the work, separated by commas")?;
                 let share =
@@ -420,12 +425,15 @@ fn main() -> AppExit {
         }
     };
     match args.screenshot {
+        #[cfg(not(target_arch = "wasm32"))]
         Some(path) if !args.models.is_empty() => studio::run(
             studio::Sheet {
                 models: args.models,
                 size: args.size,
                 pitch: args.pitch,
                 zoom: args.zoom,
+                sides: args.sides,
+                apart: path.contains("{}"),
                 far: args.far,
                 snow: args.snow,
                 built: args.built,

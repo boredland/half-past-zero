@@ -598,6 +598,12 @@ pub fn snow_for(name: &str, r: f32) -> Option<Part> {
     snow_on(model).map(|p| Part { at: p.at * s, size: p.size * s, ..p })
 }
 
+/// What every model is called.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn names() -> impl Iterator<Item = &'static str> {
+    MODELS.iter().map(|m| m.name)
+}
+
 /// What `model` is called.
 pub fn name(model: u8) -> &'static str {
     MODELS[model as usize].name
