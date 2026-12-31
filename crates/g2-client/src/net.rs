@@ -372,12 +372,12 @@ const MARGIN: Duration = Duration::from_millis(33);
 const STALL_WINDOW: usize = 60;
 /// Stalls in that window that ask for another turn of delay. A line that loses a packet now and
 /// then shows it here long before a ping happens to be the one that is late.
-const STALLS_TOO_MANY: usize = 2;
+const STALLS_TOO_MANY: usize = 3;
 /// A wait longer than this no longer tells of the line: someone's game stood still (it was
 /// loading, say), and no delay cures that.
 const STANDSTILL: Duration = Duration::from_millis(350);
 /// How long a delay raised for stalls is asked for after the last raise.
-const STALL_HOLD: Duration = Duration::from_secs(30);
+const STALL_HOLD: Duration = Duration::from_secs(20);
 /// The most turns stalls may add to what the round trip asks for: stalls from a slow machine
 /// rather than a slow link aren't cured by any delay.
 const STALL_EXTRA: u32 = 2;
@@ -1202,6 +1202,9 @@ pub(crate) mod tests {
         secs: f64,
         settle: f64,
         seed: u64,
+        /// How long the machines take for a frame, in milliseconds, a little uneven and now and then
+        /// a good deal longer: a step runs with the frame after it is due. 0: right when it is due.
+        frame: f64,
     }
 
     /// What it came to for a player.
@@ -1298,6 +1301,8 @@ pub(crate) mod tests {
             #[derive(Default, Clone)]
             struct Log {
                 steps: u32,
+                /// When the next step runs.
+                at: f64,
                 next_click: f64,
                 /// When each order was given, and each tick stepped.
                 given: Vec<f64>,
@@ -1307,13 +1312,12 @@ pub(crate) mod tests {
                 delay: Vec<u32>,
                 sent: u32,
             }
-            let mut logs = vec![Log::default(); n];
+            let mut logs: Vec<Log> = begin.iter().map(|&at| Log { at, ..Log::default() }).collect();
             // The steps of all, in the order of time.
             loop {
-                let at = |i: usize, l: &Log| begin[i] + l.steps as f64 * tick;
-                let i = (0..n).min_by(|&a, &b| at(a, &logs[a]).total_cmp(&at(b, &logs[b]))).unwrap();
+                let i = (0..n).min_by(|&a, &b| logs[a].at.total_cmp(&logs[b].at)).unwrap();
                 let (sim, log) = (&mut sims[i], &mut logs[i]);
-                let (now, played) = (at(i, log), log.steps as f64 * tick);
+                let (now, played) = (log.at, log.steps as f64 * tick);
                 if played >= self.secs {
                     break;
                 }
@@ -1348,6 +1352,14 @@ pub(crate) mod tests {
                 assert_eq!(online.failed, None);
                 log.delay.push(online.lockstep.delay_at(sim.world.tick() / TURN_TICKS) * TURN_TICKS);
                 log.steps += 1;
+                let due = begin[i] + log.steps as f64 * tick;
+                if self.frame == 0.0 {
+                    log.at = due;
+                }
+                while log.at < due {
+                    let hitch = if roll() < 0.005 { 100.0 * roll() } else { 0.0 };
+                    log.at += (self.frame * (0.9 + 0.2 * roll()) + hitch) / 1e3;
+                }
                 if played < self.settle {
                     log.sent = online.link.socket.sent();
                 }
@@ -1440,7 +1452,14 @@ pub(crate) mod tests {
             (200, uneven(), 290.0),
             (100, one_slow(), 350.0),
         ];
-        let trials = cases.clone().map(|(speed, lines, _)| Trial { speed, lines, secs: 45.0, settle: 10.0, seed: 4 });
+        let trials = cases.clone().map(|(speed, lines, _)| Trial {
+            speed,
+            lines,
+            secs: 45.0,
+            settle: 10.0,
+            seed: 4,
+            frame: 0.0,
+        });
         for ((speed, lines, most), seats) in cases.iter().zip(play_all(&trials)) {
             let lag = mean(seats.iter().flat_map(|s| s.lags.iter().copied()));
             let what = format!("{} players at {speed} %: {lag:.0} ms", lines.len());
@@ -1471,16 +1490,16 @@ pub(crate) mod tests {
         };
         let mut names = Vec::new();
         let mut trials = Vec::new();
-        let mut add = |what: String, speed: u8, lines: Vec<Line>, secs: f64| {
+        let mut add = |what: String, speed: u8, lines: Vec<Line>, secs: f64, frame: f64| {
             // What hangs hangs by chance: more of those.
-            for seed in 1..=if lines.iter().any(|l| l.hangs.0 > 0) { 10 } else { 3 } {
+            for seed in 1..=if frame > 0.0 || lines.iter().any(|l| l.hangs.0 > 0) { 10 } else { 3 } {
                 names.push(what.clone());
-                trials.push(Trial { speed, lines: lines.clone(), secs, settle: 15.0, seed });
+                trials.push(Trial { speed, lines: lines.clone(), secs, settle: 15.0, seed, frame });
             }
         };
         for speed in g2_sim::map::SPEEDS {
             for rtt in [10, 50, 75, 115, 150, 185, 205, 250, 300, 350, 400, 450, 500, 550, 600] {
-                add(format!("speed {speed} rtt {rtt}"), speed, vec![line(rtt as f64, 25.0); 2], 75.0);
+                add(format!("speed {speed} rtt {rtt}"), speed, vec![line(rtt as f64, 25.0); 2], 75.0, 0.0);
             }
         }
         let hang = |rtt: f64, jitter: f64, one_in: u64, ms: u64| Line {
@@ -1488,7 +1507,7 @@ pub(crate) mod tests {
             ..line(rtt, jitter)
         };
         for speed in [50, 100, 200] {
-            let mut row = |what: &str, lines: Vec<Line>| add(format!("speed {speed} {what}"), speed, lines, 135.0);
+            let mut row = |what: &str, lines: Vec<Line>| add(format!("speed {speed} {what}"), speed, lines, 135.0, 0.0);
             let near = line(50.0, 25.0);
             row("8 near", vec![near; 8]);
             row("8 at 300", vec![line(300.0, 25.0); 8]);
@@ -1504,6 +1523,12 @@ pub(crate) mod tests {
             let mut one_bad = vec![near; 8];
             one_bad[3] = hang(115.0, 40.0, 30, 300);
             row("8 one bad", one_bad);
+        }
+        for (speed, frame) in [(100, 1000.0 / 60.0), (100, 1000.0 / 30.0), (200, 1000.0 / 60.0)] {
+            for rtt in [10, 50, 115, 185, 250, 400] {
+                let what = format!("speed {speed} frames of {frame:.0} ms, {rtt}");
+                add(what, speed, vec![line(rtt as f64, 5.0); 2], 75.0, frame);
+            }
         }
         let played = play_all(&trials);
         let rows: Vec<(String, Vec<Seat>)> = names.into_iter().zip(played).collect();
