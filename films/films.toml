@@ -121,8 +121,6 @@ place = "in front of a nodding oil pump on a sunny dry plain by a blue river, or
 [set.radio]
 place = "behind the desk of a tacky little radio studio, a big silver microphone, coloured record sleeves on the walls, pink and turquoise neon tubes, a disco ball, a window with a sunny town behind"
 
-[set.dining]
-place = "at a table with a white cloth, a small lamp and one empty plate in the elegant wood-panelled dining car of the express train, green countryside behind the big window, warm daylight"
 [set.winter]
 place = "at the white counter on the platform of the same old European railway station in sunny winter, snow on the blue express train and the flower boxes, on the counter an open cardboard box with two umbrellas and a teddy bear"
 [set.halt]
@@ -510,11 +508,6 @@ says = "A word on the weather. Snow in the mountains, followed by the mountains.
 key = "oils-well"
 title = "All's Well That Oils Well"
 [[film.shot]]
-who = "penny"
-set = "platform"
-does = "stands at the counter with both hands resting on it and gives the camera a friendly smile"
-says = "Good morning, passengers. The doctor's mountain is closed, but his wallet is not. He has twenty-two oil wells, and not one deodorant."
-[[film.shot]]
 who = "dolly"
 set = "oilfield"
 does = "stands with her thumbs in her belt and smiles at the camera"
@@ -557,7 +550,7 @@ title = "A Breath of Fresh Air"
 who = "penny"
 set = "platform"
 does = "stands at the counter with both hands resting on it and gives the camera a friendly smile"
-says = "Final call, passengers. The doctor has filled four rockets with his breath, and for once he leaves on time. In thirty minutes."
+says = "Final call, passengers, for the last train of this campaign. It leaves in thirty minutes. For once, that is not a delay. It is a deadline."
 [[film.shot]]
 who = "halitosis"
 set = "rockets"

@@ -22,6 +22,8 @@ pub fn briefs(key: &str) -> bool {
             | "mind-the-gap"
             | "meals-on-wheels"
             | "snow-business"
+            | "oils-well"
+            | "fresh-air"
     )
 }
 
@@ -68,7 +70,7 @@ mod tests {
     fn every_film_is_there() {
         let missions = g2_rules::rules().missions.iter().map(|m| m.key).filter(|k| briefs(k));
         let films: Vec<&str> = missions.chain([ENDING]).collect();
-        assert_eq!(films.len(), 8);
+        assert_eq!(films.len(), 10);
         for key in films {
             let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("film");
             let film = std::fs::metadata(folder.join(format!("{key}.webm"))).expect("the film");
