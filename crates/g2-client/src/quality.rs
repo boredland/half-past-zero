@@ -284,7 +284,7 @@ fn choose(
 
 /// Every scene brings the sun's shadow map in full size (`look::spawn_lights`).
 fn fit_shadows(level: Res<Level>, map: Option<ResMut<bevy::light::DirectionalLightShadowMap>>) {
-    let size = crate::look::SHADOW_MAP / level.shadows();
+    let size = crate::trial::number("shadow").unwrap_or(crate::look::SHADOW_MAP) / level.shadows();
     if let Some(mut map) = map
         && map.size != size
     {

@@ -271,6 +271,7 @@ pub fn rehome(
 ) {
     let Ok((mut cam, mut tf)) = cam.single_mut() else { return };
     let home = sim.world.entities().find(|e| e.owner == Some(sim.local)).map_or(Vec3::ZERO, |e| sim.to_world(e.pos));
+    let home = crate::trial::LOOK.get().copied().unwrap_or(home);
     cam.land();
     cam.pivot = home;
     cam.distance = settings.map_or(DEFAULT_DISTANCE, |s| s.camera.distance());

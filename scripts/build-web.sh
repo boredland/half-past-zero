@@ -8,18 +8,21 @@
 #
 # G2_WEB_PROFILE=release builds with that cargo profile instead: a bigger game, much sooner.
 #
+# G2_WEB_GPU=webgpu draws with WebGPU in place of WebGL 2. G2_WEB_SITE is where it all goes.
+#
 # Usage: scripts/build-web.sh [--no-maps]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SITE=dist/web
+SITE=${G2_WEB_SITE:-dist/web}
+GPU=${G2_WEB_GPU:-webgl2}
 OUT=$SITE/play
 PROFILE=${G2_WEB_PROFILE:-web}
 want=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[^0-9.]/, ""); print }' Cargo.lock)
 have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }' || true)
 [ "$have" = "$want" ] || { echo "needs wasm-bindgen $want (found: ${have:-none}): cargo install wasm-bindgen-cli --version $want" >&2; exit 1; }
 
-cargo build --profile "$PROFILE" --target wasm32-unknown-unknown -p g2-client
+cargo build --profile "$PROFILE" --target wasm32-unknown-unknown -p g2-client --features "$GPU"
 # Emptied, not replaced: `cf dev` watches the folder.
 mkdir -p "$SITE" && find "$SITE" -mindepth 1 -delete
 mkdir -p "$OUT"
@@ -43,7 +46,7 @@ size=$(wc -c < "$OUT/g2-client_bg.wasm")
 gzip -9 "$OUT/g2-client_bg.wasm"
 packed=$(wc -c < "$OUT/g2-client_bg.wasm.gz")
 [ "$packed" -lt $((25 * 1024 * 1024)) ] || { echo "the game is $packed bytes packed, over the 25 MB a file may have" >&2; exit 1; }
-sed "s/<html lang=\"en\">/<html lang=\"en\" data-size=\"$packed\">/" web/index.html > "$OUT/index.html"
+sed "s/<html lang=\"en\" data-gpu=\"webgl2\">/<html lang=\"en\" data-gpu=\"$GPU\" data-size=\"$packed\">/" web/index.html > "$OUT/index.html"
 
 mkdir -p "$OUT/maps"
 if [ "${1:-}" != --no-maps ]; then

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-gpu="webgl2">
 <head>
 <meta charset="utf-8">
 <title>Half Past Zero</title>
@@ -371,7 +371,9 @@
   $('game').addEventListener('webglcontextlost', () => fail('The browser took the graphics away from the game. Reload the page; Load game has the last autosave.'));
 
   try {
-    if (!document.createElement('canvas').getContext('webgl2')) throw new Error('This browser has no WebGL 2, which the game draws with.');
+    if (document.documentElement.dataset.gpu === 'webgpu') {
+      if (!await navigator.gpu?.requestAdapter()) throw new Error('This browser offers no WebGPU adapter, which this build draws with.');
+    } else if (!document.createElement('canvas').getContext('webgl2')) throw new Error('This browser has no WebGL 2, which the game draws with.');
     const [{ default: init }, module] = await Promise.all([import('./g2-client.js'), download('./g2-client_bg.wasm.gz')]);
     $('bar').hidden = true; $('said').textContent = ''; $('play').disabled = false;
     $('play').onclick = async () => {

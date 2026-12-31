@@ -93,6 +93,7 @@ mod touch;
 mod town;
 mod training;
 mod trains;
+mod trial;
 mod utfwin;
 mod view;
 mod voice;
@@ -206,7 +207,7 @@ fn parse_args() -> Result<Args, String> {
         quality: settings::Quality::High,
         screenshot: None,
         record: None,
-        ticks: 900,
+        ticks: if platform::WEB { 0 } else { 900 },
         view: headless::View::Base,
         size: (1280, 720),
         coop: false,
@@ -215,7 +216,7 @@ fn parse_args() -> Result<Args, String> {
         teams: None,
         fell_bridges: Vec::new(),
     };
-    let mut it = std::env::args().skip(1);
+    let mut it = trial::args().into_iter();
     let faction = |v: Option<String>| match v.as_deref() {
         Some("eu") => Ok(Faction::Eu),
         Some("apa") => Ok(Faction::Apa),
@@ -425,7 +426,7 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
-    let sim = match load_sim(&args) {
+    let mut sim = match load_sim(&args) {
         Ok(sim) => Sim { points_open: args.points, ..sim },
         Err(e) => {
             eprintln!("{e}");
@@ -510,7 +511,45 @@ fn main() -> AppExit {
             };
             headless::run(sim, ui, net, capture)
         }
-        None => windowed(sim, args.record, args.direct, args.mission.map(|m| (m, args.difficulty))),
+        None if platform::WEB && args.direct => {
+            let (fire, mut hits) = (sim::Fire::default(), sim::Hits::default());
+            for t in 0..args.ticks {
+                sim.step();
+                if t + 60 >= args.ticks {
+                    sim::collect_shots(&sim.world, &fire, &mut hits);
+                }
+            }
+            // The spot with the most shots around it in the last two seconds.
+            let shots: Vec<Vec3> = hits
+                .0
+                .iter()
+                .filter_map(|s| match *s {
+                    sim::Shot::Hit { at, .. } | sim::Shot::Shell { at, .. } => Some(sim.to_world(at)),
+                    _ => None,
+                })
+                .collect();
+            let near = |a: &Vec3| shots.iter().filter(|b| a.distance(**b) < 60.0).count();
+            let fight = shots.iter().copied().max_by_key(near);
+            let units = sim.world.entities().filter(|e| e.owner.is_some()).count();
+            info_at_start(args.ticks, units, shots.len(), fight);
+            sim.speed = u32::from(!args.paused);
+            sim.fog = !args.reveal;
+            let look = match args.view {
+                headless::View::At(x, z) => Some(Vec3::new(x, 0.0, z)),
+                headless::View::Battle => fight,
+                // The spot of the own base with the most around it.
+                _ => {
+                    let own = sim.world.entities().filter(|e| e.owner == Some(sim.local));
+                    let own: Vec<Vec3> = own.map(|e| sim.to_world(e.pos)).collect();
+                    own.iter().copied().max_by_key(|a| own.iter().filter(|b| a.distance(**b) < 60.0).count())
+                }
+            };
+            if let Some(at) = look {
+                let _ = trial::LOOK.set(at);
+            }
+            windowed(sim, args.record, true, None, Some((look, args.battlefield, args.quality)))
+        }
+        None => windowed(sim, args.record, args.direct, args.mission.map(|m| (m, args.difficulty)), None),
     }
 }
 
@@ -585,11 +624,20 @@ fn load_sim(args: &Args) -> Result<Sim, String> {
     Ok(sim)
 }
 
+/// Tells the trial's script what is on the battlefield, before Bevy has a log.
+fn info_at_start(ticks: u32, units: usize, shots: usize, fight: Option<Vec3>) {
+    #[cfg(target_arch = "wasm32")]
+    trial::say(&format!("TRIAL tick {ticks}: {units} units and buildings, {shots} shots in 2 s, fight at {fight:?}"));
+    #[cfg(not(target_arch = "wasm32"))]
+    println!("tick {ticks}: {units} units and buildings, {shots} shots in 2 s, fight at {fight:?}");
+}
+
 fn windowed(
     mut sim: Sim,
     record: Option<String>,
     direct: bool,
     mission: Option<(g2_sim::MissionId, g2_sim::mission::Difficulty)>,
+    trial: Option<(Option<Vec3>, settings::Battlefield, settings::Quality)>,
 ) -> AppExit {
     // The menu covers a frozen battlefield; a flag-chosen match starts running at once.
     let mut ui = menu::Ui { in_mission: mission.is_some(), ..default() };
@@ -639,6 +687,30 @@ fn windowed(
         .add_systems(Startup, (spawn_camera, lobby::follow_invitation))
         .add_systems(Last, saves::autosave_on_exit)
         .add_systems(Update, settings::apply_window);
+    if let Some((look, camera, quality)) = trial {
+        app.add_systems(
+            PostStartup,
+            move |mut settings: ResMut<settings::Settings>, mut cams: Query<&mut camera::RtsCamera>| {
+                (settings.camera, settings.quality) = (camera, quality);
+                for mut cam in &mut cams {
+                    let at = look.unwrap_or(cam.pivot);
+                    *cam = camera::RtsCamera::new(at, camera.distance());
+                }
+            },
+        );
+        if !platform::WEBGL && trial::number("ssao") == Some(1) {
+            app.add_systems(PostStartup, |mut commands: Commands, cams: Query<Entity, With<camera::RtsCamera>>| {
+                for cam in &cams {
+                    let radius = bevy::pbr::ScreenSpaceAmbientOcclusion {
+                        radius: 2.0,
+                        constant_object_thickness: 1.0,
+                        ..default()
+                    };
+                    commands.entity(cam).insert(radius);
+                }
+            });
+        }
+    }
     if let Some(path) = record {
         app.insert_resource(sim::RecordTo(path)).add_systems(Last, sim::save_replay_on_exit);
     }

@@ -158,7 +158,7 @@ fn fog_falloff(k: f32) -> FogFalloff {
 
 /// How far shadows reach at the default view. WebGL has only one cascade to spend: it covers
 /// what matters, so its texels stay fine enough.
-const SHADOWS: f32 = if crate::platform::WEB { 220.0 } else { 300.0 };
+const SHADOWS: f32 = if crate::platform::WEBGL { 220.0 } else { 300.0 };
 
 fn cascades(k: f32) -> CascadeShadowConfigBuilder {
     CascadeShadowConfigBuilder {
@@ -166,7 +166,7 @@ fn cascades(k: f32) -> CascadeShadowConfigBuilder {
         // contour rings, over a short range: at the default view everything the camera can
         // see is inside 300 units, and tighter cascades buy texel density over map_size. A
         // view further out stretches the range with it.
-        num_cascades: if crate::platform::WEB { 1 } else { 4 },
+        num_cascades: if crate::platform::WEBGL { 1 } else { crate::trial::number("cascades").unwrap_or(4) },
         minimum_distance: 1.0,
         maximum_distance: SHADOWS * k,
         first_cascade_far_bound: 60.0 * k,

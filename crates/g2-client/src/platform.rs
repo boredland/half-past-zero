@@ -11,6 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Whether this build runs in a browser.
 pub const WEB: bool = cfg!(target_arch = "wasm32");
 
+/// Whether this build draws with WebGL 2, and has its limits: no compute shaders, one shadow cascade.
+/// The other browser build draws with WebGPU.
+pub const WEBGL: bool = cfg!(all(target_arch = "wasm32", not(feature = "webgpu")));
+
 /// The packs of sounds that come with the game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pack {
