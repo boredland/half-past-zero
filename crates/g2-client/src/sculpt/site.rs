@@ -70,6 +70,37 @@ impl Relief {
         self.top
     }
 
+    /// How the outline on the ground fills the box round it: as shares of half its size how far its
+    /// sides stand back from the box's on the average, and as a share of its smaller half how wide a
+    /// round corner is that cuts off as much as its corners lack.
+    pub fn outline(&self) -> (Vec2, f32) {
+        let on = |i: usize, j: usize| self.h[j * self.n + i] > 0.02;
+        let all: Vec<(usize, usize)> =
+            (0..self.h.len()).map(|k| (k % self.n, k / self.n)).filter(|&(i, j)| on(i, j)).collect();
+        let (Some(i0), Some(i1)) = (all.iter().map(|p| p.0).min(), all.iter().map(|p| p.0).max()) else {
+            return (Vec2::ZERO, 0.0);
+        };
+        let (j0, j1) = (all[0].1, all[all.len() - 1].1);
+        let (wide, deep) = (i1 + 1 - i0, j1 + 1 - j0);
+        // Squares from the box's side inward to the first that is covered, for the middle half of a side.
+        let back = |along: usize, across: usize, on: &dyn Fn(usize, usize) -> bool| {
+            let middle = along / 4..along - along / 4;
+            let n = middle.len().max(1) as f32;
+            middle.map(|k| (0..across / 2).find(|&d| on(k, d)).unwrap_or(across / 2) as f32).sum::<f32>() / n
+        };
+        let x = back(deep, wide, &|k, d| on(i0 + d, j0 + k)) + back(deep, wide, &|k, d| on(i1 - d, j0 + k));
+        let z = back(wide, deep, &|k, d| on(i0 + k, j0 + d)) + back(wide, deep, &|k, d| on(i0 + k, j1 - d));
+        let least = wide.min(deep);
+        let cut = |on: &dyn Fn(usize) -> bool| (0..least / 2).find(|&d| on(d)).unwrap_or(least / 2) as f32;
+        let cuts = cut(&|d| on(i0 + d, j0 + d))
+            + cut(&|d| on(i1 - d, j0 + d))
+            + cut(&|d| on(i0 + d, j1 - d))
+            + cut(&|d| on(i1 - d, j1 - d));
+        // A round corner's middle is 1 - 1/√2 of its radius from the box's corner, along either side.
+        let round = cuts / 4.0 / (1.0 - std::f32::consts::FRAC_1_SQRT_2) / (least as f32 / 2.0);
+        (Vec2::new(x / wide as f32, z / deep as f32), round.min(1.0))
+    }
+
     /// The height at `(x, z)`, nothing outside the footprint.
     fn at(&self, x: f32, z: f32) -> f32 {
         let k = |v: f32| ((v + self.half) / STEP).floor();
@@ -739,6 +770,28 @@ fn yard(c: &mut Clay, side: &Side, relief: &Relief) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slab square to the box fills it, a round one is told by its corners, and one with a bump on one
+    /// side stands back from the box there.
+    #[test]
+    fn an_outline_tells_its_shape() {
+        let slab = |corners: &[(f32, f32)]| {
+            let mut r = Relief::new(10.0);
+            let at = |k: usize| Vec3::new(corners[k % corners.len()].0, 0.3, corners[k % corners.len()].1);
+            (0..corners.len()).for_each(|k| r.cover([Vec3::Y * 0.3, at(k), at(k + 1)]));
+            r
+        };
+        let square = slab(&[(-8.0, -5.0), (8.0, -5.0), (8.0, 5.0), (-8.0, 5.0)]).outline();
+        assert_eq!(square, (Vec2::ZERO, 0.0));
+        let rim: Vec<(f32, f32)> =
+            (0..48).map(|k| (k as f32 * PI / 24.0).sin_cos()).map(|(x, z)| (x * 9.0, z * 9.0)).collect();
+        let (back, round) = slab(&rim).outline();
+        assert!(back.max_element() < 0.1 && round > 0.85, "{back} {round}");
+        let mut bump = slab(&[(-8.0, -5.0), (4.0, -5.0), (4.0, 5.0), (-8.0, 5.0)]);
+        bump.cover([Vec3::new(4.0, 0.3, -0.5), Vec3::new(8.0, 0.3, 0.0), Vec3::new(4.0, 0.3, 0.5)]);
+        let (back, _) = bump.outline();
+        assert!(back.x > 0.1 && back.y < 0.05, "{back}");
+    }
 
     /// Every building has a site that fits it: the frame ends under its roofs, and nothing but
     /// the crane reaches far off its slab. None costs more triangles than a big building does.

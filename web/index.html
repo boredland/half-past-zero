@@ -115,6 +115,7 @@
   requestAnimationFrame(pace);
   window.pace = () => paces.length < 20 ? 0 : paces.sort((a, b) => a - b)[paces.length >> 2];
   window.unseen = () => document.hidden;
+  window.handheld = () => touch;
 
   // A browser starts sound only on a click or key; whatever audio the game opens is woken by the next one.
   const sounds = [];

@@ -437,6 +437,16 @@ impl Assets3d {
         self.sites.get(def.name).map(|s| &s.relief)
     }
 
+    /// The outline of `e` as it is drawn, a building that looks like `def`.
+    pub(crate) fn outline(&self, sim: &Sim, e: &g2_sim::Entity, def: &g2_sim::Def) -> Option<(Vec2, f32)> {
+        let model = match house(sim, e) {
+            Some(stand) => stand.alone(),
+            None => crate::sculpt::model_of(def.name),
+        };
+        let relief = model.and_then(|m| self.sculpts.reliefs.get(&m));
+        relief.filter(|_| !e.is_hole()).map(Relief::outline)
+    }
+
     /// What `slot` is made of on a building of `faction` in palette entry `team`.
     pub(crate) fn material(&self, faction: Option<Faction>, team: usize, slot: Slot) -> Handle<StandardMaterial> {
         match slot {
@@ -571,7 +581,12 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((crate::site::plugin, crate::behind::plugin, crate::fx::shapes::plugin));
+        app.add_plugins((
+            crate::site::plugin,
+            crate::behind::plugin,
+            crate::contact::plugin,
+            crate::fx::shapes::plugin,
+        ));
         app.add_systems(crate::rehearse::Rehearse, (rehearse, crate::fx::rehearse));
         app.init_resource::<Mirror>().init_resource::<FarView>().add_systems(
             Update,

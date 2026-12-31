@@ -844,7 +844,9 @@ fn spawn_terrain(
         },
         extension: marks::GroundMarks::new(&layout, marks, paint, painted),
     });
-    commands.spawn((crate::menu::MatchEntity, Mesh3d(meshes.add(ground_mesh(&layout))), MeshMaterial3d(ground)));
+    let land = ground_mesh(&layout);
+    commands.insert_resource(crate::contact::Ground::of(&land, cell_size(&layout), layout.margin(), layout.width));
+    commands.spawn((crate::menu::MatchEntity, Mesh3d(meshes.add(land)), MeshMaterial3d(ground)));
     let water: Vec<Mesh> =
         layout.source.iter().flat_map(|f| &f.water).filter_map(|w| water::mesh(&layout, w)).collect();
     let wind = sway::Wind::new(&mut images);

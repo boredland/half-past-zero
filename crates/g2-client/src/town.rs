@@ -250,6 +250,11 @@ impl Stand {
         }
     }
 
+    /// Its model, if it isn't several side by side.
+    pub fn alone(&self) -> Option<u8> {
+        (self.rows == (1, 1)).then_some(self.model)
+    }
+
     pub fn model(&self) -> u8 {
         self.model
     }
