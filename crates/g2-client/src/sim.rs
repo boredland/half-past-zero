@@ -44,6 +44,8 @@ pub struct Sim {
     pub points_open: bool,
     /// Vehicles coming out of their factories.
     pub exits: crate::leave::Exits,
+    /// Who is held by a phone and not by a discharge.
+    pub feeds: crate::fx::Feeds,
 }
 
 /// The replay behind a match being watched.
@@ -102,6 +104,7 @@ impl Sim {
             selling: None,
             points_open: false,
             exits: default(),
+            feeds: default(),
         }
     }
 
@@ -109,6 +112,7 @@ impl Sim {
     pub fn step(&mut self) {
         self.world.step();
         self.exits.observe(&self.world);
+        self.feeds.observe(&self.world);
     }
 
     /// Whether the replay being watched has been shown to its end (or has gone astray).
@@ -516,15 +520,15 @@ pub enum Shot {
         /// How high up that was and the way it faced, radians.
         stand: (f32, f32),
     },
-    /// A shell landed at `at`; its blast has `radius`.
-    Blast { at: g2_sim::Vec2, radius: g2_sim::Fx, look: crate::fx::Look },
+    /// A shell landed at `at`; its blast has `radius`, and harms a little as far as `wide`.
+    Blast { at: g2_sim::Vec2, radius: g2_sim::Fx, wide: g2_sim::Fx, look: crate::fx::Look },
     /// A unit turned into a bunker at `at` (the Battle Bus digging in).
     DigIn { at: g2_sim::Vec2 },
     /// A vehicle ran over `man`, or another vehicle, at `at`; the `Hit` comes with it.
     RunOver { man: g2_sim::EntityId, at: g2_sim::Vec2 },
-    /// An area power took effect at `at` over `radius`: against the enemy (`hostile`, a
-    /// shockwave) or for the player's own units (a pulse of light).
-    Field { at: g2_sim::Vec2, radius: g2_sim::Fx, hostile: bool },
+    /// An area power took effect at `at` over `radius`: against the enemy (`hostile`), as leaflets
+    /// or, with `pulse`, an electromagnetic one, or for the player's own units (a pulse of light).
+    Field { at: g2_sim::Vec2, radius: g2_sim::Fx, hostile: bool, pulse: bool },
 }
 
 /// How high up `e` is for a shot at it or from it.
@@ -747,7 +751,8 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
             }
             g2_sim::world::Event::Struck { def, target, at } => hits.0.push(Shot::Struck { gun: def, at, target }),
             g2_sim::world::Event::Landed { at, radius, source } => {
-                hits.0.push(Shot::Blast { at, radius, look: crate::fx::Look::of_shell(world, source) })
+                let look = crate::fx::Look::of_shell(world, source);
+                hits.0.push(Shot::Blast { at, radius, wide: crate::fx::reach_of(world, source).max(radius), look })
             }
             // A round through a driver's window; the vehicle itself takes no harm.
             g2_sim::world::Event::Done { unit, at, act: g2_sim::defs::Act::Unman, .. } => {
@@ -793,8 +798,9 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                 });
             }
             g2_sim::world::Event::Transformed { at, .. } => hits.0.push(Shot::DigIn { at }),
-            g2_sim::world::Event::FieldLanded { at, radius, hostile, .. } => {
-                hits.0.push(Shot::Field { at, radius, hostile })
+            g2_sim::world::Event::FieldLanded { player, slot, at, radius, hostile } => {
+                let pulse = crate::fx::is_pulse(world, player, slot);
+                hits.0.push(Shot::Field { at, radius, hostile, pulse })
             }
             g2_sim::world::Event::BridgeHit { from, at, damage, .. } => {
                 let look = crate::fx::Look::Cannon { heavy: damage >= 80 * g2_sim::defs::HP_SCALE };
@@ -806,7 +812,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     for k in 0..5 {
                         let at = b.a + (b.b - b.a).scale(g2_sim::Fx::from_ratio(1 + 2 * k, 10));
                         let look = crate::fx::Look::Strike { toxic: false, nuke: false, missile: false };
-                        hits.0.push(Shot::Blast { at, radius: b.width, look });
+                        hits.0.push(Shot::Blast { at, radius: b.width, wide: b.width, look });
                     }
                 }
             }
