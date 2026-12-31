@@ -345,6 +345,8 @@ Each step ends with all tests green and something to play.
    *Music* (`music.rs`): a calm piece for bandura and flute, and for the fight our own arrangement of Leontovych's "Shchedryk" (1916, public domain).
    In a browser the YouTube player rests while one plays the side, as the original has no pieces for it.
    *Texts* (`tooltip.rs`): what a weapon sends, its hit points and how many at once; what needs the Skylink.
+   What each thing is for stands in `crates/g2-client/src/about.toml`, with how to write one at its top; a test fails for
+   whatever a player can reach and has no text. What a building makes, researches and allows is worked out from the rules.
 6. **Done. Boats, Torpedo Run, the harbour mission, three generals.**
    *Boats:* section 1.8. The AI (`ai/navy.rs`) builds a ramp where the enemy has something by the water or boats afloat, keeps up to three
    of each, sends Ducks at the dearest thing and Bathtubs in pairs; soldiers at home that can reach a boat go to the bank. On Easy it builds none.

@@ -1,3 +1,7 @@
+# Skills
+
+Our own: `model-diff` (what a change did to the models) and `zero-hour-original` (playing the original).
+
 # Game development skills
 
 Unchanged copies of the 82 skills and the router of
