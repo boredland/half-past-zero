@@ -1,0 +1,226 @@
+// The firestorm and the orbital cannon's beam (`shapes.rs`), a part of either at a time: the wall
+// of flames and the fire on the ground inside it, the shaft of light and what its foot does to the
+// ground. All of it is flame or light worked out from one sheet of noise that slides past as the
+// match goes on.
+
+import bevy_pbr::render::{
+    forward_io::{Vertex, decompress_vertex},
+    mesh_functions::get_world_from_local,
+    mesh_view_bindings::view,
+    view_transformations::position_world_to_clip,
+};
+@if(TONEMAP_IN_SHADER) import bevy_core_pipeline::tonemapping::tone_mapping;
+
+const TAU: f32 = 6.2831853;
+
+struct Shape {
+    // Its middle on the ground, and how far it hurts.
+    at: vec4<f32>,
+    // x: seconds it has been there; y: how much of it is there, 0 to 1; z: where in the noise it
+    // begins, so that no two are alike; w: how high its flames are.
+    now: vec4<f32>,
+    // The ground from its middle outwards, over `at.y`: sixteen points on each of four rings.
+    ground: array<vec4<f32>, 16>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(0)
+var<uniform> shape: Shape;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1)
+var noise_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2)
+var noise_sampler: sampler;
+
+struct Drawn {
+    @builtin(position) position: vec4<f32>,
+    // Which way round it is (0 to 1), and how far up or out.
+    @location(0) place: vec2<f32>,
+    // Which of the wall's sheets.
+    @location(1) @interpolate(flat) sheet: f32,
+}
+
+fn height(ring: u32, spoke: u32) -> f32 {
+    let k = ring * 16u + spoke % 16u;
+    return shape.ground[k / 4u][k % 4u];
+}
+
+/// How high the ground is `out` (of its reach) from the middle, `round` of the way round.
+fn ground_at(round: f32, out: f32) -> f32 {
+    let s = fract(round) * 16.0;
+    let spoke = u32(s);
+    let r = clamp(out / 1.2 * 4.0, 0.0, 4.0);
+    let ring = min(u32(r), 3u);
+    let outer = mix(height(ring, spoke), height(ring, spoke + 1u), fract(s));
+    var inner = 0.0;
+    if ring > 0u {
+        inner = mix(height(ring - 1u, spoke), height(ring - 1u, spoke + 1u), fract(s));
+    }
+    return mix(inner, outer, r - f32(ring));
+}
+
+@vertex
+fn vertex(packed: Vertex) -> Drawn {
+    let v = decompress_vertex(packed, packed.instance_index);
+    var out: Drawn;
+    let at = shape.at.xyz;
+    let reach = shape.at.w;
+    var p = at;
+@if(SHAFT) {
+    // A band that stands upright and turns to face the eye.
+    let side = normalize(cross(vec3(0.0, 1.0, 0.0), view.world_position - at));
+    let up = v.position.y * shape.now.w;
+    p += side * v.position.x * reach + vec3(0.0, up, 0.0);
+    out.place = vec2(v.uv.x, up);
+    out.sheet = 0.0;
+}
+@if(!SHAFT) {
+    // The mesh is turned to the eye, so that its far side is drawn first; the flames are not.
+    let turned = get_world_from_local(packed.instance_index)[2];
+    let round = v.uv.x + atan2(turned.x, turned.z) / TAU + 1.0;
+    let way = vec2(sin(round * TAU), cos(round * TAU));
+    var wide = length(v.position.xz);
+    var up = 0.12;
+@if(WALL) {
+    let h = v.position.y;
+    // Two sheets lean inwards from where it hurts, in and out a little as the ground burns; the
+    // third is the funnel they feed.
+    let uneven = sin(round * TAU * 5.0 + shape.now.x * 0.9) + sin(round * TAU * 11.0 - shape.now.x * 1.7);
+    wide = 0.985 - 0.10 * v.uv.y + 0.012 * uneven - 0.22 * h * h;
+    up = h * shape.now.w;
+    if v.uv.y > 1.5 {
+        wide = 0.12 + 0.10 * exp(-h * 7.0) + 0.17 * h * h;
+        up = h * shape.now.w * 2.8;
+    }
+    // Where the ground falls away between two spokes, the flames still reach it.
+    up -= (1.0 - h) * 0.3;
+}
+    p += vec3(way.x * wide * reach, ground_at(round, wide) + up, way.y * wide * reach);
+    out.place = vec2(round, v.position.y);
+@if(!WALL)
+    out.place.y = wide;
+    out.sheet = v.uv.y;
+}
+    out.position = position_world_to_clip(p);
+@if(GROUND) {
+    // A hand's breadth nearer than the ground it lies on, whatever bumps that has.
+    let nearer = position_world_to_clip(p + normalize(view.world_position - p) * 0.7);
+    out.position.z = nearer.z / nearer.w * out.position.w;
+}
+    return out;
+}
+
+/// The place `out` from the middle and `round` it, turned by `by`: noise laid out by this doesn't
+/// run together in the middle.
+fn flat_place(round: f32, out: f32, by: f32) -> vec2<f32> {
+    let a = round * TAU + by;
+    return vec2(sin(a), cos(a)) * out * shape.at.w;
+}
+
+fn noise(p: vec2<f32>) -> vec4<f32> {
+    return textureSample(noise_texture, noise_sampler, p + shape.now.z);
+}
+
+/// The colour of fire by how hot it is.
+fn fire(heat: f32) -> vec3<f32> {
+    let red = mix(vec3(0.10, 0.010, 0.002), vec3(1.2, 0.17, 0.01), smoothstep(0.0, 0.35, heat));
+    let yellow = mix(red, vec3(2.2, 0.70, 0.07), smoothstep(0.3, 0.7, heat));
+    return mix(yellow, vec3(3.4, 1.9, 0.5), smoothstep(0.7, 1.0, heat));
+}
+
+/// The colour of the beam's light by how strong it is.
+fn plasma(heat: f32) -> vec3<f32> {
+    let blue = mix(vec3(0.02, 0.10, 0.30), vec3(0.25, 0.75, 1.7), smoothstep(0.0, 0.5, heat));
+    return mix(blue, vec3(3.0, 3.4, 3.8), smoothstep(0.5, 1.0, heat));
+}
+
+@fragment
+fn fragment(in: Drawn) -> @location(0) vec4<f32> {
+    let t = shape.now.x;
+    let u = in.place.x;
+    let v = in.place.y;
+    var glow = vec3(0.0);
+    // How much of what lies behind it hides.
+    var cover = 0.0;
+
+@if(WALL) {
+    let funnel = in.sheet > 1.5;
+    let twist = select(0.10, 0.35, funnel);
+    let turn = select(0.045, 0.16, funnel) * t;
+    let wraps = select(5.0, 2.0, funnel);
+    let tall = select(0.42, 1.0, funnel);
+    // The whole pattern leans round as it climbs, and climbs as it turns.
+    let p = vec2((u - turn - twist * v * tall) * wraps + in.sheet * 0.37, v * tall);
+    let bend = noise(p * vec2(1.0, 0.8) - vec2(0.0, t * 0.55)).rg - 0.5;
+    let big = noise(p * vec2(1.0, 0.9) + bend * 0.25 - vec2(0.0, t * 0.85));
+    let fine = noise(p * vec2(3.0, 1.7) + bend * 0.35 - vec2(0.31, t * 1.7));
+    // Tongues of all heights, the tallest where the big noise is strongest.
+    let tongue = big.r * 0.62 + fine.g * 0.38;
+    let foot = smoothstep(0.0, select(0.16, 0.3, funnel), v);
+    let heat = (tongue - 0.33 - v * v * 0.40 - v * 0.12) * 2.2 + (1.0 - v) * 0.08;
+    let there = smoothstep(0.0, 0.35, heat) * foot * (1.0 - smoothstep(0.8, 1.0, v));
+    glow = fire(clamp(heat, 0.0, 1.0)) * there * select(0.85, 0.6, funnel);
+    cover = there * 0.40;
+}
+
+@if(FIRE) {
+    // Patches that turn with the wall, the inner ones faster, and a ragged line of them as far as it
+    // hurts.
+    let p = flat_place(u, v, -t * 0.30 - (1.0 - v) * 1.1) / 21.0;
+    let bend = noise(p * 1.3 + vec2(0.0, t * 0.22)).rg - 0.5;
+    let big = noise(p + bend * 0.30);
+    let fine = noise(p * 2.7 + bend * 0.45 + vec2(t * 0.11, t * 0.31));
+    let n = big.g * 0.6 + fine.r * 0.4;
+    let edge = 1.0 - smoothstep(0.96, 1.03, v + (fine.g - 0.5) * 0.08);
+    let rim = smoothstep(0.78, 0.97, v) * edge;
+    let heat = (n - 0.56) * 2.2 + rim * 0.42;
+    let there = smoothstep(0.0, 0.45, heat) * edge;
+    glow = fire(clamp(heat, 0.0, 0.8)) * there * 0.8;
+    // The ground is burnt black under it.
+    cover = max(there * 0.5, edge * (0.42 + 0.35 * big.r));
+}
+
+@if(SHAFT) {
+    let x = abs(u);
+    // Light that runs down it, in long streaks.
+    let run = noise(vec2(u * 0.16 + 0.5, v * 0.012 + t * 1.5));
+    let quick = noise(vec2(u * 1.7, v * 0.011 + t * 2.3));
+    let pulse = 0.85 + 0.3 * (run.r - 0.5) + 0.12 * sin(v * 0.35 + t * 40.0);
+    let wide = 0.10 * pulse;
+    let core = exp(-pow(x / wide, 2.0));
+    let sheath = exp(-pow(x / (0.27 + 0.10 * (run.g - 0.5)), 2.0));
+    let threads = smoothstep(0.50, 0.85, quick.b) * sheath * sheath;
+    glow = vec3(3.0, 3.3, 3.6) * core + vec3(0.04, 0.26, 0.95) * sheath * (0.25 + 1.1 * run.b)
+        + vec3(0.45, 1.2, 2.6) * threads * 0.8;
+    // It ends round, as something with a round foot does.
+    let end = smoothstep(0.0, 0.25, v / shape.at.w + 0.25 - 2.5 * x * x);
+    glow *= end;
+    cover = (core * 0.75 + sheath * 0.25) * end;
+}
+
+@if(FOOT) {
+    let out = v;
+    let p = vec2(u * 4.0, out * 0.5 - t * 0.9);
+    let bend = noise(vec2(u * 3.0, out * 0.4 - t * 0.35)).rg - 0.5;
+    let big = noise(p + bend * 0.2);
+    let fine = noise(p * vec2(3.0, 1.3) + bend * 0.3);
+    // The cracks lie still while the foot passes over them.
+    let crack = noise((flat_place(u, out, 0.0) + shape.at.xz) / 13.0);
+    let far = out + (fine.g - 0.5) * 0.07 + (crack.g - 0.5) * 0.10;
+    let edge = 1.0 - smoothstep(0.94, 1.0, far);
+    let rim = smoothstep(0.80, 0.95, far) * edge;
+    let middle = exp(-pow(out / 0.26, 2.0));
+    let streaks = smoothstep(0.45, 0.9, big.b * 0.6 + fine.b * 0.5) * (1.0 - out * 0.8);
+    // White-hot where the light falls, a pale haze outwards, and the earth itself glowing in between.
+    let ember = smoothstep(0.55, 0.85, crack.b) * edge * (1.0 - smoothstep(0.3, 1.05, out));
+    // Where it hurts ends in a line of earth that has just caught fire, hotter here than there.
+    let front = rim * smoothstep(0.35, 0.75, crack.r * 0.8 + fine.r * 0.25);
+    let light = middle * 1.2 + streaks * 0.5;
+    glow = plasma(clamp(light, 0.0, 1.0)) * clamp(light * 1.3, 0.0, 1.0) * edge
+        + fire(0.6 * ember) * ember + fire(0.30 + 0.45 * front) * rim * (0.35 + 0.6 * front);
+    cover = edge * (0.62 + 0.30 * middle);
+}
+
+    var seen = vec4(glow, 1.0);
+@if(TONEMAP_IN_SHADER)
+    seen = tone_mapping(seen, view.color_grading);
+    return vec4(seen.rgb, clamp(cover, 0.0, 1.0)) * shape.now.y;
+}

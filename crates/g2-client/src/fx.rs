@@ -16,7 +16,14 @@ use bevy::prelude::*;
 use g2_sim::Vec2 as SimVec2;
 use g2_sim::world::ShellSource;
 
-use crate::sim::{Shot, Sim};
+use crate::sim::{Shot, Sim, Stood};
+use puffs::Sheet;
+
+pub mod collapse;
+#[cfg(test)]
+mod fluid;
+mod puffs;
+pub mod shapes;
 
 /// How a weapon is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,6 +397,19 @@ impl Fade {
             Fade::Smoke | Fade::Dust | Fade::Fumes | Fade::Soot | Fade::Steam | Fade::Pink | Fade::Earth | Fade::Sand
         )
     }
+
+    /// The animation its puffs play through as they age. What is a mere glow keeps the plain
+    /// sprite, and so do poison's fumes, which the rags would thin out of sight, and blowing sand,
+    /// too faint to show any.
+    fn sheet(self) -> Option<Sheet> {
+        match self {
+            Fade::Smoke | Fade::Soot | Fade::Steam | Fade::Pink => Some(Sheet::Smoke),
+            Fade::Dust | Fade::Earth => Some(Sheet::Dust),
+            Fade::Flame => Some(Sheet::Flame),
+            Fade::Fire => Some(Sheet::Ball),
+            _ => None,
+        }
+    }
 }
 
 /// A light that flares and dies over `life` seconds, from `peak` intensity.
@@ -475,7 +495,7 @@ fn bend(arc: g2_sim::defs::Arc) -> [(f32, f32); 2] {
     [0, 1].map(|k| (arc.percent[k] as f32 / 100.0, arc.heights[k].to_f32()))
 }
 
-/// Number of material stages per fade track.
+/// Number of colours per fade track.
 const STAGES: usize = 6;
 
 /// Shared meshes and materials, so thousands of particles cost two handle clones each.
@@ -497,13 +517,13 @@ pub struct Palette {
     /// The pool of a poison cloud, and of radiation, on the same square.
     pub poison: Handle<StandardMaterial>,
     pub fallout: Handle<StandardMaterial>,
-    tracks: [(Fade, [Handle<StandardMaterial>; STAGES]); 19],
+    tracks: [(Fade, Vec<Handle<StandardMaterial>>); 19],
 }
 
 impl Palette {
-    fn stage(&self, fade: Fade, t: f32) -> Handle<StandardMaterial> {
+    fn stage(&self, fade: Fade, t: f32) -> &Handle<StandardMaterial> {
         let ramp = &self.tracks.iter().find(|(f, _)| *f == fade).unwrap().1;
-        ramp[((t * STAGES as f32) as usize).min(STAGES - 1)].clone()
+        &ramp[((t * ramp.len() as f32) as usize).min(ramp.len() - 1)]
     }
 }
 
@@ -603,9 +623,30 @@ pub fn setup(
         cull_mode: None,
         ..default()
     };
-    let mut track = |stops: [Color; STAGES], f: &dyn Fn(Color) -> StandardMaterial| stops.map(|c| materials.add(f(c)));
+    let films = [Sheet::Smoke, Sheet::Flame, Sheet::Dust, Sheet::Ball].map(|s| (s, images.add(s.image())));
+    let mut track = |fade: Fade, stops: [Color; STAGES], f: &dyn Fn(Color) -> StandardMaterial| {
+        let Some(sheet) = fade.sheet() else { return stops.map(|c| materials.add(f(c))).to_vec() };
+        let film = &films.iter().find(|(s, _)| *s == sheet).unwrap().1;
+        // A frame a step, its colour on the way from one stop to the next.
+        let step = |k: usize| {
+            let at = ((k as f32 + 0.5) / puffs::FRAMES as f32 * STAGES as f32 - 0.5).clamp(0.0, STAGES as f32 - 1.0);
+            let [a, b] = [at.floor(), at.ceil()].map(|i| stops[i as usize].to_srgba());
+            let plain = f(a.mix(&b, at.fract()).into());
+            let bright = if sheet.glows() { 1.0 } else { 2.0 };
+            let c = plain.base_color.to_linear();
+            materials.add(StandardMaterial {
+                base_color: LinearRgba::new(c.red * bright, c.green * bright, c.blue * bright, c.alpha).into(),
+                base_color_texture: Some(film.clone()),
+                emissive_texture: None,
+                uv_transform: puffs::frame(k),
+                ..plain
+            })
+        };
+        (0..puffs::FRAMES).map(step).collect()
+    };
     // Additive colours fade by darkening: black adds nothing.
     let fire = track(
+        Fade::Fire,
         [
             Color::srgb(1.0, 0.95, 0.8),
             Color::srgb(1.0, 0.78, 0.35),
@@ -617,6 +658,7 @@ pub fn setup(
         &|c| glow(c, 2.0),
     );
     let toxic = track(
+        Fade::Toxic,
         [
             Color::srgb(0.85, 1.0, 0.5),
             Color::srgb(0.55, 1.0, 0.2),
@@ -628,6 +670,7 @@ pub fn setup(
         &|c| glow(c, 1.6),
     );
     let plasma = track(
+        Fade::Plasma,
         [
             Color::srgb(1.0, 1.0, 1.0),
             Color::srgb(0.8, 0.92, 1.0),
@@ -639,6 +682,7 @@ pub fn setup(
         &|c| glow(c, 2.2),
     );
     let spark = track(
+        Fade::Spark,
         [
             Color::srgb(1.0, 0.95, 0.75),
             Color::srgb(1.0, 0.85, 0.5),
@@ -650,6 +694,7 @@ pub fn setup(
         &|c| glow(c, 2.5),
     );
     let glare = track(
+        Fade::Glare,
         [
             Color::srgb(0.5, 0.36, 0.2),
             Color::srgb(0.8, 0.55, 0.28),
@@ -661,10 +706,12 @@ pub fn setup(
         &|c| glow(c, 1.0),
     );
     // Without the sprite, whose soft rim would leave a thin box nothing but clear.
-    let contrail = track([0.6, 0.46, 0.33, 0.21, 0.12, 0.05].map(|k| Color::srgb(k, k * 0.95, k * 0.88)), &|c| {
-        StandardMaterial { base_color_texture: None, emissive_texture: None, ..glow(c, 0.0) }
-    });
+    let contrail =
+        track(Fade::Contrail, [0.6, 0.46, 0.33, 0.21, 0.12, 0.05].map(|k| Color::srgb(k, k * 0.95, k * 0.88)), &|c| {
+            StandardMaterial { base_color_texture: None, emissive_texture: None, ..glow(c, 0.0) }
+        });
     let flame = track(
+        Fade::Flame,
         [
             Color::srgb(0.9, 0.5, 0.12),
             Color::srgb(0.85, 0.38, 0.08),
@@ -676,6 +723,7 @@ pub fn setup(
         &|c| glow(c, 1.5),
     );
     let smoke = track(
+        Fade::Smoke,
         [
             Color::srgba(0.24, 0.21, 0.18, 0.8),
             Color::srgba(0.3, 0.27, 0.24, 0.62),
@@ -687,6 +735,7 @@ pub fn setup(
         &haze,
     );
     let dust = track(
+        Fade::Dust,
         [
             Color::srgba(0.62, 0.52, 0.36, 0.7),
             Color::srgba(0.64, 0.55, 0.4, 0.55),
@@ -698,6 +747,7 @@ pub fn setup(
         &haze,
     );
     let fumes = track(
+        Fade::Fumes,
         [
             Color::srgba(0.45, 0.7, 0.15, 0.55),
             Color::srgba(0.42, 0.65, 0.16, 0.45),
@@ -711,6 +761,7 @@ pub fn setup(
     // Burning: near black at the fire, thinning to the smoke track's grey. The footage's
     // burning wrecks and buildings send up plumes far darker than the ground around them.
     let soot = track(
+        Fade::Soot,
         [
             Color::srgba(0.07, 0.06, 0.05, 0.92),
             Color::srgba(0.1, 0.09, 0.08, 0.82),
@@ -723,6 +774,7 @@ pub fn setup(
     );
     // Stack steam: the pale grey the footage's power plant stacks give off, faint from the start.
     let steam = track(
+        Fade::Steam,
         [
             Color::srgba(0.8, 0.79, 0.76, 0.42),
             Color::srgba(0.8, 0.79, 0.76, 0.36),
@@ -734,6 +786,7 @@ pub fn setup(
         &haze,
     );
     let pink = track(
+        Fade::Pink,
         [
             Color::srgba(0.98, 0.36, 0.56, 0.8),
             Color::srgba(0.97, 0.4, 0.59, 0.62),
@@ -746,6 +799,7 @@ pub fn setup(
     );
     // Dark loam kicked up off grass and rock, where the pale dust track would glow.
     let earth = track(
+        Fade::Earth,
         [
             Color::srgba(0.4, 0.33, 0.22, 0.65),
             Color::srgba(0.43, 0.36, 0.25, 0.5),
@@ -760,6 +814,7 @@ pub fn setup(
     // catches the light), never as dense as dust thrown up by a tank, thickest a third of the
     // way through its drift.
     let sand = track(
+        Fade::Sand,
         [
             Color::srgba(0.8, 0.7, 0.53, 0.2),
             Color::srgba(0.8, 0.7, 0.53, 0.42),
@@ -777,7 +832,8 @@ pub fn setup(
         base_color_texture: Some(sprite.clone()),
         perceptual_roughness: 1.0,
         alpha_mode: AlphaMode::Blend,
-        depth_bias: 1.0,
+        // Under whatever else lies on the ground (`fx/shapes.rs`).
+        depth_bias: -80.0,
         ..default()
     };
     // Full strength for the first half of their life, then fading out over the rest.
@@ -785,20 +841,20 @@ pub fn setup(
         std::array::from_fn(|i| Color::srgba(rgb.0, rgb.1, rgb.2, a * ((STAGES - i) as f32 / 3.0).min(1.0)))
     };
     // Treads: dark churned earth, as the footage's tracks cut through its pale dry grass.
-    let tread = track(fading((0.12, 0.09, 0.06), 0.7), &|c| mark(c, &treads));
-    let scar = track(fading((0.06, 0.05, 0.04), 0.8), &|c| mark(c, &sprite));
+    let tread = track(Fade::Tread, fading((0.12, 0.09, 0.06), 0.7), &|c| mark(c, &treads));
+    let scar = track(Fade::Scar, fading((0.06, 0.05, 0.04), 0.8), &|c| mark(c, &sprite));
     let debris_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.12, 0.1, 0.08),
         perceptual_roughness: 0.9,
         ..default()
     });
-    let debris = std::array::from_fn(|_| debris_mat.clone());
+    let debris = vec![debris_mat];
     let brass_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.85, 0.62, 0.25),
         perceptual_roughness: 0.4,
         ..default()
     });
-    let brass = std::array::from_fn(|_| brass_mat.clone());
+    let brass = vec![brass_mat];
     let scorch = materials.add(StandardMaterial {
         base_color: Color::srgba(0.06, 0.05, 0.04, 0.85),
         base_color_texture: Some(sprite.clone()),
@@ -892,7 +948,7 @@ impl Spawner<'_, '_, '_> {
         self.c.spawn((
             crate::menu::MatchEntity,
             Mesh3d(mesh.clone()),
-            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life)),
+            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life).clone()),
             Transform { translation: at, rotation: rot, scale: p.size.0 },
             p,
             NotShadowCaster,
@@ -921,7 +977,18 @@ impl Spawner<'_, '_, '_> {
     /// rather than a clump at its source.
     fn card(&mut self, at: Vec3, mut p: Particle, age: f32) -> EntityCommands<'_> {
         // Each puff starts at its own roll, so a cluster of them doesn't repeat one shape.
-        let roll = (at.x * 12.9898 + at.z * 78.233).sin() * 43_758.547;
+        let roll = ((at.x * 12.9898 + at.z * 78.233).sin() * 43_758.547).fract();
+        let mut turn = roll * std::f32::consts::TAU;
+        if p.fade.sheet().is_some_and(|s| s != Sheet::Ball) {
+            // One that rolls by itself keeps its lit side or its tips up; every other one is
+            // mirrored instead.
+            turn = roll.abs() * 0.9 - 0.45;
+            p.spin *= 0.15;
+            if roll < 0.0 {
+                p.spin = -p.spin;
+                p.size = (p.size.0 * Vec3::new(-1.0, 1.0, 1.0), p.size.1 * Vec3::new(-1.0, 1.0, 1.0));
+            }
+        }
         let mut tf = Transform::from_translation(at).with_scale(p.size.0);
         let mut lived = 0.0;
         while lived < age {
@@ -933,10 +1000,10 @@ impl Spawner<'_, '_, '_> {
         self.c.spawn((
             crate::menu::MatchEntity,
             Mesh3d(self.p.card.clone()),
-            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life)),
+            MeshMaterial3d(self.p.stage(p.fade, p.age / p.life).clone()),
             tf,
             p,
-            Billboard(roll.fract() * std::f32::consts::TAU + p.spin * age),
+            Billboard(turn + p.spin * age),
             NotShadowCaster,
             NotShadowReceiver,
         ))
@@ -962,7 +1029,7 @@ impl Spawner<'_, '_, '_> {
             .spawn((
                 crate::menu::MatchEntity,
                 Mesh3d(self.p.decal.clone()),
-                MeshMaterial3d(self.p.stage(fade, age / life)),
+                MeshMaterial3d(self.p.stage(fade, age / life).clone()),
                 Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)).with_scale(scale),
                 p,
                 NotShadowCaster,
@@ -1197,13 +1264,13 @@ impl Spawner<'_, '_, '_> {
     fn launch(&mut self, f: Flight, metal: bool, size: Vec2, glow: (Fade, f32)) {
         let t = f.age / f.life;
         let at = f.at(t);
-        let body = if metal { self.p.casing.clone() } else { self.p.stage(Fade::Spark, 0.0) };
+        let body = if metal { self.p.casing.clone() } else { self.p.stage(Fade::Spark, 0.0).clone() };
         let shape = Transform { translation: at, rotation: f.heading(t), scale: Vec3::new(size.x, size.x, size.y) };
         let plain = || (crate::menu::MatchEntity, NotShadowCaster, NotShadowReceiver);
         self.c.spawn((plain(), Mesh3d(self.p.slug.clone()), MeshMaterial3d(body), shape, f));
         let halo = Flight { wake: Wake::None, ..f };
         let shape = Transform::from_translation(at).with_scale(Vec3::splat(glow.1));
-        let card = (Mesh3d(self.p.card.clone()), MeshMaterial3d(self.p.stage(glow.0, 0.2)));
+        let card = (Mesh3d(self.p.card.clone()), MeshMaterial3d(self.p.stage(glow.0, 0.2).clone()));
         self.c.spawn((plain(), card, shape, halo, Billboard(0.0)));
     }
 
@@ -1361,7 +1428,7 @@ enum Strike {
 }
 
 /// Draws every shot gathered since the last frame. `still`: for a frame that nothing moves in. Under fog, only what has an end the local
-/// player sees. Kill fireballs and the wrecks they leave come back as `(at, target)` for
+/// player sees. Kill fireballs and the wrecks they leave come back as `(at, target, stood)` for
 /// `view.rs`, which owns wrecks; blasts leave their craters in `living`'s pool.
 pub fn spawn_shots(
     c: &mut Commands,
@@ -1370,7 +1437,7 @@ pub fn spawn_shots(
     living: &mut Living,
     shots: impl Iterator<Item = Shot>,
     still: bool,
-) -> Vec<(SimVec2, g2_sim::DefId)> {
+) -> Vec<(SimVec2, g2_sim::DefId, Option<Stood>)> {
     let vision = sim.world.vision(sim.local);
     let seen = |at: SimVec2| !sim.fog || vision.is_visible(at);
     let mut s = Spawner { c, p };
@@ -1490,7 +1557,7 @@ pub fn spawn_shots(
                     _ => s.impact(b - Vec3::Y * 0.9, 0.9, &mut rng, 0, Fade::Spark),
                 }
             }
-            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed } => {
+            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed, stood } => {
                 if !seen(from) && !seen(at) {
                     continue;
                 }
@@ -1522,7 +1589,7 @@ pub fn spawn_shots(
                     && seen(at)
                     && let Some(def) = target
                 {
-                    kills.push((at, def));
+                    kills.push((at, def, stood));
                     let d = sim.world.rules.def(def);
                     let r = 1.0 + d.radius.to_f32() * 0.8;
                     // What dies burns, whatever killed it; green is a toxin shell's own blast.
@@ -1540,7 +1607,9 @@ pub fn spawn_shots(
                         living.jolt(b, 0);
                         living.fires.push((secs, b - Vec3::Y * 0.8, r));
                     } else {
-                        s.explosion(b - Vec3::Y * 0.8, r, &mut rng, Blast::Fire);
+                        // Where a building comes down piece by piece, that is what there is to see.
+                        let blast = if stood.is_some() { r * 0.6 } else { r };
+                        s.explosion(b - Vec3::Y * 0.8, blast, &mut rng, Blast::Fire);
                         if !d.flies() && sim.over_water(at) {
                             s.fountain(sim.to_world(at), r, &mut rng);
                         }
@@ -1549,10 +1618,14 @@ pub fn spawn_shots(
                         for _ in 0..if d.is_building() { 4 } else { 1 + (rng.next() < 0.5) as usize } {
                             let off =
                                 Vec3::new(rng.range(-1.0, 1.0), rng.range(0.0, 0.5), rng.range(-1.0, 1.0)) * r * 0.6;
-                            living.later.push((rng.range(0.17, 0.67), b + off, r * 0.5));
+                            living.later.push((
+                                rng.range(0.17, 0.67),
+                                b + off,
+                                if stood.is_some() { r * 0.3 } else { r * 0.5 },
+                            ));
                         }
                     }
-                    if d.is_building() {
+                    if d.is_building() && stood.is_none() {
                         // A building burns on: a second, later wave of fire and a tall plume.
                         for _ in 0..4 {
                             let off = Vec3::new(rng.range(-1.0, 1.0), 0.0, rng.range(-1.0, 1.0)) * r * 0.6;
@@ -1703,7 +1776,7 @@ fn direct_fire(s: &mut Spawner, a: Vec3, b: Vec3, look: Look, mark: Strike, stil
             s.c.spawn((
                 crate::menu::MatchEntity,
                 Mesh3d(s.p.card.clone()),
-                MeshMaterial3d(s.p.stage(card, 0.0)),
+                MeshMaterial3d(s.p.stage(card, 0.0).clone()),
                 Transform::from_translation(from).with_scale(Vec3::splat(size)),
                 Billboard(0.0),
                 Flight {
@@ -1957,9 +2030,10 @@ pub fn age(
     if frozen.is_some() {
         return;
     }
-    let dt = time.delta_secs();
+    // They keep the sim's time: they stand still while that does, and run when it runs.
+    let pace = sim.map_or(1.0, |s| s.speed as f32);
+    let dt = time.delta_secs() * pace;
     for (id, mut p, mut tf, mut mat) in &mut particles {
-        let stage_before = (p.age / p.life * STAGES as f32) as usize;
         p.age += dt;
         if p.age >= p.life {
             commands.entity(id).despawn();
@@ -1967,15 +2041,14 @@ pub fn age(
         }
         let t = p.age / p.life;
         p.advance(&mut tf, dt);
-        if (t * STAGES as f32) as usize != stage_before && !matches!(p.fade, Fade::Debris | Fade::Brass) {
-            mat.0 = palette.stage(p.fade, t);
+        let now = palette.stage(p.fade, t);
+        if mat.0 != *now {
+            mat.0 = now.clone();
         }
     }
     let mut s = Spawner { c: &mut commands, p: &palette };
-    // What flies keeps the sim's time: it stands still while that does, and runs when it runs.
-    let pace = sim.map_or(1.0, |s| s.speed as f32);
     for (id, mut f, mut tf, card) in &mut flights {
-        f.age += dt * pace;
+        f.age += dt;
         if f.age >= f.life {
             s.c.entity(id).despawn();
             continue;
@@ -1994,7 +2067,7 @@ pub fn age(
         if pace == 0.0 {
             continue;
         }
-        f.since += dt * pace;
+        f.since += dt;
         match f.wake {
             Wake::None => {}
             Wake::Line(width) => {
@@ -2045,10 +2118,12 @@ pub fn face_camera(
     frozen: Option<Res<crate::view::FreezeEffects>>,
     camera: Query<&GlobalTransform, With<crate::camera::RtsCamera>>,
     mut cards: Query<(&mut Billboard, &mut Transform, Option<&Particle>)>,
+    sim: Option<Res<Sim>>,
 ) {
     let Some(cam) = camera.iter().next() else { return };
     let view = cam.rotation();
-    let dt = if frozen.is_some() { 0.0 } else { time.delta_secs() };
+    let pace = sim.map_or(1.0, |s| s.speed as f32);
+    let dt = if frozen.is_some() { 0.0 } else { time.delta_secs() * pace };
     for (mut b, mut tf, p) in &mut cards {
         b.0 += p.map_or(0.0, |p| p.spin) * dt;
         tf.rotation = view * Quat::from_rotation_z(b.0);
@@ -2458,6 +2533,8 @@ pub struct Living {
     sent: std::collections::BTreeMap<g2_sim::EntityId, Flown>,
     /// When something last showed a hit.
     struck: std::collections::BTreeMap<g2_sim::EntityId, u32>,
+    /// Where a beam last charred the ground.
+    scorched: Option<Vec3>,
     frame: u32,
     /// The match tick the scene was last primed for (see `prime`).
     primed: Option<u32>,
@@ -2761,8 +2838,8 @@ pub fn clouds(sim: &Sim) -> impl Iterator<Item = &g2_sim::world::Cloud> {
     sim.world.clouds().iter().filter(move |c| c.from <= tick && (!sim.fog || vision.is_visible(c.at)))
 }
 
-/// What rises from the `clouds`: flames all over ground that burns, a wall of them that turns as it
-/// spreads where it is a firestorm, and fumes over poison and radiation. For `dt` seconds of match
+/// What rises from the `clouds`: flames all over ground that burns, loose fire and smoke off a
+/// firestorm (`shapes` draws the storm itself), and fumes over poison and radiation. For `dt` seconds of match
 /// time, or (`prime`) each one's last life at once. Counts against `budget`.
 fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, budget: &mut usize) {
     use g2_sim::defs::DamageKind;
@@ -2774,13 +2851,13 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
         let wall_of = c.drift != g2_sim::Vec2::ZERO;
         // How many a second, and how long each lives.
         let (rate, life) = match (flames, storm) {
-            (true, true) => (90.0 + r * 14.0, 0.9),
+            (true, true) => (10.0 + r * 6.0, 0.9),
             (true, false) if wall_of => (5.0, 0.9),
             (true, false) => (r * 9.0, 0.9),
             _ => ((r * 0.8).min(40.0), 2.2),
         };
         let light = Color::srgb(1.0, 0.5, 0.15);
-        if flames && (prime || rng.next() < dt * 9.0) && (!wall_of || rng.next() < 0.12) {
+        if flames && !storm && (prime || rng.next() < dt * 9.0) && (!wall_of || rng.next() < 0.12) {
             s.flare(sim.to_world(c.at) + Vec3::Y * (2.0 + r * 0.3), light, 1.5e6 * r.min(14.0) / 7.0, r * 3.5, 0.25);
         }
         let n = if prime { rate * life } else { rate * dt + rng.next() } as usize;
@@ -2790,11 +2867,18 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             }
             let a = rng.next() * std::f32::consts::TAU;
             let wall = storm && rng.next() < 0.75;
-            let out = if wall { rng.range(0.85, 1.0) } else { rng.next().sqrt() * if flames { 1.0 } else { 0.8 } };
+            let out = if wall {
+                rng.range(0.85, 1.0)
+            } else if storm {
+                // Up the funnel in the middle.
+                rng.range(0.0, 0.25)
+            } else {
+                rng.next().sqrt() * if flames { 1.0 } else { 0.8 }
+            };
             let at = sim.to_world(c.at) + Vec3::new(a.cos(), 0.0, a.sin()) * r * out;
             let at = at.with_y(sim.ground_y(at.x, at.z) + 0.5);
             let big = match (flames, storm) {
-                (true, true) => rng.range(3.5, 6.5),
+                (true, true) => rng.range(2.5, 5.5),
                 (true, false) if wall_of => rng.range(5.5, 8.5),
                 (true, false) => rng.range(1.4, 2.6),
                 _ => rng.range(1.2, 2.0),
@@ -2823,7 +2907,16 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             let age = if prime { rng.next() * life } else { 0.0 };
             s.card(at, puff, age).insert(Ambient);
             *budget -= 1;
-            if flames && rng.next() < if wall_of { 0.04 } else { 0.1 } {
+            if flames
+                && rng.next()
+                    < if wall_of {
+                        0.04
+                    } else if storm {
+                        0.3
+                    } else {
+                        0.1
+                    }
+            {
                 let soot = Particle {
                     life: life * 2.0,
                     size: (Vec3::splat(big * 0.6), Vec3::splat(big * 1.8)),
@@ -2832,6 +2925,56 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
                     ..puff
                 };
                 s.card(at + Vec3::Y * big, soot, age).insert(Ambient);
+                *budget -= 1;
+            }
+        }
+    }
+}
+
+/// What the orbital cannon's beams throw up where they burn: sparks, steam off the ground, and a
+/// charred trail behind them. For `dt` seconds, or (`prime`) the last of them at once.
+fn beam_feet(s: &mut Spawner, living: &mut Living, sim: &Sim, frame: u32, dt: f32, prime: bool, budget: &mut usize) {
+    let tick = sim.world.tick();
+    let burning = sim.world.beams().iter().filter(|b| (b.from..b.until).contains(&tick));
+    for (k, b) in burning.enumerate() {
+        let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame.wrapping_mul(0x85eb_ca6b) ^ 0xbea3 ^ (k as u32) << 8);
+        let (at, r) = (sim.to_world(b.foot), b.radius.to_f32());
+        // One as wide as the foot for every half of it that it moves.
+        let trail = !living.scorched.is_some_and(|p| p.distance(at) < r * 0.5);
+        if trail && !sim.over_water(b.foot) {
+            living.scorched = Some(at);
+            crater(s, living, at, r, 0.0, &mut rng);
+        }
+        for (rate, life, spark) in [(26.0, 0.7, true), (9.0, 1.8, false)] {
+            let n = if prime { rate * life } else { rate * dt + rng.next() } as usize;
+            for _ in 0..n {
+                if *budget == 0 {
+                    return;
+                }
+                let age = if prime { rng.next() * life } else { 0.0 };
+                let a = rng.next() * std::f32::consts::TAU;
+                let way = Vec3::new(a.cos(), 0.0, a.sin());
+                let puff = Particle {
+                    age: 0.0,
+                    life,
+                    vel: if spark {
+                        way * rng.range(4.0, 14.0) + Vec3::Y * rng.range(6.0, 16.0)
+                    } else {
+                        way * 4.0 + Vec3::Y * 3.0
+                    },
+                    drag: if spark { 0.3 } else { 1.2 },
+                    gravity: if spark { 26.0 } else { -1.0 },
+                    size: if spark {
+                        (Vec3::splat(0.5), Vec3::splat(0.2))
+                    } else {
+                        (Vec3::splat(1.6), Vec3::splat(6.0))
+                    },
+                    fade: if spark { Fade::Spark } else { Fade::Steam },
+                    spin: 0.6,
+                    ground: 0.0,
+                };
+                let out = if spark { 0.25 } else { rng.range(0.4, 0.95) };
+                s.card(at + way * r * out + Vec3::Y * 0.6, puff, age).insert(Ambient);
                 *budget -= 1;
             }
         }
@@ -3048,6 +3191,7 @@ pub fn live(
     in_flight(&mut s, sim, living, roots, false);
     status_cues(&mut s, sim, roots, dt, false, &mut budget);
     ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
+    beam_feet(&mut s, living, sim, frame, dt, false, &mut budget);
     building_sites(&mut s, living, tick, frame, dt, &mut budget);
     // Wrecks smoulder for their life, thinning out.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491) ^ frame);
@@ -3296,6 +3440,7 @@ fn prime(
     in_flight(s, sim, living, roots, true);
     status_cues(s, sim, roots, 0.0, true, &mut budget);
     ground_clouds(s, sim, 0, 0.0, true, &mut budget);
+    beam_feet(s, living, sim, 0, 0.0, true, &mut budget);
     // Wrecks: each column's last seconds, thinning as the wreck has aged.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491));
     for &(at, r, building, age, life) in &living.wrecks {
@@ -3367,7 +3512,7 @@ pub struct Aftermath(pub Vec<(Shot, f32)>);
 /// How far back `Aftermath` reaches: the longest any of it stays (a crater's fade).
 pub const AFTERMATH_SECS: f32 = CRATER_SECS;
 
-/// Lays the craters of `aftermath`'s blasts, aged, and returns its kills `(at, def, age)` for
+/// Lays the craters of `aftermath`'s blasts, aged, and returns its kills `(at, def, stood, age)` for
 /// `view.rs` to leave aged wrecks. Fog hides what the local player can't see now.
 pub fn replay_aftermath(
     c: &mut Commands,
@@ -3375,7 +3520,7 @@ pub fn replay_aftermath(
     sim: &Sim,
     living: &mut Living,
     aftermath: Vec<(Shot, f32)>,
-) -> Vec<(SimVec2, g2_sim::DefId, f32)> {
+) -> Vec<(SimVec2, g2_sim::DefId, Option<Stood>, f32)> {
     let vision = sim.world.vision(sim.local);
     let seen = |at: SimVec2| !sim.fog || vision.is_visible(at);
     let mut s = Spawner { c, p };
@@ -3386,7 +3531,9 @@ pub fn replay_aftermath(
                 let mut rng = Rng::at(at, 0xc4a7);
                 crater(&mut s, living, sim.to_world(at), radius.to_f32(), age, &mut rng);
             }
-            Shot::Hit { at, killed: true, target: Some(def), .. } if seen(at) => kills.push((at, def, age)),
+            Shot::Hit { at, killed: true, target: Some(def), stood, .. } if seen(at) => {
+                kills.push((at, def, stood, age))
+            }
             _ => {}
         }
     }
@@ -3636,6 +3783,31 @@ mod tests {
         let got = world.get::<Transform>(primed).unwrap();
         assert!(got.translation.distance(tf.translation) < 1e-3, "{} vs {}", got.translation, tf.translation);
         assert!((world.get::<Particle>(primed).unwrap().age - 2.0).abs() < 1e-4);
+    }
+
+    /// Puffs stand still while the match is paused and age as fast as it runs, showing the frame of
+    /// their animation that belongs to their age.
+    #[test]
+    fn puffs_keep_the_clock_of_the_match() {
+        for (speed, frame) in [(0, 0), (1, 1), (4, 6)] {
+            let mut app = app();
+            let step = std::time::Duration::from_millis(100);
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step)).add_systems(Update, age);
+            let world = app.world_mut();
+            world.resource_mut::<crate::sim::Sim>().speed = speed;
+            let palette = world.remove_resource::<Palette>().unwrap();
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            Spawner { c: &mut commands, p: &palette }.puff(Vec3::ZERO, Vec3::Y, 1.0, (1.0, 2.0), Fade::Smoke, 0.0);
+            queue.apply(world);
+            let shown = palette.stage(Fade::Smoke, (frame as f32 + 0.5) / puffs::FRAMES as f32).clone();
+            world.insert_resource(palette);
+            app.update();
+            let mut puffs = app.world_mut().query::<(&Particle, &MeshMaterial3d<StandardMaterial>)>();
+            let (p, worn) = puffs.single(app.world()).unwrap();
+            assert!((p.age - 0.1 * speed as f32).abs() < 1e-4, "{} old at speed {speed}", p.age);
+            assert_eq!(worn.0, shown, "speed {speed}");
+        }
     }
 
     /// A round's curve starts at the muzzle, ends on the target and lifts between; what it follows

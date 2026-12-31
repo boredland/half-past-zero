@@ -1,7 +1,7 @@
 //! What generals' powers bring down from the sky and the simulation keeps (`World::drops`,
-//! `World::blasts`, `World::beams`): soldiers and tanks on parachutes, bombs falling, mines on their way,
-//! and the orbital cannon's beam; and the lights on charges stuck to something, and the
-//! ring round a spot looked at from above. Each is drawn from the simulation's own state every
+//! `World::blasts`): soldiers and tanks on parachutes, bombs falling, mines on their way; and the
+//! lights on charges stuck to something, and the ring round a spot looked at from above. The orbital
+//! cannon's beam is in `fx/shapes.rs`. Each is drawn from the simulation's own state every
 //! frame, so nothing here can drift from it.
 
 use bevy::light::NotShadowCaster;
@@ -14,17 +14,12 @@ use crate::rehearse::{Rehearse, Stage};
 use crate::sim::Sim;
 use crate::view::SUPPORT_HEIGHT;
 
-/// How high the beam comes from: out of the picture at any zoom.
-const SKY: f32 = 160.0;
-/// What the shaft above a beam's foot is wide, of the burn's radius.
-const SHAFT: f32 = 0.32;
-
 pub struct SkyfallPlugin;
 
 impl Plugin for SkyfallPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
-            .add_systems(Update, (falling, beams, charges, scans).after(crate::menu::MenuSet))
+            .add_systems(Update, (falling, charges, scans).after(crate::menu::MenuSet))
             .add_systems(Rehearse, rehearse);
     }
 }
@@ -36,9 +31,7 @@ struct Kit {
     bomb: Handle<Mesh>,
     cloth: [Handle<StandardMaterial>; 3],
     dark: Handle<StandardMaterial>,
-    core: Handle<StandardMaterial>,
     glow: Handle<StandardMaterial>,
-    pool: Handle<StandardMaterial>,
     bulb: Handle<Mesh>,
     red: Handle<StandardMaterial>,
     goods: Handle<Mesh>,
@@ -69,9 +62,7 @@ fn setup(
             ..default()
         })
     };
-    let core = light(Color::srgb(2.4, 2.6, 3.0), 0.9);
     let glow = light(Color::srgb(0.35, 0.8, 1.6), 0.32);
-    let pool = light(Color::srgb(0.5, 1.0, 1.8), 0.4);
     let red = light(Color::srgb(3.0, 0.25, 0.12), 0.85);
     commands.insert_resource(Kit {
         canopy: meshes.add(canopy()),
@@ -83,9 +74,7 @@ fn setup(
             perceptual_roughness: 0.6,
             ..default()
         }),
-        core,
         glow,
-        pool,
         bulb: meshes.add(Sphere::new(0.45)),
         red,
         goods: meshes.add(Cuboid::new(1.5, 1.1, 1.5)),
@@ -97,7 +86,7 @@ fn rehearse(mut stage: Stage, kit: Option<Res<Kit>>, all: Res<Assets<StandardMat
     let Some(kit) = kit else { return };
     kit.cloth.iter().for_each(|m| stage.show(&kit.canopy, m, &all, true));
     stage.show(&kit.cylinder, &kit.dark, &all, true);
-    [&kit.core, &kit.glow, &kit.pool, &kit.red].iter().for_each(|m| stage.show(&kit.cylinder, m, &all, false));
+    [&kit.glow, &kit.red].iter().for_each(|m| stage.show(&kit.cylinder, m, &all, false));
 }
 
 /// A parachute's canopy of radius 1: twelve gores, each bulging between its cords, the top open.
@@ -269,61 +258,6 @@ fn falling(
                     Transform::from_xyz(0.0, y, 0.0).with_scale(size),
                 ));
             }
-        });
-    }
-}
-
-/// A beam drawn, by whose it is.
-#[derive(Component, Clone, Copy, PartialEq, Debug)]
-struct Shaft(g2_sim::PlayerId, u8);
-
-fn beams(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    kit: Option<Res<Kit>>,
-    fixed: Res<Time<Fixed>>,
-    mut drawn: Query<(Entity, &Shaft, &mut Transform)>,
-) {
-    let Some(kit) = kit else { return };
-    let w = &sim.world;
-    let t = w.tick() as f32 / TICKS_PER_SECOND as f32 + since(&sim, &fixed);
-    // Over the last second before it burns it is a thread of light where it will strike.
-    let on: Vec<_> = w.beams().iter().filter(|b| w.tick() + TICKS_PER_SECOND >= b.from).collect();
-    let place = |b: &g2_sim::powers::Beam| {
-        let burning = w.tick() >= b.from;
-        let r = if burning { b.radius.max(Fx::ONE).to_f32() * (1.0 + 0.05 * (t * 31.0).sin()) } else { 0.8 };
-        Transform::from_translation(sim.to_world(b.foot)).with_scale(Vec3::new(r, 1.0, r))
-    };
-    for (e, s, mut tf) in &mut drawn {
-        match on.iter().find(|b| Shaft(b.owner, b.slot) == *s) {
-            Some(b) => *tf = place(b),
-            None => commands.entity(e).despawn(),
-        }
-    }
-    for b in on {
-        let s = Shaft(b.owner, b.slot);
-        if drawn.iter().any(|(_, d, _)| *d == s) {
-            continue;
-        }
-        commands.spawn((MatchEntity, s, place(b), Visibility::default())).with_children(|c| {
-            for (m, r, h) in [(&kit.core, SHAFT * 0.45, SKY), (&kit.glow, SHAFT, SKY), (&kit.pool, 1.0, 0.5)] {
-                c.spawn((
-                    Mesh3d(kit.cylinder.clone()),
-                    MeshMaterial3d(m.clone()),
-                    NotShadowCaster,
-                    Transform::from_xyz(0.0, h / 2.0, 0.0).with_scale(Vec3::new(r, h, r)),
-                ));
-            }
-            c.spawn((
-                PointLight {
-                    color: Color::srgb(0.55, 0.85, 1.0),
-                    intensity: 3.0e7,
-                    range: 70.0,
-                    shadow_maps_enabled: false,
-                    ..default()
-                },
-                Transform::from_xyz(0.0, 6.0, 0.0),
-            ));
         });
     }
 }

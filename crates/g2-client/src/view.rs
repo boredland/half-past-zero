@@ -13,6 +13,7 @@ use g2_sim::{BuildingRole, Class, EntityId, Faction};
 
 use crate::models::{self, Part, Prim, Slot};
 use crate::sculpt::PieceMeshes;
+use crate::sculpt::rubble::Fall;
 use crate::sculpt::site::{Layer, Relief};
 use crate::sim::{Previous, Sim, to_world};
 
@@ -63,10 +64,10 @@ struct StealthHalo;
 
 /// What a kill leaves behind: it sits on the ground for `life` seconds, then sinks out of sight
 /// over the last `SINK_SECS` and goes.
-#[derive(Component)]
-struct Wreck {
-    age: f32,
-    life: f32,
+#[derive(Component, Clone, Copy)]
+pub(crate) struct Wreck {
+    pub age: f32,
+    pub life: f32,
     depth: f32,
     ground: f32,
 }
@@ -74,7 +75,7 @@ struct Wreck {
 impl Wreck {
     /// Lowers `tf` as far as the wreck has sunk by its age (not at all before its last
     /// `SINK_SECS`).
-    fn sink(&self, tf: &mut Transform) {
+    pub fn sink(&self, tf: &mut Transform) {
         let sunk = ((self.age - (self.life - SINK_SECS)) / SINK_SECS).clamp(0.0, 1.0);
         if sunk > 0.0 {
             tf.translation.y =
@@ -248,7 +249,7 @@ fn fling(
     }
 }
 
-const SINK_SECS: f32 = 6.0;
+pub(crate) const SINK_SECS: f32 = 6.0;
 /// Unit and building wrecks stay this long.
 const UNIT_WRECK_SECS: f32 = 25.0;
 const BUILDING_WRECK_SECS: f32 = 70.0;
@@ -290,7 +291,12 @@ struct SculptMeshes {
     pieces: PartMeshes,
     /// How high each model stands where, for its building site.
     reliefs: BTreeMap<u8, Relief>,
+    /// What each model that falls apart breaks into, with the meshes of each chunk.
+    falls: BTreeMap<u8, (Fall, Vec<ChunkMeshes>)>,
 }
+
+/// The meshes of a chunk: whether in the owner's colour, near and far.
+type ChunkMeshes = Vec<(bool, [Handle<Mesh>; 2])>;
 
 /// What stands on a def's building site (`site.rs`), and the building's outline.
 struct SiteMeshes {
@@ -312,7 +318,15 @@ impl SculptMeshes {
             return;
         }
         self.made.insert(model, snow);
-        let (pieces, relief) = crate::sculpt::meshes(model, snow);
+        let (pieces, relief, fall) = crate::sculpt::meshes(model, snow);
+        if let Some(mut fall) = fall {
+            let handles = fall.chunks.iter_mut().map(|c| {
+                let own = std::mem::take(&mut c.meshes).into_iter();
+                own.map(|(team, pair)| (team, pair.map(|m| meshes.add(m)))).collect()
+            });
+            let handles = handles.collect();
+            self.falls.insert(model, (fall, handles));
+        }
         self.reliefs.insert(model, relief);
         for (part, piece) in pieces {
             let mut add = |pair: [Mesh; 2]| {
@@ -520,7 +534,7 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((crate::site::plugin, crate::behind::plugin));
+        app.add_plugins((crate::site::plugin, crate::behind::plugin, crate::fx::shapes::plugin));
         app.add_systems(crate::rehearse::Rehearse, (rehearse, crate::fx::rehearse));
         app.init_resource::<Mirror>().init_resource::<FarView>().add_systems(
             Update,
@@ -544,7 +558,7 @@ impl Plugin for ViewPlugin {
                 spawn_effects,
                 crate::fx::age,
                 crate::fx::face_camera,
-                age_wrecks,
+                (age_wrecks, crate::fx::collapse::fall).chain(),
                 sync_clouds,
                 (sync_mines, sync_crates, crate::ropes::sync),
             )
@@ -1370,20 +1384,23 @@ fn spawn_effects(
     ambient: Query<(), With<crate::fx::Ambient>>,
     camera: Query<&crate::camera::RtsCamera>,
     level: Option<Res<crate::quality::Level>>,
+    collapses: Query<&crate::fx::collapse::Collapse>,
 ) {
     let (Some(palette), Some(mut living)) = (palette, living) else { return };
     if let Some(mut aftermath) = aftermath {
         let past = std::mem::take(&mut aftermath.0);
-        for (at, def, age) in crate::fx::replay_aftermath(&mut commands, &palette, &sim, &mut living, past) {
-            spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, at, def, age);
+        for (at, def, stood, age) in crate::fx::replay_aftermath(&mut commands, &palette, &sim, &mut living, past) {
+            spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, (at, def, stood), age, true);
         }
     }
-    for (at, def) in
-        crate::fx::spawn_shots(&mut commands, &palette, &sim, &mut living, hits.0.drain(..), frozen.is_some())
+    let mut falling = collapses.iter().filter(|c| c.falls()).count();
+    for killed in crate::fx::spawn_shots(&mut commands, &palette, &sim, &mut living, hits.0.drain(..), frozen.is_some())
     {
-        spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, at, def, 0.0);
+        let fine = falling < crate::fx::collapse::CROWD;
+        spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, killed, 0.0, fine);
+        falling += killed.2.is_some() as usize;
     }
-    let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() };
+    let dt = time.delta_secs() * sim.speed as f32;
     let root =
         |id: EntityId| mirror.0.get(&id).and_then(|&e| roots.get(e).ok()).map(|tf| (tf.translation, tf.rotation));
     let spared = level.map_or(0, |l| crate::fx::AMBIENT_PUFFS - l.puffs());
@@ -1401,8 +1418,9 @@ fn spawn_effects(
     );
 }
 
-/// Leaves a scorch mark and a few tumbled slabs where a unit or building died, `age` seconds
-/// ago, and sets it smouldering (`fx::Living::wreck`). Wrecks are decoration only: they are
+/// Leaves a scorch mark where a unit or building died, `age` seconds ago, and a few tumbled slabs or,
+/// of a building that falls apart (`fx/collapse.rs`), its own pieces, and sets it smouldering
+/// (`fx::Living::wreck`). Wrecks are decoration only: they are
 /// not sim entities, never block anything and are not hashed. Their shapes come from the spot,
 /// so a replay or a second viewer draws the same ones.
 #[allow(clippy::too_many_arguments)]
@@ -1412,9 +1430,9 @@ fn spawn_wreck(
     palette: &crate::fx::Palette,
     sim: &Sim,
     living: &mut crate::fx::Living,
-    at: g2_sim::Vec2,
-    def: g2_sim::DefId,
+    (at, def, stood): (g2_sim::Vec2, g2_sim::DefId, Option<crate::sim::Stood>),
     age: f32,
+    fine: bool,
 ) {
     let d = sim.world.rules.def(def);
     let building = d.is_building();
@@ -1452,6 +1470,11 @@ fn spawn_wreck(
         bevy::light::NotShadowCaster,
         wreck(0.3),
     ));
+    if let Some(stood) = stood
+        && collapse(commands, assets, sim, (at, d, stood), wreck(COLLAPSE_DEPTH), fine)
+    {
+        return;
+    }
     let slabs = if building { 5 } else { 2 };
     for k in 0..slabs {
         let (a, dist) = (rnd(k * 3) * std::f32::consts::TAU, rnd(k * 3 + 1) * r * 0.8);
@@ -1474,6 +1497,64 @@ fn spawn_wreck(
             wreck(size.y + 0.4),
         ));
     }
+}
+
+/// How deep the pieces of a building sink, a little more than they lie high.
+const COLLAPSE_DEPTH: f32 = 2.6;
+
+/// Has the building `d` that stood at `at` come down in its own pieces, if it is one that does; unless
+/// `fine`, in their plainer shapes.
+fn collapse(
+    commands: &mut Commands,
+    assets: &Assets3d,
+    sim: &Sim,
+    (at, d, stood): (g2_sim::Vec2, &g2_sim::Def, crate::sim::Stood),
+    wreck: Wreck,
+    fine: bool,
+) -> bool {
+    let house = sim.town.house(at).filter(|_| d.role() == Some(BuildingRole::Civilian));
+    let found = house.map(|h| h.model()).or_else(|| crate::sculpt::model_of(d.name));
+    let found = found.filter(|_| !assets.alpha.contains_key(d.name));
+    let Some((model, (fall, meshes))) = found.and_then(|m| Some((m, assets.sculpts.falls.get(&m)?))) else {
+        return false;
+    };
+    let r = d.radius.to_f32();
+    let root = Transform::from_translation(sim.to_world(at));
+    // A house of a map's goes one of its copies after the other, from the middle on.
+    let roots: Vec<(Transform, f32)> = match house {
+        Some(h) => {
+            let copy = |by: Vec3| {
+                let there = Transform::from_translation(root.translation + h.turn() * by);
+                (there.with_rotation(h.turn()).with_scale(h.stretch()), by.length() / 25.0)
+            };
+            h.places().into_iter().map(copy).collect()
+        }
+        None => {
+            let turn = Quat::from_rotation_y(stood.facing);
+            vec![(root.with_rotation(turn).with_scale(Vec3::splat(r / crate::sculpt::radius(model))), 0.0)]
+        }
+    };
+    if wreck.age > 0.0 && crate::fx::collapse::built_on(sim, root.translation, r) {
+        return true;
+    }
+    let team = stood.owner.map_or(models::NOBODYS, |o| sim.teams[o.0 as usize]);
+    let faction = crate::sculpt::faction(model);
+    let worn = [Slot::Paint, Slot::Team].map(|slot| assets.material(faction, team, slot));
+    for (n, (root, late)) in roots.into_iter().enumerate() {
+        let at = if house.is_some() { crate::sim::to_sim(root.translation) } else { at };
+        let wreck = Wreck { age: wreck.age - late, ..wreck };
+        let fine = fine && n < crate::fx::collapse::CROWD;
+        crate::fx::collapse::spawn(commands, sim, fall, (root, stood.aim), (at, r), wreck, |c, k, chunk, tf| {
+            c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
+                for (team, [near, far]) in &meshes[k] {
+                    let near = if fine { near } else { far };
+                    let look = MeshMaterial3d(worn[*team as usize].clone());
+                    c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
+                }
+            });
+        });
+    }
+    true
 }
 
 /// A drawn toxin cloud, by its centre.
@@ -1780,6 +1861,7 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            stood: None,
         };
         app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true));
         app.update();
@@ -1809,6 +1891,84 @@ mod tests {
         app.update();
         assert_eq!(wrecks(&mut app), 0, "gone");
         assert_eq!(app.world().resource::<Sim>().world.state_hash(), hash, "decoration never touches the sim");
+    }
+
+    /// A finished building that falls apart comes down in its own pieces, which lie still after a few
+    /// seconds and in the end go all together; come upon later it lies as it would by then; one that
+    /// wasn't finished leaves the plain slabs.
+    #[test]
+    fn a_building_comes_down_in_its_own_pieces() {
+        use crate::fx::collapse::{Chunk, Collapse};
+        let players = Sim::players([Faction::Eu, Faction::Gla], false).map(|p| PlayerSetup { ai: None, ..p });
+        let mut sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
+        sim.fog = false;
+        let hash = sim.world.state_hash();
+        let def = sim.world.rules.find("GLA Barracks").unwrap();
+        let at = sim.world.entities().find(|e| e.owner == Some(sim.local)).unwrap().pos + Vec2::from_int(25, 0);
+        let kill = |stood| crate::sim::Shot::Hit {
+            from: at,
+            at,
+            killed: true,
+            tracer: false,
+            target: Some(def),
+            look: None,
+            air: (0.0, 0.0),
+            gun: None,
+            on: None,
+            nth: 0,
+            hull: 0.0,
+            crushed: false,
+            stood,
+        };
+        let stood = Some(crate::sim::Stood { owner: Some(PlayerId(1)), facing: 0.5, aim: 0.0 });
+        let start = |sim: Sim| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<Mesh>()
+                .init_asset::<StandardMaterial>()
+                .init_asset::<Image>()
+                .insert_resource(sim)
+                .init_resource::<Previous>()
+                .init_resource::<crate::sim::Hits>()
+                .add_plugins(ViewPlugin);
+            app.update();
+            app
+        };
+        let mut app = start(sim);
+        let count = |app: &mut App| {
+            let w = app.world_mut();
+            (w.query::<&Collapse>().iter(w).count(), w.query::<&Chunk>().iter(w).count())
+        };
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(kill(None));
+        app.update();
+        assert_eq!(count(&mut app), (0, 0), "slabs of an unfinished one");
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(kill(stood));
+        app.update();
+        let (one, moving) = count(&mut app);
+        assert!(one == 1 && moving > 10, "{one} with {moving} pieces");
+        let age = |app: &mut App, to: f32| {
+            for mut w in app.world_mut().query_filtered::<&mut Wreck, With<Collapse>>().iter_mut(app.world_mut()) {
+                w.age = to;
+            }
+            app.update();
+        };
+        let lie = |app: &mut App| -> Vec<Vec3> {
+            let w = app.world_mut();
+            let root = w.query_filtered::<&Children, With<Collapse>>().single(w).unwrap().to_vec();
+            root.iter().map(|&c| w.get::<Transform>(c).unwrap().translation).collect()
+        };
+        age(&mut app, 8.0);
+        assert_eq!(count(&mut app), (1, 0), "all lie still");
+        let down = lie(&mut app);
+        age(&mut app, BUILDING_WRECK_SECS);
+        assert_eq!(count(&mut app).0, 0, "gone");
+        let sim = app.world_mut().remove_resource::<Sim>().unwrap();
+        assert_eq!(sim.world.state_hash(), hash, "decoration never touches the sim");
+        // The same one, found eight seconds after.
+        let mut app = start(sim);
+        app.insert_resource(crate::fx::Aftermath(vec![(kill(stood), 8.0)]));
+        app.update();
+        assert_eq!(lie(&mut app), down);
     }
 
     /// A shell handed over partway through its flight (a screenshot of one fired earlier)
