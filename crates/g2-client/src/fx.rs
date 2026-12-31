@@ -19,11 +19,14 @@ use g2_sim::world::ShellSource;
 use crate::sim::{Shot, Sim, Stood};
 use puffs::Sheet;
 
+mod bursts;
 pub mod collapse;
 #[cfg(test)]
 mod fluid;
 mod puffs;
 pub mod shapes;
+
+pub use bursts::{Feeds, is_pulse, reach_of};
 
 /// How a weapon is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1291,10 +1294,10 @@ impl Spawner<'_, '_, '_> {
     /// A blast `r` in radius at `at` on the ground: a white flash, a fireball rolling up into
     /// smoke, a dust ring racing out along the ground, debris and a flare of light.
     fn explosion(&mut self, at: Vec3, r: f32, rng: &mut Rng, kind: Blast) {
-        let (fire, smoke, light) = match kind {
-            Blast::Fire => (Fade::Fire, Fade::Smoke, Color::srgb(1.0, 0.6, 0.25)),
-            Blast::Toxic => (Fade::Toxic, Fade::Fumes, Color::srgb(0.5, 1.0, 0.3)),
-            Blast::Plasma => (Fade::Plasma, Fade::Smoke, Color::srgb(0.75, 0.85, 1.0)),
+        let (fire, smoke) = match kind {
+            Blast::Fire => (Fade::Fire, Fade::Smoke),
+            Blast::Toxic => (Fade::Toxic, Fade::Fumes),
+            Blast::Plasma => (Fade::Plasma, Fade::Smoke),
         };
         let r = r.max(1.0);
         // Flash: brief and big, the moment of detonation.
@@ -1356,6 +1359,11 @@ impl Spawner<'_, '_, '_> {
             ground: 0.0,
         };
         self.particle(&self.p.ring.clone(), at + Vec3::Y * 0.3, Quat::IDENTITY, ring);
+        self.thrown(at, r, rng, kind);
+    }
+
+    /// What a blast `r` in radius at `at` throws up, and its light.
+    fn thrown(&mut self, at: Vec3, r: f32, rng: &mut Rng, kind: Blast) {
         // Debris: small dark chunks thrown up in arcs, tumbling, settling on the ground.
         let chunks = (2.0 + r * 0.5).min(8.0) as usize;
         for _ in 0..chunks {
@@ -1376,6 +1384,11 @@ impl Spawner<'_, '_, '_> {
             self.particle(&self.p.cube.clone(), at + Vec3::Y * r * 0.3, rot, p);
         }
         // Light: lights the ground, the models and the smoke around the blast.
+        let light = match kind {
+            Blast::Fire => Color::srgb(1.0, 0.6, 0.25),
+            Blast::Toxic => Color::srgb(0.5, 1.0, 0.3),
+            Blast::Plasma => Color::srgb(0.75, 0.85, 1.0),
+        };
         self.flare(at + Vec3::Y * r * 1.2, light, 6.0e6 * r.min(12.0), r * 9.0, 0.35);
     }
 }
@@ -1409,6 +1422,15 @@ pub fn burns(def: &g2_sim::Def, id: g2_sim::EntityId) -> Option<f32> {
     };
     let mut rng = Rng(id.index.wrapping_mul(0x9e37_79b1) ^ id.generation ^ 0xb0_12);
     (all || rng.next() < 0.5).then(|| secs + rng.range(-vary, vary))
+}
+
+/// What burns where something of this look lands.
+fn blast_of(look: Look) -> Blast {
+    match look {
+        Look::Shell { toxic: true, .. } | Look::Strike { toxic: true, .. } | Look::Toxin => Blast::Toxic,
+        Look::Strike { nuke: true, .. } | Look::Beam { rail: true } => Blast::Plasma,
+        _ => Blast::Fire,
+    }
 }
 
 /// What a shot that hits at once shows where it lands.
@@ -1640,18 +1662,19 @@ pub fn spawn_shots(
                 }
                 shell(&mut s, sim, from, at, flight, done, look, arc, gun, stand);
             }
-            Shot::Blast { at, radius, look } => {
+            Shot::Blast { at, radius, look, .. } => {
                 if !seen(at) {
                     continue;
                 }
                 let mut rng = Rng::at(at, 0xb1a5 ^ sim.world.tick());
-                let kind = match look {
-                    Look::Shell { toxic: true, .. } | Look::Strike { toxic: true, .. } | Look::Toxin => Blast::Toxic,
-                    Look::Strike { nuke: true, .. } | Look::Beam { rail: true } => Blast::Plasma,
-                    _ => Blast::Fire,
-                };
+                let kind = blast_of(look);
                 let r = radius.to_f32() * if matches!(look, Look::Strike { .. }) { 0.85 } else { 0.7 };
-                s.explosion(sim.to_world(at) + Vec3::Y * 0.4, r, &mut rng, kind);
+                let base = sim.to_world(at) + Vec3::Y * 0.4;
+                if bursts::big(look, radius) {
+                    s.thrown(base, r, &mut rng, kind);
+                } else {
+                    s.explosion(base, r, &mut rng, kind);
+                }
                 scar(&mut s, sim, living, at, radius.to_f32(), &mut rng);
                 living.jolt(sim.to_world(at), if radius.to_f32() >= 10.0 { 2 } else { 1 });
                 if let Look::Shell { napalm: true, .. } = look {
@@ -1669,15 +1692,23 @@ pub fn spawn_shots(
                     }
                 }
             }
-            Shot::Field { at, radius, hostile } => {
+            Shot::Field { at, radius, hostile, pulse } => {
                 if !seen(at) {
                     continue;
                 }
-                let mut rng = Rng::at(at, 0xf1e1 ^ sim.world.tick());
+                if pulse {
+                    // The rest is `bursts.rs`'s.
+                    let up = sim.to_world(at) + Vec3::Y * 6.0;
+                    s.puff(up, Vec3::ZERO, 0.18, (3.0, 9.0), Fade::Plasma, 0.0);
+                    s.flare(up, Color::srgb(0.75, 0.85, 1.0), 3.0e7, radius.to_f32() * 1.6, 0.5);
+                    continue;
+                }
+                if hostile {
+                    // The Doomscroll is all `bursts.rs`'s: nothing goes off.
+                    continue;
+                }
                 let (base, r) = (sim.to_world(at) + Vec3::Y * 0.4, radius.to_f32());
-                // A ring sweeping out over the whole area: an orange shockwave for a strike on
-                // the enemy (Thunderclap), a pale blue pulse for a buff (Bulwark, Supply Drop).
-                let fade = if hostile { Fade::Fire } else { Fade::Plasma };
+                // A pale blue ring sweeping out over the whole area, for a buff (Emergency Repair, Frenzy).
                 let ring = |life: f32, from: f32| Particle {
                     age: 0.0,
                     life,
@@ -1685,30 +1716,13 @@ pub fn spawn_shots(
                     drag: 0.0,
                     gravity: 0.0,
                     size: (Vec3::new(r * from, 0.4, r * from), Vec3::new(r, 0.05, r)),
-                    fade,
+                    fade: Fade::Plasma,
                     spin: 0.0,
                     ground: 0.0,
                 };
                 s.particle(&s.p.ring.clone(), base, Quat::IDENTITY, ring(0.6, 0.1));
                 s.particle(&s.p.ring.clone(), base + Vec3::Y * 0.3, Quat::IDENTITY, ring(0.9, 0.3));
-                if hostile {
-                    s.explosion(base, (r * 0.35).min(8.0), &mut rng, Blast::Fire);
-                    // Dust thrown out by the shockwave all round its edge.
-                    for k in 0..16 {
-                        let a = k as f32 / 16.0 * std::f32::consts::TAU + rng.range(-0.15, 0.15);
-                        let out = Vec3::new(a.cos(), 0.0, a.sin());
-                        s.puff(
-                            base + out * r * 0.8,
-                            out * 5.0 + Vec3::Y,
-                            rng.range(1.0, 1.8),
-                            (1.5, 3.5),
-                            Fade::Dust,
-                            -0.3,
-                        );
-                    }
-                } else {
-                    s.flare(base + Vec3::Y * 4.0, Color::srgb(0.6, 0.8, 1.0), 4.0e6, r * 2.0, 0.6);
-                }
+                s.flare(base + Vec3::Y * 4.0, Color::srgb(0.6, 0.8, 1.0), 4.0e6, r * 2.0, 0.6);
             }
             Shot::RunOver { at, .. } => {
                 if !seen(at) {
@@ -1899,10 +1913,13 @@ fn direct_fire(s: &mut Spawner, a: Vec3, b: Vec3, look: Look, mark: Strike, stil
             }
         }
         Look::Ray { jam } => {
-            let fade = if jam { Fade::Plasma } else { Fade::Fire };
-            s.streak(a, b, if jam { 0.3 } else { 0.12 }, 0.12, fade);
-            if jam && rng.next() < 0.4 {
-                s.puff(b, Vec3::Y, 0.25, (0.6, 1.6), fade, 0.0);
+            if !jam {
+                s.streak(a, b, 0.12, 0.12, Fade::Fire);
+                return;
+            }
+            s.c.spawn(bursts::Arc::new(a, b));
+            if rng.next() < 0.4 {
+                s.puff(b, Vec3::Y, 0.25, (0.6, 1.6), Fade::Plasma, 0.0);
             }
         }
         // Shells and strikes are drawn by `shell` and their blasts; a direct hit from one
@@ -2696,15 +2713,15 @@ struct Source {
 }
 
 /// A cue each status on an entity shows (`g2_sim::entity::Status`), cheap enough for a whole
-/// army under one power: a stun sparks crackling over it, a damage buff a glow of embers over
+/// army under one power: a stun sparks over a soldier (`bursts.rs` has arcs jump about a vehicle or
+/// a building, and about what is jammed in the air, and a phone in the hands of whom a Doomscroll
+/// holds), a damage buff a glow of embers over
 /// its gun and a damage cut grey soot.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Cue {
     Stun,
     Fury,
     Weak,
-    /// Interference builds up in something that flies: it crackles before it falls.
-    Jam,
     /// Poison at work in a soldier: green fumes about him.
     Sick,
 }
@@ -2726,7 +2743,6 @@ impl Cue {
             Cue::Stun => (8.0, 0.3),
             Cue::Fury => (4.0, 0.6),
             Cue::Weak => (2.5, 1.4),
-            Cue::Jam => (12.0, 0.22),
             Cue::Sick => (3.0, 0.9),
         }
     }
@@ -2763,13 +2779,6 @@ impl Cue {
                 }
                 s.card(top, mote(rng.dir(0.5) * 1.5, (1.2, 0.3), Fade::Plasma, 0.0), age);
             }
-            Cue::Jam => {
-                let hub = at + Vec3::Y * 0.8 + around(rng, 0.7);
-                if age < life {
-                    s.streak(hub, hub + rng.dir(0.0) * rng.range(0.8, 1.6), 0.12, life - age, Fade::Plasma);
-                }
-                s.card(hub, mote(Vec3::ZERO, (0.7, 1.3), Fade::Plasma, 0.0), age);
-            }
             Cue::Fury => {
                 let p = mote(Vec3::Y * 2.0 + around(rng, 0.3), (0.35, 0.1), Fade::Flame, -1.0);
                 s.card(at + Vec3::Y * (r * 0.6 + 1.2) + around(rng, 0.5), p, age);
@@ -2798,16 +2807,16 @@ fn status_cues(
 ) {
     let world = &sim.world;
     let tick = world.tick();
-    let jammed = |e: &g2_sim::Entity| e.subdued > 0 && world.rules.def(e.def).flies();
-    let shows = |e: &&g2_sim::Entity| !e.statuses.is_empty() || e.sick.is_some() || jammed(e);
+    let shows = |e: &&g2_sim::Entity| !e.statuses.is_empty() || e.sick.is_some();
     for e in world.entities().filter(shows).filter(|e| e.inside.is_none() && sim.sees(e)) {
         let def = world.rules.def(e.def);
         let ground = sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(sim, e);
         let at = roots(e.id).map_or(ground, |(at, _)| at);
         let r = def.radius.to_f32();
         let mut rng = Rng(e.id.index.wrapping_mul(0x2c1b_3c6d) ^ tick.wrapping_mul(0x297a_2d39) ^ dt.to_bits());
-        let own = [jammed(e).then_some(Cue::Jam), e.sick.map(|_| Cue::Sick)];
-        for cue in e.statuses.iter().filter_map(Cue::of).chain(own.into_iter().flatten()) {
+        let arcs = bursts::crackles(sim, e) || bursts::scrolls(sim, e);
+        let cues = e.statuses.iter().filter_map(Cue::of).filter(|c| !arcs || *c != Cue::Stun);
+        for cue in cues.chain(e.sick.map(|_| Cue::Sick)) {
             let (rate, life) = cue.rate();
             if prime {
                 for k in 0..(rate * life).ceil() as usize {

@@ -296,7 +296,7 @@ fn a_fuel_air_bomb_levels_a_block() {
 fn leaflets_stop_an_army() {
     let mut w = scene(Faction::Eu, ALL, &[EYES, (1, "GLA Scorpion Tank", 200, 200), (1, "GLA Rebel", 190, 200)]);
     let (tank, rebel) = (the(&w, P1, "GLA Scorpion Tank"), the(&w, P1, "GLA Rebel"));
-    use_new(&mut w, &["Leaflet Drop"], "Leaflet Drop");
+    use_new(&mut w, &["Doomscroll"], "Doomscroll");
     let stunned = |w: &World| [tank, rebel].map(|e| w.entity(e).unwrap().stunned());
     let (mut held, mut full) = (0, 0);
     for _ in 0..60 * S {
