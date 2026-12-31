@@ -102,14 +102,22 @@ const WAGONS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// A train that runs: its engine, on the way round.
+/// A train that runs: its engine, on the way round, or to the end of its line.
 #[derive(Debug, Clone)]
 pub struct Train {
     /// The templates of its cars, the engine first, and the size of each.
     pub cars: Vec<(&'static str, Footprint)>,
-    /// The line, in SAGE units, back to where it began, and whether each stretch is in a tunnel.
+    /// The line, in SAGE units, and whether each stretch is in a tunnel: back to where it began,
+    /// or, with `open`, from the tail of the train as it stands to where the line ends.
     pub line: Vec<(f32, f32, bool)>,
+    /// Whether the line has an end. Such a train waits to be sent off.
+    pub open: bool,
+    /// Which points of the line are stations.
+    pub stations: Vec<usize>,
 }
+
+/// How far apart the middles of two cars are at most that the map couples to one another.
+const COUPLED: f32 = 75.0;
 
 /// What the capturable building of that name is.
 fn tech_kind(template: &str) -> Option<Tech> {
@@ -515,7 +523,9 @@ impl MapFile {
                         line.push(g2_sim::train::Point { at, along, under });
                     }
                     let half = |f: &Footprint| Fx::from_ratio((f.long * 1024.0).round() as i64, 1024 * SAGE_PER_WORLD);
-                    g2_sim::train::TrainDef { line, cars: t.cars.iter().map(|(_, f)| half(f)).collect() }
+                    let stations = t.stations.iter().map(|&k| line[k].along).collect();
+                    let cars = t.cars.iter().map(|(_, f)| half(f)).collect();
+                    g2_sim::train::TrainDef { line, cars, open: t.open, stations }
                 })
                 .collect(),
             ways: self.ways(&starts, at),
@@ -623,21 +633,59 @@ impl MapFile {
             next.entry(a).or_insert(b);
         });
         let (mut line, mut at) = (Vec::new(), start);
+        let (mut open, mut halts) = (false, Vec::new());
         loop {
             let o = waypoints.get(&at)?;
-            let under = matches!(o.props.get("waypointName"), Some(Value::Str(n)) if n.ends_with("Tunnel"));
-            line.push((o.x, o.y, under));
+            let named = |end: &str| matches!(o.props.get("waypointName"), Some(Value::Str(n)) if n.ends_with(end));
+            if named("_Station") {
+                halts.push(line.len());
+            }
+            line.push((o.x, o.y, named("Tunnel")));
             if at == start && line.len() > 1 {
                 break;
             }
             if line.len() > waypoints.len() {
                 return None;
             }
-            at = *next.get(&at)?;
+            match next.get(&at) {
+                Some(&n) => at = n,
+                // A way of one point is no railway.
+                None if line.len() > 1 => {
+                    open = true;
+                    break;
+                }
+                None => return None,
+            }
+        }
+        let sizes: BTreeMap<&str, Footprint> = landmarks().collect();
+        let mut cars = vec![name];
+        if open {
+            // It has the wagons the map stands behind it, and its line begins under the last.
+            let behind = self.coupled(engine);
+            let tail = behind.last().unwrap_or(&engine);
+            let (dir, _) = unit((engine.x, engine.y), (tail.x, tail.y));
+            let half = sizes.get(name)?.long;
+            let stood = std::iter::once((tail.x + dir.0 * half, tail.y + dir.1 * half, false))
+                .chain(behind.iter().rev().map(|o| (o.x, o.y, false)))
+                .chain([(engine.x, engine.y, false)]);
+            let stood: Vec<_> = stood.collect();
+            halts.iter_mut().for_each(|h| *h += stood.len());
+            line.splice(0..0, stood);
+            cars.extend(behind.iter().filter_map(|o| {
+                let short = o.name.rsplit('/').next().unwrap_or(&o.name);
+                sizes.keys().find(|&&k| k == short).copied()
+            }));
+        } else {
+            halts.clear();
+            cars.extend(wagons);
         }
         // In steps short enough for a bend.
         let mut round = vec![line[0]];
-        for w in line.windows(2) {
+        let mut stations = Vec::new();
+        for (k, w) in line.windows(2).enumerate() {
+            if halts.contains(&k) {
+                stations.push(round.len() - 1);
+            }
             let (a, b) = (w[0], w[1]);
             let steps = (unit((a.0, a.1), (b.0, b.1)).1 / 6.0).ceil().max(1.0);
             let part = |k: usize| k as f32 / steps;
@@ -667,9 +715,25 @@ impl MapFile {
             }
         }
         let line = round;
-        let sizes: BTreeMap<&str, Footprint> = landmarks().collect();
-        let cars = std::iter::once(name).chain(wagons.iter().copied());
-        Some(Train { cars: cars.map(|c| Some((c, *sizes.get(c)?))).collect::<Option<_>>()?, line })
+        let cars = cars.into_iter().map(|c| Some((c, *sizes.get(c)?))).collect::<Option<_>>()?;
+        Some(Train { cars, line, open, stations })
+    }
+
+    /// The wagons that stand behind `engine`, one after the other.
+    fn coupled<'a>(&'a self, engine: &'a MapObject) -> Vec<&'a MapObject> {
+        let wagon = |o: &&MapObject| {
+            let template = o.name.rsplit('/').next().unwrap_or(&o.name);
+            ["TrainCar", "TrainCoal", "TrainTank", "TrainCab"].iter().any(|w| template.starts_with(w))
+        };
+        let mut left: Vec<&MapObject> = self.objects.iter().filter(wagon).collect();
+        let (mut out, mut last) = (Vec::new(), engine);
+        loop {
+            let far = |o: &MapObject| unit((last.x, last.y), (o.x, o.y)).1;
+            let near = (0..left.len()).filter(|&k| far(left[k]) < COUPLED);
+            let Some(k) = near.min_by(|&a, &b| far(left[a]).total_cmp(&far(left[b]))) else { return out };
+            last = left.swap_remove(k);
+            out.push(last);
+        }
     }
 
     /// Whether its author made it winter there, when the original draws its buildings under snow.
@@ -681,8 +745,12 @@ impl MapFile {
     pub fn landmarks(&self) -> Vec<Landmark<'_>> {
         let (w, h) = self.world_size();
         let sizes: BTreeMap<&str, Footprint> = landmarks().collect();
+        // What a train that waits to be sent off is made of is drawn as that train.
+        let engines = self.objects.iter().filter(|o| self.train(o).is_some_and(|t| t.open));
+        let moved: Vec<Point> = engines.flat_map(|o| self.coupled(o)).map(|o| (o.x, o.y)).collect();
         self.objects
             .iter()
+            .filter(|o| !moved.contains(&(o.x, o.y)))
             .filter_map(|o| {
                 let template = o.name.rsplit('/').next().unwrap_or(&o.name);
                 let size = *sizes.get(template)?;

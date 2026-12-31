@@ -849,11 +849,13 @@ pub enum Tech {
     Artillery,
     /// Has a vehicle flown in now and then (`Def::brings`).
     Pad,
+    /// Holds a rocket that a mission is about; nothing in it for whoever takes it.
+    Silo,
 }
 
 impl Tech {
-    pub const ALL: [Tech; 6] =
-        [Tech::Derrick, Tech::Refinery, Tech::Hospital, Tech::RepairBay, Tech::Artillery, Tech::Pad];
+    pub const ALL: [Tech; 7] =
+        [Tech::Derrick, Tech::Refinery, Tech::Hospital, Tech::RepairBay, Tech::Artillery, Tech::Pad, Tech::Silo];
 }
 
 /// What a building has flown in for whoever holds it, one load every `every` ticks.

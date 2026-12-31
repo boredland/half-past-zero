@@ -530,6 +530,13 @@ impl Palette {
     }
 }
 
+/// Every material of the palette: all that wears one is laid out like the card and throws no shadow.
+pub fn rehearse(mut stage: crate::rehearse::Stage, palette: Option<Res<Palette>>, all: Res<Assets<StandardMaterial>>) {
+    let Some(p) = palette else { return };
+    let marks = [&p.casing, &p.scorch, &p.poison, &p.fallout];
+    marks.into_iter().chain(p.tracks.iter().flat_map(|t| &t.1)).for_each(|m| stage.show(&p.card, m, &all, false));
+}
+
 /// A puff sprite: white, fully opaque at the centre, falling off softly to clear at the rim,
 /// with a little lumpy noise so stacked puffs don't read as discs.
 fn puff_sprite() -> Image {

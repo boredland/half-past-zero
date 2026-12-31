@@ -2062,3 +2062,58 @@ sight = 250
 experience = [25, 25, 50, 100]
 ranks = { at = [50, 75, 150] }
 weapon = { damage = 10, kind = "gatling", range = 150, cooldown = 0.2 }
+
+# The ramps at the door of a goods wagon, for as long as the train stands there: whoever goes in by
+# them rides along. src: Zero Hour's `TrainCar04` holds eight, soldiers and vehicles alike, one place
+# each. Nothing hurts it (the original's script sees to that) and it never moves.
+[[unit]]
+id = "eu_wagon"
+robot = true
+name = "EU Rail Wagon"
+faction = "eu"
+hp = 100
+armour = "light"
+resists = "wagon"
+radius = 15
+hull = [42, 21]
+body = [21, 42]
+speed = 0
+garrison = { capacity = 8, vehicles = 1, harm = 0 }
+sight = 200
+experience = 0
+
+# Lies off the coast and fires only when told to. src: AmericaVehicleBattleShip
+[[unit]]
+id = "eu_battleship"
+robot = true
+name = "EU Battleship"
+faction = "eu"
+hp = 99999
+armour = "heavy"
+resists = "structure_tough"
+radius = 40
+hull = [190, 44]
+body = [44, 190]
+speed = 0
+floats = true
+sight = 300
+experience = 0
+abilities = ["naval_guns"]
+
+# src: SupplyTruck
+[[unit]]
+id = "eu_aid_lorry"
+name = "EU Aid Lorry"
+faction = "eu"
+hp = 100
+armour = "light"
+resists = "truck"
+radius = 14
+hull = [38, 16]
+body = [14, 36]
+speed = 40
+damaged_speed = 20
+turns = 90
+momentum = { gain = 240, damaged = 180, brakes = 50 }
+sight = 200
+experience = 50

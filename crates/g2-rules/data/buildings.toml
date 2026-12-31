@@ -123,6 +123,20 @@ apa = { plane = "apa_cargo_plane", unit = "apa_warlord" }
 gla = { plane = "gla_cargo_plane", unit = "gla_scorpion" }
 aoc = { plane = "gla_cargo_plane", unit = "aoc_hand_me_down" }
 
+# A rocket that nobody should launch, for the missions: neither fired at nor owned until somebody
+# captures it. src: Zero Hour's `BioRocketPad`.
+[[building]]
+id = "rocket_silo"
+name = "Rocket Silo"
+role = "silo"
+hp = 2000
+resists = "structure"
+radius = 36
+sight = 100
+body = [70, 72]
+burns = 25
+experience = 0
+
 # ---- EU ---------------------------------------------------------------------------------
 
 [[building]]

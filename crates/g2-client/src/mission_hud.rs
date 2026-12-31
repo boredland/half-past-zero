@@ -91,7 +91,10 @@ fn update(
         let (mark, ink) = crate::menu::objective_mark(s);
         let count = sim.world.objective_count(line.0).filter(|_| s == g2_sim::mission::Status::Active);
         let count = count.map_or(String::new(), |(done, of)| format!(" ({done} of {of})"));
-        let wanted = format!("{mark} {}{count}", o.text);
+        let left = sim.world.objective_left(line.0).filter(|_| s == g2_sim::mission::Status::Active);
+        let left = left.map(|t| t.div_ceil(TICKS_PER_SECOND));
+        let left = left.map_or(String::new(), |t| format!(" ({}:{:02} left)", t / 60, t % 60));
+        let wanted = format!("{mark} {}{count}{left}", o.text);
         if t.0 != wanted {
             t.0 = wanted;
         }

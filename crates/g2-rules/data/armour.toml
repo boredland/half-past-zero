@@ -677,3 +677,7 @@ melee = 0
 stun = 0
 crush = 50
 subdual_vehicle = 100
+
+# What a mission needs to stay whole.
+[wagon]
+default = 0

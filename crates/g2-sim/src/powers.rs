@@ -90,8 +90,14 @@ impl World {
 
     pub(crate) fn buy_science(&mut self, player: PlayerId, science: ScienceId) -> Result<(), Reject> {
         self.can_buy(player, science)?;
+        self.players[player.0 as usize].points -= 1;
+        self.learn(player, science);
+        Ok(())
+    }
+
+    /// `player` has `science` from now on.
+    pub(crate) fn learn(&mut self, player: PlayerId, science: ScienceId) {
         let p = &mut self.players[player.0 as usize];
-        p.points -= 1;
         let at = p.sciences.partition_point(|&s| s < science);
         p.sciences.insert(at, science);
         // A power it brings can be used from now on; one it improves keeps its time.
@@ -102,7 +108,6 @@ impl World {
             }
         }
         self.events.push(Event::Learnt { player, science });
-        Ok(())
     }
 
     /// Units `player` trains as veterans (`Science::trains`).
