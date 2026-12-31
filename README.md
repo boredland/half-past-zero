@@ -171,8 +171,8 @@ A bad file stops the game at startup with its file, line and field (`mymod/units
 
 The game is played in a browser with WebGL 2, on a desktop or a phone: <https://half-past-zero.boredland.workers.dev/play/>. It downloads
 about 11 MB, and each map as it is picked. Saves, replays, settings and the profile stay in the
-browser's storage; autosaves come every 30 seconds, since a phone may drop the page. It draws without
-ambient occlusion, and online matches need the server below.
+browser's storage; autosaves come every 30 seconds, since a phone may drop the page. It draws soft patches
+under buildings and units in place of the native build's ambient occlusion, and online matches need the server below.
 
 **HUD size.** The HUD follows the screen: its scale comes from the window's height, and below 500
 pixels (a phone on its side) it switches to a compact layout with bigger touch targets: a small
