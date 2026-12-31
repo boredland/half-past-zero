@@ -7,7 +7,7 @@ For ticket #97, 31 December 2026. Branch `boredland/webgpu-trial`, not meant to 
 **No, not now.** The game builds and runs with WebGPU, but what it would bring is smaller than what it costs:
 
 - **Shadows, the main reason for the ticket, don't need it.** One 4096 shadow map in today's WebGL 2 build is sharper than WebGPU's four cascades of 2048, for the same graphics memory.
-- **On Safari, so on every iPhone and iPad, Bevy 0.20 draws a black picture with WebGPU.** The fix is not in any release.
+- **Safari, so every iPhone and iPad, would most likely show a black picture.** That is Bevy 0.20's fault and reported to it; our game sends the same lines that Safari refuses. The fix is not in any release. I had no Safari to see it with.
 - **No workaround could go.** About one visitor in five has no WebGPU, so the WebGL 2 build, its 16 textures and its patched `bevy_pbr` stay, and every change to a shader would need looking at twice.
 
 Look again when Bevy ships the Safari fix (milestone 0.21), or when a feature is wanted that needs compute shaders.
@@ -22,18 +22,26 @@ Look again when Bevy ships the Safari fix (milestone 0.21), or when a feature is
 
 ## Figures
 
-Headless Chromium 159 on the Radeon 890M, 1920x1080, High quality, no vsync, release profile, three alternating runs of 25 s each. The scenes are the same tick of the same match in both builds: *battle* is six computer players on Defcon6 at 8:20 (257 units and buildings), *base* a quiet base on Crater Ridge at 5:00.
+Headless Chromium 159 on the Radeon 890M, 1920x1080, High quality, no vsync, release profile. Two series, each three alternating runs per column of 20 to 25 s. The scenes are the same tick of the same match in both builds: *battle* is six computer players on Defcon6 at 8:20 (257 units and buildings), *base* a quiet base on Crater Ridge at 5:00. The first series is from before #115, with much other work on the processor (load 37 to 108); the second has #115 and less of it (13 to 51). Neither has #127.
 
-| Median, ms | WebGL 2, 1 cascade | WebGPU, 1 cascade | WebGPU, 4 cascades |
+| Median frame, ms (lowest and highest run) | WebGL 2, 1 cascade | WebGPU, 1 cascade | WebGPU, 4 cascades |
 |---|---|---|---|
-| battle, a frame | 77.8 (74.3 to 94.2) | 64.0 (55.9 to 71.4) | 89.2 (62.6 to 92.1) |
-| battle, fastest 5% | 54.4 | 36.9 | 51.4 |
-| battle, draw calls a frame | 1874 | 1767 | 3217 |
-| base, a frame | 33.7 (26.9 to 36.6) | 29.8 (25.1 to 31.5) | 30.7 (28.1 to 36.4) |
-| base, fastest 5% | 22.3 | 14.9 | 15.6 |
-| base, Play to smooth frames | 20.6 s | 18.2 s | 18.4 s |
+| battle, first series | 77.8 (74.3 to 94.2) | 64.0 (55.9 to 71.4) | 89.2 (62.6 to 92.1) |
+| battle, second | 42.3 (41.0 to 82.6) | 52.3 (42.2 to 70.0) | 43.9 (43.5 to 44.1) |
+| base, first series | 33.7 (26.9 to 36.6) | 29.8 (25.1 to 31.5) | 30.7 (28.1 to 36.4) |
+| base, second | 19.8 (19.3 to 22.3) | 14.6 (14.4 to 15.4) | 20.8 (16.5 to 40.7) |
+| fastest 5%, second: battle / base | 32.0 / 12.5 | 26.3 / 7.6 | 19.8 / 6.2 |
+| draw calls a frame: battle / base | 1933 / 530 | 1825 / 514 | 3304 / 1058 |
+| base, Play to smooth frames: first / second | 20.6 / 13.4 s | 18.2 / 14.2 s | 18.4 / 18.7 s |
 
-**What these don't settle.** The machine was busy with other work (load 37 to 108 on its processor), and the ranges of the runs overlap. In every run a frame took as long as the main thread's work in it, so the processor was the limit and the graphics chip was not: nothing here says how the two compare on a machine with a weak graphics chip, such as a phone. Fair to say: with one cascade WebGPU is probably 10 to 20% quicker, and four cascades use that up in a battle. The figures are from before #115 was merged.
+**What these settle and what not.**
+- In a quiet base WebGPU with one cascade is quicker: by a quarter in the second series, where the runs don't overlap.
+- **In the battle, where it matters, they settle nothing.** The two series contradict each other and single runs of the same build differ by a factor of two. `compare.sh` on an idle machine would tell.
+- What four cascades cost isn't settled either; the draw calls rise by 80%.
+- Loading: no clear difference.
+- A frame took about as long as the main thread's work in it, so the processor was the limit here and the graphics chip was not. Nothing here says how the two compare on a machine with a weak graphics chip, such as a phone.
+
+The answer doesn't hang on this: even a clear lead for WebGPU would leave Safari's problem and the WebGL 2 build in place.
 
 **Bevy draws no fewer calls with WebGPU.** It reports that only part of its work on the graphics chip is available there, so the thousands of draw calls remain.
 
@@ -87,10 +95,10 @@ No. Alone, WebGPU cuts the freeze to about a third but keeps it, and visitors wi
 
 ## `platform::WEB` and `wasm32` in the client
 
-**Mean "WebGL 2"**, three in `look.rs` and one that is half:
+**Mean "WebGL 2"**, three places, and a fourth that looks like it:
 - `cascades`: one cascade against four. Now `platform::WEBGL` on this branch.
 - `SHADOWS`: how far shadows reach, 220 against 300, because of the one cascade. Now `platform::WEBGL`.
-- `camera_bundle`: no ambient occlusion. Its comment says WebGL lacks compute shaders; with WebGPU it runs but shows nothing, so it stays off for both.
+- `camera_bundle` and `contact.rs` (#127): no ambient occlusion but patches of shadow in its place. The reason given is that WebGL lacks compute shaders; WebGPU has them, yet the occlusion shows nothing there, so both builds need the patches.
 - `SHADOW_MAP`: 2048 against 4096. Neither: a choice for weak devices, not a limit of WebGL 2.
 
 **Mean "browser"**, all the rest: files, storage, time and threads (`platform.rs`, `saves.rs`, `rejoin.rs`), network (`wire.rs`, `lobby.rs`), sound (`audio.rs`, `audio/engines.rs`), films, Quit and menus (`menu.rs`, `menu/pages.rs`), the import of the 2013 alpha (`alpha.rs`), model sheets and command line (`main.rs`, `view.rs`, `sculpt.rs`, `thumbs.rs`), and those in `g2-maps` and `g2-frostbite`.
@@ -106,7 +114,7 @@ No. Alone, WebGPU cuts the freeze to about a third but keeps it, and visitors wi
 - `shadows.wesl`, `shadow_sampling.wesl`: move the lookup into the cascade's quarter and keep its blur from reaching the next one. About 40 lines.
 - One to two days with the tests on phones. Old Adreno chips crash with larger light tables in WebGL (a note in `light.rs`), so that needs a real phone.
 
-The gain is small once the map is 4096, and it costs what cascades cost everywhere: everything that throws a shadow is drawn again for each. With four, the battle's draw calls went from 1767 to 3217. Two would do, but not with today's split: the first cascade ends at 60, and at the default view the camera stands 105 away, so it covers next to nothing until the player zooms in. That goes for the desktop build too.
+The gain is small once the map is 4096, and it costs what cascades cost everywhere: everything that throws a shadow is drawn again for each. With four, the battle's draw calls went from 1825 to 3304. Two would do, but not with today's split: the first cascade ends at 60, and at the default view the camera stands 105 away, so it covers next to nothing until the player zooms in. That goes for the desktop build too.
 
 ## Doing it again
 
