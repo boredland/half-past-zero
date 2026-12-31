@@ -170,6 +170,29 @@ fn robots_have_no_crew() {
     }
 }
 
+/// A turret that finds what hides finds a bug as well, but not without power.
+#[test]
+fn a_turret_finds_a_bug_only_with_power() {
+    for plants in [0, 1] {
+        let mut forces = vec![
+            Force::new(0, AOC_NEIGHBOUR, 150, 200),
+            Force::new(1, EU_FACTORY, 200, 200),
+            Force::new(1, EU_ROCKET_TURRET, 245, 200),
+        ];
+        forces.extend((0..plants).map(|_| Force::new(1, EU_POWER, 340, 280)));
+        let mut s = scene(Faction::Eu, forces);
+        let w = &mut s.w;
+        let (she, there) = (first(w, P0, AOC_NEIGHBOUR), first(w, P1, EU_FACTORY));
+        assert_eq!(does(w, she, "Bug Building", Aim::Unit(there)), vec![]);
+        let mut bugged = 0;
+        for _ in 0..30 * S {
+            w.step();
+            bugged += u32::from(!w.bugs().is_empty());
+        }
+        assert_eq!(bugged > S, plants == 0, "{plants} plants, {bugged} ticks");
+    }
+}
+
 /// She shows her player what a building sees for two minutes and is still there; a detector of its
 /// owner's side ends it.
 #[test]

@@ -423,7 +423,7 @@ impl World {
         }
     }
 
-    /// Beams move and burn.
+    /// Beams move and burn, until their time is up or what sends them is gone or out of power.
     pub(crate) fn update_beams(&mut self) {
         let tick = self.tick;
         for mut b in core::mem::take(&mut self.beams) {
@@ -433,7 +433,7 @@ impl World {
                 || self
                     .entities
                     .get(b.site)
-                    .is_none_or(|e| e.hp <= 0 || e.selling.is_some() || e.owner != Some(b.owner))
+                    .is_none_or(|e| e.hp <= 0 || e.selling.is_some() || !e.powered || e.owner != Some(b.owner))
             {
                 continue;
             }

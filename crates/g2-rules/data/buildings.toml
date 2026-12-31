@@ -1,7 +1,7 @@
 # Buildings and map features. Distances, times and figures: see weapons.toml.
 #
 # `needs`: what must stand before it can be built, one of each group. `needs_power`: it stops
-# while the grid is short; every other building works on. `regen`: its own repair in thousandths
+# while the grid is short, finding who hides included; every other building works on. `regen`: its own repair in thousandths
 # of its hit points a second; only the EU's (the USA's) buildings have one. `body`: the box
 # it stands on, [width, length]: Zero Hour's, but never less than our model, which is about square,
 # covers; one without is round. `exit`: how much ground in front of it stays free for what it trains.

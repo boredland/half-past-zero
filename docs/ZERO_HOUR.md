@@ -88,7 +88,8 @@ In the order they were built.
    points), one point each and three at the fifth. A point buys a science: a unit, training that
    makes a unit come out a veteran, a power or a better one, a bounty on kills. All of it is in
    `powers.toml`, with the three superweapons and their timers (orbital cannon 4:00, nuclear missile
-   6:00, Scud storm 5:00), which only run while the side has power enough. The planes that bring a
+   6:00, Scud storm 5:00), which only run while the side has power enough. Without it one that is ready
+   doesn't fire, and the orbital cannon's beam goes out, as Zero Hour's do. The planes that bring a
    power's load can be shot down before they let go of it; the orbital cannon's beam and the EU's
    gunship take a new aim while they are at work.
    Every superweapon has a timer of its own. Bombs grow with their upgrades and harm their own side too.
