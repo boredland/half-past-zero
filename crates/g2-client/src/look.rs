@@ -72,10 +72,12 @@ pub fn camera_bundle() -> impl Bundle {
         // The footage darkens the top corners hard but keeps the left and right middle lit.
         Vignette { intensity: 1.15, radius: 0.74, smoothness: 2.4, roundness: 1.2, ..default() },
         // Contact shadows where buildings and units meet the ground, and in the creases of the
-        // models: what makes the footage's bases look heavy and grounded. Needs MSAA off; FXAA
-        // takes over the edges (SMAA would need the `smaa_luts` feature's lookup tables, which
-        // our feature list leaves out, and runs on 1×1 placeholders without them).
-        Msaa::Off,
+        // models: what makes the footage's bases look heavy and grounded. That needs MSAA off, and
+        // leaves the edges to FXAA alone (SMAA would need the `smaa_luts` feature's lookup tables,
+        // which our feature list leaves out, and runs on 1×1 placeholders without them).
+        // A browser has no such shadows, so it has both: FXAA can't steady what is thinner than a
+        // pixel, rails, blades of grass and palm leaves, and they flicker while the camera moves.
+        if crate::platform::WEB { Msaa::Sample4 } else { Msaa::Off },
         bevy::anti_alias::fxaa::Fxaa::default(),
         // Effect flares are point lights; headless renders go to an image, not a window, so
         // Bevy can't pick this camera for their shadow LOD by itself.
