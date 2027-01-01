@@ -32,6 +32,8 @@ bevy = { version = "0.20", default-features = false, features = [
     "bevy_state",
     # Playback only: every sound is synthesized in g2-client/src/audio.rs, so no decoders.
     "bevy_audio",
+    # A random map's code goes through it.
+    "system_clipboard",
 ] }
 
 [workspace.lints.rust]

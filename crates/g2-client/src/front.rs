@@ -54,13 +54,19 @@ pub fn map_preview(name: &str) -> Option<Image> {
             return Some(image);
         }
     }
+    if crate::sketch::is_random(name) {
+        return g2_maps::load_file_named(&g2_maps::vendored_root(), name).ok().map(|file| miniature(&file));
+    }
     let map = g2_maps::resolve(name).ok()?;
     Some(sketch(&map))
 }
 
 /// Where on that preview the map's starts are, from its top left corner, both sides 1 long.
 pub fn map_starts(name: &str) -> Vec<bevy::math::Vec2> {
-    let Ok(map) = g2_maps::resolve(name) else { return Vec::new() };
+    g2_maps::resolve(name).map(|map| starts_of(&map)).unwrap_or_default()
+}
+
+pub fn starts_of(map: &g2_sim::MapDef) -> Vec<bevy::math::Vec2> {
     let (w, h) = (map.width.to_f32(), map.height.to_f32());
     map.spawns.iter().map(|p| bevy::math::Vec2::new(p.x.to_f32() / w, p.y.to_f32() / h)).collect()
 }
@@ -144,6 +150,101 @@ fn sketch(map: &g2_sim::MapDef) -> Image {
         }
     }
     finish(N, N, data)
+}
+
+/// What marks the supplies on a `miniature`.
+pub const SUPPLIES: [u8; 3] = [255, 214, 84];
+
+/// A random map from above, small: its ground in its own colours, lit from the north-west so that the
+/// cliffs show, with water, roads, bridges, supplies, buildings to capture and the starts.
+pub fn miniature(file: &g2_maps::MapFile) -> Image {
+    const N: usize = 256;
+    let Some(map) = file.made.as_deref() else { return sketch(&file.to_map_def("")) };
+    let (mw, mh) = (map.width.to_f32(), map.height.to_f32());
+    let sage = g2_maps::SAGE_PER_WORLD as f32;
+    let (sx, sy) = (mw * sage / N as f32, mh * sage / N as f32);
+    // The map files count from the bottom up.
+    let spot = |x: usize, y: usize| ((x as f32 + 0.5) * sx, (N as f32 - y as f32 - 0.5) * sy);
+    let mut colours: Vec<Vec3> = Vec::with_capacity(N * N);
+    for y in 0..N {
+        for x in 0..N {
+            let (px, py) = spot(x, y);
+            let (i, j) = ((px / 10.0) as u32 + file.border, (py / 10.0) as u32 + file.border);
+            let ground = crate::terrain::ground_tone(file.texture_class(i, j).unwrap_or(""));
+            let at = |dx: f32, dy: f32| file.height_at(px + dx, py + dy);
+            let slope = (at(8.0, -8.0) - at(-8.0, 8.0)) / 16.0;
+            let wet = map.wet(g2_sim::Vec2::new(near(px / sage), near(mh - py / sage)));
+            colours.push(if wet {
+                Vec3::new(0.16, 0.38, 0.47)
+            } else {
+                ground * (0.86 - slope * 0.5).clamp(0.4, 1.15)
+            });
+        }
+    }
+    let mut line = |a: (f32, f32), b: (f32, f32), half: f32, colour: Vec3| {
+        let to = |p: (f32, f32)| Vec2::new(p.0 / sx, N as f32 - p.1 / sy);
+        let (a, b) = (to(a), to(b));
+        let (low, high) = (a.min(b) - half - 1.0, a.max(b) + half + 1.0);
+        let inside = |v: f32| v.clamp(0.0, N as f32 - 1.0) as usize;
+        for y in inside(low.y)..=inside(high.y) {
+            for x in inside(low.x)..=inside(high.x) {
+                let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - a;
+                let along = (p.dot(b - a) / (b - a).length_squared().max(0.01)).clamp(0.0, 1.0);
+                let cover = (half + 0.5 - p.distance((b - a) * along)).clamp(0.0, 1.0);
+                let c = &mut colours[y * N + x];
+                *c = c.lerp(colour, cover);
+            }
+        }
+    };
+    for road in file.roads() {
+        let paved = road.name.starts_with("TwoLane");
+        line(road.a, road.b, 1.0, if paved { Vec3::new(0.50, 0.48, 0.43) } else { Vec3::new(0.80, 0.64, 0.38) });
+    }
+    for bridge in &file.bridges {
+        line(bridge.a, bridge.b, 3.6, Vec3::new(0.14, 0.14, 0.14));
+        line(bridge.a, bridge.b, 2.2, Vec3::new(0.78, 0.76, 0.72));
+    }
+    let mut data: Vec<u8> = Vec::with_capacity(N * N * 4);
+    for c in colours {
+        data.extend(c.to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8));
+        data.push(255);
+    }
+    // Marks with a dark edge, or they drown in the ground.
+    let mut mark = |p: g2_sim::Vec2, shape: &dyn Fn(Vec2) -> Option<[u8; 3]>| {
+        let middle = Vec2::new(p.x.to_f32() / mw, p.y.to_f32() / mh) * N as f32;
+        for dy in -12..=12 {
+            for dx in -12..=12 {
+                let at = middle.floor() + Vec2::new(dx as f32, dy as f32);
+                if at.min_element() >= 0.0
+                    && at.max_element() < N as f32
+                    && let Some(c) = shape(Vec2::new(dx as f32, dy as f32))
+                {
+                    let i = (at.y as usize * N + at.x as usize) * 4;
+                    data[i..i + 3].copy_from_slice(&c);
+                }
+            }
+        }
+    };
+    let square = |inner: f32, c: [u8; 3]| {
+        move |d: Vec2| {
+            let far = d.abs().max_element();
+            (far <= inner + 1.0).then_some(if far <= inner { c } else { [20, 20, 20] })
+        }
+    };
+    map.tech.iter().for_each(|t| mark(t.at, &square(3.0, [120, 190, 235])));
+    map.supply_piles.iter().for_each(|&(p, _)| mark(p, &square(2.0, SUPPLIES)));
+    let ring = |d: Vec2| match d.length() {
+        r if r < 5.0 || r > 9.5 => None,
+        r if r < 6.0 || r > 8.5 => Some([20, 20, 20]),
+        _ => Some([245, 245, 245]),
+    };
+    map.spawns.iter().for_each(|&p| mark(p, &ring));
+    finish(N as u32, N as u32, data)
+}
+
+/// For looking something up in the picture's own resolution.
+fn near(v: f32) -> g2_sim::Fx {
+    g2_sim::Fx::from_ratio((v * 64.0) as i64, 64)
 }
 
 fn finish(w: u32, h: u32, data: Vec<u8>) -> Image {

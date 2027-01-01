@@ -138,6 +138,10 @@
       note('The link is copied. Send it to whoever should join.');
     } catch (e) { if (e.name !== 'AbortError') prompt('Send this link to whoever should join:', url); }
   };
+  // A random map's code, or a dialog to copy it from.
+  window.copyText = async (text) => {
+    try { await navigator.clipboard.writeText(text); note(`${text} is copied.`); } catch { prompt('Copy this:', text); }
+  };
   // The page between Start and the match, named after what is being set up; "" takes it away.
   window.curtain = (what) => {
     if (what) $('wait').querySelector('h2').textContent = what;

@@ -13,6 +13,8 @@
 //! SAGE measures positions in units of 10 per height map cell (`MAP_XY_FACTOR`), with the
 //! origin at the corner of the playable area. `SAGE_PER_WORLD` converts them to sim units.
 
+pub mod random;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -199,6 +201,9 @@ pub struct MapFile {
     pub bridges: Vec<Road>,
     /// Which waypoint leads to which, by `waypointID`.
     pub links: Vec<(i32, i32)>,
+    /// The sim's map if we made it ourselves (`random`): that is in whole numbers, and not read back
+    /// from the picture's.
+    pub made: Option<Box<MapDef>>,
 }
 
 /// A named terrain texture (e.g. `GrassMediumType3`) covering a range of tile indices.
@@ -343,6 +348,7 @@ pub fn load(bytes: &[u8]) -> Result<MapFile, Error> {
         objects: Vec::new(),
         bridges: Vec::new(),
         links: Vec::new(),
+        made: None,
     };
     while !c.at_end() {
         let (name, version, payload) = read_chunk(&mut c, &toc)?;
@@ -445,6 +451,9 @@ impl MapFile {
     /// `ValuePerSupplyBox = 75`). Resources and
     /// buildings outside the playable area are dropped.
     pub fn to_map_def(&self, name: &str) -> MapDef {
+        if let Some(made) = &self.made {
+            return MapDef { name: name.to_owned(), ..(**made).clone() };
+        }
         let width = Fx::from_ratio((self.grid_w - 2 * self.border) as i64 * SAGE_PER_CELL, SAGE_PER_WORLD);
         let height = Fx::from_ratio((self.grid_h - 2 * self.border) as i64 * SAGE_PER_CELL, SAGE_PER_WORLD);
         // Same mapping as `to_world`, exact in fixed point (1/1024 SAGE unit).
@@ -1529,8 +1538,12 @@ pub fn catalogue(root: &std::path::Path) -> Vec<Entry> {
     out
 }
 
-/// Loads and parses a map file by catalogue name (`zh:Tournament Desert`) from `root`.
+/// Loads and parses a map file by catalogue name (`zh:Tournament Desert`) from `root`, or makes the
+/// random map of that name (`random:2:7:400:2`).
 pub fn load_file_named(root: &std::path::Path, name: &str) -> Result<MapFile, String> {
+    if name.starts_with(random::PREFIX) {
+        return Ok(random::Recipe::named(name)?.make()?.into_file());
+    }
     let path = map_path(root, name)?;
     let bytes = files::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     load(&bytes).map_err(|e| format!("{}: {e}", path.display()))
@@ -1601,12 +1614,15 @@ pub fn load_named(root: &std::path::Path, name: &str) -> Result<MapDef, String> 
 }
 
 /// Resolves any map name a replay or the command line can carry: a built-in map
-/// (`Crater Ridge`) or an imported one (`zh:Tournament Desert`) from the vendored sources.
+/// (`Crater Ridge`), an imported one (`zh:Tournament Desert`) from the vendored sources, or a random
+/// one (`random:2:7:400:2`).
 pub fn resolve(name: &str) -> Result<MapDef, String> {
     match g2_rules::map_by_name(name) {
         Some(map) => Ok(map),
         None if name.contains(':') => load_named(&vendored_root(), name),
-        None => Err(format!("unknown map {name:?}: use \"Crater Ridge\" or <gen|zh>:<name> (g2-tools maps)")),
+        None => Err(format!(
+            "unknown map {name:?}: use \"Crater Ridge\" or <gen|zh>:<name> (g2-tools maps) or random:<version>:<seed>:<size>:<players>"
+        )),
     }
 }
 
