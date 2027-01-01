@@ -3344,6 +3344,7 @@ impl World {
             [.., next, turn] => {
                 close(turn)
                     && straight_is_free(self.grid_of(self.rules.def(def)).0, pos, next)
+                    && !self.grid_of(self.rules.def(def)).0.over_rock(pos, next)
                     && !(drives && self.in_the_way(id, pos, next, LOOKS_AHEAD, Some(stop)).next().is_some())
             }
             [last] => !route.partial && close(last),
