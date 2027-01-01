@@ -374,7 +374,9 @@ pub(crate) struct Assets3d {
     /// What runs on the screens, once there is a model with one.
     film: Option<Handle<Image>>,
     /// Rubble left where something died (its scorch mark is `fx::Palette::scorch`).
-    rubble: Handle<StandardMaterial>,
+    pub(crate) rubble: Handle<StandardMaterial>,
+    /// What a poisoned man has turned into.
+    pub(crate) sickly: Handle<StandardMaterial>,
     /// Imported alpha models by def name: scene and the offset that puts its footprint's
     /// centre on the entity.
     alpha: BTreeMap<&'static str, (Handle<WorldAsset>, Vec3)>,
@@ -594,7 +596,7 @@ impl Plugin for ViewPlugin {
                 (setup_scene, spawn_landmarks, crate::trains::spawn).chain().run_if(crate::menu::scene_start),
                 crate::look::reflect,
                 // Before the mirror despawns a dead squad's root, so its soldiers can stay.
-                (crate::procanim::leave_bodies, leave_hulks).chain(),
+                (crate::death::leave_bodies, leave_hulks).chain(),
                 stock,
                 (sync_entities, leave_planks).chain(),
                 // Before a site puts its own materials on, or a screen would be lit while it goes up.
@@ -603,7 +605,7 @@ impl Plugin for ViewPlugin {
                 choose_detail,
                 crate::procanim::drive,
                 crate::procanim::pose_parts,
-                (crate::procanim::rock_hulls, burn, fling, crate::procanim::lay_bodies).chain(),
+                (crate::procanim::rock_hulls, burn, fling, crate::death::lay_bodies).chain(),
                 crate::fx::setup.run_if(crate::menu::scene_start),
                 crate::birds::setup.run_if(crate::menu::scene_start),
                 // Before the shots are drained, so the bangs scatter the birds.
@@ -724,6 +726,11 @@ pub(crate) fn setup_scene(
         film,
         rubble: materials.add(StandardMaterial {
             base_color: Color::srgb(0.16, 0.14, 0.12),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+        sickly: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.62, 0.95, 0.34),
             perceptual_roughness: 0.95,
             ..default()
         }),
@@ -1943,6 +1950,7 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            death: None,
             stood: None,
         };
         app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true));
@@ -2000,6 +2008,7 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            death: None,
             stood,
         };
         let kill = |stood| kill_at(at, stood);

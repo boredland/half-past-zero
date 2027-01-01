@@ -50,6 +50,8 @@ pub struct Sheet {
     pub built: Vec<f32>,
     /// Show buildings with their doors open, once at each of these shares of the way.
     pub doors: Vec<f32>,
+    /// Show soldiers dying, once for each of these deaths so many seconds after the kill.
+    pub dying: Vec<(crate::death::Death, f32)>,
 }
 
 impl Sheet {
@@ -60,7 +62,7 @@ impl Sheet {
 
     /// How many of each model stand there.
     fn copies(&self) -> usize {
-        match self.stages().len() {
+        match self.stages().len().max(self.dying.len()) {
             0 if self.sides => 4,
             0 => 2,
             n => n,
@@ -75,6 +77,8 @@ impl Sheet {
         } else if !self.doors.is_empty() {
             let door = |p: &Part| matches!(p.motion, crate::models::Motion::Door { .. });
             def.is_some_and(|d| crate::models::parts_for(d).iter().any(door))
+        } else if !self.dying.is_empty() {
+            def.is_some_and(crate::death::falls)
         } else {
             !self.snow || crate::sculpt::model_of(name).is_some_and(crate::sculpt::holds_snow)
         }
@@ -318,7 +322,11 @@ fn take_turns<P: BinnedPhaseItem>(
 
 /// How `copy` is turned if it is there for a side: the third shows one, the fourth the other.
 fn side(sheet: &Sheet, copy: usize) -> Option<f32> {
-    [None, None, Some(FRAC_PI_2), Some(-FRAC_PI_2)].get(copy).copied().flatten().filter(|_| sheet.stages().is_empty())
+    [None, None, Some(FRAC_PI_2), Some(-FRAC_PI_2)]
+        .get(copy)
+        .copied()
+        .flatten()
+        .filter(|_| sheet.stages().is_empty() && sheet.dying.is_empty())
 }
 
 fn lay_ground(
@@ -395,9 +403,19 @@ fn stand(
                 *tf = crate::procanim::place(part.motion, tf, &pose);
             }
         }
+        let dying = sheet.dying.get(copy).copied();
+        if let Some((how, age)) = dying {
+            let shown = crate::models::parts_for(def).into_iter().filter(|p| !p.motion.out_of_sight());
+            for (part, (_, material, tf)) in shown.zip(&mut model) {
+                *tf = crate::death::posed(how, age, copy as u32, part.motion, tf);
+                if let Some(skin) = crate::death::skin(how, &assets) {
+                    material.0 = skin.clone();
+                }
+            }
+        }
         model.extend(crate::view::still_parts(&assets, snow.as_slice(), faction, team, false));
         let done = sheet.built.get(copy).copied();
-        let back = sheet.stages().is_empty() && copy == 1;
+        let back = sheet.stages().is_empty() && dying.is_none() && copy == 1;
         let yaw = if back { PI + 0.65 } else { 0.6 };
         let yaw = if def.is_building() { yaw * 0.6 + if back { 1.9 } else { 0.0 } } else { yaw };
         let yaw = side(&sheet, copy).unwrap_or(yaw);

@@ -42,6 +42,8 @@ repository.
   hovers. Ours is a small four-rotor lifter. Its load is not visibly picked up or set down, and it
   starts and stops at once.
 - **Bulldozer**: the original's puffs exhaust while it works; no exhaust was seen on ours.
+- **Soldiers die by what killed them** (read, `SlowDeathBehavior` and the weapons' `DeathType`): shot, thrown by
+  a blast, burning, poisoned, run over. **Done** (`death.rs`).
 - **Standing about**: the original's soldiers and tanks end up at different angles. Ours came out of
   the factory into a tidy row, all facing the same way.
 - **Construction**: ours is not worse. The slab, frame, scaffolding and walls closing in are more
