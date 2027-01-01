@@ -1415,6 +1415,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         sly: t.or("sly", false, Val::bool)?,
         shows_hit: t.or("shows_hit", false, Val::bool)?,
         immune: t.or("immune", false, Val::bool)?,
+        guards_air: t.or("guards_air", false, Val::bool)?,
         seen_by_all: t.or("seen_by_all", Fx::ZERO, Val::dist)?,
         refund: t.get("refund", Val::int)?,
         detection: t.or("detection", Fx::ZERO, Val::dist)?,

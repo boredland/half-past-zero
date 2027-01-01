@@ -280,6 +280,8 @@ fn one_man_gets_out() {
         assert_eq!(order(w, P0, out(men[0])), vec![Reject::CannotGarrison], "out already");
         assert_eq!(w.entity(container).unwrap().owner, Some(P0));
         assert_eq!(order(w, P0, out(men[1])), vec![]);
+        // The next through a carrier's door a quarter of a second after him.
+        run(w, 8);
         assert!(w.occupants(container).is_empty());
     }
     assert_eq!(w.entity(house).unwrap().owner, None);

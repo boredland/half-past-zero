@@ -14,7 +14,7 @@ use g2_sim::defs::{AbilityAim, AbilityKind, Cargo, PowerKind};
 
 use crate::camera::RtsCamera;
 use crate::ghost::HeldAt;
-use crate::input::{ABILITY, GUARD, PowerAim, Selection};
+use crate::input::{ABILITY, ATTACK_MOVE, GUARD, GUARD_AIR, PowerAim, Selection};
 use crate::rehearse::{Rehearse, Stage};
 use crate::sim::{Sim, to_sim};
 
@@ -83,9 +83,9 @@ fn of_ability(sim: &Sim, sel: &Selection, slot: u8, at: Vec3) -> Option<Target> 
 }
 
 /// Guarding reaches as far as the farthest gun does from there, and the bit they follow beyond.
-fn of_guard(sim: &Sim, sel: &Selection, at: Vec3) -> Option<Target> {
+fn of_guard(sim: &Sim, sel: &Selection, at: Vec3, air: bool) -> Option<Target> {
     let world = &sim.world;
-    let guns = crate::input::guards(sim, &sel.0);
+    let guns = crate::input::guards(sim, &sel.0, air);
     let range = guns.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).weapon()).map(|w| w.range).max();
     let reach = (range? + g2_sim::world::GUARD).to_f32();
     Some(Target { at, reach, color: LOOK, ok: world.map.contains(to_sim(at)), way: Vec::new() })
@@ -114,7 +114,9 @@ fn draw(
     let want = aim.0.filter(|_| crate::menu::playing(ui)).and_then(|aim| {
         let at = held.map(|h| h.0).or_else(cursor)?;
         match aim {
-            GUARD => of_guard(&sim, &sel, at),
+            GUARD | GUARD_AIR => of_guard(&sim, &sel, at, aim == GUARD_AIR),
+            // An order like any other, without a reach.
+            ATTACK_MOVE => None,
             a if a >= ABILITY => of_ability(&sim, &sel, a - ABILITY, at),
             slot => of_power(&sim, slot, at),
         }

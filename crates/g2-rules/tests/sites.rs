@@ -75,6 +75,57 @@ fn only_on_level_ground() {
     assert_eq!(at(&slope(wide), 230), Ok(()));
 }
 
+/// Ground that falls along x, by 2.2 under a power plant: just about level enough for one.
+fn hillside() -> MapDef {
+    let step = Fx::from_ratio(5, 2);
+    let [half, _] = rules().def(EU_POWER).body.unwrap();
+    let wide = (half + half).floor_int() + 1;
+    let z = (0..161 * 161).map(|i| Fx::from_ratio((161 - i % 161) * 55, 10 * wide)).collect();
+    MapDef { heights: Heights { step, w: 161, h: 161, z }, ..crater_ridge() }
+}
+
+/// As the work begins the ground is levelled down to its mean, a little way round as well, and it stays so
+/// when the building is gone: right above it the step is too high to build on then.
+#[test]
+fn work_levels_the_ground_for_good() {
+    let (x, y) = (110, 120);
+    let hill = || stage_on(hillside(), &[Faction::Eu, Faction::Gla], &[], forces(&[]));
+    let mut s = hill();
+    let w = &mut s.w;
+    let [half, _] = rules().def(EU_POWER).body.unwrap();
+    let wide = |w: &World| {
+        let at = |x: Fx| w.ground().ground(Vec2::new(x, Fx::from_int(y)));
+        at(Fx::from_int(x) - half) - at(Fx::from_int(x) + half)
+    };
+    let (fell, hash) = (wide(w), w.state_hash());
+    assert!(fell > Fx::ONE && w.ground() == &w.map.heights, "{fell:?}");
+    let before = w.ground().clone();
+    assert_eq!(put(w, x, y), vec![]);
+    assert!(wide(w) < fell / Fx::from_int(2) + Fx::ONE, "{:?} of {fell:?}", wide(w));
+    assert!(w.ground().z.iter().zip(&before.z).all(|(now, was)| now <= was), "it is never filled");
+    assert!(w.ground().z != before.z && w.state_hash() != hash);
+    assert_eq!(w.map.heights, before, "the map itself stays");
+    let site = first(w, P0, EU_POWER);
+    let level = w.ground().clone();
+    until(w, 120 * S, "the plant", |w| w.entity(site).unwrap().is_complete());
+    assert_eq!(order(w, P0, CommandKind::Sell { building: site }), vec![]);
+    until(w, 30 * S, "it to go", |w| all(w, P0, EU_POWER).is_empty());
+    assert_eq!(w.ground(), &level);
+    let above = Vec2::new(Fx::from_int(x) - half - half, Fx::from_int(y));
+    assert_eq!(hill().w.check_placement(EU_POWER, above, Angle(0)), Ok(()));
+    assert_eq!(w.check_placement(EU_POWER, above, Angle(0)), Err(Reject::TooSteep));
+    assert_eq!(w.check_placement(EU_POWER, Vec2::from_int(x, y), Angle(0)), Ok(()));
+    s.replays();
+}
+
+/// What the map begins with stands on the ground as it is.
+#[test]
+fn a_starting_base_levels_nothing() {
+    let mut w = stage_on(hillside(), &[Faction::Eu, Faction::Gla], &[], forces(&[])).w;
+    (0..S).for_each(|_| w.step());
+    assert_eq!(w.ground(), &w.map.heights);
+}
+
 /// A plateau all of cliffs is in sight, but no bulldozer gets there.
 #[test]
 fn only_where_the_builder_gets_to() {

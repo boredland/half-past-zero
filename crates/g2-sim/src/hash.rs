@@ -322,6 +322,7 @@ impl World {
                 (12, e.leaves.map(|c| (c.index as u64) << 32 | c.generation as u64)),
                 (13, (e.exit_at != 0).then_some(e.exit_at as u64)),
                 (14, (e.refill_at != 0).then_some(e.refill_at as u64)),
+                (15, e.forced.map(|c| (c.index as u64) << 32 | c.generation as u64)),
             ] {
                 if let Some(what) = what {
                     h.u64(0x6f75_7400 | tag);
@@ -594,6 +595,11 @@ impl World {
         }
         // Only once a bridge has been hurt, so matches without that hash as before.
         self.bridges.hash_into(|x| h.u64(x));
+        // Only once there is any, so matches on flat maps hash as before.
+        if self.levelled != 0 {
+            h.u64(0x6c65_7665_6c00);
+            h.u64(self.levelled);
+        }
         // Only in a mission, so other matches hash as before. What was said is output only.
         if let Some(m) = &self.mission {
             h.u64(0x6d69_7373_0000 | m.id.0 as u64);
@@ -755,8 +761,13 @@ fn hash_order(h: &mut Fnv, o: Order) {
             h.u64(15);
             h.u64(engaged.map_or(u64::MAX, |e| ((e.index as u64) << 32) | e.generation as u64));
         }
-        Order::Guard { ward, at, within, engaged } => {
-            h.u64(16);
+        Order::AttackGround { at } => {
+            h.u64(0x6174_6772);
+            h.i64(at.x.0);
+            h.i64(at.y.0);
+        }
+        Order::Guard { ward, at, within, engaged, air } => {
+            h.u64(if air { 0x1_0010 } else { 16 });
             for e in [ward, engaged] {
                 h.u64(e.map_or(u64::MAX, |e| ((e.index as u64) << 32) | e.generation as u64));
             }
