@@ -114,8 +114,8 @@
 [apa.made]
 # Buildings.
 "Command Center" = "Your headquarters: Cranes come from here, and the powers you buy with points are called from here. Lose it and you have neither."
-"Power Plant" = "Makes the power your other buildings run on. When you run short it can be overcharged, which wears it out."
-"Breeder Reactor" = "Makes far more power than an ordinary plant, so a few supply a whole base. All the more reason to guard each of them."
+"Power Plant" = "Makes the power your other buildings run on, and more if you overcharge it, which wears it out. Keep it apart: destroyed, it blows up and leaves radiation."
+"Breeder Reactor" = "Makes far more power than an ordinary plant, so a few supply a whole base. Guard each of them: destroyed, it blows up and leaves radiation."
 "Supply Center" = "Harvesters bring supplies here, and here they turn into money. Build it close to a supply pile, and another one when that pile runs low."
 "Barracks" = "Trains your soldiers, from riflemen to people who fight with a computer. Many of them together are your strength."
 "War Factory" = "Builds your vehicles, from troop carriers to artillery, and works on hotter fire for them."
@@ -160,13 +160,13 @@
 # In the air.
 "Fighter" = "A fast jet that strikes targets in the air or on the ground and flies home to reload. Send several together."
 "Air Transport" = "A big helicopter that carries soldiers or a vehicle over any ground. Fit it with a gun, a loudspeaker or a bunker for a second job."
-"Air Transport (Gatling)" = "The Air Transport with a heavier gun, against soldiers and aircraft. It still carries soldiers or a vehicle."
+"Air Transport (Gatling)" = "The Air Transport with a second, heavier gun, against soldiers and aircraft. That gun also finds hidden enemies."
 "Air Transport (Speaker)" = "The Air Transport with a loudspeaker: those who fight below it recover and fire faster. It still carries soldiers or a vehicle."
 "Air Transport (Bunker)" = "The Air Transport with a bunker, from which the soldiers aboard fire out as it flies."
 
 [apa.research]
 "Capture Building" = "Teaches your riflemen to take over buildings: the enemy's, and the oil wells and workshops on the map that belong to nobody."
-"Black Napalm" = "Makes the fire of your vehicles and jets burn hotter."
+"Black Napalm" = "Makes the fire of your vehicles burn hotter, and that of jets and transports with napalm aboard. Such jets are ready again sooner."
 "Nationalism" = "Makes soldiers and battle tanks who fight in a large group fire faster still. Keep them together to make use of it."
 "Fanaticism" = "Makes your soldiers fire faster still when they fight in a large group. Keep them together to make use of it."
 "Autoloader" = "Lets your Warlord Tanks reload sooner, so that they win more fights against other tanks."

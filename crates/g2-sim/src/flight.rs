@@ -230,8 +230,18 @@ impl World {
         let (tick, pos, mut order) = (self.tick(), e.pos, e.order);
         let homeward = self.jet_speeds(e).map_or(jet.return_speed, |s| s[1]);
         let (spent, short) = (self.spent(e), e.clip_spent > 0);
-        let fires =
-            |o: Order| matches!(o, Order::Attack { .. } | Order::AttackMove { .. } | Order::AttackBridge { .. });
+        let fires = |o: Order| {
+            matches!(
+                o,
+                Order::Attack { .. }
+                    | Order::AttackMove { .. }
+                    | Order::AttackBridge { .. }
+                    | Order::AttackGround { .. }
+                    | Order::Guard { .. }
+            )
+        };
+        // It comes back to its post with a new load (src: `ALLOW_INTERRUPT_AND_RESUME_OF_CUR_STATE_FOR_RELOAD`).
+        let posted = matches!(order, Order::Guard { .. });
         // Its airfield gone (sold, or another's now), it looks for another.
         if !f.field.is_some_and(|h| self.is_airfield(h, owner)) {
             let found = self.find_stand(id, owner, pos);
@@ -243,7 +253,7 @@ impl World {
         let mends = f.field.and_then(|h| self.rules.def(self.entity(h)?.def).hangar).map_or(0, |h| h.mends);
         let (most, second) = (self.max_hp(e), tick.is_multiple_of(TICKS_PER_SECOND));
         let clear = matches!(f.phase, FlightPhase::Leaving { at } if tick >= at) && self.way_out(f.field, id);
-        let gone = matches!(order, Order::Attack { target } if self.shootable(owner, target).is_none());
+        let gone = matches!(order, Order::Attack { target } if self.shootable(owner, target).is_none() && e.forced != Some(target));
         let mut free = false;
         let e = self.entities.get_mut(id).unwrap();
         match f.phase {
@@ -285,7 +295,8 @@ impl World {
                     && (spent && (done || fires(order)) || done && tick.saturating_sub(idle) >= IDLE_TICKS)
                 {
                     // Its orders are carried out as far as its load went.
-                    (f.phase, order, free) = (FlightPhase::Landing, Order::Idle, false);
+                    let next = if posted { order } else { Order::Idle };
+                    (f.phase, order, free) = (FlightPhase::Landing, next, false);
                 } else if spent && stand.is_none() && second {
                     // Nowhere to land: it runs dry.
                     e.hp -= (most as i64 * STARVE_PERCENT / 100) as i32;
@@ -308,8 +319,9 @@ impl World {
             f.phase = match self.taxi(id, field, at, leg) {
                 Some(leg) => FlightPhase::Taxi { leg },
                 None if leg == IN => {
-                    let d = self.rules.def(self.entity(id).unwrap().def);
-                    let reload = d.weapon().and_then(|w| w.clip).filter(|_| short).map_or(0, |c| c.reload_ticks);
+                    // src: Zero Hour's `JetAIUpdate` asks the weapon it has now, with its bonuses.
+                    let w = self.weapon_of(self.entity(id).unwrap());
+                    let reload = w.and_then(|w| w.clip).filter(|_| short).map_or(0, |c| c.reload_ticks);
                     FlightPhase::Parked { loaded: tick + reload }
                 }
                 None => FlightPhase::Aloft { idle: 0 },

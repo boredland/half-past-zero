@@ -23,6 +23,8 @@ pub struct Sim {
     pub teams: Vec<usize>,
     /// Orders given since the sound last acknowledged them (drained every frame by `audio`).
     pub unheard_orders: u32,
+    /// What `set_retaliation` last told the sim.
+    pub retaliates: Option<bool>,
     /// The unit that answers the latest order and whether it was an attack, for the
     /// alpha's voice responses (drained by `audio`).
     pub answering: Option<(g2_sim::EntityId, bool)>,
@@ -100,6 +102,7 @@ impl Sim {
             source,
             teams,
             unheard_orders: 0,
+            retaliates: None,
             answering: None,
             rolled_out: None,
             selected: None,
@@ -267,9 +270,10 @@ impl Sim {
         }
         self.answering = match &kind {
             CommandKind::Move { units, .. } => units.first().map(|&u| (u, false)),
-            CommandKind::Attack { units, .. } | CommandKind::AttackMove { units, .. } => {
-                units.first().map(|&u| (u, true))
-            }
+            CommandKind::Attack { units, .. }
+            | CommandKind::AttackMove { units, .. }
+            | CommandKind::AttackGround { units, .. }
+            | CommandKind::ForceAttack { units, .. } => units.first().map(|&u| (u, true)),
             _ => self.answering,
         };
         match &mut self.online {
@@ -279,6 +283,23 @@ impl Sim {
             }
         }
         self.unheard_orders += 1;
+    }
+
+    /// Tells the sim what the settings say about striking back, where it does otherwise. No order anyone
+    /// would hear.
+    pub fn set_retaliation(&mut self, on: bool) {
+        let spectates = self.world.is_ai(self.local) || self.playback.is_some();
+        if spectates || on == self.retaliates.unwrap_or(!self.world.player(self.local).forgiving) {
+            return;
+        }
+        self.retaliates = Some(on);
+        let kind = CommandKind::Retaliate { on };
+        match &mut self.online {
+            Some(net) => net.order(kind),
+            None => {
+                self.world.submit(self.local, kind);
+            }
+        }
     }
 
     /// Whether the sim may take its next step: always off the network; online, once the other
@@ -434,7 +455,8 @@ impl Fire {
                 | Event::Sprayed { shooter, at, .. }
                 | Event::Loosed { shooter, at, .. } => {
                     let gun = world.entity(shooter).map(|s| world.rules.def(s.def));
-                    let top = matches!(e, Event::Hit { .. }) && gun.is_some_and(crate::fx::hits_from_top);
+                    let top =
+                        matches!(*e, Event::Hit { kind, .. } if gun.is_some_and(|d| crate::fx::from_top(d, kind)));
                     let shots = if top { &mut self.1 } else { &mut self.0 };
                     let nth = shots.get(&shooter).map_or(0, |s| s.2.wrapping_add(1));
                     shots.insert(shooter, (tick, at, nth));
@@ -500,6 +522,13 @@ const HEARD_MAX: usize = 256;
 #[derive(Resource)]
 pub struct RecordTo(pub String);
 
+/// The player's choice about striking back reaches the match, as it begins and when it changes.
+pub fn tell_retaliation(settings: Res<crate::settings::Settings>, sim: Option<ResMut<Sim>>) {
+    if let Some(mut sim) = sim {
+        sim.bypass_change_detection().set_retaliation(settings.retaliate);
+    }
+}
+
 /// Saves the match on any app exit: the menu's Quit, closing the window, Ctrl-C.
 pub fn save_replay_on_exit(mut exits: MessageReader<AppExit>, sim: Res<Sim>, to: Res<RecordTo>) {
     if exits.read().next().is_some() {
@@ -526,6 +555,8 @@ pub enum Shot {
         air: (f32, f32),
         /// What fired it, for where its muzzle is, and the entity it hit.
         gun: Option<g2_sim::DefId>,
+        /// It was a gun on top of it that did.
+        top: bool,
         on: Option<g2_sim::EntityId>,
         /// Which shot of its fight it was, for which of its barrels fired it, and the way the shooter
         /// faced, radians.
@@ -606,8 +637,8 @@ impl Shot {
     /// Something fired straight from `from` to `at` that does no harm there.
     fn line(from: g2_sim::Vec2, at: g2_sim::Vec2, look: crate::fx::Look, gun: Option<g2_sim::DefId>) -> Shot {
         let (killed, tracer, target, look, air) = (false, true, None, Some(look), (0.0, 0.0));
-        let (nth, hull, crushed, death, stood) = (0, 0.0, false, None, None);
-        Shot::Hit { from, at, killed, tracer, target, look, air, gun, on: None, nth, hull, crushed, death, stood }
+        let (top, nth, hull, crushed, death, stood) = (false, 0, 0.0, false, None, None);
+        Shot::Hit { from, at, killed, tracer, target, look, air, gun, top, on: None, nth, hull, crushed, death, stood }
     }
 
     /// `b` as it is `now`: how far it has flown and whether its muzzle flash still shows.
@@ -751,14 +782,14 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
             g2_sim::world::Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, .. } => {
                 let s = world.entity(shooter);
                 let (from, up) = s.map_or((at, 0.0), |s| crate::crew::shoots_from(world, s, s.pos));
-                let top = s.filter(|s| crate::fx::hits_from_top(world.rules.def(s.def)));
-                let nth = top.map_or(nth(shooter), |_| fire.1.get(&shooter).map_or(0, |s| s.2));
+                let top = s.is_some_and(|s| crate::fx::from_top(world.rules.def(s.def), kind));
+                let nth = if top { fire.1.get(&shooter).map_or(0, |s| s.2) } else { nth(shooter) };
                 let look = if s
                     .is_some_and(|s| damage == 0 && world.rules.def(s.def).second.is_some_and(|w| w.mark.is_some()))
                 {
                     Some(crate::fx::Look::Ray { jam: false })
                 } else {
-                    s.map(|s| crate::fx::Look::of_hit(world, s))
+                    s.map(|s| crate::fx::Look::of_hit(world, s, kind))
                 };
                 let man = Some(world.rules.def(target_def)).filter(|d| killed && crate::death::falls(d));
                 let target_up = world
@@ -773,6 +804,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     look,
                     air: (s.map_or(0.0, |s| height_of(world, s)) + up, target_up),
                     gun: s.map(|s| s.def),
+                    top,
                     on: Some(target),
                     nth,
                     hull: s.map_or(0.0, facing),
@@ -864,6 +896,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     crushed: true,
                     death: man.then_some(crate::death::Death::RunOver),
                     stood: None,
+                    top: false,
                 });
             }
             g2_sim::world::Event::Transformed { at, .. } => hits.0.push(Shot::DigIn { at }),

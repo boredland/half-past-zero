@@ -280,6 +280,8 @@ fn one_man_gets_out() {
         assert_eq!(order(w, P0, out(men[0])), vec![Reject::CannotGarrison], "out already");
         assert_eq!(w.entity(container).unwrap().owner, Some(P0));
         assert_eq!(order(w, P0, out(men[1])), vec![]);
+        // The next through a carrier's door a quarter of a second after him.
+        run(w, 8);
         assert!(w.occupants(container).is_empty());
     }
     assert_eq!(w.entity(house).unwrap().owner, None);
@@ -300,9 +302,24 @@ fn an_apc_carries_infantry() {
         assert_eq!(w.entity(s).unwrap().pos, w.entity(apc).unwrap().pos, "a passenger was left behind");
     }
     assert_eq!(order(&mut w, P0, CommandKind::Evacuate { container: apc }), vec![]);
+    until(&mut w, 3 * S, "everyone out", |w| w.occupants(apc).is_empty());
     for &s in &squad {
         let e = w.entity(s).unwrap();
         assert!(e.inside.is_none() && e.pos.distance(dest) < Fx::from_int(15));
+    }
+}
+
+/// What drives gets into a long wagon from whichever side it comes, its ends too, instead of driving round it.
+#[test]
+fn vehicles_get_into_a_wagon_from_any_side() {
+    let round = [(150, 120), (110, 120), (130, 140), (130, 100)];
+    let drones = round.map(|(x, y)| Force::new(0, EU_SENTRY, x, y));
+    let forces = [&[Force::new(0, EU_WAGON, 130, 120)][..], &drones].concat();
+    let mut w = town([Faction::Eu, Faction::Gla], &forces).w;
+    let (wagon, drones) = (first(&w, P0, EU_WAGON), all(&w, P0, EU_SENTRY));
+    for d in drones {
+        assert_eq!(order(&mut w, P0, CommandKind::Garrison { units: vec![d], container: wagon }), vec![]);
+        until(&mut w, 15 * S, "the drone inside", |w| w.entity(d).unwrap().inside == Some(wagon));
     }
 }
 

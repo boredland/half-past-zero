@@ -47,16 +47,20 @@ impl Marks {
             CommandKind::Move { .. } => (Kind::Move, None),
             CommandKind::AttackMove { .. } => (Kind::AttackMove, None),
             // A gunship's or a beam's new aim.
-            CommandKind::Power { .. } => (Kind::Attack, None),
-            CommandKind::Attack { target, .. } => (Kind::Attack, Some(target)),
+            CommandKind::Power { .. } | CommandKind::AttackGround { .. } => (Kind::Attack, None),
+            CommandKind::Attack { target, .. } | CommandKind::ForceAttack { target, .. } => {
+                (Kind::Attack, Some(target))
+            }
             CommandKind::Gather { pile, .. } => (Kind::Use, Some(pile)),
             CommandKind::Garrison { container, .. } => (Kind::Use, Some(container)),
             CommandKind::Ability { aim: Aim::Unit(target), .. } => (Kind::Use, Some(target)),
             CommandKind::Construct { site, .. } => (Kind::Use, Some(site)),
             CommandKind::Repair { target, .. } => (Kind::Use, Some(target)),
             CommandKind::SetRally { .. } => (Kind::Rally, None),
-            CommandKind::Guard { what: Aim::Point(_), .. } => (Kind::Guard, None),
-            CommandKind::Guard { what: Aim::Unit(ward), .. } => (Kind::Guard, Some(ward)),
+            CommandKind::Guard { what, .. } | CommandKind::GuardAir { what, .. } => match what {
+                Aim::Unit(ward) => (Kind::Guard, Some(ward)),
+                _ => (Kind::Guard, None),
+            },
             _ => return,
         };
         // One order often splits into two commands (fighters attack, the rest walk there):

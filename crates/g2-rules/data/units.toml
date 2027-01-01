@@ -11,11 +11,14 @@
 # (Acceleration, AccelerationDamaged, Braking). Who is at full speed within a third of a second, infantry and
 # most tanks, goes without.
 #
-# `still`: hidden (`stealth`) only while it stands; `quiet`: even while it fires. `ropes`: goes down one in a
-# combat drop. `aura`: what it does to all near it each second. `guard`: lasers that
+# `still`: hidden (`stealth`) only while it stands; `quiet`: even while it fires; `sly`: even while it
+# works with its hands; `hides_after`: how long after the last of what it isn't hidden at it is so again, 2.5
+# without it (StealthForbiddenConditions, StealthDelay). `guards_air`: a fighter that can
+# be told to guard against aircraft alone (GUARD_FLYING_UNITS_ONLY). `ropes`: goes down one in a combat drop. `aura`: what it does to all near it each second. `guard`: lasers that
 # shoot down missiles. `payload`: who is inside from the start. `wreck`: what is left of it.
 # `other_weapon`: what it fires once switched over. `cleans`: how far it washes poison and radiation
-# away. A garrison's `vehicles`: how many of its places a vehicle takes. `like`: all of another
+# away. A garrison's `vehicles`: how many of its places a vehicle takes; its `exit`: how long after one man
+# the next gets out (ExitDelay), at once without it. `like`: all of another
 # unit's fields but those given here and those in `drop`; it counts as that one everywhere else.
 
 # `hull`: a vehicle's length and width in Zero Hour, under which it runs people over. `body`: how
@@ -87,7 +90,7 @@ flies = true
 experience = 50
 sight = 600
 collector = { capacity = 600, load_time = 10.8, unload_time = 2.9, lines_up = 4.2 }
-garrison = { capacity = 8, vehicles = 3 }
+garrison = { capacity = 8, vehicles = 3, exit = 0.1 }
 abilities = ["combat_drop"]
 
 [[unit]]
@@ -150,6 +153,7 @@ weapon = { damage = 100, kind = "sniper", range = 300, cooldown = 2 }
 stealth = true
 still = true
 quiet = true
+hides_after = 0
 detection = 200
 
 [[unit]]
@@ -173,6 +177,8 @@ ranks = { at = [200, 300, 600] }
 weapon = { damage = 40, kind = "small_arms", range = 125, cooldown = 0.1, clip = { shots = 3, reload = 0.5 } }
 abilities = ["timed_charge", "remote_charge", "touch_off", "knife"]
 stealth = true
+hides_after = 2
+sly = true
 unique = true
 needs = ["eu_tech_lab"]
 
@@ -262,7 +268,7 @@ experience = 50
 # washes toxins and radiation away.
 cleans = 100
 aura = { radius = 100, infantry = 4, vehicles = 5 }
-garrison = { capacity = 3, heal_time = 4, harm = 10 }
+garrison = { capacity = 3, heal_time = 4, harm = 10, exit = 0.25 }
 sight = 400
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
 
@@ -362,6 +368,7 @@ weapon = { damage = 8, kind = "vulcan", range = 150, cooldown = 0.2 }
 armed_by = "sentry_gun"
 stealth = true
 still = true
+hides_after = 2
 detection = 225
 sight = 350
 strikes_back = "drone"
@@ -622,7 +629,8 @@ turret = { rate = 180, rests = 0 }
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 # Zero Hour's ECM tank: its beam stops a vehicle, and it jams missiles, a pulse every 0.65 s.
-weapon = { damage = 24, kind = "subdual_vehicle", range = 200, cooldown = 0.1, targets = "both" }
+# The beam reaches nothing in the air. src: `ECMTankVehicleDisabler`, `AntiAirborneVehicle = No`.
+weapon = { damage = 24, kind = "subdual_vehicle", range = 200, cooldown = 0.1 }
 guard = { range = 150, every = 0.65, jams = true }
 needs = ["apa_tech_lab"]
 
@@ -641,7 +649,7 @@ body = [19, 43]
 speed = 40
 damaged_speed = 30
 experience = 50
-garrison = { capacity = 8, heal_time = 10, harm = 10 }
+garrison = { capacity = 8, heal_time = 10, harm = 10, exit = 0.25 }
 payload = { unit = "apa_red_guard", count = 8 }
 detection = 175
 sight = 400
@@ -663,10 +671,11 @@ speed = 40
 damaged_speed = 30
 momentum = { gain = 20, damaged = 16, brakes = 1000 }
 experience = 50
-garrison = { capacity = 2, fires = true, heal_time = 10, harm = 10 }
+garrison = { capacity = 2, fires = true, heal_time = 10, harm = 10, exit = 0.25 }
 payload = { unit = "apa_tank_hunter", count = 2 }
 stealth = true
 still = true
+hides_after = 2
 detection = 300
 sight = 500
 strikes_back = "never"
@@ -694,6 +703,8 @@ turret = { rate = 80, rests = 5 }
 turns = 90
 experience = [50, 100, 200, 400]
 ranks = { at = [400, 600, 1000] }
+# Destroyed, it leaks a little: two `RadiationFieldSmall` on the same spot, 5 each.
+blast = { damage = 0, kind = "explosion", radius = 0, cloud = { radius = 15, damage = 10, every = 0.75, duration = 2.5, kind = "radiation" } }
 # It has to set up to fire. The crater glows for 30 s: 15 every three quarters of a second.
 deploy = { time = 3.333, weapon = { damage = 400, kind = "explosion", outer = { damage = 20, radius = 60 }, range = 350, min_range = 150, cooldown = 10, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [50, 150], percent = [30, 70] }, speed = 200, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } } }
 needs = ["apa_tech_lab"]
@@ -820,6 +831,7 @@ ranks = { at = [40, 60, 120] }
 abilities = ["hijack"]
 stealth = true
 still = true
+hides_after = 0.5
 needs = ["gla_tech_lab"]
 
 [[unit]]
@@ -839,6 +851,7 @@ experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
 abilities = ["sabotage"]
 stealth = true
+sly = true
 needs = ["gla_factory"]
 
 [[unit]]
@@ -861,6 +874,7 @@ ranks = { at = [100, 200, 400] }
 weapon = { damage = 180, kind = "sniper", range = 225, cooldown = 1 }
 abilities = ["kill_crew"]
 stealth = true
+hides_after = 2
 unique = true
 needs = ["gla_tech_lab"]
 
@@ -962,7 +976,7 @@ watch = 180
 turret = 90
 experience = [50, 50, 100, 150]
 ranks = { at = [200, 400, 800] }
-weapon = { damage = 20, kind = "explosion", outer = { damage = 5, radius = 10 }, scatter_infantry = 20, range = 300, speed = { from = 150, to = 225, gain = 675 }, min_range = 50, cooldown = 0.2, clip = { shots = 6, reload = 6 }, missile = true }
+weapon = { damage = 20, kind = "explosion", outer = { damage = 5, radius = 10 }, scatter_infantry = 20, range = 300, speed = { from = 150, to = 225, gain = 675 }, min_range = 50, cooldown = 0.2, clip = { shots = 6, reload = 6, idle = 6.1 }, missile = true }
 needs = ["gla_tech_lab"]
 
 [[unit]]
@@ -1075,7 +1089,7 @@ speed = 70
 damaged_speed = 50
 sight = 200
 experience = 50
-garrison = { capacity = 8, fires = true }
+garrison = { capacity = 8, fires = true, exit = 0.25 }
 wreck = "gla_bus_wreck"
 needs = ["gla_tech_lab"]
 # Plates on its sides, which stay on the wreck.
@@ -1163,12 +1177,14 @@ flies = true
 experience = [50, 50, 100, 200]
 ranks = { at = [100, 200, 400] }
 weapon = { damage = 6, kind = "vulcan", range = 200, cooldown = 0.1 }
-second_weapon = { damage = 50, kind = "jet_missile", splash = 5, outer = { damage = 30, radius = 25 }, scatter_infantry = 20, range = 200, speed = { from = 150, to = 225, gain = 675 }, cooldown = 0.5, clip = { shots = 4, reload = 15 }, missile = true }
+second_weapon = { damage = 50, kind = "jet_missile", splash = 5, outer = { damage = 30, radius = 25 }, scatter_infantry = 20, range = 200, speed = { from = 150, to = 225, gain = 675 }, cooldown = 0.5, clip = { shots = 4, reload = 15, idle = 15.1 }, missile = true }
 second_leads = true
+hides_after = 1.5
 abilities = ["rocket_pods"]
 
 [[unit]]
 id = "eu_fighter"
+guards_air = true
 name = "EU Fighter"
 faction = "eu"
 hp = 160
@@ -1208,6 +1224,7 @@ unasked = "never"
 flies = true
 jet = {}
 stealth = true
+hides_after = 1.5
 experience = [100, 100, 200, 300]
 ranks = { at = [200, 300, 600] }
 weapon = { damage = 100, kind = "stealth_jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 220, speed = { from = 75, to = 300, gain = 900 }, min_range = 60, cooldown = 0.2, clip = { shots = 2, reload = 8 }, missile = true }
@@ -1238,6 +1255,7 @@ needs = ["eu_tech_lab"]
 # Its missiles set fire to what is around them in Zero Hour; here the outer blast stands for it.
 [[unit]]
 id = "apa_fighter"
+guards_air = true
 name = "APA Fighter"
 faction = "apa"
 hp = 160
@@ -1278,23 +1296,25 @@ flies = true
 experience = [50, 100, 150, 200]
 ranks = { at = [100, 200, 400] }
 weapon = { damage = 6, kind = "vulcan", range = 115, cooldown = 0.1 }
-garrison = { capacity = 5, vehicles = 3 }
+garrison = { capacity = 5, vehicles = 3, exit = 0.1 }
 abilities = ["transport_gatling", "transport_speaker", "transport_bunker", "napalm_bomb"]
 
+# A gun of its own beside the transport's, which finds what hides. src: `ChinaHelixGattlingCannon`.
 [[unit]]
 id = "apa_transport_gatling"
 name = "APA Air Transport (Gatling)"
 like = "apa_transport"
 abilities = ["napalm_bomb"]
-weapon = { damage = 10, kind = "gatling", range = 225, cooldown = 0.25, spin = { after = [2, 6], percent = [200, 300], coast = 1 } }
-second_weapon = { damage = 5, kind = "small_arms", range = 400, cooldown = 0.25, targets = "air", spin = { after = [2, 6], percent = [200, 300], coast = 1 } }
+detection = 200
+top_gun = { damage = 10, kind = "gatling", range = 225, cooldown = 0.25, spin = { after = [1, 5], percent = [200, 300], coast = 2 } }
+top_gun_air = { damage = 5, kind = "small_arms", range = 400, cooldown = 0.25, targets = "air", spin = { after = [1, 5], percent = [200, 300], coast = 2 } }
 
 [[unit]]
 id = "apa_transport_speaker"
 name = "APA Air Transport (Speaker)"
 like = "apa_transport"
 abilities = ["napalm_bomb"]
-aura = { radius = 150, share = 1, rate = 125 }
+aura = { radius = 150, share = 1, rate = 125, own = true }
 
 # Those in it fire out.
 [[unit]]
@@ -1302,7 +1322,7 @@ id = "apa_transport_bunker"
 name = "APA Air Transport (Bunker)"
 like = "apa_transport"
 abilities = ["napalm_bomb"]
-garrison = { capacity = 5, fires = true, fort = true, vehicles = 3 }
+garrison = { capacity = 5, fires = true, fort = true, vehicles = 3, exit = 0.1 }
 
 # The bomb truck's two other bombs.
 [[unit]]
@@ -1518,7 +1538,7 @@ id = "apa_heavy_tank_speaker"
 name = "APA Heavy Tank (Speaker)"
 like = "apa_heavy_tank"
 abilities = []
-aura = { radius = 150, share = 1, rate = 125 }
+aura = { radius = 150, share = 1, rate = 125, own = true }
 
 [[unit]]
 id = "apa_heavy_tank_bunker"
@@ -1792,6 +1812,7 @@ ranks = { at = [40, 60, 120] }
 weapon = { damage = 0, kind = "laser", range = 200, cooldown = 0.2, mark = { status = "marked", percent = 150, duration = 0.25 } }
 abilities = ["bug", "sabotage"]
 stealth = true
+sly = true
 needs = ["aoc_factory"]
 
 # Colonel Burton, with the Agent's trick for the Tractor to tow what is left. Ours: four bees at a time.
@@ -1815,6 +1836,8 @@ ranks = { at = [200, 300, 600] }
 weapon = { damage = 30, kind = "explosion", range = 200, cooldown = 0.25, clip = { shots = 4, reload = 3 }, targets = "both", sends = "aoc_bee" }
 abilities = ["timed_charge", "kill_crew"]
 stealth = true
+sly = true
+hides_after = 2
 unique = true
 needs = ["aoc_tech_lab"]
 
@@ -1836,7 +1859,7 @@ turns = 90
 experience = 50
 sight = 200
 strikes_back = "never"
-garrison = { capacity = 5 }
+garrison = { capacity = 5, exit = 0.25 }
 weapon = { damage = 100, kind = "jet_missile", splash = 5, range = 300, cooldown = 0.5, clip = { shots = 6, reload = 60 }, sends = "aoc_fpv" }
 abilities = ["bomb_disguise"]
 linked = true

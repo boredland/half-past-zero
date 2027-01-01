@@ -1,6 +1,8 @@
 //! The campaign: every mission valid on its map, its bases powered, and won by the `Normal` AI in the player's seat
 //! on Easy and Normal.
 
+use std::io::Write;
+
 use g2_rules::rules;
 use g2_sim::mission::{Action, Difficulty, Goal};
 use g2_sim::{AiLevel, PlayerId, World};
@@ -9,7 +11,11 @@ const S: u32 = g2_sim::TICKS_PER_SECOND;
 
 /// Whether the player wins mission `key` at `d` with the AI at `level` in their seat, and the
 /// second it ends (35 minutes at most).
-fn play(key: &str, d: Difficulty, level: AiLevel, seed: u64) -> (Option<bool>, u32) {
+fn play(key: &str, d: Difficulty, level: AiLevel) -> (Option<bool>, u32) {
+    play_seed(key, d, level, 1)
+}
+
+fn play_seed(key: &str, d: Difficulty, level: AiLevel, seed: u64) -> (Option<bool>, u32) {
     let r = rules();
     let id = r.find_mission(key).unwrap();
     let m = r.mission(id);
@@ -45,31 +51,32 @@ fn the_campaign_is_valid_and_powered() {
 }
 
 /// The `Normal` AI in the player's seat wins every mission on Easy and Normal; Hard is played
-/// and reported, not required. Where chance has a say one game proves little: of 32 of Aid and Abet
-/// over eight seeds three were lost, with and without the same change. So one that is lost is played
-/// twice more with other seeds, and both have to be won.
+/// and reported, not required. Each seed's course is fixed, but any change of the rules may turn one into
+/// another: a mission lost is played with two more, and has to be won with both.
 #[test]
 fn the_normal_ai_wins_every_mission() {
     let runs: Vec<_> = rules()
         .missions
         .iter()
-        .flat_map(|m| {
-            Difficulty::ALL.map(|d| (m.key, d, std::thread::spawn(move || play(m.key, d, AiLevel::Normal, 1))))
-        })
+        .flat_map(|m| Difficulty::ALL.map(|d| (m.key, d, std::thread::spawn(move || play(m.key, d, AiLevel::Normal)))))
         .collect();
-    let mut lost = Vec::new();
+    let (mut lost, mut again) = (Vec::new(), Vec::new());
     for (key, d, run) in runs {
         let (result, secs) = run.join().unwrap();
         println!("{key} on {}: {result:?} at {}:{:02}", d.name(), secs / 60, secs % 60);
-        let again = |seed| {
-            let (result, secs) = play(key, d, AiLevel::Normal, seed);
-            println!("  again with seed {seed}: {result:?} at {}:{:02}", secs / 60, secs % 60);
-            result == Some(true)
-        };
-        if d != Difficulty::Hard && result != Some(true) && !(again(2) && again(3)) {
+        if d == Difficulty::Hard || result == Some(true) {
+            continue;
+        }
+        let won = |seed| play_seed(key, d, AiLevel::Normal, seed).0 == Some(true);
+        if won(2) && won(3) {
+            again.push(format!("{key} on {}", d.name()));
+        } else {
             lost.push(format!("{key} on {}", d.name()));
         }
     }
+    // Past the test harness, which keeps what a passing test prints to itself.
+    let names = if again.is_empty() { "none".into() } else { again.join(", ") };
+    writeln!(std::io::stderr(), "missions lost with seed 1 and won with 2 and 3: {names}").unwrap();
     assert!(lost.is_empty(), "not won: {}", lost.join(", "));
 }
 
@@ -91,7 +98,7 @@ fn a_rush_does_not_win_the_later_missions() {
     .into_iter()
     .flat_map(|key| {
         [Difficulty::Normal, Difficulty::Hard]
-            .map(|d| (key, d, std::thread::spawn(move || play(key, d, AiLevel::Easy, 1))))
+            .map(|d| (key, d, std::thread::spawn(move || play(key, d, AiLevel::Easy))))
     })
     .collect();
     let mut won = Vec::new();

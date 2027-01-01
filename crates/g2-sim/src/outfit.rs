@@ -260,8 +260,12 @@ impl World {
                 let source = ShellSource::Blast { def: e.def };
                 self.strew(player, source, at, count, spread, trip, blast);
             }
-            (AbilityKind::Salvo { count, every_ticks, spread, speed, blast, .. }, Aim::Point(at)) => {
+            (AbilityKind::Salvo { count, every_ticks, spread, speed, mut blast, .. }, Aim::Point(at)) => {
                 let (from, def) = (e.pos, e.def);
+                let hotter = self.hotter(player, def);
+                if let Some(c) = &mut blast.cloud {
+                    c.damage = c.damage * hotter / 100;
+                }
                 for k in 0..count {
                     let spot = self.scatter(at, spread);
                     let fired = tick + 1 + k * every_ticks;

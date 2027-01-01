@@ -240,9 +240,11 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | Input | Action |
 |---|---|
 | Left click / drag | Select own units (click selects buildings too); Shift adds. A drag shows the area as a green band, as Generals draws it, and takes only the units that fight, and transports, if there are any in it (OpenRA's selection priorities); with Ctrl (Meta on macOS) held it takes builders, collectors and other unarmed units too. Double click: add every own unit or building of that kind on screen |
-| Right click | Enemy → attack (unarmed units in the selection walk there; turrets and bunkers fire if it is in their reach, and the men in a vehicle fire along); supply pile → gather; an oil derrick, a hospital or the like → capture it (infantry that has learnt how); own foundation → help build; a damaged building of your side → repair (constructors); a building that trains the damaged unit's kind → get mended there; ground → move, and with your production buildings selected, sets their rally point. Given on release: a right-button drag that panned the camera orders nothing |
-| Ctrl + right click | Attack-move: armed units fight what comes into their reach on the way, but leave buildings that can't fight alone; those are attacked on an order. On an empty house, a vehicle without a crew or a bridge: fire at it |
-| Shift, or L held, + an order | The units do it after the orders they have already (up to 32 in line); without Shift an order replaces them all. Works for moves, attacks, attack-moves, gathering, building, repairs, getting in, holding and guarding. A selected unit's line shows on the ground. L is there for Firefox, which opens its own menu on Shift and a right click |
+| Right click | Enemy → attack (unarmed units in the selection walk there; turrets and bunkers fire if it is in their reach, and the men in a vehicle fire along); supply pile → gather; an oil derrick, a hospital or the like → capture it (infantry that has learnt how); own foundation → help build; a damaged building of your side → repair (constructors); a war factory (any damaged ground vehicle), barracks (infantry) or airfield (helicopters) → get mended there, at a friend's war factory and airfield too; a friend's empty vehicle → get in; ground → move, and with your production buildings selected, sets their rally point. Given on release: a right-button drag that panned the camera orders nothing |
+| O, then left click | Attack-move: armed units fight what comes into their reach on the way, but leave buildings that can't fight alone; those are attacked on an order. Right click / Esc disarms |
+| Ctrl + right click | Fire there, whoever is in it: at the spot until told otherwise, or at whatever is under the pointer, one's own and friends' too, an empty house, a vehicle without a crew, a bridge. Soldiers and vehicles; buildings fire at what they are told to, not at the ground |
+| Right click on the minimap | The selection goes there; after O a left click there has it fight its way. An armed power takes a left click there too |
+| Shift, or L held, + an order | The units do it after the orders they have already (up to 32 in line); without Shift an order replaces them all. Works for moves, attacks, fire at a spot, attack-moves, gathering, building, repairs, getting in, holding and guarding. A selected unit's line shows on the ground. L is there for Firefox, which opens its own menu on Shift and a right click |
 | Click the build grid | Constructor selected: choose a building, left click places: press on the spot, drag to turn the building toward the cursor, as in Zero Hour, and let go (a turned building's units come out of its front, where the arrow points; with Shift held one after another, and the constructor builds them in that order), Esc / right click cancels. Building selected: queue production; right click a cell cancels one of that item (the last queued, full refund), Backspace the last item queued. A cell fills along its bottom edge as its item trains or researches; an upgrade being researched keeps its cell (paid for, so it stays lit) until it is done. A foundation selected: its Cancel cell removes it and pays its price back in full, as Zero Hour's (it is replay command v20's `CancelConstruction`, the right-click cancel its `CancelItem`). A building's last cell is Sell: click it, then click again on "Sure?". Hover for the tooltip, which says what the thing is for (`about.toml`, so far for the AntiOrcCoalition), its figures and when a right click cancels; a power's tile and the selection's card have one too. On a touch screen it stays up while a finger is held there |
 | `1`–`0` | Select control group (OpenRA's defaults throughout); twice within 250 ms also centres the camera on it |
 | Ctrl + `1`–`0` | Make the selection that control group (Meta on macOS) |
@@ -259,11 +261,13 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | N | Select the next idle constructor and centre the camera on it |
 | H | Stop: the selected units drop their orders |
 | J | Hold position: the selected units stand and fire at whatever is in reach, but never go after it. Planes just stop |
-| K | Guard: the next left click picks a spot, or one of your side's units or buildings to stay with. The armed units there drive off enemies that come near, chase them only so far, and go back. Not for planes |
+| K | Guard: the next left click picks a spot, or one of your side's units or buildings to stay with. The armed units there drive off enemies that come near, chase them only so far, and go back. Planes circle over it, and come back to it after they loaded at home |
+| P | Guard against aircraft alone, for the fighters: whoever is on the ground below they leave be |
+| I | Scatter: the selected units run apart, each away from the middle of them all |
 | Y | Formation: from now on the selected units keep their places when they are sent somewhere together, and the slowest one's pace; without one everybody goes at their own. Again, and they fall out. Not for aircraft |
 | T | Deploy what is selected and can be (a Battle Bus turns into its bunker), or pack it up |
 | R / F / C / G | The selected units' first to fourth ability, also cells of the build grid, or, where that is full, buttons in the selection's card. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
-| U | Everyone out of the selected buildings and vehicles |
+| U | Everyone out of the selected buildings and vehicles. One man alone: the cell with his picture in the building's or vehicle's own grid |
 | B | Open the sheet your general's points are spent on |
 | F1-F9 | Arm a power, in the order of the tiles up the right edge, once a point has bought it and it is charged; left click aims it, right click / Esc disarms. A superweapon is one of them once it stands. While an orbital beam or a gunship is at work, its key gives it a new aim |
 | F10 | Surrender |
@@ -271,7 +275,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | Esc | Pause menu (save, options, surrender, quit to menu, resume); in the main menu, Esc goes back |
 | Online page | Click a text field (player name, code) to type in it (a phone asks in a dialog); while typing, keys go to the field alone (M doesn't mute); Enter, Esc or a click elsewhere ends typing. Click a game in the list, then Join game; or Host game, or join by code |
 
-**Your own keys**: Options, then Keys (or Change the keys on the Controls page) lists the 28 actions that have a letter or
+**Your own keys**: Options, then Keys (or Change the keys on the Controls page) lists the 32 actions that have a letter or
 another free key; click one and press its new key. Two actions never share a key: taking another's key hands that one the
 old key. Number keys, F1 to F10, the arrows, `+`/`-`, Esc, Enter and the modifiers stay as they are. The table above
 gives the usual ones, by their place on a US keyboard (`crates/g2-client/src/keys.rs`).
@@ -291,6 +295,7 @@ The main menu and the pause menu open **Options**, OpenRA's camera and input set
 | Zoom Modifier | None, Alt, Ctrl, Meta, Shift: a key to hold for the wheel to zoom |
 | Fullscreen | Off, On (borderless) |
 | Glide when Zooming and Jumping | On, Off (as OpenRA: in one step). A zoom takes about 0.1 s and a jump of up to one and a half screens' widths about 0.2 s; further ones cut. With a touchpad or on a touch screen they take half as long. Panning, dragging and pinching are always direct |
+| Idle Units Strike Back Together | On, Off: whether your idle units go after who fires at a friend beside them (`avenge.rs`) |
 | Sound Volume / Music Volume | 100% / 60%, down to off |
 
 ### Touch
@@ -300,7 +305,7 @@ screen. Drag to look around, pinch to zoom, hold still and then drag to draw a s
 build grid, then drag the building into place and let go; while one finger holds it, a second finger
 beside it shows which way it is to face, and TURN turns it an eighth. Holding a grid cell cancels one. Buttons on
 the right stand in for the keys: ARMY (every unit that fights, and transports), BUILDER, and whatever the selection
-can do, such as ATTACK (then tap: attack-move), GUARD (then tap a spot or a unit), HOLD, STOP, DEPLOY and
+can do, such as ATTACK (then tap: attack-move), GUARD (then tap a spot or a unit), GUARD AIR, SCATTER, HOLD, STOP, DEPLOY and
 DESELECT. While QUEUE is lit, orders wait for the ones before them.
 
 ## Determinism rules for `g2-sim`
