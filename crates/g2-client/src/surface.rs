@@ -111,7 +111,7 @@ pub struct Making {
 }
 
 /// Rows of texels in a step.
-const ROWS: usize = 16;
+const ROWS: usize = 8;
 
 impl Making {
     /// For the maps of `style` around the slot's `roughness` and `metallic`.
