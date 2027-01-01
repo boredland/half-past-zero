@@ -154,6 +154,18 @@ pub enum Motion {
     Tread,
     /// A wheel of this radius, rolling with the distance the vehicle covers.
     Wheel(f32),
+    /// One that steers as well: `way` is 1 for those in front, -1 for those behind.
+    Steered {
+        radius: f32,
+        way: f32,
+    },
+    /// A missile on the rail of a gun mount (`Barrel`): gone from its shot until the next is ready.
+    Missile {
+        pivot: Vec3,
+        trunnion: Vec3,
+    },
+    /// Who rides on top, and is thrown off as it dies.
+    Rider,
     /// Part `limb` of man `k` of a model, who stands at `feet` on legs `hip` high.
     Soldier {
         k: u8,
@@ -310,11 +322,16 @@ impl Motion {
             Motion::Rotary { hub, mount } => Motion::Rotary { hub: hub * s, mount: mount.map(|(p, t)| (p * s, t * s)) },
             Motion::Flag { pole, k, len } => Motion::Flag { pole: pole * s, k, len: len * s },
             Motion::Wheel(radius) => Motion::Wheel(radius * s),
+            Motion::Steered { radius, way } => Motion::Steered { radius: radius * s, way },
+            Motion::Missile { pivot, trunnion } => Motion::Missile { pivot: pivot * s, trunnion: trunnion * s },
             Motion::Soldier { k, feet, hip, limb } => {
                 let limb = match limb {
                     Limb::Arms(y) => Limb::Arms(y * s),
                     Limb::Hold(y) => Limb::Hold(y * s),
                     Limb::Parcel(y) => Limb::Parcel(y * s),
+                    Limb::Tool(tool, y) => Limb::Tool(tool, y * s),
+                    Limb::LeftShin(knee) => Limb::LeftShin(knee * s),
+                    Limb::RightShin(knee) => Limb::RightShin(knee * s),
                     l => l,
                 };
                 Motion::Soldier { k, feet: feet * s, hip: hip * s, limb }
@@ -353,10 +370,10 @@ impl Motion {
         }
     }
 
-    /// The pivot and the trunnion of a gun's barrel, if it is one.
+    /// The pivot and the trunnion of a gun's barrel, or of a missile on its rail, if it is one.
     pub fn barrel(self) -> Option<(Vec3, Vec3)> {
         match self {
-            Motion::Barrel { pivot, trunnion } => Some((pivot, trunnion)),
+            Motion::Barrel { pivot, trunnion } | Motion::Missile { pivot, trunnion } => Some((pivot, trunnion)),
             Motion::Plan(Stage { pivot, also: Also::Barrel(trunnion), .. }) => Some((pivot, trunnion)),
             _ => None,
         }
@@ -367,7 +384,7 @@ impl Motion {
         matches!(
             self,
             Motion::Haul(Gear::Load { .. } | Gear::Slung { .. } | Gear::Held(_))
-                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Door { .. }
                 | Motion::Plan(Stage { out: true, .. })
         )
@@ -378,7 +395,7 @@ impl Motion {
         matches!(
             self,
             Motion::Haul(Gear::Held(_))
-                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Plan(Stage { out: true, .. })
         )
     }
@@ -396,8 +413,13 @@ pub enum Limb {
     /// A worker's arms round a box, instead of `Arms` while he has one or bends for one, and the box.
     Hold(f32),
     Parcel(f32),
+    /// Arms with what he works with in them, instead of `Arms` while he does (`work.rs`).
+    Tool(crate::work::Tool, f32),
+    /// His thighs, and what is below the knee, which turns about that point.
     LeftLeg,
     RightLeg,
+    LeftShin(Vec3),
+    RightShin(Vec3),
 }
 
 /// Radians a second a rotor turns.
@@ -584,7 +606,9 @@ mod tests {
                 assert_eq!(def.armour, g2_sim::Armour::Infantry, "{} has no body", def.name);
                 continue;
             };
-            let hull = |m: Motion| matches!(m, Motion::Still | Motion::Tread | Motion::Wheel(_)) || def.flies();
+            let hull = |m: Motion| {
+                matches!(m, Motion::Still | Motion::Tread | Motion::Wheel(_) | Motion::Steered { .. }) || def.flies()
+            };
             let (mut wide, mut front, mut back) = (0.0_f32, 0.0_f32, 0.0_f32);
             for p in parts_for(def).iter().filter(|p| hull(p.motion)) {
                 wide = wide.max(p.at.x.abs() + p.size.x / 2.0);
@@ -627,7 +651,7 @@ mod tests {
     fn vehicles_are_drawn_as_large_as_their_hulls() {
         for def in g2_rules::rules().defs.iter().filter(|d| d.faction.is_some()) {
             let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
-            for p in parts_for(def) {
+            for p in parts_for(def).into_iter().filter(|p| !p.motion.out_of_sight()) {
                 (lo, hi) = (lo.min(p.at - p.size / 2.0), hi.max(p.at + p.size / 2.0));
             }
             let s = (hi - lo) * 4.0;
