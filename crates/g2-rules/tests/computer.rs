@@ -144,14 +144,12 @@ fn hard_strikes_when_its_squads_leave() {
         .map(|i| g2_sim::defs::ScienceId(i as u16));
     let list: &'static [_] = Box::leak(Box::new([strike.unwrap()]));
     let studies = g2_sim::defs::Studies { faction: Faction::Apa, generals: &[], lists: Box::leak(Box::new([list])) };
-    let mut base = *only(Faction::Apa, squad(&[(APA_RED_GUARD, 1, 1)], Prey::Dear));
-    (base.ranks, base.studies) = (ranks, Box::leak(Box::new([studies])));
+    let base = only(Faction::Apa, squad(&[(APA_RED_GUARD, 1, 1)], Prey::Dear));
+    let studies: &'static [_] = Box::leak(Box::new([studies]));
     let every = &[30 * S];
     let waves: &'static [Waves] = Box::leak(Box::new([Waves { every, ..base.waves[1].1[0] }]));
     for hard in [true, false] {
         let timing = base.waves[1].0;
-        base.waves = [(timing, waves); 2];
-        let r: &'static Rules = Box::leak(Box::new(base));
         let level = if hard { AiLevel::Hard } else { AiLevel::Normal };
         // Its men see where to.
         let forces = vec![
@@ -161,7 +159,9 @@ fn hard_strikes_when_its_squads_leave() {
             Force::new(1, APA_LISTENING_POST, 110, 130),
         ];
         let s = seated(crater_ridge(), &[(Faction::Gla, None), (Faction::Apa, Some(level))], forces);
-        let r: &'static Rules = Box::leak(Box::new(Rules { missions: s.rules.missions, ..*r }));
+        let missions = s.rules.missions;
+        let r: &'static Rules =
+            Box::leak(Box::new(Rules { ranks, studies, waves: [(timing, waves); 2], missions, ..*base }));
         let (id, normal) = (g2_sim::mission::MissionId(0), g2_sim::mission::Difficulty::Normal);
         let mut w = World::with_mission(&s.setup, r, id, normal);
         w.as_in_a_skirmish();
@@ -262,7 +262,7 @@ fn a_transport_gets_what_its_squad_is_to_have() {
 #[test]
 fn an_attacking_transport_drops_its_bomb() {
     let one: &'static [(DefId, u32, u32)] = &[(APA_TRANSPORT, 1, 1)];
-    let mut r = *only(Faction::Apa, squad(one, Prey::Power));
+    let mut r = Rules { ..*only(Faction::Apa, squad(one, Prey::Power)) };
     // The bomb needs no upgrade here.
     let mut defs: Vec<Def> = r.defs.to_vec();
     let d = &mut defs[APA_TRANSPORT.0 as usize];
