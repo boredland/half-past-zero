@@ -153,6 +153,43 @@ fn head(c: &mut Clay) {
     strap(c, &crest, Vec3::X, 0.11, 0.035);
 }
 
+/// His rifle: stubby, with a sight on top.
+fn recon_rifle(c: &mut Clay) {
+    c.matte(eu::grey() * 0.8);
+    c.slab(
+        -0.042,
+        0.042,
+        &[
+            (0.04, -0.13),
+            (0.3, -0.12),
+            (0.38, -0.065),
+            (0.66, -0.055),
+            (0.66, 0.05),
+            (0.5, 0.075),
+            (0.12, 0.065),
+            (0.04, 0.045),
+        ],
+    );
+    c.matte(steel());
+    c.cuboid(v(0.0, -0.045, 0.025), v(0.075, 0.2, 0.035));
+    c.slab(-0.03, 0.03, &[(0.17, -0.1), (0.27, -0.1), (0.32, -0.34), (0.22, -0.36)]);
+    c.slab(-0.03, 0.03, &[(0.44, -0.05), (0.51, -0.05), (0.48, -0.22), (0.41, -0.22)]);
+    c.cuboid(v(0.0, 0.0, 0.82), v(0.085, 0.1, 0.34));
+    for z in [0.7, 0.78, 0.86, 0.94] {
+        c.cuboid(v(0.0, 0.0, z), v(0.1, 0.055, 0.045));
+    }
+    c.cuboid(v(0.0, 0.075, 0.6), v(0.035, 0.03, 0.76));
+    c.turned(
+        v(0.0, 0.01, 0.98),
+        Vec3::Z,
+        &[(0.0, 0.024), (0.24, 0.022), (0.245, 0.036), (0.38, 0.038), (0.38, 0.02)],
+        8,
+    );
+    c.cuboid(v(0.0, 0.11, 0.42), v(0.05, 0.05, 0.16));
+    scope(c, v(0.0, 0.165, 0.28), 0.34, 0.034);
+    c.matte(eu::dark()).cuboid(v(0.065, 0.01, 0.9), v(0.04, 0.05, 0.11));
+}
+
 /// The recon trooper: a plate carrier hung with pouches over grey fatigues, a cut-away helmet
 /// with night glasses folded up on it, a full pack with an aerial, a stubby rifle with a sight.
 pub(in crate::sculpt) fn recon_trooper(c: &mut Clay) -> Finish {
@@ -214,41 +251,23 @@ pub(in crate::sculpt) fn recon_trooper(c: &mut Clay) -> Finish {
     c.cuboid(v(0.0, 2.49, 0.225), v(0.11, 0.1, 0.045));
     c.cuboid(v(0.0, 2.43, -0.235), v(0.13, 0.09, 0.05));
 
-    gun(c, sleeves(), |c| {
-        c.matte(eu::grey() * 0.8);
-        c.slab(
-            -0.042,
-            0.042,
-            &[
-                (0.04, -0.13),
-                (0.3, -0.12),
-                (0.38, -0.065),
-                (0.66, -0.055),
-                (0.66, 0.05),
-                (0.5, 0.075),
-                (0.12, 0.065),
-                (0.04, 0.045),
-            ],
-        );
-        c.matte(steel());
-        c.cuboid(v(0.0, -0.045, 0.025), v(0.075, 0.2, 0.035));
-        c.slab(-0.03, 0.03, &[(0.17, -0.1), (0.27, -0.1), (0.32, -0.34), (0.22, -0.36)]);
-        c.slab(-0.03, 0.03, &[(0.44, -0.05), (0.51, -0.05), (0.48, -0.22), (0.41, -0.22)]);
-        c.cuboid(v(0.0, 0.0, 0.82), v(0.085, 0.1, 0.34));
-        for z in [0.7, 0.78, 0.86, 0.94] {
-            c.cuboid(v(0.0, 0.0, z), v(0.1, 0.055, 0.045));
-        }
-        c.cuboid(v(0.0, 0.075, 0.6), v(0.035, 0.03, 0.76));
-        c.turned(
-            v(0.0, 0.01, 0.98),
-            Vec3::Z,
-            &[(0.0, 0.024), (0.24, 0.022), (0.245, 0.036), (0.38, 0.038), (0.38, 0.02)],
-            8,
-        );
-        c.cuboid(v(0.0, 0.11, 0.42), v(0.05, 0.05, 0.16));
-        scope(c, v(0.0, 0.165, 0.28), 0.34, 0.034);
-        c.matte(dark).cuboid(v(0.065, 0.01, 0.9), v(0.04, 0.05, 0.11));
-    });
+    gun(c, sleeves(), recon_rifle);
+    flag(c, chest(), sleeves());
+    // A flash bang in his hand, held back to throw, and the rifle out of the way in the other.
+    c.moving(on(Limb::Tool(Tool::Grenade, SHOULDER)));
+    let back = v(-0.52, 2.42, -0.12);
+    arm(c, -1.0, shoulder(chest(), -1.0), back, FLAT, sleeves());
+    let at = back + v(0.0, 0.05, 0.07);
+    c.matte(rgb(0.55, 0.57, 0.54)).rod(at - Vec3::Y * 0.1, at + Vec3::Y * 0.17, 0.068, 9);
+    c.matte(eu::orange()).rod(at, at + Vec3::Y * 0.05, 0.072, 9);
+    c.matte(steel()).rod(at + Vec3::Y * 0.17, at + Vec3::Y * 0.26, 0.03, 6);
+    c.moving(on(Limb::Tool(Tool::Aside, SHOULDER)));
+    let hold = v(0.42, 1.5, 0.5);
+    arm(c, 1.0, shoulder(chest(), 1.0), hold, turn(0.0, 0.0, 0.7), sleeves());
+    c.bevel = 0.012;
+    c.matte(steel());
+    let up = turn(0.0, -0.9, 0.0);
+    c.set(hold - up * v(0.0, -0.1, 0.6), up, recon_rifle);
     done(eu::finish())
 }
 
@@ -562,6 +581,17 @@ pub(in crate::sculpt) fn eu_commando(c: &mut Clay) -> Finish {
         c.cuboid(v(0.0, 0.11, 0.5), v(0.05, 0.05, 0.4));
         c.cuboid(v(0.0, 0.16, 0.58), v(0.07, 0.07, 0.11));
         c.matte(eu::orange()).cuboid(v(0.0, 0.17, 0.64), v(0.04, 0.035, 0.012));
+    });
+    let bare = Sleeve { cloth: tan, fore: tan, hand: tan, pad: None, sides: 12 };
+    charge(c, chest(), bare);
+    c.moving(on(Limb::Tool(Tool::Knife, SHOULDER)));
+    let fist = v(-0.22, 1.9, 0.68);
+    reach(c, chest(), bare, fist, v(0.3, 1.72, 0.5));
+    c.matte(wood()).rod(fist - Vec3::Z * 0.1, fist + Vec3::Z * 0.1, 0.03, 7);
+    c.matte(steel()).cuboid(fist + Vec3::Z * 0.1, v(0.05, 0.13, 0.025));
+    c.matte(rgb(0.60, 0.61, 0.61));
+    c.set(fist, FLAT, |c| {
+        c.slab(-0.011, 0.011, &[(0.1, -0.035), (0.42, -0.03), (0.5, 0.01), (0.4, 0.035), (0.1, 0.035)])
     });
     done(eu::finish())
 }

@@ -10,6 +10,7 @@
 //! damage, rate, what it can hit) and, for the few weapons the numbers can't tell apart
 //! (flames, toxins, lasers, railguns), from the def's name as the archived cards describe it.
 
+use crate::death::{Death, Throe};
 use crate::sculpt::{Arm, Mount, Muzzle};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
@@ -1575,7 +1576,7 @@ pub fn spawn_shots(
                     _ => s.impact(b - Vec3::Y * 0.9, 0.9, &mut rng, 0, Fade::Spark),
                 }
             }
-            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed, stood } => {
+            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed, death, stood } => {
                 if !seen(from) && !seen(at) {
                     continue;
                 }
@@ -1617,8 +1618,11 @@ pub fn spawn_shots(
                         s.ricochet(b, Vec3::NEG_Y, false, &mut rng);
                         s.puff(b, Vec3::ZERO, 0.3, (r * 0.5, r * 1.4), Fade::Plasma, 0.0);
                     } else if infantry {
-                        // A squad goes down in a puff of dust; only what has fuel aboard goes up.
-                        s.impact(b - Vec3::Y * 0.6, 0.8, &mut rng, 2, Fade::Spark);
+                        // He goes down in a puff of dust, but for those who go on for a while
+                        // (`dying`); only what has fuel aboard goes up.
+                        if !matches!(death, Some(Death::Burnt | Death::Poisoned)) {
+                            s.impact(b - Vec3::Y * 0.6, 0.8, &mut rng, 2, Fade::Spark);
+                        }
                     } else if let Some(secs) = on.filter(|_| !crushed).and_then(|id| burns(d, id)) {
                         // It catches fire, and goes up when that reaches what it carries.
                         s.detonation(b, r * 0.35, true, &mut rng);
@@ -1727,7 +1731,7 @@ pub fn spawn_shots(
                 s.particle(&s.p.ring.clone(), base + Vec3::Y * 0.3, Quat::IDENTITY, ring(0.9, 0.3));
                 s.flare(base + Vec3::Y * 4.0, Color::srgb(0.6, 0.8, 1.0), 4.0e6, r * 2.0, 0.6);
             }
-            Shot::RunOver { at, .. } => {
+            Shot::RunOver { at } => {
                 if !seen(at) {
                     continue;
                 }
@@ -1747,6 +1751,7 @@ pub fn spawn_shots(
                     );
                 }
             }
+            Shot::Left { .. } => {}
             Shot::DigIn { at } => {
                 if !seen(at) {
                     continue;
@@ -2534,6 +2539,8 @@ pub struct Living {
     /// (`site.rs`).
     pub welds: Vec<(g2_sim::EntityId, Vec3)>,
     pub finished: Vec<(Vec3, f32)>,
+    /// Who is dying right now, where his chest is, and how (`death.rs`).
+    pub throes: Vec<(Vec3, Throe)>,
     /// Blasts still to come: in how many seconds, where and how big.
     pub later: Vec<(f32, Vec3, f32)>,
     /// What burns and is yet to go up: the same.
@@ -3196,6 +3203,7 @@ pub fn live(
     ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
     beam_feet(&mut s, living, sim, frame, dt, false, &mut budget);
     building_sites(&mut s, living, tick, frame, dt, &mut budget);
+    dying(&mut s, living, tick, frame, dt, &mut budget);
     // Wrecks smoulder for their life, thinning out.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491) ^ frame);
     for w in &mut living.wrecks {
@@ -3256,6 +3264,55 @@ fn building_sites(s: &mut Spawner, living: &mut Living, tick: u32, frame: u32, d
             };
             s.card(at + out * r * 0.8 + Vec3::Y * 0.5, p, 0.0).insert(Ambient);
             *budget -= 1;
+        }
+    }
+}
+
+/// Flames on those who burn, fumes off the poisoned, and the dust where one comes down.
+///
+/// src: Zero Hour's `FireInfantrySmall` gives off a flame every other frame, of half a second each.
+fn dying(s: &mut Spawner, living: &mut Living, tick: u32, frame: u32, dt: f32, budget: &mut usize) {
+    let puff = |life: f32, vel: Vec3, rise: f32, size: (f32, f32), fade: Fade| Particle {
+        age: 0.0,
+        life,
+        vel,
+        drag: 1.2,
+        gravity: -rise,
+        size: (Vec3::splat(size.0), Vec3::splat(size.1)),
+        fade,
+        spin: 0.6,
+        ground: 0.0,
+    };
+    for (k, (at, throe)) in living.throes.drain(..).enumerate() {
+        let mut rng = Rng(tick.wrapping_mul(0x85eb_ca6b) ^ frame ^ (k as u32).wrapping_mul(0x9e37_79b1));
+        let mut card = |s: &mut Spawner, p: Particle, rng: &mut Rng| {
+            if *budget > 0 {
+                let off = Vec3::new(rng.range(-0.3, 0.3), rng.range(-0.7, 0.3), rng.range(-0.3, 0.3));
+                s.card((at + off).max(Vec3::new(f32::MIN, at.y - 0.5, f32::MIN)), p, 0.0).insert(Ambient);
+                *budget -= 1;
+            }
+        };
+        match throe {
+            Throe::Aflame(much) => {
+                for _ in 0..(dt * 26.0 * much + rng.next()) as usize {
+                    let life = rng.range(0.35, 0.6);
+                    card(s, puff(life, Vec3::Y * 1.6, 2.0, (0.85 * much + 0.25, 0.35), Fade::Flame), &mut rng);
+                }
+                if rng.next() < dt * 4.0 {
+                    card(s, puff(1.4, Vec3::Y * 1.8, 0.8, (0.4, 1.5), Fade::Soot), &mut rng);
+                }
+            }
+            Throe::Foul => {
+                if rng.next() < dt * 5.0 {
+                    card(s, puff(1.0, Vec3::Y * 0.7, 0.4, (0.4, 1.3), Fade::Fumes), &mut rng);
+                }
+            }
+            Throe::Lands => {
+                for _ in 0..4 {
+                    let out = rng.dir(0.3) * rng.range(1.5, 3.0);
+                    card(s, puff(0.8, out, 0.1, (0.5, 1.7), Fade::Dust), &mut rng);
+                }
+            }
         }
     }
 }

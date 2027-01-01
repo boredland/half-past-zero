@@ -499,6 +499,8 @@ pub enum Shot {
         hull: f32,
         /// It was run over.
         crushed: bool,
+        /// A soldier it killed falls like this.
+        death: Option<crate::death::Death>,
         /// How the building it destroyed stood there, if that one falls apart.
         stood: Option<Stood>,
     },
@@ -538,8 +540,10 @@ pub enum Shot {
     Blast { at: g2_sim::Vec2, radius: g2_sim::Fx, wide: g2_sim::Fx, look: crate::fx::Look },
     /// A unit turned into a bunker at `at` (the Battle Bus digging in).
     DigIn { at: g2_sim::Vec2 },
-    /// A vehicle ran over `man`, or another vehicle, at `at`; the `Hit` comes with it.
-    RunOver { man: g2_sim::EntityId, at: g2_sim::Vec2 },
+    /// A vehicle ran over a man, or another vehicle, at `at`; the `Hit` comes with it.
+    RunOver { at: g2_sim::Vec2 },
+    /// `man` got into what stands at `at` for good: he is gone, but not dead.
+    Left { man: g2_sim::EntityId, at: g2_sim::Vec2 },
     /// An area power took effect at `at` over `radius`: against the enemy (`hostile`), as leaflets
     /// or, with `pulse`, an electromagnetic one, or for the player's own units (a pulse of light).
     Field { at: g2_sim::Vec2, radius: g2_sim::Fx, hostile: bool, pulse: bool },
@@ -568,8 +572,8 @@ impl Shot {
     /// Something fired straight from `from` to `at` that does no harm there.
     fn line(from: g2_sim::Vec2, at: g2_sim::Vec2, look: crate::fx::Look, gun: Option<g2_sim::DefId>) -> Shot {
         let (killed, tracer, target, look, air) = (false, true, None, Some(look), (0.0, 0.0));
-        let (nth, hull, crushed, stood) = (0, 0.0, false, None);
-        Shot::Hit { from, at, killed, tracer, target, look, air, gun, on: None, nth, hull, crushed, stood }
+        let (nth, hull, crushed, death, stood) = (0, 0.0, false, None, None);
+        Shot::Hit { from, at, killed, tracer, target, look, air, gun, on: None, nth, hull, crushed, death, stood }
     }
 
     /// `b` as it is `now`: how far it has flown and whether its muzzle flash still shows.
@@ -710,7 +714,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
     hits.0.extend(world.bolts().iter().filter(|b| b.fired + 1 == tick).map(|b| Shot::bolt(world, b, nth(b.shooter))));
     for e in world.events() {
         match *e {
-            g2_sim::world::Event::Hit { shooter, target, at, damage, killed, splash, target_def, .. } => {
+            g2_sim::world::Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, .. } => {
                 let s = world.entity(shooter);
                 let (from, up) = s.map_or((at, 0.0), |s| crate::crew::shoots_from(world, s, s.pos));
                 let top = s.filter(|s| crate::fx::hits_from_top(world.rules.def(s.def)));
@@ -722,6 +726,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                 } else {
                     s.map(|s| crate::fx::Look::of_hit(world, s))
                 };
+                let man = Some(world.rules.def(target_def)).filter(|d| killed && crate::death::falls(d));
                 let target_up = world
                     .entity(target)
                     .map_or(crate::view::cruise(world.rules.def(target_def), target), |t| height_of(world, t));
@@ -741,6 +746,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                         .events()
                         .iter()
                         .any(|e| matches!(*e, g2_sim::world::Event::RunOver { man, .. } if man == target)),
+                    death: man.map(|d| crate::death::Death::of(kind, s.map(|s| world.rules.def(s.def)), d)),
                     stood: fire.stood(target, at).filter(|_| killed),
                 })
             }
@@ -774,6 +780,12 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     hits.0.push(Shot::line(s.pos, at, crate::fx::Look::of_unit(world, s), Some(s.def)));
                 }
             }
+            g2_sim::world::Event::Done {
+                unit,
+                at,
+                act: g2_sim::defs::Act::Hijack | g2_sim::defs::Act::Rig { .. } | g2_sim::defs::Act::Sabotage { .. },
+                ..
+            } => hits.0.push(Shot::Left { man: unit, at }),
             g2_sim::world::Event::Washed { unit, at } => {
                 if let Some(u) = world.entity(unit) {
                     hits.0.push(Shot::line(u.pos, at, crate::fx::Look::Hose, Some(u.def)));
@@ -789,11 +801,11 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
             g2_sim::world::Event::Intercepted { from, at, .. } => {
                 hits.0.push(Shot::line(from, at, crate::fx::Look::Beam { rail: false }, None))
             }
-            g2_sim::world::Event::RunOver { man, at, .. } => hits.0.push(Shot::RunOver { man, at }),
+            g2_sim::world::Event::RunOver { at, .. } => hits.0.push(Shot::RunOver { at }),
             g2_sim::world::Event::HitByTrain { target, def, at, .. } => {
-                let man = world.rules.def(def).armour == g2_sim::Armour::Infantry;
-                if man && world.rules.def(def).is_unit() {
-                    hits.0.push(Shot::RunOver { man: target, at });
+                let man = crate::death::falls(world.rules.def(def));
+                if man {
+                    hits.0.push(Shot::RunOver { at });
                 }
                 hits.0.push(Shot::Hit {
                     from: at,
@@ -808,6 +820,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     nth: 0,
                     hull: 0.0,
                     crushed: true,
+                    death: man.then_some(crate::death::Death::RunOver),
                     stood: None,
                 });
             }

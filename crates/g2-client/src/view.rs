@@ -374,7 +374,9 @@ pub(crate) struct Assets3d {
     /// What runs on the screens, once there is a model with one.
     film: Option<Handle<Image>>,
     /// Rubble left where something died (its scorch mark is `fx::Palette::scorch`).
-    rubble: Handle<StandardMaterial>,
+    pub(crate) rubble: Handle<StandardMaterial>,
+    /// What a poisoned man has turned into.
+    pub(crate) sickly: Handle<StandardMaterial>,
     /// Imported alpha models by def name: scene and the offset that puts its footprint's
     /// centre on the entity.
     alpha: BTreeMap<&'static str, (Handle<WorldAsset>, Vec3)>,
@@ -594,7 +596,7 @@ impl Plugin for ViewPlugin {
                 (setup_scene, spawn_landmarks, crate::trains::spawn).chain().run_if(crate::menu::scene_start),
                 crate::look::reflect,
                 // Before the mirror despawns a dead squad's root, so its soldiers can stay.
-                (crate::procanim::leave_bodies, leave_hulks).chain(),
+                (crate::death::leave_bodies, leave_hulks).chain(),
                 stock,
                 (sync_entities, leave_planks).chain(),
                 // Before a site puts its own materials on, or a screen would be lit while it goes up.
@@ -603,7 +605,7 @@ impl Plugin for ViewPlugin {
                 choose_detail,
                 crate::procanim::drive,
                 crate::procanim::pose_parts,
-                (crate::procanim::rock_hulls, burn, fling, crate::procanim::lay_bodies).chain(),
+                (crate::procanim::rock_hulls, burn, fling, crate::death::lay_bodies).chain(),
                 crate::fx::setup.run_if(crate::menu::scene_start),
                 crate::birds::setup.run_if(crate::menu::scene_start),
                 // Before the shots are drained, so the bangs scatter the birds.
@@ -724,6 +726,11 @@ pub(crate) fn setup_scene(
         film,
         rubble: materials.add(StandardMaterial {
             base_color: Color::srgb(0.16, 0.14, 0.12),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+        sickly: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.50, 0.68, 0.33),
             perceptual_roughness: 0.95,
             ..default()
         }),
@@ -1510,8 +1517,8 @@ fn spawn_wreck(
     let d = sim.world.rules.def(def);
     let building = d.is_building();
     let r = d.radius.to_f32().max(1.5);
-    // The water closes over it.
-    if sim.over_water(at) {
+    // The water closes over it; and of a soldier his body is all that is left (`death.rs`).
+    if sim.over_water(at) || crate::death::falls(d) {
         return;
     }
     let ground = sim.ground_y(at.x.to_f32(), at.y.to_f32());
@@ -1905,19 +1912,17 @@ mod tests {
         assert!(!app.world().resource::<Mirror>().0.contains_key(&cc), "the ghost is gone");
     }
 
-    /// A kill leaves a scorch mark and rubble where it happened, a plain hit leaves nothing; the
+    /// A kill leaves a scorch mark and rubble where it happened, a soldier's and a plain hit nothing; the
     /// wreckage sits on the ground, then sinks out of sight and goes, and never touches the sim.
     #[test]
     fn a_kill_leaves_wreckage_that_sinks_and_goes() {
         let players = Sim::players([Faction::Eu, Faction::Gla], false).map(|p| PlayerSetup { ai: None, ..p });
         let mut sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
         sim.fog = false;
-        let target = sim
-            .world
-            .entities()
-            .find(|e| e.owner == Some(PlayerId(1)) && sim.world.rules.def(e.def).is_unit())
-            .unwrap();
-        let (at, def) = (target.pos, target.def);
+        let target =
+            sim.world.entities().find(|e| e.owner == Some(PlayerId(1)) && sim.world.rules.def(e.def).is_unit());
+        let at = target.unwrap().pos;
+        let [tank, man] = ["GLA Scorpion Tank", "GLA Rebel"].map(|n| sim.world.rules.find(n).unwrap());
         let hash = sim.world.state_hash();
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -1930,7 +1935,7 @@ mod tests {
             .add_plugins(ViewPlugin);
         app.update();
         let wrecks = |app: &mut App| app.world_mut().query::<&Wreck>().iter(app.world()).count();
-        let hit = |killed| crate::sim::Shot::Hit {
+        let hit = |killed, def| crate::sim::Shot::Hit {
             from: at,
             at,
             killed,
@@ -1943,16 +1948,20 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            death: None,
             stood: None,
         };
-        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true));
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true, tank));
         app.update();
         let n = wrecks(&mut app);
         assert!(n >= 3, "a scorch and rubble: {n}");
         // Not a kill: nothing is left behind.
-        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(false));
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(false, tank));
         app.update();
         assert_eq!(wrecks(&mut app), n, "a plain hit leaves no wreck");
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true, man));
+        app.update();
+        assert_eq!(wrecks(&mut app), n, "a man leaves his body and nothing else");
         // Time passes: the wreck sinks before it goes.
         let top = |app: &mut App| {
             app.world_mut()
@@ -2000,6 +2009,7 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            death: None,
             stood,
         };
         let kill = |stood| kill_at(at, stood);
