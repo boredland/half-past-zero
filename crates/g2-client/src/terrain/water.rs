@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 
-use super::{Layout, cell_size, hash, mip_chain};
+use super::{Land, Layout, hash, mip_chain};
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub(super) struct Ripples {
@@ -102,13 +102,33 @@ pub(super) fn beside(poly: &[(f32, f32)], p: Vec2, reach: f32) -> bool {
     })
 }
 
+/// How high a water surface stands.
+#[derive(Component, Clone, Copy)]
+pub(super) struct Surface(f32);
+
+impl Surface {
+    /// Whether its `mesh` has points for which `moved` holds.
+    pub fn is_over(self, mesh: &Mesh, moved: impl Fn(Vec2) -> bool) -> bool {
+        let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3());
+        points.is_some_and(|points| points.iter().any(|p| moved(Vec2::new(p[0], p[2]))))
+    }
+
+    /// Tells the `mesh` anew how deep the water is.
+    pub fn sound(self, mesh: &mut Mesh, land: &Land) {
+        let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
+        let deep = points.iter().map(|p| [self.0 - land.drawn(Vec2::new(p[0], p[2])), 0.0, 0.0, 1.0]);
+        let deep: Vec<[f32; 4]> = deep.collect();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, deep);
+    }
+}
+
 /// The surface of `w` as far as the ground goes, its depth in the vertices' red, or nothing
 /// where all of it lies underground.
-pub(super) fn mesh(layout: &Layout, w: &g2_maps::Water) -> Option<Mesh> {
+pub(super) fn mesh(layout: &Layout, w: &g2_maps::Water) -> Option<(Surface, Mesh)> {
     let file = layout.source?;
     let y = (w.z - file.base_height) / g2_maps::SAGE_PER_WORLD as f32;
     let outline: Vec<Vec2> = w.outline.iter().map(|&(x, z)| Vec2::from(file.to_world(x, z))).collect();
-    let cell = cell_size(layout);
+    let cell = layout.land.cell;
     // From the ground's first corner to its last.
     let from = Vec2::splat(-layout.margin());
     let size = ((Vec2::new(layout.width, layout.height) - from * 2.0) / cell).floor() * cell;
@@ -119,7 +139,7 @@ pub(super) fn mesh(layout: &Layout, w: &g2_maps::Water) -> Option<Mesh> {
     let points: Vec<(Vec2, bool, f32)> = (0..nx * nz)
         .map(|k| {
             let p = (Vec2::new((i0 + k % nx) as f32, (j0 + k / nx) as f32) * cell).min(size) + from;
-            (p, layout.wets(w, p), y - layout.height(p))
+            (p, layout.wets(w, p), y - layout.land.drawn(p))
         })
         .collect();
     let mut used = vec![u32::MAX; points.len()];
@@ -151,5 +171,5 @@ pub(super) fn mesh(layout: &Layout, w: &g2_maps::Water) -> Option<Mesh> {
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
-    Some(mesh)
+    Some((Surface(y), mesh))
 }

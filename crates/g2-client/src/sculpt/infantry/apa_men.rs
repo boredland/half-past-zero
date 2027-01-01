@@ -198,6 +198,7 @@ pub(in crate::sculpt) fn red_guard(c: &mut Clay) -> Finish {
         c.slab(-0.009, 0.009, &[(1.44, -0.05), (1.86, -0.045), (1.94, -0.02), (1.86, -0.012), (1.44, -0.01)]);
         c.matte(steel()).cuboid(v(0.0, -0.01, 1.45), v(0.05, 0.1, 0.035));
     });
+    flag(c, chest(), sleeve(green, skin(1)));
     done(apa::finish())
 }
 
@@ -387,20 +388,7 @@ pub(in crate::sculpt) fn apa_saboteur(c: &mut Clay) -> Finish {
     let hand = skin(1);
     arm(c, -1.0, shoulder(facing, -1.0), v(-0.13, 1.67, 0.55), turn(0.0, 1.2, 0.0), sleeve(blue, hand));
     arm(c, 1.0, shoulder(facing, 1.0), v(0.27, 1.57, 0.55), turn(0.0, 0.0, 1.4), sleeve(blue, hand));
-    c.set(v(0.06, 1.62, 0.6), turn(0.0, 0.08, 0.0), |c| {
-        c.bevel = 0.012;
-        c.matte(rgb(0.20, 0.21, 0.22)).cuboid(Vec3::ZERO, v(0.56, 0.045, 0.38));
-        c.matte(black());
-        for z in [-0.12, -0.06, 0.0, 0.06] {
-            c.cuboid(v(0.0, 0.026, z), v(0.46, 0.012, 0.045));
-        }
-        c.matte(rgb(0.20, 0.21, 0.22));
-        c.set(v(0.0, 0.19, 0.24), turn(0.0, 0.3, 0.0), |c| {
-            c.cuboid(Vec3::ZERO, v(0.56, 0.38, 0.03));
-            c.glow();
-            c.cuboid(v(0.0, 0.0, -0.018), v(0.48, 0.3, 0.012));
-        });
-    });
+    computer(c, v(0.06, 1.62, 0.6));
     done(apa::finish())
 }
 
@@ -542,6 +530,11 @@ pub(in crate::sculpt) fn apa_commando(c: &mut Clay) -> Finish {
         c.matte(soft).cuboid(Vec3::ZERO, v(0.13, 0.05, 0.22));
         c.glow().cuboid(v(0.0, 0.03, 0.0), v(0.09, 0.015, 0.16));
     });
+    // What she hacks with, on her left arm.
+    c.moving(on(Limb::Tool(Tool::Computer, SHOULDER)));
+    arm(c, -1.0, root(-1.0), v(-0.13, 1.67, 0.55), turn(0.0, 1.2, 0.0), glove);
+    arm(c, 1.0, root(1.0), v(0.27, 1.57, 0.55), turn(0.0, 0.0, 1.4), glove);
+    computer(c, v(0.06, 1.62, 0.6));
     done(apa::finish())
 }
 
@@ -628,5 +621,6 @@ pub(in crate::sculpt) fn minigunner(c: &mut Clay) -> Finish {
         ];
         strap(c, &belt, v(0.2, 1.0, 0.0), 0.12, 0.03);
     });
+    flag(c, chest(), sleeve(grey, black() * 1.6));
     done(apa::finish())
 }
