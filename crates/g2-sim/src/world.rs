@@ -2217,6 +2217,25 @@ impl World {
                 self.players[player.0 as usize].forgiving = !on;
                 Ok(())
             }
+            CommandKind::LetOut { units, container } => {
+                let door = self.entities.get(*container).filter(|c| c.hp > 0).ok_or(Reject::NoSuchEntity)?;
+                let (at, r, host) = (door.pos, self.rules.def(door.def).radius, door.owner == Some(player));
+                let inside = self.occupants(*container);
+                let may = |u: &EntityId| {
+                    units.contains(u) && (host || self.entities.get(*u).is_some_and(|u| u.owner == Some(player)))
+                };
+                let out: Vec<_> = inside.iter().copied().filter(may).collect();
+                if out.is_empty() {
+                    return Err(Reject::CannotGarrison);
+                }
+                // Each time another side of it, so that two in a row don't stand in each other's way.
+                let left = inside.len() - out.len();
+                for (k, u) in out.into_iter().enumerate() {
+                    self.step_out(u, at, r, (left + k) as u32);
+                }
+                self.left_empty(*container);
+                Ok(())
+            }
             CommandKind::SetRally { producer, at } => {
                 let p = self.owned(player, *producer)?;
                 if self.rules.def(p.def).produces.is_empty() {

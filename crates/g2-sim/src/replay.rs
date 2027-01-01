@@ -413,6 +413,11 @@ impl Writer {
                 self.u8(33);
                 self.u8(*on as u8);
             }
+            CommandKind::LetOut { units, container } => {
+                self.u8(34);
+                self.ids(units);
+                self.id(*container);
+            }
         }
     }
 }
@@ -533,6 +538,7 @@ impl Reader<'_> {
             31 => CommandKind::March { units: self.ids()?, target: self.pos()?, fights: self.u8()? != 0 },
             32 => CommandKind::Formation { units: self.ids()? },
             33 => CommandKind::Retaliate { on: self.u8()? != 0 },
+            34 => CommandKind::LetOut { units: self.ids()?, container: self.id()? },
             t => return Err(DecodeError::BadTag(t)),
         })
     }
