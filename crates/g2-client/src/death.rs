@@ -75,7 +75,7 @@ impl Death {
 const FALL_SECS: f32 = 0.6;
 const FALL: f32 = 1.45;
 /// How long one run over takes to fall, and how thick he still is.
-const CRUSH_SECS: f32 = 0.12;
+const CRUSH_SECS: f32 = 0.2;
 const CRUSHED: f32 = 0.35;
 
 /// How fast a blast throws a man and how steeply, each from a least by up to so much more, and how
@@ -257,7 +257,7 @@ impl Fall {
                 let rolls = (age - ALIVE - DROPS).max(0.0);
                 let roll = 0.9 * (rolls * 4.0).sin() * (1.0 - rolls / 2.5).max(0.0);
                 let joints = Joints {
-                    bow: 0.25 + 0.2 * beat.sin() * (1.0 - drops),
+                    bow: (0.25 + 0.2 * beat.sin()) * (1.0 - drops),
                     arms: (LOWERED + 0.9 + 0.5 * (beat * 1.3).sin()) * (1.0 - drops) + 0.6 * drops,
                     splay: 0.15 * drops,
                     legs: [0.3 * (rolls * 7.0).sin() * (1.0 - rolls / 2.5).max(0.0); 2],
@@ -285,7 +285,7 @@ impl Fall {
                 let sways = (1.0 - drops) * bent;
                 let beat = age * 3.4 + self.luck * TAU;
                 let joints = Joints {
-                    bow: (0.85 + 0.15 * (beat * 2.3).sin() * sways) * bent - 0.35 * drops,
+                    bow: (0.85 + 0.15 * (beat * 2.3).sin() * sways) * bent * (1.0 - drops),
                     legs: [0.25 * beat.sin() * sways, -0.25 * beat.sin() * sways],
                     splay: 0.12 * bent,
                     arms: 0.45 * bent,
@@ -532,7 +532,9 @@ mod tests {
                     let m = f.at(down + rest * 0.9);
                     let (mut low, mut high) = (f32::MAX, f32::MIN);
                     for p in parts_for(def) {
-                        if !matches!(p.motion, Motion::Soldier { limb: Limb::Body, .. }) {
+                        // What one holds out before him as he falls may go into the ground, or stick up.
+                        let held = p.at.z > 0.35;
+                        if held || !matches!(p.motion, Motion::Soldier { limb: Limb::Body, .. }) {
                             continue;
                         }
                         let y = f.part(&m, &Transform::IDENTITY, p.motion, &p.transform(), 0.0).translation.y;
