@@ -73,7 +73,6 @@ impl Job {
 }
 
 /// How one looks on a model sheet who has been at `job` for `t` seconds.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn posed(job: Job, t: f32) -> crate::procanim::Pose {
     let of = match job {
         Job::Flag => 23.0,

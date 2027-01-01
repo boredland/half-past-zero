@@ -164,7 +164,6 @@ pub fn joints(p: &Pose, k: u8, t: f32, stride: f32, hip: f32) -> Joints {
 }
 
 /// How one looks on a model sheet (`--working`) who does `what`, `t` seconds into it.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn posed(what: &str, t: f32) -> Option<Pose> {
     let p = Pose { t, fired: 1e3, unit: true, ..Pose::default() };
     Some(match what {
