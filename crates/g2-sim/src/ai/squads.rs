@@ -234,7 +234,7 @@ impl Ai {
         let all = look.mine.iter().filter(|e| rules.kind(e.def) == rules.kind(u.def)).count();
         let half =
             |i: DefId| look.mine.iter().filter(|e| e.def == i || e.fitting.is_some_and(|f| f.0 == i)).count() * 2 < all;
-        let armed = |i: DefId| base::guns(rules.def(i)).count() > base::guns(rules.def(u.def)).count();
+        let armed = |i: DefId| rules.def(i).top_gun.is_some();
         let of = |gun: bool| into.iter().copied().find(|&i| armed(i) == gun && half(i));
         let gatling = || (soldiers || aircraft).then(|| of(true)).flatten();
         let speaker = || tanks.then(|| of(false)).flatten();
