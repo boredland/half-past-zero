@@ -124,16 +124,31 @@ pub enum CommandKind {
     Evacuate {
         container: EntityId,
     },
+    /// Each of `units` inside `container` gets out there, one after the other where its door is
+    /// narrow: its own player's wish, or the container's player's.
+    LetOut {
+        units: Vec<EntityId>,
+        container: EntityId,
+    },
+    /// Armed units fire at the spot `at` until told otherwise, whoever stands there: Zero Hour's
+    /// force-attack on the ground.
+    AttackGround {
+        units: Vec<EntityId>,
+        at: Vec2,
+    },
+    /// Armed units attack `target`, a unit or building of their own side's: Zero Hour's force-attack.
+    ForceAttack {
+        units: Vec<EntityId>,
+        target: EntityId,
+    },
+    /// `units` get away from each other, outward from their middle (`World::scatter`).
+    Scatter {
+        units: Vec<EntityId>,
+    },
     /// Whether the player's units go after who hits one of them (`crate::avenge`); they do until told
     /// otherwise.
     Retaliate {
         on: bool,
-    },
-    /// Each of `units` inside `container` gets out there, and nobody else: its own player's wish, or the
-    /// container's player's.
-    LetOut {
-        units: Vec<EntityId>,
-        container: EntityId,
     },
     /// From now on, units that `producer` (a building that trains units) finishes walk to
     /// `at` (OpenRA's `SetRallyPoint`); collectors from a supply center still go gathering.
@@ -161,8 +176,14 @@ pub enum CommandKind {
         units: Vec<EntityId>,
     },
     /// `units` guard `what`, a spot or a unit or building on their side (never `Aim::Here`):
-    /// they fight whoever comes near it, don't chase far, and go back to it. Not for planes.
+    /// they fight whoever comes near it, don't chase far, and go back to it. Planes circle there,
+    /// and come back to it each time they have been filled up.
     Guard {
+        units: Vec<EntityId>,
+        what: Aim,
+    },
+    /// The same against aircraft alone, for those who can (`Def::guards_air`).
+    GuardAir {
         units: Vec<EntityId>,
         what: Aim,
     },
@@ -181,11 +202,15 @@ pub enum CommandKind {
 }
 
 impl CommandKind {
-    /// Whether it tells units to go to a place on the map (`Under`).
+    /// Whether it sends units to a place on the map, or has them fire there (`Under`).
     pub fn goes(&self) -> bool {
         matches!(
             self,
-            CommandKind::Move { .. } | CommandKind::AttackMove { .. } | CommandKind::Guard { what: Aim::Point(_), .. }
+            CommandKind::Move { .. }
+                | CommandKind::AttackMove { .. }
+                | CommandKind::AttackGround { .. }
+                | CommandKind::Guard { what: Aim::Point(_), .. }
+                | CommandKind::GuardAir { what: Aim::Point(_), .. }
         )
     }
 
@@ -209,6 +234,8 @@ impl CommandKind {
                 | CommandKind::RepairBridge { .. }
                 | CommandKind::Hold { .. }
                 | CommandKind::Guard { .. }
+                | CommandKind::GuardAir { .. }
+                | CommandKind::AttackGround { .. }
         )
     }
 
@@ -226,7 +253,9 @@ impl CommandKind {
             | CommandKind::AttackBridge { units, .. }
             | CommandKind::RepairBridge { units, .. }
             | CommandKind::Hold { units }
-            | CommandKind::Guard { units, .. } => Some(units),
+            | CommandKind::Guard { units, .. }
+            | CommandKind::GuardAir { units, .. }
+            | CommandKind::AttackGround { units, .. } => Some(units),
             CommandKind::Under(k) => k.units_mut(),
             _ => None,
         }

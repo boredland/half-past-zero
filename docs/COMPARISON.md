@@ -42,6 +42,14 @@ repository.
   hovers. Ours is a small four-rotor lifter. Its load is not visibly picked up or set down, and it
   starts and stops at once.
 - **Bulldozer**: the original's puffs exhaust while it works; no exhaust was seen on ours.
+- **Soldiers die by what killed them** (read, `SlowDeathBehavior` and the weapons' `DeathType`): shot, thrown by
+  a blast, burning, poisoned, run over. **Done** (`death.rs`).
+- **Soldiers show what they work at** (read, their `UNPACKING`, `RAISING_FLAG`, `FIRING_A`, `FIRING_B` and
+  `ACTIVELY_CONSTRUCTING`): a flag over what they take, a computer to hack with, charge, knife, flash bang, petrol
+  bomb, the worker's shovel. **Done** (`work.rs`); putting things away again isn't shown, as our rules give it no time.
+- **Soldiers stand and walk** (read, `IdleAnimation`, `REALLYDAMAGED`, `SPECIAL_CHEERING`): knees bend, now and then
+  one looks round, at his gun, or rests on his heels; at 35 % of his hit points he is bent and limps; the winners cheer
+  for three seconds. **Done** (`stance.rs`).
 - **Standing about**: the original's soldiers and tanks end up at different angles. Ours came out of
   the factory into a tidy row, all facing the same way.
 - **Construction**: ours is not worse. The slab, frame, scaffolding and walls closing in are more
@@ -243,12 +251,23 @@ Read again in January 2027, each against the 1.04 data.
 | Superweapons | Everybody sees them once they stand | **Done** |
 | Magazines | The Rocket Buggy's and the Comanche's rockets fill up again after a pause in the firing | **Done** |
 | Speaker on an Emperor, an Overlord or a Helix | Mends and spurs its carrier too | **Done**; a Troop Crawler's leaves it out, as the original's |
+| Force fire | Ctrl and a click: at a spot on the ground, at one's own or a friend's | **Done** (Ctrl + right click; attack-move is O now). Buildings can't, as yet |
+| Planes on guard | Circle over the post, land to load and come back; the Raptor and the MiG can be told to take aircraft alone | **Done** (K, P) |
+| Letting one man out | A button with each one's picture | **Done** |
+| Scatter | X: everybody runs four of their own radii away from the middle | **Done** (I; X is taken). Not for planes |
+| The radar | A right click sends the selection there, attack-move works there and powers can be aimed there | **Done** |
+| Force move | Alt, but left out of the retail key map | Not built: nobody has it in 1.04 |
 
 ### What is seen of units and buildings
 
 | What | Original | Ours |
 |---|---|---|
 | Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+| Vehicles on slopes | Tip with the ground, on their springs; light ones bounce | **Done.** All stood level before. Zero Hour's spring figures |
+| Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
+| Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
+| The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy
 
@@ -266,6 +285,7 @@ Read again in January 2027, each against the 1.04 data.
 | Shut down | Microwave, interference, pulse bomb, hacker, saboteur, leaflets, a change of battle plan, a crew that is gone: the engine skips every update of what is disabled, unless it is only being carried (`GameLogic::update`, `getDisabledTypesToProcess`). So units and buildings find nobody who hides (`StealthDetectorUpdate`), though they still see, superweapons neither charge nor fire (`SpecialPowerModule`), the particle beam goes out and a Scud Storm's next rockets wait, as the building fires them itself. A nuclear missile that is off is off | **Done**, one rule for all (`Entity::works`). There a disabled command center can't call its powers either; ours only stops charging them |
 | Collectors whose yard is empty | Look within 700 (the computer's 1400) of where they stand, a person's only at docks already seen, then wait by a supply center and look again. One they are sent to may lie anywhere | **Done**, with a notice when a dock runs dry. A collector whose supply center is gone waits with its load for the next |
 | Placing a building | Only in sight, on ground that varies by 10 at most, 30 from the map's edge, where the bulldozer can get to, clear of enemies and of who can't step aside. The computer needn't see the spot or get there, and takes a slope where nothing near is level | **Done** (`World::may_build`), with the reason when refused. An enemy one doesn't see doesn't count, where 1.04 gives it away |
+| Ground under a building | Levelled as the work begins to its mean height, or that in its middle if it is lower, and a cell further round; only ever lowered, and it stays level. What may be built beside it and lines of fire go by the new ground. What the map starts with levels nothing | **Done** (`World::level_ground`), but for the original's steps of 0.625 in height. The picture (`terrain/land.rs`) also fills the low side and levels the ground under what the map starts with, and shows an enemy's only once the building has been seen |
 | Superweapons | As many as one pays for, each with a timer of its own, unless "Limit Superweapons" is ticked when the match is set up: then one a player, a hole of the Scud Storm's included | **Done**, for skirmishes and network games, off at first as there; "None" on the same list is ours. The computer keeps to it |
 | What a strike shows | Who uses a power that strikes sees 250 around the point for 30 s, for the nuclear missile, the Scud Storm and carpet bombs 40 s, from the moment of the order. The particle cannon's beam clears 50 around itself on its way as well | **Done** (`reveals` in `powers.toml`), the AntiOrcCoalition's strikes too. Drops, ambushes, repairs and hacks show nothing, as there |
 | Aiming a power | A target on the ground under the pointer, as large as the power reaches, throbbing once a second, in the colour of the power | **Done** (`target.rs`, `circle` in `powers.toml`) at the original's sizes: red for harm, green for help, white for looking and guarding, gray where it can't be used. The orbital cannon also shows the way it will burn, which is ours |

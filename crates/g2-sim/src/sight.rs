@@ -108,6 +108,61 @@ impl Heights {
         true
     }
 
+    /// Levels the ground under a box of `half` its width and length about `c`, facing `facing`, or a circle
+    /// of `round`, and a sample further on every side: down to its mean height, or that in the middle of a
+    /// box if it is lower, and never up. Every sample lowered goes to `each` by its number and height.
+    ///
+    /// src: Zero Hour's `TerrainLogic::flattenTerrain`, but for its heights in steps of 0.625.
+    pub(crate) fn flatten(
+        &mut self,
+        c: Vec2,
+        half: [Fx; 2],
+        facing: crate::fixed::Angle,
+        round: Option<Fx>,
+        mut each: impl FnMut(usize, Fx),
+    ) {
+        if self.z.is_empty() {
+            return;
+        }
+        let back = crate::fixed::Angle(facing.0.wrapping_neg());
+        let on = |x: i64, y: i64| {
+            let to = Vec2::new(Fx(x * self.step.0), Fx(y * self.step.0)) - c;
+            match round {
+                Some(r) => to.length() < r,
+                None => {
+                    let p = to.turned(back);
+                    p.x.abs() <= half[0] && p.y.abs() <= half[1]
+                }
+            }
+        };
+        let far = round.unwrap_or(half[0] + half[1]);
+        let span = |v: Fx, n: u32| {
+            let cell = |v: Fx| v.0.div_euclid(self.step.0);
+            cell(v - far).max(0)..=(cell(v + far) + 1).min(n as i64 - 1)
+        };
+        let under: Vec<(i64, i64)> =
+            span(c.y, self.h).flat_map(|y| span(c.x, self.w).map(move |x| (x, y))).filter(|&(x, y)| on(x, y)).collect();
+        if under.is_empty() {
+            return;
+        }
+        let w = self.w as i64;
+        let sum: i64 = under.iter().map(|&(x, y)| self.z[(y * w + x) as usize].0).sum();
+        let mean = Fx(sum.div_euclid(under.len() as i64));
+        let level = if round.is_some() { mean } else { mean.min(self.between(c)) };
+        for (x, y) in under {
+            for (x, y) in (y - 1..=y + 1).flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y))) {
+                if x < 0 || y < 0 || x >= w || y >= self.h as i64 {
+                    continue;
+                }
+                let i = (y * w + x) as usize;
+                if self.z[i] > level {
+                    self.z[i] = level;
+                    each(i, level);
+                }
+            }
+        }
+    }
+
     /// Whether the straight line from `from` at height `z0` to `to` at height `z1` clears the
     /// ground, as Zero Hour's Bresenham walk tests it.
     pub fn clear(&self, from: Vec2, z0: Fx, to: Vec2, z1: Fx) -> bool {
@@ -350,7 +405,7 @@ impl World {
         self.cover_between(from, to, [None; 3])
     }
 
-    fn cover_between(&self, from: Vec2, to: Vec2, but: [Option<EntityId>; 3]) -> bool {
+    pub(crate) fn cover_between(&self, from: Vec2, to: Vec2, but: [Option<EntityId>; 3]) -> bool {
         self.cover.iter().any(|c| {
             !but.contains(&Some(c.id)) && c.cuts(from, to) && !c.holds(to, HALF_CELL) && !c.holds(from, Fx::ZERO)
         })
@@ -376,7 +431,7 @@ impl World {
     /// blocked (Zero Hour spares its defences, which can't move round a hill), and only from what
     /// is on it.
     fn terrain_blocks(&self, sd: &Def, from: Spot, td: &Def, to: Spot) -> bool {
-        let h = &self.map.heights;
+        let h = &self.ground;
         if h.z.is_empty() || !sd.is_unit() || td.flies() {
             return false;
         }

@@ -1030,9 +1030,15 @@ fn controls(c: &mut ChildSpawnerCommands, kit: &Kit, mine: &Keys) {
             "Right click",
             "Context order: attack, gather, build, repair, move; with a factory on the ground: rally point",
         ),
-        ("Ctrl + right click", "Attack-move: fight whatever is on the way"),
+        ("{attack-move}, then click", "Attack-move: fight whatever is on the way"),
+        ("Ctrl + right click", "Fire at it, whatever it is: the ground, a house, a bridge, one of your own"),
         ("Shift (or {queue}) + an order", "Do it after the orders before it; with a building in hand, place several"),
-        ("{stop}, {hold}, {guard}", "Stop; hold the position; guard the spot or the unit clicked next"),
+        (
+            "{stop}, {hold}, {guard}, {guard-air}",
+            "Stop; hold the position; guard the spot or the unit clicked next, or only from aircraft",
+        ),
+        ("{scatter}", "Scatter: the selected get away from each other"),
+        ("Minimap", "Left click: look there; right click: go there"),
         ("{formation}", "Formation: the selected keep their places and the slowest one's pace; again to end it"),
         (
             "Click / right-click the grid",
@@ -1061,13 +1067,15 @@ fn controls(c: &mut ChildSpawnerCommands, kit: &Kit, mine: &Keys) {
         let r = rect(1022.0, 44.0, 1216.0, 88.0);
         button(c, kit, "Change the keys", Act::OpenKeys, Look::Button, r, 16.0);
     }
-    for (k, (keys, what)) in if kit.touch { touch } else { keyboard }.into_iter().enumerate() {
-        let y = 106.0 + 36.8 * k as f32;
+    let rows: &[(&str, &str)] = if kit.touch { &touch } else { &keyboard };
+    let step = (552.0 / rows.len() as f32).min(36.8);
+    for (k, &(keys, what)) in rows.iter().enumerate() {
+        let y = 106.0 + step * k as f32;
         if k > 0 {
             c.spawn((Node { height: px(1), ..rect(88.0, y, 1192.0, y) }, BackgroundColor(HAIRLINE)));
         }
-        strong(c, kit, &mine.fill(keys), rect(88.0, y, 390.0, y + 36.8), 16.0, TEXT);
-        label(c, kit, &mine.fill(what), rect(400.0, y, 1192.0, y + 36.8), 16.0, MUTED, false);
+        strong(c, kit, &mine.fill(keys), rect(88.0, y, 390.0, y + step), 16.0, TEXT);
+        label(c, kit, &mine.fill(what), rect(400.0, y, 1192.0, y + step), 16.0, MUTED, false);
     }
 }
 
@@ -1080,14 +1088,17 @@ fn keys(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, mine: &Keys) {
         let x = 64.0 + 389.0 * k as f32;
         card(c, kit, rect(x, 100.0, x + 374.0, 628.0));
         strong(c, kit, name, rect(x + 20.0, 112.0, x + 354.0, 146.0), 20.0, TEXT);
+        // As far apart as all of them fit on the card.
+        let step = (470.0 / range.len() as f32).min(43.0);
         for (i, &a) in actions[range].iter().enumerate() {
-            let y = 152.0 + 43.0 * i as f32;
-            label(c, kit, a.label(), rect(x + 20.0, y, x + 240.0, y + 36.0), 16.0, MUTED, false);
+            let y = 152.0 + step * i as f32;
+            let foot = y + step - 7.0;
+            label(c, kit, a.label(), rect(x + 20.0, y, x + 240.0, foot), 16.0, MUTED, false);
             let waits = ui.listening == Some(a);
             let (said, look) =
                 if waits { ("Press a key".to_owned(), Look::Primary) } else { (mine.shown(a), Look::Cell) };
             let act = Act::Listen((!waits).then_some(a));
-            button(c, kit, &said, act, look, rect(x + 244.0, y, x + 354.0, y + 36.0), 15.0);
+            button(c, kit, &said, act, look, rect(x + 244.0, y, x + 354.0, foot), 15.0);
         }
     }
     let said = match ui.listening {

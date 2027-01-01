@@ -147,8 +147,8 @@ pub fn of(sim: &Sim, e: &Entity, root: &Transform, alpha: f32) -> Haul {
     let turn = turn(sim, e, alpha);
     let dock = turn.as_ref().and_then(|t| sim.world.entity(t.at));
     if def.is_constructor() {
-        // A worker who builds has his shovel in his hands.
-        let builds = matches!(e.order, Order::Construct { .. } | Order::Repair { .. });
+        // A worker who builds, or digs up mines, has his shovel in his hands.
+        let builds = matches!(e.order, Order::Construct { .. } | Order::Repair { .. } | Order::Cast { .. });
         let has = e.cargo > 0 && !builds;
         let Some(turn) = turn else { return Haul { hands: has, boxed: has, ..idle } };
         let u = turn.t / turn.of;

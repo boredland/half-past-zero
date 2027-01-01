@@ -233,7 +233,7 @@ impl World {
             return Fx::ZERO;
         }
         let Some(def) = self.deck_at(p.at).map(|k| &self.map.bridges[k as usize]) else { return Fx::ZERO };
-        (def.deck(&self.map, p.at) - self.map.heights.ground(p.at)).max(Fx::ZERO)
+        (def.deck(&self.map, p.at) - self.ground.ground(p.at)).max(Fx::ZERO)
     }
 
     /// Whether `e` stands on the ground or floats, whatever deck may be above it: for whoever draws it.
@@ -245,7 +245,7 @@ impl World {
     pub fn depth(&self, e: &Entity) -> Fx {
         let on_foot = !self.rules.def(e.def).floats && self.nav.bridged() && self.beneath(e);
         let deck = on_foot.then(|| self.deck_at(e.pos)).flatten().map(|k| &self.map.bridges[k as usize]);
-        deck.map_or(Fx::ZERO, |b| (b.deck(&self.map, e.pos) - self.map.heights.ground(e.pos)).max(Fx::ZERO))
+        deck.map_or(Fx::ZERO, |b| (b.deck(&self.map, e.pos) - self.ground.ground(e.pos)).max(Fx::ZERO))
     }
 
     /// `p` as a place to go to: one on a bridge's railing is beside it on the deck.

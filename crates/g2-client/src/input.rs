@@ -89,6 +89,21 @@ pub const ABILITY: u8 = 0xf0;
 
 /// `PowerAim` while the selected units wait to be told what to guard.
 pub const GUARD: u8 = ABILITY - 1;
+/// The same, against aircraft alone.
+pub const GUARD_AIR: u8 = ABILITY - 2;
+/// `PowerAim` while the next left click is where the selected units fight their way to.
+pub const ATTACK_MOVE: u8 = ABILITY - 3;
+
+/// How an order is meant (`give_orders`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Way {
+    /// What the thing under the cursor asks for.
+    Plain,
+    /// Fighting on the way; what is nobody's is fired at.
+    AttackMove,
+    /// Fire at it, whatever it is: an own one, an empty house, a bridge, the bare ground.
+    Force,
+}
 
 /// The key that arms each power slot, in the order of the side's powers.
 pub const POWER_KEYS: [KeyCode; 9] = [
@@ -289,12 +304,12 @@ fn in_line(kind: CommandKind, queue: bool) -> CommandKind {
     if queue && kind.queues() { CommandKind::Queue(Box::new(kind)) } else { kind }
 }
 
-/// The selected units that can guard: the armed ones, not planes.
-pub(crate) fn guards(sim: &Sim, sel: &[EntityId]) -> Vec<EntityId> {
+/// The selected units that can guard: the armed ones, with `air` those who can against aircraft alone.
+pub(crate) fn guards(sim: &Sim, sel: &[EntityId], air: bool) -> Vec<EntityId> {
     let rules = sim.world.rules;
     let can = |id: &EntityId| {
         let def = sim.world.entity(*id).map(|e| rules.def(e.def));
-        def.is_some_and(|d| d.is_unit() && d.fights() && d.jet.is_none())
+        def.is_some_and(|d| d.is_unit() && d.fights() && (!air || d.guards_air))
     };
     sel.iter().copied().filter(can).collect()
 }
@@ -376,10 +391,22 @@ pub(crate) fn keyboard(
             sim.order(CommandKind::Formation { units });
         }
     }
-    // K: the next left click picks what they guard.
-    if keys.just(Action::Guard) && !guards(&sim, &sel.0).is_empty() {
-        aim.0 = Some(GUARD);
-        placing.0 = None;
+    // K: the next left click picks what they guard, or with P guard against aircraft; O: where they
+    // fight their way to.
+    for (key, air, way) in
+        [(Action::Guard, false, GUARD), (Action::GuardAir, true, GUARD_AIR), (Action::AttackMove, false, ATTACK_MOVE)]
+    {
+        if keys.just(key) && !guards(&sim, &sel.0, air).is_empty() {
+            aim.0 = Some(way);
+            placing.0 = None;
+        }
+    }
+    // I: they get away from each other.
+    if keys.just(Action::Scatter) {
+        let units: Vec<EntityId> = sel.0.iter().copied().filter(|&id| sim.world.scatters(id)).collect();
+        if !units.is_empty() {
+            sim.order(CommandKind::Scatter { units });
+        }
     }
     // U: everyone gets out of the selected buildings and vehicles that hold units.
     if keys.just(Action::Unload) {
@@ -516,22 +543,51 @@ fn hud_click(
     if right {
         return crate::hud::over_hud(&hud.panels, point);
     }
-    if let Some((n, tf, v, node)) = hud.minimap.iter().next()
-        && inside(n, tf, v)
-        && let Some(local) = n.normalize_point(*tf, point / n.inverse_scale_factor())
-    {
-        // `local` runs -0.5..0.5 over the node; the map fills a `side` square from its corner.
-        let size = n.size() * n.inverse_scale_factor();
-        let side = crate::hud::minimap_side(n, node);
-        let at = (local + 0.5) * size / side;
-        if at.x <= 1.0 && at.y <= 1.0 {
-            let map = &sim.world.map;
-            let (x, z) = (at.x * map.width.to_f32(), at.y * map.height.to_f32());
-            cam.jump(Vec3::new(x, sim.ground_y(x, z), z));
+    if let Some(at) = on_minimap(point, sim, hud) {
+        if let Some(at) = at {
+            cam.jump(at);
         }
         return true;
     }
     crate::hud::over_hud(&hud.panels, point)
+}
+
+/// Where on the ground the minimap shows `point`: `None` beside the minimap, `Some(None)` on its frame.
+fn on_minimap(point: Vec2, sim: &Sim, hud: &HudQueries) -> Option<Option<Vec3>> {
+    let (n, tf, v, node) = hud.minimap.iter().next()?;
+    let scaled = point / n.inverse_scale_factor();
+    if !v.get() || !n.contains_point(*tf, scaled) {
+        return None;
+    }
+    let local = n.normalize_point(*tf, scaled)?;
+    // `local` runs -0.5..0.5 over the node; the map fills a `side` square from its corner.
+    let size = n.size() * n.inverse_scale_factor();
+    let side = crate::hud::minimap_side(n, node);
+    let at = (local + 0.5) * size / side;
+    let map = &sim.world.map;
+    let (x, z) = (at.x * map.width.to_f32(), at.y * map.height.to_f32());
+    Some((at.x <= 1.0 && at.y <= 1.0).then(|| Vec3::new(x, sim.ground_y(x, z), z)))
+}
+
+/// The selected units go to `to`, a spot picked on the minimap, or fight their way there. What stands
+/// there doesn't matter: it is too small to aim at (src: Zero Hour's `LeftHUDInput`).
+fn go_there(
+    sim: &mut Sim,
+    sel: &Selection,
+    to: g2_sim::Vec2,
+    fight: bool,
+    queue: bool,
+    marks: &mut crate::feedback::Marks,
+) {
+    let def = |id: &EntityId| sim.world.entity(*id).map(|e| sim.world.rules.def(e.def));
+    let units = sel.0.iter().copied().filter(|id| def(id).is_some_and(|d| d.is_unit()));
+    let (fighters, others): (Vec<_>, Vec<_>) = units.partition(|id| fight && def(id).is_some_and(|d| d.fights()));
+    let fight = (!fighters.is_empty()).then_some(CommandKind::AttackMove { units: fighters, target: to });
+    let go = (!others.is_empty()).then_some(CommandKind::Move { units: others, target: to });
+    for kind in [fight, go].into_iter().flatten() {
+        marks.order(&kind, to);
+        sim.order(in_line(kind, queue));
+    }
 }
 
 /// Everyone gets out of the selected buildings and vehicles of ours that hold units.
@@ -565,6 +621,10 @@ fn press_slot(sim: &mut Sim, sel: &Selection, placing: &mut Placement, aim: &mut
     }
     if let Slot::Ability(_, n) = slot {
         use_ability(sim, &sel.0, placing, aim, n);
+        return;
+    }
+    if let (Slot::Out(man, _), Some(&container)) = (slot, sel.0.first()) {
+        sim.order(CommandKind::LetOut { units: vec![man], container });
         return;
     }
     match (slot, selected_constructor(sim, sel), selected_building(sim, sel)) {
@@ -665,8 +725,27 @@ fn mouse(
     let pressed = buttons.get_just_pressed().next().is_some();
     if pressed && crate::hud::over_hud(&hud.panels, cursor) {
         let left = buttons.just_pressed(MouseButton::Left);
-        if (left || buttons.just_pressed(MouseButton::Right)) && aim.0.is_none() {
-            hud_click(cursor, !left, &mut sim, &sel, &mut placing, &mut aim, &hud, &mut rts);
+        let right = !left && buttons.just_pressed(MouseButton::Right);
+        // On the minimap the right button orders, the left one looks; what is armed is aimed there too.
+        let spot = on_minimap(cursor, &sim, &hud).flatten().map(to_sim);
+        match (aim.0, spot) {
+            (Some(ATTACK_MOVE), Some(to)) if left => {
+                go_there(&mut sim, &sel, to, true, queue, &mut marks);
+                aim.0 = None;
+            }
+            (Some(slot), Some(at)) if left && slot < ATTACK_MOVE => {
+                sim.order(CommandKind::Power { slot, at });
+                aim.0 = None;
+            }
+            (Some(_), _) if right => aim.0 = None,
+            (Some(_), _) => {}
+            (None, Some(to)) if right && placing.0.is_none() && !sel.0.is_empty() => {
+                go_there(&mut sim, &sel, to, false, queue, &mut marks);
+            }
+            _ if left || right => {
+                hud_click(cursor, right, &mut sim, &sel, &mut placing, &mut aim, &hud, &mut rts);
+            }
+            _ => {}
         }
         return;
     }
@@ -683,19 +762,29 @@ fn mouse(
     // Fingers have one button: it orders as Classic's does.
     let touching = touch.as_ref().is_some_and(|t| t.active);
     let classic = touching || settings.scheme == crate::settings::Scheme::Classic;
-    let attack_move = keys.keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
-        || touch.as_ref().is_some_and(|t| t.attack);
+    let way = if keys.keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+        Way::Force
+    } else if touch.as_ref().is_some_and(|t| t.attack) {
+        Way::AttackMove
+    } else {
+        Way::Plain
+    };
 
     if let Some(slot) = aim.0 {
         if buttons.just_pressed(MouseButton::Left) {
-            if slot == GUARD {
-                let units = guards(&sim, &sel.0);
+            if slot == ATTACK_MOVE {
+                give_orders(&mut sim, &sel, under, Way::AttackMove, queue, &mut marks);
+            } else if slot == GUARD || slot == GUARD_AIR {
+                let units = guards(&sim, &sel.0, slot == GUARD_AIR);
                 let ours =
                     |e: &g2_sim::Entity| e.owner.is_some_and(|o| o == sim.local || sim.world.allied(o, sim.local));
                 let ward = pick(&sim, under, |e| ours(e) && !units.contains(&e.id));
                 if !units.is_empty() {
                     let what = ward.map_or(g2_sim::command::Aim::Point(here), g2_sim::command::Aim::Unit);
-                    let kind = CommandKind::Guard { units, what };
+                    let kind = match slot {
+                        GUARD => CommandKind::Guard { units, what },
+                        _ => CommandKind::GuardAir { units, what },
+                    };
                     let kind = on_level(&sim, kind, under);
                     marks.order(&kind, here);
                     sim.order(in_line(kind, queue));
@@ -763,8 +852,9 @@ fn mouse(
         drag.last_click = click.then_some((end, now));
         // Classic: a click that would order the selection orders it instead of selecting,
         // unless it is the second of a double click (OpenRA's `!multiClick`).
-        if classic && click && !double && overrides_selection(&sim, &sel, under) {
-            give_orders(&mut sim, &sel, under, attack_move, queue, &mut marks);
+        let forced = way == Way::Force && !sel.0.is_empty();
+        if classic && click && !double && (forced || overrides_selection(&sim, &sel, under)) {
+            give_orders(&mut sim, &sel, under, way, queue, &mut marks);
             if let Some(t) = &mut touch {
                 t.attack = false;
             }
@@ -826,7 +916,7 @@ fn mouse(
         if classic {
             sel.0.clear();
         } else {
-            give_orders(&mut sim, &sel, under, attack_move, queue, &mut marks);
+            give_orders(&mut sim, &sel, under, way, queue, &mut marks);
         }
     }
 }
@@ -857,19 +947,21 @@ pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
 }
 
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help
-/// build our foundation, capture a derrick nobody holds, get into a vehicle without a crew or a building with room, else move (attack-move with Ctrl).
-/// On a bridge deck, Ctrl fires at the bridge (Zero Hour's force-attack), as it does at an empty
-/// house or a vehicle without a crew, and constructors repair a damaged one. Selected production buildings set their rally point at a click on
+/// build our foundation, capture a derrick nobody holds, get into a vehicle without a crew or a building
+/// with room, else move.
+/// Constructors repair a damaged bridge. With `Way::Force` they fire at what is there, be it ours or the
+/// ground (Zero Hour's force-attack). Selected production buildings set their rally point at a click on
 /// open ground, as OpenRA's rally targets terrain only. With `queue` the units do it after what
 /// they are doing. Each order leaves its mark (`feedback`).
 fn give_orders(
     sim: &mut Sim,
     sel: &Selection,
     at: impl Into<Spot>,
-    attack_move: bool,
+    way: Way,
     queue: bool,
     marks: &mut crate::feedback::Marks,
 ) {
+    let attack_move = way != Way::Plain;
     let at = at.into();
     let here = at.ground;
     let me = sim.local;
@@ -882,7 +974,8 @@ fn give_orders(
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
     let enemy = pick(sim, at, |e| sim.world.hostile(me, e.owner));
-    let target = enemy.or_else(|| pick(sim, at, |_| true));
+    let force = way == Way::Force;
+    let target = enemy.or_else(|| pick(sim, at, |e| !(force && sel.0.contains(&e.id))));
     if target.is_none() {
         for producer in selected_producers(sim, sel) {
             let kind = CommandKind::SetRally { producer, at: here };
@@ -917,7 +1010,11 @@ fn give_orders(
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
-        Some(t) if matches!(rules.def(t.def).class, Class::SupplyPile) => {
+        Some(t) if force && t.owner.is_some() => {
+            let units: Vec<_> = units.into_iter().filter(|&u| sim.world.takes_on(u, t.id)).collect();
+            [(!units.is_empty()).then_some(CommandKind::ForceAttack { units, target: t.id }), None]
+        }
+        Some(t) if matches!(rules.def(t.def).class, Class::SupplyPile) && !force => {
             [Some(CommandKind::Gather { units, pile: t.id }), None]
         }
         Some(t) if t.owner == Some(me) && t.construction.is_some() && t.hole.is_none() => {
@@ -990,6 +1087,11 @@ fn give_orders(
                 Some(CommandKind::RepairBridge { units: builders, bridge }),
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
+        }
+        // Whoever can't stays where they are.
+        _ if force => {
+            let units: Vec<_> = units.into_iter().filter(|&u| sim.world.shells_ground(u)).collect();
+            [(!units.is_empty()).then_some(CommandKind::AttackGround { units, at: here }), None]
         }
         _ if attack_move => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(armed);
@@ -1111,6 +1213,7 @@ fn goal(sim: &Sim, order: g2_sim::Order) -> Option<(Vec3, crate::feedback::Kind)
         Order::AttackMove { dest, under, .. } => (spot(dest, under), Kind::AttackMove),
         Order::Attack { target } => (of(target)?, Kind::Attack),
         Order::AttackBridge { bridge: b } => (bridge(b)?, Kind::Attack),
+        Order::AttackGround { at, under } => (spot(at, under), Kind::Attack),
         Order::Guard { ward, at, under, .. } => (ward.map_or(Some(spot(at, under)), of)?, Kind::Guard),
         Order::Gather { pile, .. } => (of(pile)?, Kind::Use),
         Order::Construct { site } => (of(site)?, Kind::Use),
@@ -1697,7 +1800,7 @@ mod tests {
         let cc = ours(&sim, g2_rules::ids::EU_CC).unwrap();
         let spot = sim.world.entity(cc).unwrap().pos;
         assert!(!overrides_selection(&sim, &sel, spot), "whole: a Classic click selects it");
-        give_orders(&mut sim, &sel, spot, false, false, &mut marks);
+        give_orders(&mut sim, &sel, spot, Way::Plain, false, &mut marks);
         let hurt = loop {
             sim.world.step();
             assert!(sim.world.tick() < 30 * 60 * 15 && sim.world.winner().is_none(), "the enemy never came");
@@ -1708,7 +1811,7 @@ mod tests {
         };
         let at = sim.world.entity(hurt).unwrap().pos;
         assert!(overrides_selection(&sim, &sel, at), "damaged: a Classic click repairs it");
-        give_orders(&mut sim, &sel, at, false, false, &mut marks);
+        give_orders(&mut sim, &sel, at, Way::Plain, false, &mut marks);
         for _ in 0..=g2_sim::world::INPUT_DELAY {
             sim.world.step();
         }
@@ -1736,7 +1839,7 @@ mod tests {
         for (ctrl, want) in
             [(true, g2_sim::Order::Attack { target: house }), (false, g2_sim::Order::Garrison { container: house })]
         {
-            give_orders(&mut sim, &sel, spot, ctrl, false, &mut marks);
+            give_orders(&mut sim, &sel, spot, if ctrl { Way::Force } else { Way::Plain }, false, &mut marks);
             (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
             assert!(squads.iter().all(|&s| sim.world.entity(s).unwrap().order == want), "{want:?}");
         }
@@ -1780,7 +1883,7 @@ mod tests {
         assert!(men.len() == 2 && sim.world.crewless(tank));
         let at = sim.world.entity(tank).unwrap().pos;
         let sel = Selection([&men[..], &[aegis]].concat());
-        give_orders(&mut sim, &sel, at, false, false, &mut default());
+        give_orders(&mut sim, &sel, at, Way::Plain, false, &mut default());
         (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
         let order = |id| sim.world.entity(id).unwrap().order;
         assert!(men.iter().all(|&m| order(m) == g2_sim::Order::Garrison { container: tank }));
@@ -1802,7 +1905,7 @@ mod tests {
         let near = |e: &&g2_sim::Entity| e.def == DERRICK && e.pos == g2_sim::Vec2::from_int(60, 150);
         let (derrick, at) = sim.world.entities().find(near).map(|e| (e.id, e.pos)).unwrap();
         let click = |sim: &mut Sim| {
-            give_orders(sim, &Selection(vec![man]), at, false, false, &mut default());
+            give_orders(sim, &Selection(vec![man]), at, Way::Plain, false, &mut default());
             (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
             sim.world.entity(man).unwrap().order
         };
@@ -1929,7 +2032,7 @@ mod tests {
             } else {
                 Spot { ground: to_sim(ground), y: ground.y, ray: ray(ground) }
             };
-            give_orders(&mut sim, &Selection(vec![flak]), spot, false, false, &mut default());
+            give_orders(&mut sim, &Selection(vec![flak]), spot, Way::Plain, false, &mut default());
             (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
             let order = sim.world.entity(flak).unwrap().order;
             assert_eq!(order == g2_sim::Order::Attack { target: enemy }, on_it, "{order:?}");
