@@ -165,7 +165,12 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
             s += &format!(", once {} is researched", g2_rules::rules().upgrade(u).name);
         }
         if let Some(c) = b.cloud {
-            s += &format!(", leaving {}", lies(c));
+            // Some go quietly and only leak.
+            s = if b.damage > 0 {
+                format!("{s}, leaving {}", lies(c))
+            } else {
+                format!("Leaves {} when destroyed", lies(c))
+            };
         }
         out.push(s);
     }

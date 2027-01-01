@@ -246,8 +246,6 @@ pub(super) fn heavy_bunker(c: &mut Clay) -> Finish {
 pub(super) fn transport_gatling(c: &mut Clay) -> Finish {
     use apa::*;
     let fin = apa_transport(c);
-    // These do the shooting, not the gun under the chin.
-    c.muzzles.clear();
     c.bevel = 0.05;
     c.both(|c| {
         let at = v(2.3, 1.55, 2.7);
@@ -261,7 +259,7 @@ pub(super) fn transport_gatling(c: &mut Clay) -> Finish {
                 c.rod(at + o + Vec3::Z * 0.2, at + o + Vec3::Z * 2.2, 0.055, 6);
             }
         });
-        c.muzzle(at + Vec3::Z * 2.2);
+        c.mouth(at + Vec3::Z * 2.2, Arm::Top, Mount::Middle);
         c.paint(deep());
         for z in [0.95, 1.95] {
             c.turned(at + Vec3::Z * z, Vec3::Z, &[(0.0, 0.26), (0.12, 0.26)], 14);

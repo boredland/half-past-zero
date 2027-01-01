@@ -68,9 +68,10 @@ impl Look {
         Look::of_def(world.rules.def(e.def), deployed)
     }
 
-    /// The look of what `e` has just hit something with at once: its weapon, or the guns on top.
-    pub fn of_hit(world: &g2_sim::World, e: &g2_sim::Entity) -> Look {
-        if hits_from_top(world.rules.def(e.def)) { Look::Bullets { heavy: false } } else { Look::of_unit(world, e) }
+    /// The look of what `e` has just hit something with at once, of this `kind`: its weapon, or the
+    /// guns on top.
+    pub fn of_hit(world: &g2_sim::World, e: &g2_sim::Entity, kind: g2_sim::defs::DamageKind) -> Look {
+        if from_top(world.rules.def(e.def), kind) { Look::Bullets { heavy: false } } else { Look::of_unit(world, e) }
     }
 
     pub fn of_def(d: &g2_sim::Def, deployed: bool) -> Look {
@@ -211,10 +212,9 @@ fn mouth(m: Muzzle, a: Vec3, b: Vec3, hull: f32) -> Vec3 {
     }
 }
 
-/// Whether what `d` hits at once it hits with the guns on top of it (`Def::guns`): its main gun's
-/// shells take their time.
-pub fn hits_from_top(d: &g2_sim::Def) -> bool {
-    d.guns != [None; 2] && d.weapon().is_some_and(|w| w.speed.is_some())
+/// Whether a hit of this `kind` is one of the guns on top of `d` (`Def::guns`), not its main gun's.
+pub fn from_top(d: &g2_sim::Def, kind: g2_sim::defs::DamageKind) -> bool {
+    d.guns.iter().flatten().any(|g| g.kind == kind) && d.weapon().is_none_or(|w| w.kind != kind)
 }
 
 /// Whether a model has a gun on either side, which fire in turn.
@@ -1575,7 +1575,7 @@ pub fn spawn_shots(
                     _ => s.impact(b - Vec3::Y * 0.9, 0.9, &mut rng, 0, Fade::Spark),
                 }
             }
-            Shot::Hit { from, at, killed, tracer, target, look, air, gun, on, nth, hull, crushed, stood } => {
+            Shot::Hit { from, at, killed, tracer, target, look, air, gun, top, on, nth, hull, crushed, stood } => {
                 if !seen(from) && !seen(at) {
                     continue;
                 }
@@ -1587,7 +1587,7 @@ pub fn spawn_shots(
                         let (reach, up) = muzzle_of(gun);
                         in_the_middle(up, reach)
                     }
-                    (Some(gun), _) if tracer && hits_from_top(sim.world.rules.def(gun)) => muzzle(gun, nth, Arm::Top),
+                    (Some(gun), _) if tracer && top => muzzle(gun, nth, Arm::Top),
                     (Some(gun), _) => muzzle(gun, nth, Arm::Gun),
                 };
                 let (a, b) = line(muzzle, from, at, air, hull);
@@ -3570,21 +3570,30 @@ mod tests {
         rules.def(rules.find(name).unwrap_or_else(|| panic!("no {name}")))
     }
 
-    /// The guns on top of a tank fire bullets out of their own barrels, its cannon shells out of its.
+    /// The guns on top of a tank or a transport fire out of their own barrels, and the main gun out of
+    /// its.
     #[test]
     fn guns_on_top_have_muzzles_of_their_own() {
         let rules = g2_rules::rules();
         let mut found = 0;
         for d in rules.defs.iter().filter(|d| d.guns != [None; 2]) {
-            assert!(hits_from_top(d), "{}", d.name);
+            let guns = d.guns.into_iter().flatten();
+            assert!(
+                guns.into_iter().all(|g| from_top(d, g.kind)) && !from_top(d, d.weapon().unwrap().kind),
+                "{}",
+                d.name
+            );
             let id = rules.find(d.name).unwrap();
             let [top, gun] = [Arm::Top, Arm::Gun].map(|arm| [0, 1].map(|n| muzzle(id, n, arm).at));
-            assert!(top[0].x * top[1].x < 0.0 && gun[0].x * gun[1].x < 0.0, "{}: {top:?}, {gun:?}", d.name);
-            assert!(top[0].y > gun[0].y + 0.5, "{}: {top:?}, {gun:?}", d.name);
+            assert!(top[0].x * top[1].x < 0.0 && top[0] != gun[0], "{}: {top:?}, {gun:?}", d.name);
+            if !d.flies() {
+                assert!(gun[0].x * gun[1].x < 0.0 && top[0].y > gun[0].y + 0.5, "{}: {top:?}, {gun:?}", d.name);
+            }
             found += 1;
         }
-        assert!(found >= 2);
-        assert!(!hits_from_top(def("APA Heavy Tank")) && !hits_from_top(def("APA Gatling Tank")));
+        assert!(found >= 3);
+        let gatling = g2_sim::defs::DamageKind::Gatling;
+        assert!(!from_top(def("APA Heavy Tank"), gatling) && !from_top(def("APA Gatling Tank"), gatling));
     }
 
     /// Two-thirds and one-third of maximum hit points pick the damaged and burning sets, exact

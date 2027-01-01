@@ -319,8 +319,9 @@ impl World {
             f.phase = match self.taxi(id, field, at, leg) {
                 Some(leg) => FlightPhase::Taxi { leg },
                 None if leg == IN => {
-                    let d = self.rules.def(self.entity(id).unwrap().def);
-                    let reload = d.weapon().and_then(|w| w.clip).filter(|_| short).map_or(0, |c| c.reload_ticks);
+                    // src: Zero Hour's `JetAIUpdate` asks the weapon it has now, with its bonuses.
+                    let w = self.weapon_of(self.entity(id).unwrap());
+                    let reload = w.and_then(|w| w.clip).filter(|_| short).map_or(0, |c| c.reload_ticks);
                     FlightPhase::Parked { loaded: tick + reload }
                 }
                 None => FlightPhase::Aloft { idle: 0 },
