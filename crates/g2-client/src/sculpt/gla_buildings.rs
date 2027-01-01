@@ -7,6 +7,7 @@ use super::kit::*;
 use super::tanks::{turn, v};
 use super::yard::*;
 use super::*;
+use crate::models::Readied;
 
 pub(super) fn wood() -> Vec3 {
     rgb(0.36, 0.25, 0.15)
@@ -1161,6 +1162,8 @@ pub(super) fn scud_storm(c: &mut Clay) -> Finish {
         for k in 0..3 {
             let at = v(-4.2 + k as f32 * 3.0, G + 1.0, -5.0 + row as f32 * 2.7);
             let n = row * 3 + k;
+            let rocket = Readied { rocket: Some(n as u8), by: up * -9.5, ..Readied::ALL };
+            c.moving(Motion::Arms(rocket));
             missile(
                 c,
                 at,
@@ -1173,6 +1176,7 @@ pub(super) fn scud_storm(c: &mut Clay) -> Finish {
             if k == 1 || row == 0 {
                 c.team().turned(at + up * 3.6, up, &[(0.0, 0.635), (0.55, 0.635)], 14);
             }
+            c.moving(Motion::Still);
             c.metal(rust() * 0.8).cuboid(at - v(0.0, 0.42, 0.0), v(1.5, 0.34, 1.5));
             c.matte(rgb(0.03, 0.03, 0.03)).turned(at - Vec3::Y * 0.22, Vec3::Y, &[(0.0, 0.5), (0.05, 0.5)], 12);
         }

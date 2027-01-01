@@ -19,7 +19,7 @@ pub fn force(v: &str) -> Result<Force, String> {
 }
 
 /// An order of the scene: at tick `at` the `nth` entity of `name` (from 0) uses its ability
-/// called `what`, or is sold (`Sell`).
+/// called `what`, is sold (`Sell`) or, a superweapon, fires at a spot (`Fire@X,Z`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
     at: u32,
@@ -35,10 +35,16 @@ pub fn order(v: &str) -> Result<Order, String> {
     let (name, nth) = name.split_once('#').unwrap_or((name, "1"));
     let nth = nth.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(bad)? - 1;
     let d = g2_rules::rules().find(name).ok_or_else(|| format!("--order: there is no {name:?}"))?;
-    if what != "Sell" && g2_rules::rules().def(d).abilities.iter().all(|a| a.name != what) {
+    if what != "Sell" && target(what).is_none() && g2_rules::rules().def(d).abilities.iter().all(|a| a.name != what) {
         return Err(format!("--order: {name} has no {what:?}"));
     }
     Ok(Order { at: at.parse().map_err(|_| bad())?, name: name.to_owned(), nth, what: what.to_owned() })
+}
+
+/// Where an order to fire sends it.
+fn target(what: &str) -> Option<g2_sim::Vec2> {
+    let (x, z) = what.strip_prefix("Fire@")?.split_once(',')?;
+    Some(g2_sim::Vec2::from_int(x.trim().parse().ok()?, z.trim().parse().ok()?))
 }
 
 /// Gives those of `orders` whose tick has come.
@@ -52,7 +58,12 @@ pub fn give(orders: &[Order], sim: &mut Sim) {
             continue;
         };
         let slot = world.rules.def(def).abilities.iter().position(|a| a.name == o.what);
+        // The power that `def` is for.
+        let power =
+            || world.powers_of(owner).iter().position(|p| p.is_some_and(|p| p.requires == Some(world.rules.kind(def))));
+        let fires = target(&o.what).zip(power());
         let kind = match slot {
+            _ if let Some((at, slot)) = fires => CommandKind::Power { slot: slot as u8, at },
             Some(slot) => CommandKind::Ability { units: vec![id], slot: slot as u8, aim: g2_sim::command::Aim::Here },
             None => CommandKind::Sell { building: id },
         };
