@@ -917,6 +917,12 @@ impl Shape {
     }
 }
 
+/// The paint of a Scud in the air, a linear factor: between the sand and rust of those on the rack, and
+/// as dirty.
+pub fn scud_paint() -> Vec3 {
+    kit::gla::sand().lerp(kit::gla::rust(), 0.5) * 0.6
+}
+
 /// An sRGB colour as the linear factor vertex colours are.
 fn rgb(r: f32, g: f32, b: f32) -> Vec3 {
     let c = Color::srgb(r, g, b).to_linear();
