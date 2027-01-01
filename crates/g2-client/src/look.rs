@@ -112,11 +112,8 @@ pub fn offscreen() -> bevy::render::RenderPlugin {
     }
 }
 
-/// Twice the default texel density per cascade: the sun is the only shadow caster, so the extra
-/// memory buys clean shadows across the whole map.
-pub const SHADOW_MAP: usize = if crate::platform::WEB { 2048 } else { 4096 };
-
-/// The sun, and without a `sky` the light from all round.
+/// The sun, and without a `sky` the light from all round. How fine its shadow map is, is the picture
+/// quality's to say (`quality::fit_shadows`).
 pub fn spawn_lights(commands: &mut Commands, sky: bool) {
     commands.spawn((
         crate::menu::MatchEntity,
@@ -129,13 +126,15 @@ pub fn spawn_lights(commands: &mut Commands, sky: bool) {
             // These biases are large enough to stop it; watch that shadows still meet their
             // casters rather than lifting off the bases.
             shadow_depth_bias: 0.25,
-            shadow_normal_bias: 9.0,
+            // In texels: a browser's are so wide (`cascades`) that what nine of them set aside were the
+            // shadows of soldiers and most of a tank's. Two leave the ground clean there, on every size
+            // of map and from the widest view.
+            shadow_normal_bias: if crate::platform::WEB { 2.0 } else { 9.0 },
             ..default()
         },
         Transform::from_rotation(sun()),
         cascades(1.0).build(),
     ));
-    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: SHADOW_MAP });
     commands.insert_resource(GlobalAmbientLight {
         color: LinearRgba::from_vec3(ambient_color()).into(),
         brightness: if sky { 0.0 } else { AMBIENT },
