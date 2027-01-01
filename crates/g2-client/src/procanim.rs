@@ -51,7 +51,11 @@ pub struct Drive {
     last: Option<Vec3>,
     seen: Option<f32>,
     /// How the hull rocks on its springs, and the shot that last rocked it.
-    pub rock: Rock,
+    rock: Rock,
+    /// How it lies on the ground, where it last stood and facing where that was looked up, and what it
+    /// is drawn to there.
+    lie: Rock,
+    stood: Option<(Vec3, f32, Vec2)>,
     shot: u32,
     /// Its speed over the last step, as a share of its top speed.
     pace: f32,
@@ -63,6 +67,8 @@ pub struct Drive {
     look: f32,
     /// How far its model is from where it stands, in its own frame (`haul::berth`).
     berth: Vec3,
+    /// Since when a soldier has had nothing to do, sim seconds.
+    idle: Option<f32>,
     /// What it is, once it has been posed.
     pub def: Option<g2_sim::DefId>,
     pub pose: Pose,
@@ -75,34 +81,98 @@ struct Springs {
     limit: f32,
     pitch: (f32, f32),
     roll: (f32, f32),
+    /// Whether a start or stop tips it.
+    surges: bool,
+    /// How fast a bump on its way sets it rocking at most, radians a frame.
+    bounce: f32,
+    /// How far its front wheels turn, radians, and whether it leans into its turns.
+    lock: f32,
+    leans: bool,
+}
+
+/// What `spring` makes of `def`, looked up once: asked for every vehicle in every frame.
+fn springs(def: &g2_sim::Def) -> Option<Springs> {
+    static ALL: std::sync::OnceLock<Vec<Option<Springs>>> = std::sync::OnceLock::new();
+    let defs = g2_rules::rules().defs;
+    match defs.element_offset(def) {
+        Some(id) => ALL.get_or_init(|| defs.iter().map(spring).collect())[id],
+        // One that a test made up.
+        None => spring(def),
+    }
 }
 
 /// The springs of `def`'s hull; none for what walks, flies or stands.
 ///
 /// src: Zero Hour's locomotors: `AccelerationPitchLimit`, `PitchStiffness`, `PitchDamping`,
-/// `RollStiffness` and `RollDamping`, of each unit's own or of the kind it is of. The Humvee's,
-/// which the Avenger shares, and the sentry's have no limit: they don't rock.
-fn springs(def: &g2_sim::Def) -> Option<Springs> {
+/// `RollStiffness`, `RollDamping` and `BounceAmount` (degrees a second), of each unit's own or of the
+/// kind it is of. The Humvee's, which the Avenger shares, and the sentry's have no limit: only the
+/// ground tips those. The bus's and the bomb truck's `ForwardAccelerationPitchFactor` is 0. The bike
+/// has no stiffness sideways, as its clips lean it.
+fn spring(def: &g2_sim::Def) -> Option<Springs> {
     use crate::fx::Gait;
     let has = |names: &[&str]| names.iter().any(|s| def.name.contains(s));
-    let of = |limit: f32, pitch, roll| Some(Springs { limit: limit.to_radians(), pitch, roll });
+    let (lock, leans) = (lock(def), has(&["Cycle"]));
+    let of = |limit: f32, pitch, roll| Springs {
+        limit: limit.to_radians(),
+        pitch,
+        roll,
+        surges: true,
+        bounce: 0.0,
+        lock,
+        leans,
+    };
+    let bumpy =
+        |bounce: f32, s: Springs| Springs { bounce: bounce.to_radians() / g2_sim::TICKS_PER_SECOND as f32, ..s };
     if !def.is_unit() || !matches!(Gait::of(def), Gait::Tracked | Gait::Wheeled) {
         return None;
     }
-    match () {
-        _ if has(&["Fox", "Drone", "EU APC", "Assault APC"]) => None,
+    Some(match () {
+        _ if has(&["Fox", "Drone", "EU APC", "Assault APC"]) => of(0.0, (0.35, 0.96), (0.05, 0.96)),
         _ if has(&["Heavy Tank", "Colossus"]) => of(2.0, (0.05, 0.8), (0.05, 0.3)),
-        _ if has(&["Battle Bus", "Bomb Truck"]) => of(2.0, (0.05, 0.8), (0.025, 0.3)),
+        _ if has(&["Battle Bus", "Bomb Truck"]) => Springs { surges: false, ..of(2.0, (0.05, 0.8), (0.025, 0.3)) },
         _ if has(&["Gun Truck"]) => of(3.0, (0.1, 0.85), (0.05, 0.3)),
-        _ if has(&["Mobile Chemist"]) => of(3.0, (0.05, 0.1), (0.02, 0.1)),
-        _ if has(&["Radar Van"]) => of(3.0, (0.1, 0.2), (0.05, 0.1)),
+        _ if has(&["Mobile Chemist"]) => bumpy(10.0, of(3.0, (0.05, 0.1), (0.02, 0.1))),
+        _ if has(&["Radar Van"]) => bumpy(50.0, of(3.0, (0.1, 0.2), (0.05, 0.1))),
         _ if has(&["Harvester"]) => of(4.0, (0.2, 0.5), (0.05, 0.5)),
-        _ if has(&["Technical"]) => of(6.0, (0.5, 0.5), (0.5, 0.5)),
-        _ if has(&["Buggy"]) => of(5.0, (0.1, 0.1), (0.05, 0.1)),
+        _ if has(&["Technical"]) => bumpy(100.0, of(6.0, (0.5, 0.5), (0.5, 0.5))),
+        _ if has(&["Buggy"]) => bumpy(200.0, of(5.0, (0.1, 0.1), (0.05, 0.1))),
+        _ if has(&["Cycle"]) => of(5.0, (0.02, 0.1), (0.05, 0.3)),
         // The tanks', and as well the crane's, the nuclear gun's, the rocket launcher's and the
         // APA's two lorries'.
         _ => of(5.0, (0.05, 0.8), (0.025, 0.3)),
+    })
+}
+
+/// How far the front wheels of `def` turn, radians.
+///
+/// src: Zero Hour's `FrontWheelTurnAngle`.
+fn lock(def: &g2_sim::Def) -> f32 {
+    let has = |names: &[&str]| names.iter().any(|s| def.name.contains(s));
+    match () {
+        _ if has(&["Rocket Artillery"]) => 35f32,
+        _ if has(&["Troop Carrier", "Listening Post"]) => 30.0,
+        _ => 22.0,
     }
+    .to_radians()
+}
+
+/// How the ground lies under a vehicle of radius `r` at `at` facing `yaw`: nose up and its `+X` side
+/// up, radians.
+fn slope(ground: impl Fn(f32, f32) -> f32, at: Vec3, yaw: f32, r: f32) -> Vec2 {
+    let (sin, cos) = yaw.sin_cos();
+    let rise = |x: f32, z: f32, by: f32| {
+        let up = ground(at.x + x * by, at.z + z * by) - ground(at.x - x * by, at.z - z * by);
+        (up / (2.0 * by)).atan().clamp(-STEEPEST, STEEPEST)
+    };
+    Vec2::new(rise(sin, cos, r * 0.9), rise(cos, -sin, r * 0.5))
+}
+
+/// The most the ground tips a vehicle: what is steeper is the edge of a cliff.
+const STEEPEST: f32 = 0.7;
+
+/// How far a bike leans into a turn of `turning` radians a second at `speed` a second.
+fn banked(speed: f32, turning: f32) -> f32 {
+    (speed * turning / crate::view::FALL).atan().clamp(-0.6, 0.6)
 }
 
 /// How a hull stands on its springs: nose up and right side up, radians, how fast each changes a
@@ -115,18 +185,29 @@ pub struct Rock {
 }
 
 impl Rock {
+    /// At rest at `at`.
+    fn still(at: Vec2) -> Rock {
+        Rock { at, rate: Vec2::ZERO, was: at }
+    }
+
     fn step(&mut self, s: &Springs) {
+        self.pull(s, Vec2::ZERO);
+        self.at = self.at.clamp(Vec2::splat(-s.limit), Vec2::splat(s.limit));
+    }
+
+    /// One frame of being drawn to `goal`.
+    fn pull(&mut self, s: &Springs, goal: Vec2) {
         self.was = self.at;
-        let pull = Vec2::new(s.pitch.0, s.roll.0) * self.at + Vec2::new(s.pitch.1, s.roll.1) * self.rate;
-        self.rate -= pull;
-        self.at = (self.at + self.rate).clamp(Vec2::splat(-s.limit), Vec2::splat(s.limit));
-        if self.at.abs().max_element() < 1e-4 && self.rate.abs().max_element() < 1e-4 {
-            (self.at, self.rate) = (Vec2::ZERO, Vec2::ZERO);
+        let off = self.at - goal;
+        self.rate -= Vec2::new(s.pitch.0, s.roll.0) * off + Vec2::new(s.pitch.1, s.roll.1) * self.rate;
+        self.at += self.rate;
+        if (self.at - goal).abs().max_element() < 1e-4 && self.rate.abs().max_element() < 1e-4 {
+            (self.at, self.rate) = (goal, Vec2::ZERO);
         }
     }
 
     /// The hull's lean `share` of the way from the last frame to this one.
-    pub fn lean(&self, share: f32) -> Quat {
+    fn lean(&self, share: f32) -> Quat {
         let at = self.was.lerp(self.at, share);
         Quat::from_rotation_x(-at.x) * Quat::from_rotation_z(at.y)
     }
@@ -157,15 +238,23 @@ impl Drive {
             last: None,
             seen: None,
             rock: Rock::default(),
+            lie: Rock::default(),
+            stood: None,
             shot: 0,
             pace: 0.0,
             sides: [-1e3; 2],
             spin: 0.0,
             look: 0.0,
             berth: Vec3::ZERO,
+            idle: None,
             def: None,
             pose,
         }
+    }
+
+    /// The hull's lean, by the ground and by its springs, `share` of the way through the frame.
+    pub fn lean(&self, share: f32) -> Quat {
+        self.lie.lean(share) * self.rock.lean(share)
     }
 }
 
@@ -192,6 +281,10 @@ pub struct Pose {
     pub spun: f32,
     /// Metres the vehicle has driven forward (backing up runs it back).
     pub travel: f32,
+    /// How far its front wheels are turned, toward `+X` if more than 0.
+    pub steer: f32,
+    /// Its missile is off its rail.
+    pub spent: bool,
     /// A unit, whose rotors and fans always turn.
     pub unit: bool,
     /// A building at work: complete and powered; a derrick, once somebody holds it.
@@ -202,6 +295,8 @@ pub struct Pose {
     pub gust: f32,
     /// How much wind has blown so far (`fx::blown`).
     pub blown: f32,
+    /// A crowd, whose people's knees don't bend.
+    pub crowd: bool,
     /// How many of a crowd have fallen, of those its model shows.
     pub fallen: u8,
     /// On his belly.
@@ -210,6 +305,12 @@ pub struct Pose {
     pub joints: Joints,
     /// What a soldier does with his hands besides fighting.
     pub work: Option<Work>,
+    /// Seconds he has stood with nothing to do; 0 when he has.
+    pub idle: f32,
+    /// So badly hurt that he limps.
+    pub hurt: bool,
+    /// Seconds since his side won, while he cheers.
+    pub cheer: Option<f32>,
     /// What it carries, or what is left of a pile.
     pub haul: Haul,
     /// How far open the doors of its bays are, 0 to 1.
@@ -225,8 +326,9 @@ pub struct Pose {
 pub struct Joints {
     /// Bent forward from the hips.
     pub bow: f32,
-    /// His legs swung forward, the left one first, and both apart.
+    /// His legs swung forward, the left one first, and both apart; and how far the knees are bent.
     pub legs: [f32; 2],
+    pub knees: [f32; 2],
     pub splay: f32,
     /// His arms raised.
     pub arms: f32,
@@ -234,6 +336,8 @@ pub struct Joints {
     pub dip: f32,
     /// Turned to the left from the hips up.
     pub twist: f32,
+    /// Leaning to the left, all but his legs.
+    pub lean: f32,
     /// How much lower all of him is, metres.
     pub down: f32,
 }
@@ -343,8 +447,6 @@ pub const POLE: f32 = 0.68;
 const STRIDE: f32 = 1.6;
 /// Radians a second the crank of a derrick's pump turns.
 const PUMP_SPEED: f32 = 1.3;
-/// Radians a leg swings either way from the hip at a walk.
-const LEG_SWING: f32 = 0.5;
 /// Radians a sculpted soldier's gun points down while he isn't firing.
 pub(crate) const LOWERED: f32 = 0.7;
 /// Radians a worker bends down for a box.
@@ -378,8 +480,17 @@ pub fn drive(
     prev: Option<Res<crate::sim::Previous>>,
     fire: Option<Res<crate::sim::Fire>>,
     mut roots: Query<(&SimRef, &Transform, &mut Drive)>,
+    real: Option<Res<Time<Real>>>,
+    mut over: Local<Option<f32>>,
 ) {
     let world = &sim.world;
+    // The rules' time stands still once a side has won; its soldiers cheer by our own.
+    let clock = real.map_or(0.0, |r| r.elapsed_secs());
+    let won = world.winner().map(|_| clock - *over.get_or_insert(clock));
+    if won.is_none() {
+        *over = None;
+    }
+    let won = won.filter(|t| *t < crate::stance::CHEER + 2.0 * crate::stance::LATE);
     let now = crate::rig::sim_seconds(&sim, &fixed);
     let tick_secs = 1.0 / g2_sim::TICKS_PER_SECOND as f32;
     for (r, tf, mut d) in &mut roots {
@@ -477,7 +588,43 @@ pub fn drive(
         // The hull rocks by the frames that went by: back from a shot, and as it starts and stops.
         let frame = |t: f32| (t / tick_secs + 1e-3).floor();
         let frames = d.seen.map_or(0.0, |then| frame(now) - frame(then)).clamp(0.0, 10.0) as u32;
-        if let (Some(s), true) = (springs(def), frames > 0) {
+        let springs = springs(def);
+        // How far it turned over the last step, and drove.
+        let turning = prev.as_ref().map_or(0.0, |p| p.bearings(e, 1.0)[0] - p.bearings(e, 0.0)[0]);
+        let went = prev.as_ref().and_then(|p| p.0.get(&r.0)).map_or(0.0, |&b| (to_world(e.pos) - to_world(b)).length());
+        let mut steer = d.pose.steer;
+        if let Some(s) = &springs {
+            let yaw = forward.x.atan2(forward.z);
+            let moved = |(was, way, _): (Vec3, f32, Vec2)| was.distance_squared(at) > 1e-6 || (way - yaw).abs() > 1e-3;
+            if d.stood.is_none_or(moved) {
+                let lies = slope(|x, z| sim.ground_y(x, z), at, yaw, def.radius.to_f32());
+                d.stood = Some((at, yaw, lies));
+                if d.seen.is_none() {
+                    d.lie = Rock::still(lies);
+                }
+            }
+            let mut goal = d.stood.map_or(Vec2::ZERO, |s| s.2);
+            if s.leans {
+                let second = g2_sim::TICKS_PER_SECOND as f32;
+                goal.y -= banked(went * second, turning * second);
+            }
+            // Zero Hour's `WHEEL_SMOOTHNESS`: a tenth of the way a frame.
+            let turned =
+                if turning.abs() < 1e-4 { 0.0 } else { turning.signum() * if travel < 0.0 { -1.0 } else { 1.0 } };
+            steer += (turned * s.lock - steer) * (1.0 - 0.9f32.powi(frames as i32));
+            for k in 0..frames {
+                let pace = went / def.speed().to_f32().max(1e-3);
+                let bump = s.bounce * pace.min(1.0);
+                if pace > 0.1 && d.lie.rate.x.abs() < bump / 4.0 && d.lie.rate.y.abs() < bump / 8.0 {
+                    let tick = frame(now) as u32 - k;
+                    let odd = (tick ^ r.0.index).wrapping_mul(0x9e37_79b1) >> 30;
+                    let way = |bit: u32| if odd & bit == 0 { -1.0 } else { 1.0 };
+                    d.lie.rate += Vec2::new(way(1), way(2) / 2.0) * bump;
+                }
+                d.lie.pull(s, goal);
+            }
+        }
+        if let (Some(s), true) = (&springs, frames > 0) {
             let turned = |bearing: f32| Vec2::new(bearing.cos(), bearing.sin());
             if let (Some((tick, at, _)), Some(w)) = (shot, weapon)
                 && tick != d.shot
@@ -488,16 +635,14 @@ pub fn drive(
             }
             // A start or stop tips it as far as it goes; a little slower or faster, not at all.
             let top = def.speed().to_f32();
-            let went =
-                prev.as_ref().and_then(|p| p.0.get(&r.0)).map_or(0.0, |&b| (to_world(e.pos) - to_world(b)).length());
             let pace = went / (sim.speed.max(1) as f32 * top.max(1e-3));
             let jump = (pace - d.pace).clamp(-1.0, 1.0);
-            if jump.abs() > 0.3 {
+            if s.surges && jump.abs() > 0.3 {
                 d.rock.rate.x += jump * s.limit;
             }
             d.pace = pace;
             for _ in 0..frames {
-                d.rock.step(&s);
+                d.rock.step(s);
             }
         }
         // Of twin cannon each runs back by itself.
@@ -532,7 +677,7 @@ pub fn drive(
                 };
             }
         }
-        d.seen = Some(now);
+        let seen = d.seen.replace(now).is_some();
         d.def = Some(e.def);
         let mut busy = false;
         let (pace, aiming) = if def.is_unit() {
@@ -540,8 +685,11 @@ pub fn drive(
             match crate::rig::action(&sim, r.0, moved) {
                 Action::Moving => {
                     let per_tick = match e.order {
-                        Order::Move { pace, .. } | Order::AttackMove { pace, .. } => pace.to_f32(),
-                        _ => def.speed().to_f32(),
+                        // The badly damaged fall behind.
+                        Order::Move { pace, .. } | Order::AttackMove { pace, .. } => {
+                            pace.min(world.speed_of(e)).to_f32()
+                        }
+                        _ => world.speed_of(e).to_f32(),
                     };
                     (per_tick * g2_sim::TICKS_PER_SECOND as f32, false)
                 }
@@ -558,6 +706,12 @@ pub fn drive(
         // On his way he only walks.
         let shots = aiming.then(|| (fired, shot.map_or(0, |s| s.2)));
         let work = (pace == 0.0).then(|| crate::work::of(&sim, e, alpha, busy, shots)).flatten();
+        // Whoever walks, aims, works or carries isn't idle.
+        let rests = pace == 0.0 && !aiming && !busy && work.is_none() && e.inside.is_none();
+        d.idle = rests.then(|| d.idle.unwrap_or(if seen { now } else { f32::MIN }));
+        let cheer =
+            won.filter(|_| e.owner.is_some_and(|o| world.won(o))).map(|t| t - crate::stance::LATE * d.phase.fract());
+        let pace = if cheer.is_some() { 0.0 } else { pace };
         let working = e.owner.is_some() && e.is_complete() && e.powered;
         let wind = tf.rotation.inverse() * crate::fx::WIND;
         d.berth = tf.rotation.inverse() * crate::haul::berth(&sim, e, alpha);
@@ -573,6 +727,8 @@ pub fn drive(
             twin,
             spun,
             travel: d.pose.travel + travel,
+            steer,
+            spent: e.cooldown > 0,
             unit: def.is_unit(),
             doors,
             plans,
@@ -581,11 +737,15 @@ pub fn drive(
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
             blown: crate::fx::blown(now),
+            crowd: def.crowd > 0,
             fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
             // The sniper goes unseen on his belly.
             prone: pace > 0.0 && def.name == "EU Sniper",
             joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
-            work,
+            work: work.filter(|_| cheer.is_none()),
+            idle: d.idle.map_or(0.0, |since| now - since),
+            hurt: world.battered(e),
+            cheer,
         };
     }
 }
@@ -635,7 +795,8 @@ pub fn pose_parts(
     for (m, mut tf, visible, tread) in &mut parts {
         let Ok(d) = roots.get(m.owner) else { continue };
         tf.set_if_neq(place(m.motion, &m.rest, &d.pose));
-        if let (Motion::Plan(_), Some(mut visible)) = (m.motion, visible) {
+        // What isn't there costs nothing to draw.
+        if let (true, Some(mut visible)) = (m.motion.comes_and_goes(), visible) {
             let there = tf.scale != Vec3::ZERO;
             visible.set_if_neq(if there { Visibility::Inherited } else { Visibility::Hidden });
         }
@@ -658,7 +819,7 @@ pub fn tread_phase(travel: f32) -> usize {
 /// Where a part that moves by `motion` and sits at `rest` is in pose `p`.
 pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
     match motion {
-        Motion::Still | Motion::Tread => *rest,
+        Motion::Still | Motion::Tread | Motion::Rider => *rest,
         Motion::Spin { pivot, rate } if p.unit || p.working => {
             turn(rest, pivot, Quat::from_rotation_y((p.t * rate).rem_euclid(TAU)))
         }
@@ -704,6 +865,12 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         Motion::Wheel(radius) => {
             Transform { rotation: Quat::from_rotation_x((p.travel / radius).rem_euclid(TAU)) * rest.rotation, ..*rest }
         }
+        Motion::Steered { radius, way } => {
+            let rolled = place(Motion::Wheel(radius), rest, p);
+            Transform { rotation: Quat::from_rotation_y(p.steer * way) * rolled.rotation, ..rolled }
+        }
+        Motion::Missile { .. } if p.spent => Transform { scale: Vec3::ZERO, ..*rest },
+        Motion::Missile { pivot, trunnion } => place(Motion::Barrel { pivot, trunnion }, rest, p),
         Motion::Soldier { k, feet, hip, limb } => soldier(rest, k, feet, hip, limb, p),
         Motion::Haul(gear) => haul(rest, gear, p),
         Motion::Door { bay, leaf } => door(rest, leaf, p.doors[bay as usize]),
@@ -878,11 +1045,19 @@ pub fn rock_hulls(
     fixed: Res<Time<Fixed>>,
     roots: Query<(&Drive, &Children)>,
     mut hulls: Query<&mut Transform, With<crate::view::Body>>,
+    mut legs: Query<&mut Transform, (With<crate::view::Outriggers>, Without<crate::view::Body>)>,
 ) {
     for (d, children) in &roots {
         for &c in children {
+            if let Ok(mut tf) = legs.get_mut(c) {
+                // They stand on the ground, whatever the hull does on its springs.
+                let lean = d.lie.lean(fixed.overstep_fraction());
+                if tf.rotation != lean {
+                    tf.rotation = lean;
+                }
+            }
             if let Ok(mut tf) = hulls.get_mut(c) {
-                let lean = d.rock.lean(fixed.overstep_fraction());
+                let lean = d.lean(fixed.overstep_fraction());
                 if tf.rotation != lean {
                     tf.rotation = lean;
                 }
@@ -922,52 +1097,57 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
     if let (Limb::Tool(tool @ (Tool::Pole | Tool::Cloth), _), Some(work)) = (limb, p.work) {
         return work.flag(tool, rest, feet + Vec3::Z * POLE, p.wind, t);
     }
+    // Longer legs take longer steps.
+    let stride = TAU * t * p.pace / (STRIDE * hip / SOLDIER_HIP);
+    let j = crate::stance::joints(p, k, t, stride, hip);
     let leg = match limb {
-        Limb::LeftLeg => Some((1.0, p.joints.legs[0])),
-        Limb::RightLeg => Some((-1.0, p.joints.legs[1])),
+        Limb::LeftLeg | Limb::LeftShin(_) => Some((1.0, j.legs[0])),
+        Limb::RightLeg | Limb::RightShin(_) => Some((-1.0, j.legs[1])),
         _ => None,
     };
-    let mut tf = *rest;
+    let mut tf = match limb {
+        Limb::LeftShin(knee) => turn(rest, knee, Quat::from_rotation_x(j.knees[0])),
+        Limb::RightShin(knee) => turn(rest, knee, Quat::from_rotation_x(j.knees[1])),
+        _ => *rest,
+    };
     if let Limb::Hold(shoulder) | Limb::Parcel(shoulder) = limb {
         // Down to the ground in front of him as he bends, the rest is his back's.
         tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(p.haul.stoop * 0.35));
     }
-    let bow = p.haul.stoop * STOOP + p.joints.bow;
-    // Longer legs take longer steps.
-    let stride = TAU * t * p.pace / (STRIDE * hip / SOLDIER_HIP);
+    let bow = p.haul.stoop * STOOP + j.bow;
     if let Limb::Arms(shoulder) = limb {
         if p.aiming {
             tf.translation -= Vec3::Z * 0.4 * KICK * kick(p.fired);
         } else {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(LOWERED));
         }
-        let down = p.work.map_or(0.0, |w| w.pelts(k)) - p.joints.arms;
+        let down = p.work.map_or(0.0, |w| w.pelts(k)) - j.arms;
         if down != 0.0 {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(down));
         }
     }
-    if let (Limb::Arms(shoulder), true) = (limb, p.joints.dip != 0.0) {
-        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_z(-p.joints.dip));
+    if let (Limb::Arms(shoulder), true) = (limb, j.dip != 0.0) {
+        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_z(-j.dip));
     }
     if let (Limb::Tool(tool, shoulder), Some(work)) = (limb, p.work) {
         tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(work.arms(tool)));
     }
-    if leg.is_none() && (bow, p.joints.twist) != (0.0, 0.0) {
-        let bent = Quat::from_rotation_y(p.joints.twist) * Quat::from_rotation_x(bow);
+    if leg.is_none() && (bow, j.twist) != (0.0, 0.0) {
+        let bent = Quat::from_rotation_y(j.twist) * Quat::from_rotation_x(bow);
         tf = turn(&tf, feet + Vec3::Y * hip, bent);
     }
     if let Some((side, swing)) = leg
-        && (swing, p.joints.splay) != (0.0, 0.0)
+        && (swing, j.splay) != (0.0, 0.0)
     {
         let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
-        tf = turn(&tf, hip, Quat::from_rotation_z(side * p.joints.splay) * Quat::from_rotation_x(-swing));
+        tf = turn(&tf, hip, Quat::from_rotation_z(side * j.splay) * Quat::from_rotation_x(-swing));
     }
     if p.prone {
         // Along the ground on his belly, a leg drawn up and an arm out in turn, the gun ahead.
         let reach = 0.16 * stride.sin();
         match limb {
-            Limb::LeftLeg | Limb::RightLeg => {
-                let side = if limb == Limb::LeftLeg { 1.0 } else { -1.0 };
+            Limb::LeftLeg | Limb::RightLeg | Limb::LeftShin(_) | Limb::RightShin(_) => {
+                let side = leg.map_or(1.0, |l| l.0);
                 let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
                 tf = turn(rest, hip, Quat::from_rotation_z(side * (0.12 + reach)));
             }
@@ -982,18 +1162,17 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         return tf;
     }
     if p.pace > 0.0 {
-        if let Some((side, _)) = leg {
-            let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
-            tf = turn(&tf, hip, Quat::from_rotation_x(side * LEG_SWING * stride.sin()));
-        } else {
-            // Up at each footfall's push, twice a stride, leaning into the walk.
-            tf.translation.y += 0.07 * (0.5 - 0.5 * (2.0 * stride).cos());
+        if leg.is_none() {
+            // Leaning into the walk.
             tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_x(0.12));
         }
     } else if leg.is_none() {
         let sway = 0.035 * (t * 1.1).sin();
         tf = turn(&tf, feet, Quat::from_rotation_z(sway));
         tf.translation.y += 0.015 * (t * 2.3).sin();
+    }
+    if leg.is_none() && j.lean != 0.0 {
+        tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_z(-j.lean));
     }
     if p.aiming {
         let gun = match limb {
@@ -1004,7 +1183,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
             tf.translation += up - Vec3::Z * 0.4 * KICK * kick(p.fired);
         }
     }
-    tf.translation.y -= p.joints.down;
+    tf.translation.y -= j.down;
     tf
 }
 
@@ -1139,7 +1318,7 @@ mod tests {
     fn a_shot_rocks_the_hull_and_it_settles() {
         let mut rocked = 0;
         for def in g2_rules::rules().defs {
-            let Some(s) = springs(def) else { continue };
+            let Some(s) = springs(def).filter(|s| s.limit > 0.0) else { continue };
             for push in [Vec2::X, Vec2::Y, -Vec2::X] {
                 let mut r = Rock { rate: push * 5f32.to_radians(), ..Rock::default() };
                 r.step(&s);
@@ -1158,6 +1337,83 @@ mod tests {
         assert!((ahead.lean(1.0) * Vec3::Z).y > 0.0, "nose up");
         let right = Rock { at: Vec2::Y * 0.05, was: Vec2::Y * 0.05, ..Rock::default() };
         assert!((right.lean(1.0) * Vec3::X).y > 0.0, "the side it fires to comes up");
+    }
+
+    /// A vehicle lies as its ground does, whichever way it faces: nose up going uphill, one side up
+    /// along the slope, and no steeper than `STEEPEST` at a cliff. Every vehicle comes to lie that way.
+    #[test]
+    fn a_vehicle_lies_as_the_ground_does() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let hill = |x: f32, _z: f32| x * 0.3;
+        let up = 0.3f32.atan();
+        for (yaw, nose, side) in [(FRAC_PI_2, up, 0.0), (-FRAC_PI_2, -up, 0.0), (0.0, 0.0, up), (PI, 0.0, -up)] {
+            let lies = slope(hill, Vec3::new(40.0, 0.0, 7.0), yaw, 3.0);
+            assert!(lies.distance(Vec2::new(nose, side)) < 1e-3, "{yaw}: {lies:?}");
+            for def in g2_rules::rules().defs {
+                let Some(s) = springs(def) else { continue };
+                let mut r = Rock::default();
+                for _ in 0..900 {
+                    r.pull(&s, lies);
+                }
+                let ahead = Quat::from_rotation_y(yaw) * r.lean(1.0) * Vec3::Z;
+                assert!((ahead.y - nose.sin()).abs() < 1e-2, "{} at {yaw}: {ahead:?}", def.name);
+            }
+        }
+        let cliff = |x: f32, _z: f32| if x > 0.0 { 20.0 } else { 0.0 };
+        assert_eq!(slope(cliff, Vec3::ZERO, FRAC_PI_2, 3.0).x, STEEPEST);
+    }
+
+    /// The front wheels of what drives on wheels turn with its steering, the rest don't, and each
+    /// still rolls; a combine steers with its rear wheels, the other way.
+    #[test]
+    fn front_wheels_steer() {
+        let rules = g2_rules::rules();
+        let mut cars = 0;
+        // What stands still for good, as the train's wagon, needn't.
+        let drives = |d: &&g2_sim::Def| d.is_unit() && d.speed() > g2_sim::Fx::ZERO;
+        for def in rules.defs.iter().filter(drives).filter(|d| crate::fx::Gait::of(d) == crate::fx::Gait::Wheeled) {
+            let parts = crate::models::parts_for(def);
+            let steers: Vec<_> = parts.iter().filter(|p| matches!(p.motion, Motion::Steered { .. })).collect();
+            assert!(!steers.is_empty(), "{} can't steer", def.name);
+            for p in steers {
+                let Motion::Steered { way, .. } = p.motion else { unreachable!() };
+                assert_eq!(way < 0.0, p.at.z < 0.0, "{}: {p:?}", def.name);
+                let rest = p.transform();
+                let turned = place(p.motion, &rest, &Pose { steer: 0.4, ..Pose::default() });
+                // Its axle swings round: to the front's right, the hub's outer face turns back.
+                let axle = |tf: Transform| tf.rotation * (rest.rotation.inverse() * Vec3::X);
+                assert!((axle(turned).z + (0.4 * way).sin()).abs() < 1e-3, "{}: {turned:?}", def.name);
+                assert_eq!(turned.translation, rest.translation);
+                let rolled = place(p.motion, &rest, &Pose { travel: 0.3, ..Pose::default() });
+                assert!(rolled.rotation.angle_between(rest.rotation) > 0.1, "{} rolls", def.name);
+            }
+            cars += 1;
+        }
+        assert!(cars >= 12, "{cars}");
+    }
+
+    /// The rocket artillery's missile is gone from its rail from the shot until it has loaded anew.
+    #[test]
+    fn a_fired_missile_is_off_its_rail() {
+        let rules = g2_rules::rules();
+        let def = rules.def(rules.find("GLA Rocket Artillery").unwrap());
+        let mut parts = 0;
+        for p in crate::models::parts_for(def).iter().filter(|p| matches!(p.motion, Motion::Missile { .. })) {
+            let rest = p.transform();
+            assert_eq!(place(p.motion, &rest, &Pose { spent: true, ..Pose::default() }).scale, Vec3::ZERO);
+            assert_eq!(place(p.motion, &rest, &Pose { fired: 1e3, ..Pose::default() }), rest);
+            parts += 1;
+        }
+        assert!(parts > 0);
+    }
+
+    /// A bike leans into its turn: turning toward `+X` its head goes there, further the faster it is.
+    #[test]
+    fn a_bike_leans_into_its_turn() {
+        assert_eq!(banked(10.0, 0.0), 0.0);
+        let lean = Rock::still(Vec2::new(0.0, -banked(15.0, 1.5))).lean(1.0);
+        assert!((lean * Vec3::Y).x > 0.1, "its head goes the way it turns: {:?}", lean * Vec3::Y);
+        assert!(banked(10.0, 1.0) > banked(5.0, 1.0));
     }
 
     /// A laid barrel pitches up about its breech, its muzzle rising by its length times the

@@ -47,6 +47,9 @@ repository.
 - **Soldiers show what they work at** (read, their `UNPACKING`, `RAISING_FLAG`, `FIRING_A`, `FIRING_B` and
   `ACTIVELY_CONSTRUCTING`): a flag over what they take, a computer to hack with, charge, knife, flash bang, petrol
   bomb, the worker's shovel. **Done** (`work.rs`); putting things away again isn't shown, as our rules give it no time.
+- **Soldiers stand and walk** (read, `IdleAnimation`, `REALLYDAMAGED`, `SPECIAL_CHEERING`): knees bend, now and then
+  one looks round, at his gun, or rests on his heels; at 35 % of his hit points he is bent and limps; the winners cheer
+  for three seconds. **Done** (`stance.rs`).
 - **Standing about**: the original's soldiers and tanks end up at different angles. Ours came out of
   the factory into a tidy row, all facing the same way.
 - **Construction**: ours is not worse. The slab, frame, scaffolding and walls closing in are more
@@ -232,6 +235,11 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | What | Original | Ours |
 |---|---|---|
 | Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+| Vehicles on slopes | Tip with the ground, on their springs; light ones bounce | **Done.** All stood level before. Zero Hour's spring figures |
+| Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
+| Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
+| The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy
 

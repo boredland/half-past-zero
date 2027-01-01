@@ -56,7 +56,7 @@ struct Scaffold;
 /// A deployable unit's stabiliser legs: they slide out while it sets up (scaled across by the
 /// deploy progress) and are hidden while it is packed.
 #[derive(Component)]
-struct Outriggers;
+pub(crate) struct Outriggers;
 
 /// A dark ring under an own stealth unit, shown while it is hidden from the enemy.
 #[derive(Component)]
@@ -143,21 +143,50 @@ fn leave_hulks(
             commands.entity(body).insert(Burning(secs, spot));
             continue;
         }
-        for part in inside.iter() {
+        let motion = |p: Entity| parts.get(p).ok().map(|m| m.0.motion);
+        for part in inside.iter().filter(|&p| motion(p) != Some(Motion::Rider)) {
             commands.entity(part).insert(MeshMaterial3d(assets.rubble.clone()));
         }
         if crushed {
             continue;
         }
+        // `loose` comes off and flies by itself, `up` at first and `thick` where it lies with `side` up.
+        let mut shed = |loose: &[Entity], side: Vec3, thick: f32, out: Vec3, up: f32| {
+            let places = || loose.iter().filter_map(|&p| parts.get(p).ok()).map(|p| *p.1);
+            let middle = places().map(|t| t.translation).sum::<Vec3>() / loose.len().max(1) as f32;
+            let laid = Quat::from_rotation_arc(Vec3::Y, side);
+            for (&part, tf) in loose.iter().zip(places()) {
+                let off = Transform { translation: tf.translation - middle, ..tf };
+                commands.entity(part).insert(Transform::from_rotation(laid.inverse()) * off);
+            }
+            let from = Transform::from_translation(at.transform_point(middle)).with_rotation(at.rotation * laid);
+            let wreck = Wreck { age: 0.0, life: UNIT_WRECK_SECS, depth: thick * 2.0 + 0.5, ground };
+            let hop = Flung { ground: ground + thick, ..fling(out + Vec3::Y * up, out.cross(Vec3::Y) * -0.9, false) };
+            commands
+                .spawn((crate::menu::MatchEntity, from.with_scale(at.scale), Visibility::default(), wreck, hop))
+                .add_children(loose);
+        };
         let gait = crate::fx::Gait::of(def);
         if gait == crate::fx::Gait::Airborne {
             let ahead = root.rotation * Vec3::Z * 9.0;
             commands.entity(body).insert(fling(ahead, Vec3::new(0.7, 2.6, 0.0), true));
         } else if gait == crate::fx::Gait::Wheeled {
+            // Its front wheels come off it, and whoever rode on it.
+            let wheels = inside.iter().filter(|&p| matches!(motion(p), Some(Motion::Steered { .. })));
+            for (k, wheel) in wheels.take(2).enumerate() {
+                let way = root.rotation * Vec3::new(if k == 0 { 5.0 } else { -6.5 }, 0.0, 4.0 - 3.0 * k as f32);
+                shed(&[wheel], Vec3::X, 0.3, way, 11.0 + 3.0 * k as f32);
+            }
+            let rider: Vec<Entity> = inside.iter().filter(|&p| motion(p) == Some(Motion::Rider)).collect();
+            if !rider.is_empty() {
+                shed(&rider, Vec3::Z, 0.35, root.rotation * Vec3::Z * 9.0, 12.0);
+            }
             commands.entity(body).insert(fling(side * 2.5 + Vec3::Y * 13.0, side.cross(Vec3::Y) * -4.2, true));
         } else {
             let hub = |p: Entity| match parts.get(p).ok()?.0.motion {
-                Motion::Turret(hub) | Motion::Barrel { pivot: hub, .. } => Some(hub),
+                Motion::Turret(hub) | Motion::Barrel { pivot: hub, .. } | Motion::Missile { pivot: hub, .. } => {
+                    Some(hub)
+                }
                 Motion::Rotary { mount: Some((hub, _)), .. } => Some(hub),
                 _ => None,
             };
@@ -219,7 +248,7 @@ const FLAT: f32 = 0.35;
 /// How high the middle of a turret that lies on the ground is.
 const LYING: f32 = 0.7;
 /// How fast what is flung falls, metres a second each second.
-const FALL: f32 = 32.0;
+pub(crate) const FALL: f32 = 32.0;
 
 /// Moves what was `Flung` until it comes down.
 fn fling(
