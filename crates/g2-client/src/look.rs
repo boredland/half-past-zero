@@ -155,7 +155,8 @@ fn reach(distance: f32) -> f32 {
 /// not even an aircraft. How far apart two surfaces have to be for the nearer one to be drawn over the
 /// other goes by it. A browser's depths run from -1 to 1 where the desktop's run from 0 to 1, which
 /// takes away all that the engine's reversed depths gain: at its default of 0.1 units, tracks, decals
-/// and patches a few hundredths above the ground were lost in it from far out.
+/// and patches a few hundredths above the ground were lost in it from far out. The desktop has no need
+/// of it, and its ambient occlusion, which reads the depths, gets darker by it.
 const NEAR: f32 = 0.05;
 
 pub fn fit_near(distance: f32, projection: &mut Mut<Projection>) {
