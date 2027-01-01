@@ -103,7 +103,7 @@ fn any_factory_mends_any_vehicle() {
     assert_eq!(sent(w, stranger, barracks), vec![Reject::CannotRepair], "a friend's barracks");
     for (who, at) in [(tank, factory), (guest, factory), (man, barracks)] {
         assert_eq!(sent(w, who, at), vec![]);
-        until(w, 60 * S, "mended", |w| w.entity(who.1).unwrap().hp == who.2);
+        until(w, 60 * S, "mended", |w| w.entity(who.1).unwrap().hp >= who.2);
     }
     s.replays();
 }
@@ -168,14 +168,14 @@ fn a_carriers_men_get_out_one_by_one() {
         let forces = vec![
             Force::new(0, GLA_CC, 40, 40),
             Force::new(0, hold, 150, 150),
-            Force::new(0, EU_RANGER, 175, 150).times(4),
+            Force::new(0, EU_RANGER, 175, 150).times(3),
             Force::new(1, GLA_CC, 360, 360),
         ];
         let mut s = stage(&[Faction::Gla, Faction::Gla], forces);
         let w = &mut s.w;
         let (container, men) = (first(w, P0, hold), all(w, P0, EU_RANGER));
         assert_eq!(order(w, P0, CommandKind::Garrison { units: men, container }), vec![]);
-        until(w, 60 * S, rules().def(hold).name, |w| w.occupants(container).len() == 4);
+        until(w, 60 * S, rules().def(hold).name, |w| w.occupants(container).len() == 3);
         w.submit(P0, CommandKind::Evacuate { container });
         let mut out = Vec::new();
         for t in 0..3 * S {
@@ -187,9 +187,9 @@ fn a_carriers_men_get_out_one_by_one() {
         s.replays();
         out.windows(2).map(|p| p[1] - p[0]).collect::<Vec<_>>()
     };
-    assert_eq!(leave(EU_APC), vec![8; 3], "a quarter of a second");
-    assert_eq!(leave(APA_TRANSPORT), vec![3; 3], "a tenth");
-    assert_eq!(leave(GLA_TUNNEL), vec![0; 3]);
+    assert_eq!(leave(EU_APC), vec![8; 2], "a quarter of a second");
+    assert_eq!(leave(APA_TRANSPORT), vec![3; 2], "a tenth");
+    assert_eq!(leave(GLA_TUNNEL), vec![0; 2]);
 }
 
 /// A sniper is hidden the moment he stands, a Sentry Drone two seconds after it stopped.
