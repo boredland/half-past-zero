@@ -153,9 +153,8 @@ pub fn sight(rules: &Rules, def: DefId, complete: bool) -> Fx {
     if complete { d.sight } else { d.radius }
 }
 
-/// Whether `e` is stealthed at `tick`: a stealth unit that hasn't fired in the last
-/// `STEALTH_REVEAL_TICKS` (nor walks, if it must
-/// keep still, nor is still being built).
+/// Whether `e` is stealthed at `tick`: a stealth unit that nothing has given away for long enough
+/// (`World::reveal`), nor walks, if it must keep still, nor is still being built.
 pub fn hidden(rules: &Rules, e: &Entity, tick: u32) -> bool {
     let quiet = e.revealed_until.is_none_or(|t| tick >= t);
     let d = rules.def(e.def);
@@ -200,6 +199,15 @@ pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: 
         for (p, v) in visions.iter_mut().enumerate() {
             let (centers, all) = extra.taps.get(p).copied().unwrap_or_default();
             if allied(p, owner.0 as usize) || all || centers && center {
+                v.reveal(e.pos, r);
+            }
+        }
+    }
+    // A superweapon is no secret, unless it is hidden.
+    for e in entities.iter() {
+        let r = rules.def(e.def).seen_by_all;
+        if r > Fx::ZERO && e.hp > 0 && e.construction.is_none() && !e.is_hole() && !hidden(rules, e, tick) {
+            for v in visions.iter_mut() {
                 v.reveal(e.pos, r);
             }
         }

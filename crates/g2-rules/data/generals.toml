@@ -80,8 +80,8 @@ text = "Tanks: veterans from the factory, led by the Colossus, and more of them 
 without = ["apa_thunderfist", "apa_sunstorm"]
 without_sciences = ["apa_artillery", "apa_sunstorm", "apa_cash_hack_1", "apa_cash_hack_2", "apa_cash_hack_3"]
 ranks = { repair_1 = 1, apa_carpet = 5 }
-change.apa_heavy_tank = { name = "APA Colossus Tank", body = [26, 52], abilities = ["heavy_gatling"], cost = 1900, veteran = true, aura = { radius = 150, share = 1, rate = 125 }, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, outer = { damage = 20, radius = 10 }, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 1.5 } } }
-change.apa_heavy_tank_gatling = { name = "APA Colossus Tank (Gatling)", body = [26, 52], cost = 1900, veteran = true, aura = { radius = 150, share = 1, rate = 125 }, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, outer = { damage = 20, radius = 10 }, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 1.5 } } }
+change.apa_heavy_tank = { name = "APA Colossus Tank", body = [26, 52], abilities = ["heavy_gatling"], cost = 1900, veteran = true, aura = { radius = 150, share = 1, rate = 125, own = true }, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, outer = { damage = 20, radius = 10 }, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 1.5 } } }
+change.apa_heavy_tank_gatling = { name = "APA Colossus Tank (Gatling)", body = [26, 52], cost = 1900, veteran = true, aura = { radius = 150, share = 1, rate = 125, own = true }, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, outer = { damage = 20, radius = 10 }, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 1.5 } } }
 change.apa_silo = { researches = ["uranium_shells", "nuclear_tanks"] }
 change.apa_warlord = { cost = 700, build_time = 12, veteran = true }
 change.apa_dragon = { cost = 700, veteran = true }
@@ -111,8 +111,8 @@ change.apa_tank_hunter = { cost = 300, horde = { count = 5, radius = 30, rub_off
 change.apa_commando = { resists = "infantry_drilled", veteran = true }
 change.apa_saboteur = { resists = "infantry_drilled", veteran = true, stealth = true, abilities = ["hack_building", "hack_money", "hack_vehicle"] }
 change.apa_tech_lab = { researches = ["fanaticism", "subliminal", "chain_guns", "neutron_mines"] }
-change.apa_troop_carrier = { name = "APA Assault Carrier", body = [20, 39], cost = 2400, build_time = 25, resists = "assault_carrier", garrison = { capacity = 8, fires = true, heal_time = 10, harm = 10 }, aura = { radius = 100, share = 4 } }
-change.apa_listening_post = { cost = 1000, hp = 300, garrison = { capacity = 8, fires = true, heal_time = 10, harm = 10 }, aura = { radius = 75, share = 2 } }
+change.apa_troop_carrier = { name = "APA Assault Carrier", body = [20, 39], cost = 2400, build_time = 25, resists = "assault_carrier", garrison = { capacity = 8, fires = true, heal_time = 10, harm = 10, exit = 0.25 }, aura = { radius = 100, share = 4 } }
+change.apa_listening_post = { cost = 1000, hp = 300, garrison = { capacity = 8, fires = true, heal_time = 10, harm = 10, exit = 0.25 }, aura = { radius = 75, share = 2 } }
 change.apa_bunker = { name = "APA Stronghold", fitted = true, cost = 700, build_time = 8, resists = "structure_tough", garrison = { capacity = 10, fires = true, fort = true, proof = true, harm = 0 } }
 change.apa_silo = { researches = ["neutron_shells"] }
 change.apa_barracks = { hp = 1200 }
@@ -183,17 +183,18 @@ without = ["gla_scorpion", "gla_shrapnel_tank", "gla_artillery"]
 without_sciences = ["gla_shrapnel_tank", "gla_artillery", "gla_hijacker"]
 ranks = { repair_1 = 1, gla_scrambler = 3 }
 change.gla_cycle = { cost = 550 }
-change.gla_rebel = { name = "GLA Phantom", cost = 200, stealth = true, drop = ["stealth_by"] }
-change.gla_hijacker = { cost = 600, build_time = 15, drop = ["science", "needs"] }
+change.gla_rebel = { name = "GLA Phantom", cost = 200, stealth = true, shows_hit = true, drop = ["stealth_by"] }
+# Hidden on the move as well.
+change.gla_hijacker = { cost = 600, build_time = 15, still = false, drop = ["science", "needs"] }
 change.gla_rocket_site = { stealth = true, abilities = [] }
 change.gla_tunnel = { stealth = true, abilities = [] }
-change.gla_cc = { stealth_by = "camo_netting" }
-change.gla_stash = { stealth_by = "camo_netting" }
-change.gla_barracks = { stealth_by = "camo_netting" }
-change.gla_factory = { stealth_by = "camo_netting" }
-change.gla_tech_lab = { stealth_by = "camo_netting", researches = ["camo_netting", "anthrax_beta", "arm_the_mob", "fortified_structures"] }
-change.gla_black_market = { stealth_by = "camo_netting" }
-change.gla_scud = { stealth_by = "camo_netting" }
+change.gla_cc = { stealth_by = "camo_netting", shows_hit = true }
+change.gla_stash = { stealth_by = "camo_netting", shows_hit = true }
+change.gla_barracks = { stealth_by = "camo_netting", shows_hit = true }
+change.gla_factory = { stealth_by = "camo_netting", shows_hit = true }
+change.gla_tech_lab = { stealth_by = "camo_netting", shows_hit = true, researches = ["camo_netting", "anthrax_beta", "arm_the_mob", "fortified_structures"] }
+change.gla_black_market = { stealth_by = "camo_netting", shows_hit = true }
+change.gla_scud = { stealth_by = "camo_netting", shows_hit = true }
 # It passes for another vehicle, until its passengers fire.
 change.gla_battle_bus = { abilities = ["bomb_disguise"] }
 
@@ -271,6 +272,6 @@ change.aoc_volunteer = { name = "AOC Passer-By", cost = 200, stealth = true }
 change.aoc_neighbour = { cost = 600, build_time = 10, drop = ["needs"] }
 change.aoc_eavesdropper = { name = "AOC Garden Gnome", stealth = true }
 # What the Sentry Drone has in Zero Hour.
-change.aoc_doorstop = { stealth = true, still = true }
+change.aoc_doorstop = { stealth = true, still = true, hides_after = 2 }
 change.aoc_babushka = { stealth = true, drop = ["stealth_by"] }
 change.aoc_airfield = { researches = [] }

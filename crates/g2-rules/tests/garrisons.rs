@@ -277,6 +277,7 @@ fn an_apc_carries_infantry() {
         assert_eq!(w.entity(s).unwrap().pos, w.entity(apc).unwrap().pos, "a passenger was left behind");
     }
     assert_eq!(order(&mut w, P0, CommandKind::Evacuate { container: apc }), vec![]);
+    until(&mut w, 3 * S, "everyone out", |w| w.occupants(apc).is_empty());
     for &s in &squad {
         let e = w.entity(s).unwrap();
         assert!(e.inside.is_none() && e.pos.distance(dest) < Fx::from_int(15));

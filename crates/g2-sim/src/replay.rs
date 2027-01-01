@@ -409,6 +409,10 @@ impl Writer {
                 self.u8(32);
                 self.ids(units);
             }
+            CommandKind::Retaliate { on } => {
+                self.u8(33);
+                self.u8(*on as u8);
+            }
         }
     }
 }
@@ -528,6 +532,7 @@ impl Reader<'_> {
             30 => CommandKind::Guard { units: self.ids()?, what: self.aim()? },
             31 => CommandKind::March { units: self.ids()?, target: self.pos()?, fights: self.u8()? != 0 },
             32 => CommandKind::Formation { units: self.ids()? },
+            33 => CommandKind::Retaliate { on: self.u8()? != 0 },
             t => return Err(DecodeError::BadTag(t)),
         })
     }

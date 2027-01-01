@@ -196,7 +196,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 |---|---|---|
 | GLA holes | A destroyed GLA building leaves a hole of 500 hit points; after 20 s a free worker rebuilds it | **Done** (`holes.rs`) |
 | Salvage | A vehicle killed by a GLA salvager leaves a crate: up to two better weapons or armour, else a 25% chance of a rank, else $25-75 | **Done** (`salvage.rs`) |
-| Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, without the option to turn it off |
+| Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, with the option to turn it off |
 | Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | **Done** (`fire.rs`) |
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
@@ -221,6 +221,22 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Emptying a garrison | A flash bang kills up to ten, flame and toxin shots two each; bunkers are proof; below 35% a house throws its men out | **Done** |
 | Veterans | From elite on 10 hit points a second, after 5 s of peace | **Done** |
 | Empty houses | Can be shot down: what goes off beside one hurts it, and Ctrl has it fired at. Nine in ten have 2000 hit points | **Done**, with 2000 for all (500 to 1500 before), and vehicles without a crew likewise. Whoever fires at a held house stops once it is left. Nobody aims at an empty one unasked |
+
+### Shared rules
+
+Read again in January 2027, each against the 1.04 data.
+
+| What | Original | Ours |
+|---|---|---|
+| Selling a supply building or a tunnel | For a figure of its own (`RefundValue`): 400, 450, 650 and 100 | **Done.** The AntiOrcCoalition's sells at China's share |
+| What can't be captured | Tunnels, the Palace, the Internet Center, base defences | **Done.** A Supply Drop Zone can be |
+| Who mends whom | A war factory any ground vehicle of its side's, an airfield any helicopter, a barracks any soldier of its player's | **Done** (`World::mends_at`). Where a helicopter has no airfield, and for boats, which 1.04 doesn't have, it is still where they are made |
+| A friend's carriers | One may get in while nobody he can see is inside; buildings and tunnels are shut to friends | **Done** |
+| Getting out | One after another from vehicles and the Internet Center, 0.1 to 0.5 s apart; all at once from houses, bunkers and tunnels | **Done.** Who is driven out or killed with it still leaves at once |
+| Hiding again | After 0 to 2.5 s by unit, counted from stopping too; some show while they are hit, some do all but shoot unseen | **Done** (`hides_after`, `sly`, `shows_hit`) |
+| Superweapons | Everybody sees them once they stand | **Done** |
+| Magazines | The Rocket Buggy's and the Comanche's rockets fill up again after a pause in the firing | **Done** |
+| Speaker on an Emperor, an Overlord or a Helix | Mends and spurs its carrier too | **Done**; a Troop Crawler's leaves it out, as the original's |
 
 ### Economy
 

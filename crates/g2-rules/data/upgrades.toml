@@ -271,7 +271,7 @@ id = "buggy_ammo"
 name = "Buggy Ammo"
 cost = 1200
 research_time = 30
-effects = [{ unit = "gla_rocket_buggy", effect = "weapon", weapon = { damage = 20, kind = "explosion", outer = { damage = 5, radius = 10 }, scatter_infantry = 20, range = 300, min_range = 50, cooldown = 0.2, clip = { shots = 12, reload = 6 }, speed = { from = 150, to = 225, gain = 675 }, missile = true } }]
+effects = [{ unit = "gla_rocket_buggy", effect = "weapon", weapon = { damage = 20, kind = "explosion", outer = { damage = 5, radius = 10 }, scatter_infantry = 20, range = 300, min_range = 50, cooldown = 0.2, clip = { shots = 12, reload = 6, idle = 6.1 }, speed = { from = 150, to = 225, gain = 675 }, missile = true } }]
 
 [[upgrade]]
 id = "worker_shoes"

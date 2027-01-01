@@ -591,6 +591,15 @@ impl World {
         }
     }
 
+    /// What `id` does, or what is done to it, gives it away for a while, if it is a stealth unit.
+    ///
+    /// src: Zero Hour's `StealthUpdate::update`, which starts `StealthDelay` over as long as it may not hide.
+    pub(crate) fn reveal(&mut self, id: EntityId) {
+        let Some(e) = self.entities.get(id).filter(|e| self.stealthy(e)) else { return };
+        let until = self.tick + self.rules.def(e.def).hides_after;
+        self.entities.get_mut(id).unwrap().revealed_until = Some(until);
+    }
+
     /// Whether `e` is a stealth unit, by nature or for good by a power (`PowerKind::Scramble`).
     pub(crate) fn stealthy(&self, e: &Entity) -> bool {
         e.scrambled || self.rules.def(e.def).stealth

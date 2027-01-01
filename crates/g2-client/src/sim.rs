@@ -23,6 +23,8 @@ pub struct Sim {
     pub teams: Vec<usize>,
     /// Orders given since the sound last acknowledged them (drained every frame by `audio`).
     pub unheard_orders: u32,
+    /// What `set_retaliation` last told the sim.
+    retaliates: Option<bool>,
     /// The unit that answers the latest order and whether it was an attack, for the
     /// alpha's voice responses (drained by `audio`).
     pub answering: Option<(g2_sim::EntityId, bool)>,
@@ -95,6 +97,7 @@ impl Sim {
             source,
             teams,
             unheard_orders: 0,
+            retaliates: None,
             answering: None,
             rolled_out: None,
             selected: None,
@@ -268,6 +271,23 @@ impl Sim {
             }
         }
         self.unheard_orders += 1;
+    }
+
+    /// Tells the sim what the settings say about striking back, where it does otherwise. No order anyone
+    /// would hear.
+    pub fn set_retaliation(&mut self, on: bool) {
+        let spectates = self.world.is_ai(self.local) || self.playback.is_some();
+        if spectates || on == self.retaliates.unwrap_or(!self.world.player(self.local).forgiving) {
+            return;
+        }
+        self.retaliates = Some(on);
+        let kind = CommandKind::Retaliate { on };
+        match &mut self.online {
+            Some(net) => net.order(kind),
+            None => {
+                self.world.submit(self.local, kind);
+            }
+        }
     }
 
     /// Whether the sim may take its next step: always off the network; online, once the other
@@ -451,6 +471,13 @@ const HEARD_MAX: usize = 256;
 /// Where `--record` saves the match when the app exits.
 #[derive(Resource)]
 pub struct RecordTo(pub String);
+
+/// The player's choice about striking back reaches the match, as it begins and when it changes.
+pub fn tell_retaliation(settings: Res<crate::settings::Settings>, sim: Option<ResMut<Sim>>) {
+    if let Some(mut sim) = sim {
+        sim.bypass_change_detection().set_retaliation(settings.retaliate);
+    }
+}
 
 /// Saves the match on any app exit: the menu's Quit, closing the window, Ctrl-C.
 pub fn save_replay_on_exit(mut exits: MessageReader<AppExit>, sim: Res<Sim>, to: Res<RecordTo>) {

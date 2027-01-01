@@ -13,6 +13,10 @@
 # without being told, for a person too (ATTACK_BUILDINGS).
 # `door`: how long a factory's door takes to open before what is ready comes out, how long it stays open
 # after that, and how long it takes to close (DoorOpeningTime, DoorWaitOpenTime, DoorCloseTime).
+# `refund`: what its sale pays, where that isn't half its price (RefundValue). `immune`: nobody can
+# capture it (IMMUNE_TO_CAPTURE). `seen_by_all`: once it stands everybody sees the ground so far around it,
+# unless it is hidden (ShroudRevealToAllRange). `shows_hit`: a hit shows it for as long as a shot would
+# (TAKING_DAMAGE in StealthForbiddenConditions).
 
 [[building]]
 id = "supply_pile"
@@ -186,6 +190,7 @@ produces = ["eu_harvester"]
 hp = 2000
 resists = "structure"
 cost = 2000
+refund = 400
 build_time = 10
 radius = 44
 sight = 200
@@ -352,6 +357,7 @@ id = "eu_orbital_cannon"
 name = "EU Orbital Cannon"
 faction = "eu"
 role = "superweapon"
+seen_by_all = 60
 power = -10
 hp = 4000
 resists = "structure_tough"
@@ -413,6 +419,7 @@ produces = ["apa_harvester"]
 hp = 2000
 resists = "structure"
 cost = 1500
+refund = 450
 build_time = 10
 radius = 48
 sight = 200
@@ -551,7 +558,7 @@ id = "apa_network"
 name = "APA Network Center"
 faction = "apa"
 role = "lab"
-garrison = { capacity = 8, only = ["apa_saboteur"], earn = { credits = [5, 6, 8, 10], every = 1.8 }, heal_time = 10, harm = 50 }
+garrison = { capacity = 8, only = ["apa_saboteur"], earn = { credits = [5, 6, 8, 10], every = 1.8 }, heal_time = 10, harm = 50, exit = 0.5 }
 hp = 2500
 resists = "network"
 cost = 2500
@@ -589,6 +596,7 @@ id = "apa_silo"
 name = "APA Nuclear Silo"
 faction = "apa"
 role = "superweapon"
+seen_by_all = 60
 power = -10
 blast = { damage = 400, kind = "explosion", radius = 50, outer = { damage = 50, radius = 100 } }
 hp = 4000
@@ -634,6 +642,7 @@ hp = 2000
 resists = "structure"
 rebuilt = { worker = "gla_worker", resists = "structure" }
 cost = 1500
+refund = 650
 build_time = 10
 radius = 36
 sight = 200
@@ -683,6 +692,7 @@ id = "gla_tech_lab"
 name = "GLA Tech Lab"
 faction = "gla"
 role = "lab"
+immune = true
 hp = 3000
 resists = "structure"
 rebuilt = { worker = "gla_worker", resists = "structure" }
@@ -722,6 +732,7 @@ id = "gla_tunnel"
 name = "GLA Tunnel Network"
 faction = "gla"
 role = "tunnel"
+immune = true
 weapon = { damage = 15, kind = "small_arms", range = 175, cooldown = 0.25 }
 garrison = { capacity = 10, heal_time = 5, vehicles = 1 }
 payload = { unit = "gla_rpg", count = 2 }
@@ -729,6 +740,7 @@ hp = 1000
 resists = "structure"
 rebuilt = { worker = "gla_worker", resists = "structure" }
 cost = 800
+refund = 100
 build_time = 15
 radius = 25
 turret = 180
@@ -737,6 +749,7 @@ detection = 150
 experience = 100
 needs = ["gla_barracks"]
 abilities = ["netting"]
+shows_hit = true
 
 # What a sneak attack brings up (powers.toml): another way out of the network, without a gun.
 [[building]]
@@ -744,6 +757,7 @@ id = "gla_sneak_tunnel"
 name = "GLA Sneak Tunnel"
 faction = "gla"
 role = "tunnel"
+immune = true
 garrison = { capacity = 10, heal_time = 5, vehicles = 1 }
 hp = 1000
 resists = "structure"
@@ -773,6 +787,7 @@ experience = 200
 needs = ["gla_barracks"]
 crew = { men = 3, hp = 100, back = 30, resists = "infantry" }
 abilities = ["netting"]
+shows_hit = true
 razes = true
 
 # Hidden until it goes off: when an enemy comes near, when it is destroyed, or on command.
@@ -800,6 +815,7 @@ id = "gla_scud"
 name = "GLA Scud Storm"
 faction = "gla"
 role = "superweapon"
+seen_by_all = 60
 hp = 4000
 resists = "structure_tough"
 rebuilt = { worker = "gla_worker", resists = "structure" }
@@ -874,6 +890,7 @@ produces = ["aoc_combine"]
 hp = 2000
 resists = "structure"
 cost = 1500
+refund = 450
 build_time = 10
 radius = 48
 sight = 200
@@ -1038,6 +1055,7 @@ id = "aoc_pond"
 name = "AOC Flamingo Pond"
 faction = "aoc"
 role = "superweapon"
+seen_by_all = 60
 power = -10
 hp = 4000
 resists = "structure_tough"

@@ -307,13 +307,17 @@ fn leads_to(world: &World, player: PlayerId, building: DefId) -> Vec<String> {
 }
 
 /// Whether `def` is hidden by nature, and until when.
-fn hiding(def: &g2_sim::Def) -> Option<&'static str> {
+fn hiding(def: &g2_sim::Def) -> Option<String> {
     let strikes = def.weapon().is_some_and(|w| w.damage > 0) && !def.quiet;
-    def.stealth.then_some(match (strikes, def.still) {
-        (true, true) => "Hidden while it stands still, until it fires",
-        (true, false) => "Hidden until it fires",
-        (false, true) => "Hidden while it stands still",
-        (false, false) => "Hidden from the enemy",
+    let after = match def.hides_after {
+        0 => " again at once".to_owned(),
+        t => format!(" again after {}", seconds(t)),
+    };
+    def.stealth.then(|| match (strikes, def.still) {
+        (true, true) => format!("Hidden while it stands still, until it fires;{after}"),
+        (true, false) => format!("Hidden until it fires;{after}"),
+        (false, true) => format!("Hidden while it stands still;{after}"),
+        (false, false) => "Hidden from the enemy".to_owned(),
     })
 }
 
@@ -418,7 +422,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
         }
         Slot::Sell => {
             let back = crate::hud::refund(sim, sel).unwrap_or(0);
-            out.push(Line::Info(format!("Pays back ${back}, half its price, once it is down in six seconds")));
+            out.push(Line::Info(format!("Pays back ${back} once it is down in six seconds")));
             out.push(Line::Info("Whatever it is making is refunded in full".into()));
             out.push(Line::Warn("Click twice to sell".into()));
             return out;
@@ -457,7 +461,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             if def.is_building() {
                 out.extend(leads_to(world, me, d).into_iter().map(Line::Info));
             }
-            out.extend(hiding(def).map(|s| Line::Info(s.into())));
+            out.extend(hiding(def).map(Line::Info));
             if def.detection > g2_sim::Fx::ZERO {
                 out.push(Line::Info(format!("Finds hidden enemies within {}", def.detection.to_f32().round())));
             }
