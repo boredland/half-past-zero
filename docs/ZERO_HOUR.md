@@ -226,16 +226,19 @@ trips did that: a Worker's always took what it does in Zero Hour, while a Harves
 A match lasts under 15 minutes, half of the time.
 Hard now beats Normal in 30 of 32 matches where it was 19, and Normal beats Easy in 31 of 32.
 
-The original's own computer players on Normal (it calls them Medium) are lopsided as well, though less than ours. From both
-starts of its 23 two-player maps, with $10,000 and at most an hour (46 matches a pairing, December 2026):
+The original's own computer players are lopsided as well, on Normal (it calls it Medium) though less than ours. From both
+starts of its 23 two-player maps, with $10,000 and at most an hour (46 matches a pairing and level; won-lost, the rest undecided, December 2026):
 
 | | GLA-USA | GLA-China | USA-China |
 |---|---|---|---|
+| The original, Hard | 33-9, 79% | 38-2, 95% | 24-15, 62% |
 | The original, Normal | 37-6, 86% | 38-6, 86% | 20-24, 45% |
 
-So most of the GLA's lead on Normal is Zero Hour's; that ours loses hardly a match is not. A share may be off by about 11 points
-(USA-China 15) either way, and ten of our 33 maps aren't among these. Half of its decided matches took over 20 minutes, ours take under 15. By 5:00
-the GLA had earned $11,700 to $12,800 there, the USA $10,800 to $11,400 and China $11,400. Only Normal was measured, without generals.
+So most of the GLA's lead on Normal is Zero Hour's; that ours loses hardly a match is not. On Hard the GLA wins 87% of both
+pairings there, about as often as ours. A share may be off by 7 to 15 points either way, and ten of our 33 maps aren't among these. Half of its decided matches took over 20 minutes on
+either level, ours take under 15. By 5:00 on Normal the GLA had earned $11,700 to $12,800 there, the USA $10,800 to $11,400 and China $11,400; on Hard
+$10,900 to $11,500, $9,600 to $9,700 and $12,100 to $13,100. Easy and the generals weren't measured. One match on Hard crashed
+and was replaced by one with another seed.
 The matches ran without a picture, in a private build of the community's source of the original with a printout added; the one
 match also played in the installed game had the same winner and nearly the same score.
 
