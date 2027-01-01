@@ -467,7 +467,8 @@ impl Ai {
                     let lets_out = world.rules.def(c.def).garrison.is_some_and(|g| !g.fires);
                     if lets_out && seen.iter().filter(|e| !world.rules.def(e.def).flies()).any(|e| near(&e)) {
                         // Who is on the way out already isn't told again.
-                        let men: Vec<_> = mine.iter().filter(|m| m.inside == Some(c.id) && m.leaves.is_none()).collect();
+                        let men: Vec<_> =
+                            mine.iter().filter(|m| m.inside == Some(c.id) && m.leaves.is_none()).collect();
                         if !men.is_empty() {
                             b.units.extend(men.iter().map(|m| m.id));
                             out.push(CommandKind::Evacuate { container: c.id });

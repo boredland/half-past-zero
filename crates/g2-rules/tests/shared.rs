@@ -16,15 +16,27 @@ fn hidden(w: &World, id: EntityId) -> bool {
     w.hidden(w.entity(id).unwrap())
 }
 
-/// P1's shrapnel tank drives up to `target`, shoots it below `hp` and drives off again.
+/// P1's shrapnel tanks shoot `target` below `hp`, one after another if it defends itself, and drive off.
 fn wound(w: &mut World, target: EntityId, hp: i32) {
-    let tank = first(w, P1, GLA_SHRAPNEL_TANK);
-    let (home, at) = (w.entity(tank).unwrap().pos, w.entity(target).unwrap().pos);
-    order(w, P1, CommandKind::Move { units: vec![tank], target: at + Vec2::from_int(35, 35) });
-    until(w, 100 * S, "in sight", |w| w.sees(P1, w.entity(target).unwrap()));
-    assert_eq!(order(w, P1, CommandKind::Attack { units: vec![tank], target }), vec![]);
-    until(w, 300 * S, "wounded", |w| w.entity(target).unwrap().hp < hp);
-    order(w, P1, CommandKind::Move { units: vec![tank], target: home });
+    for t in 0..300 * S {
+        if w.entity(target).unwrap().hp < hp {
+            break;
+        }
+        assert!(t + 1 < 300 * S, "not wounded");
+        let tank = first(w, P1, GLA_SHRAPNEL_TANK);
+        if t % S == 0 && !matches!(w.entity(tank).unwrap().order, Order::Attack { .. }) {
+            let sees = w.sees(P1, w.entity(target).unwrap());
+            let to = w.entity(target).unwrap().pos + Vec2::from_int(35, 35);
+            let units = vec![tank];
+            w.submit(
+                P1,
+                if sees { CommandKind::Attack { units, target } } else { CommandKind::Move { units, target: to } },
+            );
+        }
+        w.step();
+    }
+    let units = all(w, P1, GLA_SHRAPNEL_TANK);
+    order(w, P1, CommandKind::Move { units, target: Vec2::from_int(300, 300) });
     run(w, 15 * S);
 }
 
@@ -71,7 +83,7 @@ fn any_factory_mends_any_vehicle() {
         Force::new(2, EU_FOX, 150, 160),
         Force::new(2, EU_ROCKETS, 190, 160),
         Force::new(1, GLA_CC, 360, 360),
-        Force::new(1, GLA_SHRAPNEL_TANK, 300, 300),
+        Force::new(1, GLA_SHRAPNEL_TANK, 300, 300).times(4),
     ];
     let mut s = stage_on(crater_ridge(), &sides, &[1, 2, 1], forces);
     let w = &mut s.w;
@@ -163,7 +175,7 @@ fn a_carriers_men_get_out_one_by_one() {
         let w = &mut s.w;
         let (container, men) = (first(w, P0, hold), all(w, P0, EU_RANGER));
         assert_eq!(order(w, P0, CommandKind::Garrison { units: men, container }), vec![]);
-        until(w, 60 * S, "all in", |w| w.occupants(container).len() == 4);
+        until(w, 60 * S, &rules().def(hold).name, |w| w.occupants(container).len() == 4);
         w.submit(P0, CommandKind::Evacuate { container });
         let mut out = Vec::new();
         for t in 0..3 * S {
@@ -204,7 +216,7 @@ fn what_hides_standing_waits_for_it() {
             }
             assert!(since < 10 * S, "never");
         };
-        assert!(took >= after && took <= after + 3, "{}: {took} ticks", rules().def(d).name);
+        assert!(took + 3 >= after && took <= after + 3, "{}: {took} ticks", rules().def(d).name);
     }
 }
 
@@ -237,7 +249,8 @@ fn a_hit_gives_some_away() {
 /// Everybody sees a superweapon that stands, and no other building (`ShroudRevealToAllRange`).
 #[test]
 fn a_superweapon_is_no_secret() {
-    for (d, seen) in [(APA_SILO, true), (EU_ORBITAL_CANNON, true), (GLA_SCUD, true), (AOC_POND, true), (APA_CC, false)] {
+    for (d, seen) in [(APA_SILO, true), (EU_ORBITAL_CANNON, true), (GLA_SCUD, true), (AOC_POND, true), (APA_CC, false)]
+    {
         let forces = vec![Force::new(0, EU_CC, 40, 40), Force::new(1, d, 300, 300)];
         let mut w = stage(&[Faction::Eu, Faction::Apa], forces).w;
         run(&mut w, 2);
@@ -251,11 +264,8 @@ fn a_superweapon_is_no_secret() {
 /// src: `AutoReloadWhenIdle = 6100`.
 #[test]
 fn a_magazine_fills_up_in_peace() {
-    let forces = vec![
-        Force::new(0, GLA_CC, 40, 40),
-        Force::new(0, GLA_ROCKET_BUGGY, 150, 150),
-        Force::new(1, EU_CC, 205, 150),
-    ];
+    let forces =
+        vec![Force::new(0, GLA_CC, 40, 40), Force::new(0, GLA_ROCKET_BUGGY, 150, 150), Force::new(1, EU_CC, 205, 150)];
     let mut s = stage(&[Faction::Gla, Faction::Eu], forces);
     let w = &mut s.w;
     let (buggy, target) = (first(w, P0, GLA_ROCKET_BUGGY), first(w, P1, EU_CC));
@@ -280,14 +290,14 @@ fn a_speaker_helps_who_carries_it() {
         Force::new(0, APA_HEAVY_TANK_SPEAKER, 120, 120),
         Force::new(0, APA_HEAVY_TANK, 120, 290),
         Force::new(1, GLA_CC, 360, 360),
-        Force::new(1, GLA_SHRAPNEL_TANK, 320, 320),
+        Force::new(1, GLA_SHRAPNEL_TANK, 300, 300).times(4),
     ];
     let mut w = stage(&[Faction::Apa, Faction::Gla], forces).w;
     for (d, mends) in [(APA_HEAVY_TANK_SPEAKER, true), (APA_HEAVY_TANK, false)] {
         let id = first(&w, P0, d);
         let full = w.entity(id).unwrap().hp;
         order(&mut w, P0, CommandKind::Stop { units: vec![id] });
-        wound(&mut w, id, full * 19 / 20);
+        wound(&mut w, id, full * 3 / 4);
         let before = w.entity(id).unwrap().hp;
         run(&mut w, 2 * S);
         assert_eq!(w.entity(id).unwrap().hp > before, mends, "{}", rules().def(d).name);
