@@ -218,9 +218,9 @@ impl Ai {
     /// who attacks by no clock.
     ///
     /// Half of the big tanks get a gatling gun once the enemy has many soldiers or aircraft, and half a speaker
-    /// once it has many tanks. src: "China CT - Overlords Build Gattlings" and "Build Prop". (There only those of a team that
+    /// once it has many tanks. `ordered`: what others have been told to become just now. src: "China CT - Overlords Build Gattlings" and "Build Prop". (There only those of a team that
     /// something else has joined, and with the Nuke general all of it.)
-    pub(super) fn refit(&self, look: &Look, u: &Entity, into: &[DefId]) -> Option<Option<DefId>> {
+    pub(super) fn refit(&self, look: &Look, u: &Entity, into: &[DefId], ordered: &[DefId]) -> Option<Option<DefId>> {
         let (world, rules) = (look.world, look.world.rules);
         let (_, waves) = self.orders(world)?;
         let band = self.campaign.bands.iter().find(|b| b.units.contains(&u.id));
@@ -232,8 +232,10 @@ impl Ai {
         }
         let [soldiers, aircraft, tanks] = self.campaign.much;
         let all = look.mine.iter().filter(|e| rules.kind(e.def) == rules.kind(u.def)).count();
-        let half =
-            |i: DefId| look.mine.iter().filter(|e| e.def == i || e.fitting.is_some_and(|f| f.0 == i)).count() * 2 < all;
+        let half = |i: DefId| {
+            let worn = look.mine.iter().filter(|e| e.def == i || e.fitting.is_some_and(|f| f.0 == i)).count();
+            (worn + ordered.iter().filter(|&&o| o == i).count()) * 2 < all
+        };
         let armed = |i: DefId| rules.def(i).guns.iter().any(|g| g.is_some());
         let of = |gun: bool| into.iter().copied().find(|&i| armed(i) == gun && half(i));
         let gatling = || (soldiers || aircraft).then(|| of(true)).flatten();
