@@ -1358,6 +1358,13 @@ impl Ai {
                             None => CommandKind::Ability { units: vec![u.id], slot, aim: Aim::Here },
                         })
                     }
+                    // Hackers bring in money and do nothing else. src: "China Behavior - Hacker Enter IC" and "Hack Idle"
+                    // in SkirmishScripts.scb.
+                    AbilityKind::Act { .. }
+                        if d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. })) =>
+                    {
+                        None
+                    }
                     AbilityKind::Act { act: Act::Disguise, .. } if u.disguise.is_some() => None,
                     // Its traps are for people to lay.
                     AbilityKind::Act { act: Act::Trap { .. }, .. } => None,
