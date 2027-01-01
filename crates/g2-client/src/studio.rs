@@ -278,7 +278,7 @@ fn own_box(name: &str) -> Option<[f32; 3]> {
 
 /// The parts of one that stands for no def: a house or a landmark, or another look of something
 /// somebody has.
-fn own_parts(name: &str, model: u8) -> Vec<Part> {
+fn own_parts(name: &str, model: u16) -> Vec<Part> {
     match own_box(name) {
         Some(own) => crate::sculpt::parts_in(model, own),
         None => crate::sculpt::parts_for(model, crate::sculpt::radius(model)),

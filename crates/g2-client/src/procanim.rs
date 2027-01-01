@@ -444,6 +444,23 @@ fn idle_look(t: f32) -> f32 {
     (k - 0.5) * 1.05
 }
 
+/// Which way the gun of a unit called `name` looks `t` seconds on while it has nothing to do, radians off
+/// the front; `None` for one that keeps still.
+///
+/// src: Zero Hour's technical (`MinIdleScanAngle` 30, `MaxIdleScanAngle` 60, `MinIdleScanInterval` 5 s,
+/// `MaxIdleScanInterval` 10 s) and its Sentry Drone (0 to 360 degrees, every 0.25 s once it is there).
+fn scan(name: &str, t: f32) -> Option<f32> {
+    let (every, least, most) = match name {
+        "GLA Technical" => (7.5, 30.0f32, 60.0),
+        "EU Sentry Drone" => (1.5, 0.0, 180.0),
+        _ => return None,
+    };
+    let n = (t / every).floor() as i64 as u32;
+    let k = n.wrapping_mul(0x9e37_79b1).rotate_left(13).wrapping_mul(0x85eb_ca6b) >> 16;
+    let off = least + (most - least) * (k >> 1) as f32 / 32_767.0;
+    Some(if k & 1 == 0 { off } else { -off }.to_radians())
+}
+
 /// Whether the gun of the lab `e` is on a target or lately was, and then points where the rules have
 /// turned it: they keep it there between shots (`World::lay`).
 pub fn lays(world: &g2_sim::World, e: &g2_sim::Entity) -> bool {
@@ -653,6 +670,14 @@ pub fn drive(
                 d.look + (want - d.look).clamp(-step, step)
             });
             turret + d.look
+        } else if let Some(look) = scan(def.name, now + d.phase).filter(|_| def.turret.is_some()) {
+            let idle = aim.is_none() && !self::lays(world, e) && e.is_complete();
+            let want = if idle { look } else { 0.0 };
+            d.look = d.seen.map_or(want, |then| {
+                let step = (now - then).max(0.0) * if idle { 1.6 } else { 5.0 };
+                d.look + (want - d.look).clamp(-step, step)
+            });
+            turret + d.look
         } else {
             turret
         };
@@ -811,8 +836,9 @@ pub fn drive(
         if weapon {
             d.salvo = crate::arms::Salvo::of(world, e, d.salvo);
         }
-        let arms =
-            weapon.then(|| crate::arms::stance(world, e, d.salvo, now / tick_secs)).flatten().unwrap_or_default();
+        // And what is put on a building comes out of it.
+        let arms = weapon.then(|| crate::arms::stance(world, e, d.salvo, now / tick_secs)).flatten();
+        let arms = arms.unwrap_or_else(|| crate::arms::Stance { open: crate::worn::out(world, e), left: 0 });
         d.pose = Pose {
             haul: crate::haul::of(&sim, e, tf, alpha),
             t: now + d.phase,
@@ -826,7 +852,8 @@ pub fn drive(
             spun,
             travel: d.pose.travel + travel,
             steer,
-            spent: e.cooldown > 0,
+            // A rocket beside a gun has its own time to be ready in.
+            spent: if e.second_at > 0 { e.second_at > world.tick() } else { e.cooldown > 0 },
             unit: def.is_unit(),
             doors,
             arms,
@@ -1301,6 +1328,14 @@ pub fn hanging(p: &crate::models::Part) -> Option<Transform> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_idle_technical_looks_to_either_side() {
+        let all: Vec<f32> = (0..200).map(|k| scan("GLA Technical", k as f32 * 7.5).unwrap().to_degrees()).collect();
+        assert!(all.iter().all(|a| (29.9..60.1).contains(&a.abs())), "{all:?}");
+        assert!(all.iter().filter(|a| **a > 0.0).count().abs_diff(100) < 30);
+        assert!(scan("GLA Gun Truck", 1.0).is_none());
+    }
     use crate::models::Part;
 
     /// Every part of every model, at rest transform.

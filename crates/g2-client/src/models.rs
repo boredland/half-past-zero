@@ -51,7 +51,7 @@ pub enum Prim {
     Box,
     /// A piece of a sculpted model (`sculpt.rs`).
     Sculpt {
-        model: u8,
+        model: u16,
         piece: u8,
     },
 }
