@@ -87,8 +87,8 @@ mod site;
 mod sketch;
 mod sky;
 mod skyfall;
-#[cfg(not(target_arch = "wasm32"))]
 mod stance;
+#[cfg(not(target_arch = "wasm32"))]
 mod studio;
 mod surface;
 mod target;
