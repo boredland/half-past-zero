@@ -79,6 +79,22 @@ pub(crate) enum Icon {
     Rope,
     /// A phone with a heart on its screen.
     Phone,
+    /// A big gun raised on its mount.
+    Howitzer,
+    /// A plate that holds.
+    Shield,
+    /// A dish on a mast that sends.
+    Radar,
+    /// A mine in the ground.
+    Mine,
+    /// A charge with a clock on it.
+    Timer,
+    /// A charge that waits for its signal.
+    Remote,
+    /// It goes off.
+    Blast,
+    /// A tank that stands still, struck by a bolt.
+    Shock,
     // The generals' emblems, in their order (`of_general`).
     Zenith,
     Prism,
@@ -106,7 +122,7 @@ pub(crate) enum Icon {
     Unlinked,
 }
 
-const ICONS: [Icon; 46] = [
+const ICONS: [Icon; 54] = [
     Icon::Infantry,
     Icon::Vehicle,
     Icon::Aircraft,
@@ -131,6 +147,14 @@ const ICONS: [Icon; 46] = [
     Icon::Fire,
     Icon::Rope,
     Icon::Phone,
+    Icon::Howitzer,
+    Icon::Shield,
+    Icon::Radar,
+    Icon::Mine,
+    Icon::Timer,
+    Icon::Remote,
+    Icon::Blast,
+    Icon::Shock,
     Icon::Zenith,
     Icon::Prism,
     Icon::Skyhammer,
@@ -347,6 +371,103 @@ fn shape(icon: Icon, p: Vec2) -> f32 {
                 heart(v(25.0, 28.0), 8.0),
                 heart(v(51.0, 14.0), 7.0),
             ])
+        }
+        Icon::Howitzer => {
+            let (butt, muzzle) = (v(20.0, 44.0), v(52.0, 12.0));
+            let wheel = minus(circle(p, v(23.0, 46.0), 11.5), circle(p, v(23.0, 46.0), 3.0));
+            let barrel = union(&[
+                seg(p, butt, muzzle, 3.0),
+                seg(p, butt, v(35.0, 29.0), 5.0),
+                // The brake at its muzzle.
+                seg(p, v(50.0, 14.0), v(53.0, 11.0), 5.0),
+            ]);
+            union(&[
+                minus(barrel, circle(p, v(23.0, 46.0), 13.5)),
+                wheel,
+                seg(p, v(30.0, 53.0), v(57.0, 57.0), 2.6),
+                rect(p, v(32.0, 59.0), v(27.0, 1.8), 0.5),
+            ])
+        }
+        Icon::Shield => {
+            let q = v((p.x - 32.0).abs(), p.y);
+            let plate = |s: f32| {
+                let at = |x: f32, y: f32| v(x * s, 32.0 + (y - 32.0) * s);
+                poly(q, &[at(-1.0, 5.0), at(23.0, 11.0), at(23.0, 31.0), at(18.0, 44.0), at(9.0, 53.5), at(-1.0, 59.0)])
+            };
+            // A rim round a plate in two halves.
+            minus(plate(1.0), minus(plate(0.82), minus(plate(0.68), rect(p, v(32.0, 32.0), v(1.4, 30.0), 0.0))))
+        }
+        Icon::Radar => {
+            // A bowl looking up to the right, its feed, its mast, and what it sends.
+            let bowl = minus(circle(p, v(25.0, 26.0), 19.0), circle(p, v(36.0, 15.0), 20.0));
+            let c = v(40.0, 11.0);
+            let wave = |r: f32| {
+                let q = p - c;
+                (q.length() - r).abs().max((q.x.abs() - q.y.abs()).abs() * 0.5 - r * 0.22).max(-q.x).max(q.y) - 1.7
+            };
+            union(&[
+                bowl,
+                seg(p, v(22.0, 29.0), c, 1.6),
+                circle(p, c, 3.4),
+                wave(9.0),
+                wave(16.0),
+                poly(p, &[v(19.0, 42.0), v(27.0, 43.5), v(34.0, 58.0), v(11.0, 58.0)]),
+            ])
+        }
+        Icon::Mine => {
+            let q = v((p.x - 32.0).abs(), p.y);
+            union(&[
+                poly(q, &[v(-1.0, 32.0), v(15.0, 32.0), v(25.0, 43.0), v(25.0, 50.0), v(-1.0, 50.0)]),
+                rect(p, v(32.0, 27.0), v(8.0, 3.0), 1.0),
+                seg(q, v(0.0, 24.0), v(0.0, 13.0), 1.8),
+                seg(q, v(3.0, 24.0), v(10.0, 14.0), 1.8),
+                seg(q, v(7.0, 56.5), v(28.0, 56.5), 2.0),
+            ])
+        }
+        Icon::Timer | Icon::Remote => {
+            let stick = |x: f32| rect(p, v(x, 42.0), v(6.0, 16.0), 2.0);
+            let sticks = union(&[stick(18.0), stick(32.0), stick(46.0)]);
+            let tape = rect(p, v(32.0, 42.0), v(22.0, 2.0), 0.0);
+            if icon == Icon::Timer {
+                let c = v(32.0, 25.0);
+                let hands = union(&[seg(p, c, v(32.0, 15.5), 1.5), seg(p, c, v(39.0, 28.0), 1.5)]);
+                let face = minus(circle(p, c, 17.0), minus(circle(p, c, 13.0), hands));
+                minus(minus(sticks, tape), circle(p, c, 19.0)).min(face)
+            } else {
+                let wave = |r: f32| {
+                    let q = v((p.x - 32.0).abs(), p.y - 11.0);
+                    (q.length() - r).abs().max(q.y.abs() - q.x * 0.8) - 1.6
+                };
+                union(&[
+                    minus(sticks, tape),
+                    seg(p, v(32.0, 27.0), v(32.0, 11.0), 1.6),
+                    circle(p, v(32.0, 11.0), 3.4),
+                    wave(10.0),
+                    wave(17.0),
+                ])
+            }
+        }
+        Icon::Blast => {
+            let burst = |k: f32| {
+                let tip = |i: usize| {
+                    let (s, c) = (i as f32 * std::f32::consts::PI / 9.0 + 0.15).sin_cos();
+                    let r = [28.0, 15.0, 23.0, 15.0][i % 4] * k;
+                    v(32.0 + s * r, 32.0 - c * r)
+                };
+                poly(p, &std::array::from_fn::<_, 18, _>(tip))
+            };
+            minus(burst(1.0), burst(0.5))
+        }
+        Icon::Shock => {
+            let bolt = |k: f32| {
+                let m = v(46.0, 19.0);
+                let at = |x: f32, y: f32| m + (v(x, y) - v(32.0, 32.0)) * k;
+                poly(
+                    p,
+                    &[at(38.0, 4.0), at(13.0, 36.0), at(29.0, 36.0), at(25.0, 60.0), at(52.0, 25.0), at(35.0, 25.0)],
+                )
+            };
+            minus(shape(Icon::Vehicle, p - v(-4.0, 5.0)), bolt(0.72) - 3.2).min(bolt(0.72))
         }
         // Three tongues of flame over a burning line.
         Icon::Fire => {

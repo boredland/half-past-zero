@@ -187,7 +187,10 @@ impl World {
 
     /// The power slot whose gunship `e` is, while it can be aimed.
     pub fn aims(&self, e: &Entity) -> Option<u8> {
-        if let Order::Orbit { slot, .. } = e.order { Some(slot).filter(|_| e.hp > 0) } else { None }
+        match e.order {
+            Order::Orbit { slot, .. } if e.hp > 0 => Some(slot),
+            _ => None,
+        }
     }
 
     /// Whether `player`'s power in `slot` is at work and takes a new aim (a beam, a gunship); if
@@ -482,7 +485,7 @@ impl World {
                 on: None,
                 launch: f.flies.map(|_| Lift { tick, from, site: None }),
                 missile: f.flies.is_some(),
-                falls: Some((tick, from)).filter(|_| f.flies.is_none()),
+                falls: f.flies.is_none().then_some((tick, from)),
             }),
             Cargo::Field(field) => {
                 self.fields.push(PendingField { owner: player, slot, at, lands: lands + field.delay_ticks, field });
