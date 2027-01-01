@@ -1,7 +1,8 @@
 //! How a person's units take care of themselves, as Zero Hour's do. Without an order they fire at what is
 //! in their reach and in view, but don't go after it, and leave buildings alone that can't fight
 //! (`World::seek`). When an enemy on the ground hits one of them or a building from near by, those
-//! who stand idle around it go after him and return. The computer's units look further by
+//! who stand idle around it go after him and return, unless their player has told them not to
+//! (`CommandKind::Retaliate`). The computer's units look further by
 //! themselves and never strike back.
 
 use crate::defs::{BuildingRole, StrikesBack, Weapon};
@@ -54,7 +55,7 @@ impl World {
         let friends: Vec<EntityId> = self
             .entities
             .iter()
-            .filter(|e| e.owner.is_some_and(|o| self.allied(owner, o)) && e.hp > 0)
+            .filter(|e| e.owner.is_some_and(|o| self.allied(owner, o) && !self.player(o).forgiving) && e.hp > 0)
             .filter(|e| e.order == Order::Idle && e.steps.is_empty() && e.inside.is_none() && !e.stunned())
             .filter(|e| e.pos.distance(v.pos) <= FRIENDS + vd.radius)
             .filter(|e| self.avenges(e, b))

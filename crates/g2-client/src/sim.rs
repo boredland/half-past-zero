@@ -23,6 +23,8 @@ pub struct Sim {
     pub teams: Vec<usize>,
     /// Orders given since the sound last acknowledged them (drained every frame by `audio`).
     pub unheard_orders: u32,
+    /// What `set_retaliation` last told the sim.
+    pub retaliates: Option<bool>,
     /// The unit that answers the latest order and whether it was an attack, for the
     /// alpha's voice responses (drained by `audio`).
     pub answering: Option<(g2_sim::EntityId, bool)>,
@@ -95,6 +97,7 @@ impl Sim {
             source,
             teams,
             unheard_orders: 0,
+            retaliates: None,
             answering: None,
             rolled_out: None,
             selected: None,
@@ -270,6 +273,23 @@ impl Sim {
         self.unheard_orders += 1;
     }
 
+    /// Tells the sim what the settings say about striking back, where it does otherwise. No order anyone
+    /// would hear.
+    pub fn set_retaliation(&mut self, on: bool) {
+        let spectates = self.world.is_ai(self.local) || self.playback.is_some();
+        if spectates || on == self.retaliates.unwrap_or(!self.world.player(self.local).forgiving) {
+            return;
+        }
+        self.retaliates = Some(on);
+        let kind = CommandKind::Retaliate { on };
+        match &mut self.online {
+            Some(net) => net.order(kind),
+            None => {
+                self.world.submit(self.local, kind);
+            }
+        }
+    }
+
     /// Whether the sim may take its next step: always off the network; online, once the other
     /// player's orders for it are in. `first`: the first step of this fixed update.
     pub fn may_step(&mut self, first: bool) -> bool {
@@ -375,13 +395,14 @@ struct Standing(
     std::collections::BTreeMap<g2_sim::EntityId, Stood>,
 );
 
-/// How a building stood: whose it was, the way it faced and how far from that its gun was turned,
-/// radians.
+/// How a building stood: whose it was, the way it faced, how far from that its gun was turned,
+/// radians, and which battle plans were set up (`rubble::Chunk::when`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stood {
     pub owner: Option<PlayerId>,
     pub facing: f32,
     pub aim: f32,
+    pub plans: u8,
 }
 
 type Shots = std::collections::BTreeMap<g2_sim::EntityId, (u32, g2_sim::Vec2, u32)>;
@@ -415,8 +436,21 @@ impl Fire {
             let falls = || crate::sculpt::rubble::falls(world.rules.def(e.def).name);
             e.is_complete() && e.selling.is_none() && !e.is_hole() && falls()
         };
-        let stand =
-            world.entities().filter(whole).map(|e| (e.id, Stood { owner: e.owner, facing: facing(e), aim: 0.0 }));
+        let plans = |e: &g2_sim::Entity| {
+            let out = e.plan_parts(tick).map(|t| u8::from(t * 2 > g2_sim::defs::PLAN_TICKS));
+            let out = out[0] | out[1] << 1 | out[2] << 2;
+            if out == 0 { crate::sculpt::rubble::NO_PLAN } else { out }
+        };
+        // A lab's gun is where the rules have it, and without a target it rests sideways.
+        let aim = |e: &g2_sim::Entity| match e.plan {
+            Some(_) if crate::procanim::lays(world, e) => radians(e.turret),
+            Some(_) => crate::procanim::PLAN_GUN_SIDE,
+            None => 0.0,
+        };
+        let stand = world
+            .entities()
+            .filter(whole)
+            .map(|e| (e.id, Stood { owner: e.owner, facing: facing(e), aim: aim(e), plans: plans(e) }));
         let now = stand.collect();
         self.2.0 = std::mem::replace(&mut self.2.1, now);
         self.0.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
@@ -427,7 +461,7 @@ impl Fire {
     /// defence's does (`procanim.rs`).
     fn stood(&self, id: g2_sim::EntityId, at: g2_sim::Vec2) -> Option<Stood> {
         let stood = *self.2.0.get(&id)?;
-        let aim = self.0.get(&id).map_or(0.0, |&(_, target, _)| {
+        let aim = self.0.get(&id).map_or(stood.aim, |&(_, target, _)| {
             let to = to_world(target) - to_world(at);
             to.x.atan2(to.z) - stood.facing
         });
@@ -452,6 +486,13 @@ const HEARD_MAX: usize = 256;
 /// Where `--record` saves the match when the app exits.
 #[derive(Resource)]
 pub struct RecordTo(pub String);
+
+/// The player's choice about striking back reaches the match, as it begins and when it changes.
+pub fn tell_retaliation(settings: Res<crate::settings::Settings>, sim: Option<ResMut<Sim>>) {
+    if let Some(mut sim) = sim {
+        sim.bypass_change_detection().set_retaliation(settings.retaliate);
+    }
+}
 
 /// Saves the match on any app exit: the menu's Quit, closing the window, Ctrl-C.
 pub fn save_replay_on_exit(mut exits: MessageReader<AppExit>, sim: Res<Sim>, to: Res<RecordTo>) {
@@ -854,7 +895,12 @@ mod tests {
         let (id, stood) = run(&mut sim, |e| e.is_complete());
         assert_eq!(
             stood,
-            Some(Stood { owner: Some(PlayerId(0)), facing: facing(sim.world.entity(id).unwrap()), aim: 0.0 })
+            Some(Stood {
+                owner: Some(PlayerId(0)),
+                facing: facing(sim.world.entity(id).unwrap()),
+                aim: 0.0,
+                plans: crate::sculpt::rubble::NO_PLAN
+            })
         );
         sim.world.submit(PlayerId(0), g2_sim::CommandKind::Sell { building: id });
         assert_eq!(run(&mut sim, |e| e.selling.is_some()).1, None);

@@ -54,9 +54,11 @@ impl Relief {
     }
 
     pub(super) fn of(pieces: &[Piece]) -> Relief {
-        let reach = pieces.iter().map(|p| (p.at.abs() + p.size / 2.0).xz().max_element()).fold(1.0, f32::max);
+        // What only comes out of the finished building, like the gear of a battle plan, doesn't count.
+        let there = || pieces.iter().filter(|p| !p.motion.out_of_sight());
+        let reach = there().map(|p| (p.at.abs() + p.size / 2.0).xz().max_element()).fold(1.0, f32::max);
         let mut out = Relief::new(reach);
-        out.top = pieces.iter().map(|p| p.at.y + p.size.y / 2.0).fold(0.0, f32::max);
+        out.top = there().map(|p| p.at.y + p.size.y / 2.0).fold(0.0, f32::max);
         // Nobody scaffolds a gun or a dish: it is set down whole.
         for s in pieces.iter().filter(|p| p.motion == Motion::Still).map(|p| &p.shape) {
             for t in s.index.as_chunks::<3>().0 {

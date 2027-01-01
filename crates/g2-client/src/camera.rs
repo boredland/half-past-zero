@@ -482,14 +482,18 @@ fn shake(
     }
 }
 
-/// Keeps the haze and the sun's shadow range ahead of the camera as it zooms out
-/// (`look::fit_fog`, `look::fit_cascades`). Headless shots run it too, so they match play.
+/// Keeps the haze and the sun's shadow range ahead of the camera as it zooms out, and in a browser the
+/// nearest it draws in step (`look::fit_fog`, `look::fit_cascades`, `look::fit_near`). Headless shots run it too, so they match play.
 pub fn fit_view(
     cam: Query<&RtsCamera>,
     mut fog: Query<&mut bevy::pbr::DistanceFog, With<RtsCamera>>,
     mut sun: Query<&mut bevy::light::CascadeShadowConfig>,
+    mut lens: Query<&mut Projection, With<RtsCamera>>,
 ) {
     let Ok(cam) = cam.single() else { return };
+    for mut lens in lens.iter_mut().filter(|_| crate::platform::WEB) {
+        crate::look::fit_near(cam.distance, &mut lens);
+    }
     for mut fog in &mut fog {
         crate::look::fit_fog(cam.distance, &mut fog);
     }

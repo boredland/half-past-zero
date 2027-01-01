@@ -65,8 +65,9 @@ const STEER_STEPS: [(i64, i64, bool, i64); 8] = [
 /// The `shooter` of shells from a general's power: no entity fired them. Never a live id
 /// (generation `u32::MAX` is never reached), so `World::entity` finds nothing for it.
 pub const POWER_SOURCE: EntityId = EntityId { index: u32::MAX, generation: u32::MAX };
-/// A stealth unit that fires is revealed for this long: the alpha's `StealthDisableOnFire`
-/// (2.5 s on every weapon).
+/// What gives a stealth unit away does so for this long, where its `Def::hides_after` says nothing else.
+///
+/// src: `StealthDelay` of most in Zero Hour's `StealthUpdate` modules, 2500 ms.
 pub const STEALTH_REVEAL_TICKS: u32 = 5 * TICKS_PER_SECOND / 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +96,8 @@ pub struct Player {
     pub sciences: Vec<ScienceId>,
     /// Until this tick they see what every enemy sees (`AbilityKind::Spy`).
     pub spy_until: u32,
+    /// Their idle units leave alone who fires at a friend beside them (`CommandKind::Retaliate`).
+    pub forgiving: bool,
 }
 
 /// Running totals for the end-of-match screen. Output only: nothing in the simulation reads
@@ -809,6 +812,7 @@ impl World {
                 upgrades: Vec::new(),
                 hit_by_stealth: false,
                 spy_until: 0,
+                forgiving: false,
                 team: p.team,
                 skill: 0,
                 points: rules.ranks.iter().filter(|r| r.0 == 0).map(|r| r.1).sum(),
@@ -869,6 +873,9 @@ impl World {
             experience: 0,
             inside: None,
             revealed_until: None,
+            leaves: None,
+            exit_at: 0,
+            refill_at: 0,
             scrambled: false,
             ability_at: [0; crate::defs::MAX_ABILITIES],
             rally: None,
@@ -897,6 +904,7 @@ impl World {
             crew_lost: 0,
             crew_back: 0,
             plan: None,
+            plan_had: [0; 3],
             launch_at: None,
             fitted: false,
             gun_at: 0,
@@ -1542,6 +1550,7 @@ impl World {
         self.update_link();
         self.think_ai();
         self.apply_due_commands();
+        self.let_out();
         self.update_production();
         self.update_holes();
         self.update_construction();
@@ -1573,6 +1582,9 @@ impl World {
                     // From where it started the tick: pushed back later on, it hasn't got ahead.
                     if e.vel == Vec2::ZERO || from.distance(e.stuck.0) > Fx::from_int(2) {
                         e.stuck = (from, self.tick);
+                    }
+                    if d.still && d.hides_after > 0 && e.vel != Vec2::ZERO {
+                        self.reveal(id);
                     }
                 }
             } else {
@@ -1677,8 +1689,8 @@ impl World {
         v.is_visible(e.pos) && (!self.hidden(e) || v.detected.contains(&e.id))
     }
 
-    /// Whether `e` is stealthed right now: a stealth unit that hasn't fired in the last
-    /// `STEALTH_REVEAL_TICKS`.
+    /// Whether `e` is stealthed right now: a stealth unit that nothing has given away for its
+    /// `Def::hides_after`.
     pub fn hidden(&self, e: &Entity) -> bool {
         crate::fog::hidden(self.rules, e, self.tick)
     }
@@ -1742,12 +1754,21 @@ impl World {
 
     /// Free places in `container` for `player`'s infantry: its garrison's capacity minus those
     /// already inside. `None` if it has no garrison, isn't finished, or isn't theirs to enter
-    /// (an enemy's, or a neutral one someone else holds).
+    /// (an enemy's, or a neutral one someone else holds). A friend's vehicle takes them while
+    /// there is nobody in it that they could see.
+    ///
+    /// src: Zero Hour's `ActionManager::canEnterObject`, which has somebody else's stay shut once one is inside,
+    /// not counting the stealthed, and their side's buildings always.
     pub fn garrison_room(&self, player: PlayerId, container: EntityId) -> Option<u32> {
         let c = self.entities.get(container).filter(|c| c.hp > 0 && c.is_complete() && !self.rickety(c))?;
         let g = self.rules.def(c.def).garrison?;
         let civilian = self.rules.def(c.def).role() == Some(BuildingRole::Civilian);
-        if !(c.owner == Some(player) || (civilian && c.owner.is_none())) {
+        let lent = || {
+            let friend = c.owner.is_some_and(|o| self.allied(o, player)) && self.rules.def(c.def).is_unit();
+            let seen = |u: &EntityId| self.entities.get(*u).is_some_and(|u| !self.hidden(u));
+            friend && !self.occupants(container).iter().any(seen)
+        };
+        if !(c.owner == Some(player) || (civilian && c.owner.is_none()) || lent()) {
             return None;
         }
         let taken: u32 = self.occupants(container).into_iter().map(|u| self.places(container, u)).sum();
@@ -1789,18 +1810,52 @@ impl World {
         let Some(c) = self.entities.get(container) else { return };
         let (at, r) = (c.pos, self.rules.def(c.def).radius);
         for (k, u) in self.occupants(container).into_iter().enumerate() {
-            let ur = self.radius_of(u);
-            let ring = r + ur + SLACK;
-            let spot = self.nav.free_point(self.map.clamp(at + around(k as u32, ring)));
-            let e = self.entities.get_mut(u).unwrap();
-            e.inside = None;
-            e.busy_until = 0;
-            e.pos = spot;
-            e.order = Order::Idle;
-            e.route = Route::default();
+            self.step_out(u, at, r, k as u32);
         }
-        if self.rules.def(self.entities.get(container).unwrap().def).role() == Some(BuildingRole::Civilian) {
+        self.left_empty(container);
+    }
+
+    /// `unit` gets out of what stands at `at` and is `r` across, as the `k`th around it.
+    fn step_out(&mut self, unit: EntityId, at: Vec2, r: Fx, k: u32) {
+        let ring = r + self.radius_of(unit) + SLACK;
+        let spot = self.nav.free_point(self.map.clamp(at + around(k, ring)));
+        let e = self.entities.get_mut(unit).unwrap();
+        (e.inside, e.leaves) = (None, None);
+        e.busy_until = 0;
+        e.pos = spot;
+        e.order = Order::Idle;
+        e.route = Route::default();
+    }
+
+    /// A civilian building is nobody's again once the last has gone.
+    fn left_empty(&mut self, container: EntityId) {
+        let civilian = |c: &Entity| self.rules.def(c.def).role() == Some(BuildingRole::Civilian);
+        if self.entities.get(container).is_some_and(civilian) && self.occupants(container).is_empty() {
             self.abandon(container);
+        }
+    }
+
+    /// Who has been told to get out (`Entity::leaves`) does, one after another where there is but
+    /// one door (`Garrison::exit_ticks`).
+    fn let_out(&mut self) {
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            let Some(by) = e.leaves else { continue };
+            let there = |i: EntityId| i == by || self.tunnels_with(by).contains(&i);
+            let door = self.entities.get(by).filter(|c| c.hp > 0 && e.inside.is_some_and(there));
+            let Some(door) = door else {
+                self.entities.get_mut(id).unwrap().leaves = None;
+                continue;
+            };
+            if self.tick < door.exit_at {
+                continue;
+            }
+            let (at, d) = (door.pos, self.rules.def(door.def));
+            let k = self.occupants(by).len() as u32 - 1;
+            self.step_out(id, at, d.radius, k);
+            let wait = d.garrison.map_or(0, |g| g.exit_ticks);
+            self.entities.get_mut(by).unwrap().exit_at = self.tick + wait;
+            self.left_empty(by);
         }
     }
 
@@ -2023,7 +2078,7 @@ impl World {
             }
             CommandKind::Sell { building } => self.sell(player, *building),
             CommandKind::Repair { units, target } => {
-                self.owned(player, *target)?;
+                self.entities.get(*target).ok_or(Reject::NoSuchEntity)?;
                 let mut result = Err(Reject::CannotRepair);
                 for u in self.own_units(player, units, |_| true)? {
                     if self.repairs_at(u, *target) {
@@ -2149,10 +2204,41 @@ impl World {
             }
             CommandKind::Evacuate { container } => {
                 self.owned(player, *container)?;
-                if self.occupants(*container).is_empty() {
+                let inside = self.occupants(*container);
+                if inside.is_empty() {
                     return Err(Reject::CannotGarrison);
                 }
-                self.evacuate(*container);
+                let def = self.entities.get(*container).unwrap().def;
+                if self.rules.def(def).garrison.is_some_and(|g| g.exit_ticks > 0) {
+                    for u in inside {
+                        self.entities.get_mut(u).unwrap().leaves = Some(*container);
+                    }
+                } else {
+                    self.evacuate(*container);
+                }
+                Ok(())
+            }
+            CommandKind::Retaliate { on } => {
+                self.players[player.0 as usize].forgiving = !on;
+                Ok(())
+            }
+            CommandKind::LetOut { units, container } => {
+                let door = self.entities.get(*container).filter(|c| c.hp > 0).ok_or(Reject::NoSuchEntity)?;
+                let (at, r, host) = (door.pos, self.rules.def(door.def).radius, door.owner == Some(player));
+                let inside = self.occupants(*container);
+                let may = |u: &EntityId| {
+                    units.contains(u) && (host || self.entities.get(*u).is_some_and(|u| u.owner == Some(player)))
+                };
+                let out: Vec<_> = inside.iter().copied().filter(may).collect();
+                if out.is_empty() {
+                    return Err(Reject::CannotGarrison);
+                }
+                // Each time another side of it, so that two in a row don't stand in each other's way.
+                let left = inside.len() - out.len();
+                for (k, u) in out.into_iter().enumerate() {
+                    self.step_out(u, at, r, (left + k) as u32);
+                }
+                self.left_empty(*container);
                 Ok(())
             }
             CommandKind::SetRally { producer, at } => {
@@ -2447,7 +2533,7 @@ impl World {
     }
 
     pub(crate) fn price_of(&self, def: DefId) -> i64 {
-        self.cost_of(def).credits * SELL_PERCENT / 100
+        self.rules.def(def).refund.unwrap_or(self.cost_of(def).credits * SELL_PERCENT / 100)
     }
 
     /// Everyone in the building about to be sold gets out. Those in a tunnel network stay in it
@@ -2467,20 +2553,44 @@ impl World {
         }
     }
 
-    /// Whether `unit` has something to repair at `target`, a finished building of its owner's:
-    /// a constructor the building itself, while damaged; any damaged unit its own damage, at a
-    /// building that trains its kind.
+    /// Whether `unit` has something to repair at `target`, a finished building of its owner's or
+    /// of a friend's: a constructor the building itself, while damaged; any damaged unit its own
+    /// damage, where its sort is mended (`mends_at`).
     pub fn repairs_at(&self, unit: EntityId, target: EntityId) -> bool {
         let (Some(u), Some(t)) = (self.entities.get(unit), self.entities.get(target)) else { return false };
-        let Some(owner) = u.owner.filter(|&o| t.owner == Some(o)) else { return false };
-        if !self.rules.def(t.def).is_building() || !t.is_complete() || t.hp <= 0 {
+        let (Some(owner), Some(host)) = (u.owner, t.owner) else { return false };
+        if !self.allied(owner, host) || !self.rules.def(t.def).is_building() || !t.is_complete() || t.hp <= 0 {
             return false;
         }
         if u.flight.is_some() {
             return self.lands_at(unit, target);
         }
         (self.rules.def(u.def).is_constructor() && t.hp < self.max_hp(t))
-            || (u.hp < self.max_hp(u) && self.offers_of(owner, t.def).contains(&u.def))
+            || (u.hp < self.max_hp(u) && self.mends_at(u, t))
+    }
+
+    /// Whether the building `t` mends what sort of unit `u` is: a barracks its player's infantry,
+    /// a war factory every ground vehicle of its side's, an airfield every helicopter, each
+    /// whoever built it and where. Boats, and what flies and has no airfield, go back to where
+    /// their kind is made.
+    ///
+    /// src: Zero Hour's `ActionManager::canGetRepairedAt` (`KINDOF_REPAIR_PAD` and, for what flies,
+    /// `KINDOF_FS_AIRFIELD`) and `canGetHealedAt` (`KINDOF_HEAL_PAD`, which one enters: no friend's).
+    fn mends_at(&self, u: &Entity, t: &Entity) -> bool {
+        let (ud, td, Some(host)) = (self.rules.def(u.def), self.rules.def(t.def), t.owner) else { return false };
+        let factory = td.role() == Some(BuildingRole::Factory);
+        let men = |d: &DefId| self.rules.def(*d).armour == crate::defs::Armour::Infantry;
+        let wheels = |d: &DefId| !men(d) && !self.rules.def(*d).flies() && !self.rules.def(*d).floats;
+        if ud.armour == crate::defs::Armour::Infantry {
+            return factory && u.owner == Some(host) && td.produces.iter().any(men);
+        }
+        if ud.flies() && td.hangar.is_some() {
+            return true;
+        }
+        if ud.flies() || ud.floats {
+            return self.offers_of(host, t.def).contains(&u.def);
+        }
+        factory && td.produces.iter().any(wheels)
     }
 
     /// A constructor with nothing to do for `BORED` looks around: it repairs the nearest damaged building of
@@ -2505,7 +2615,8 @@ impl World {
         let computer = self.ai.get(owner.0 as usize).is_some_and(Option::is_some);
         let far = LOOKS_FOR_WORK * Fx::from_int(1 + computer as i64);
         // Not to be repaired itself where it was built: nobody does that unasked.
-        let hurt = |b: &Entity| b.hp < self.max_hp(b) && b.pos.distance(pos) <= far && self.repairs_at(id, b.id);
+        let ours = |b: &Entity| b.owner == Some(owner) && b.hp < self.max_hp(b);
+        let hurt = |b: &Entity| ours(b) && b.pos.distance(pos) <= far && self.repairs_at(id, b.id);
         if let Some(target) = self.nearest(pos, hurt) {
             return self.give(id, Order::Repair { target });
         }
@@ -2520,7 +2631,8 @@ impl World {
 
     /// Repairs by order (`Order::Repair`), once a second: each damaged building one of its
     /// constructors stands at mends at the dozer's rate, however many work on it, and a unit
-    /// standing at a building that trains its kind mends itself.
+    /// standing where its sort is mended (`mends_at`) is, a helicopter as fast as a plane on its
+    /// stand.
     fn update_ordered_repairs(&mut self) {
         if !self.tick.is_multiple_of(TICKS_PER_SECOND) {
             return;
@@ -2548,8 +2660,10 @@ impl World {
                 (id, VEHICLE_MEND_PERCENT)
             };
             let max = self.max_hp(self.entities.get(whom).unwrap());
+            let stand = self.rules.def(t.def).hangar.filter(|_| whom == id && d.flies());
+            let heal = stand.map_or((max * percent / 100).max(1), |h| h.mends);
             let e = self.entities.get_mut(whom).unwrap();
-            e.hp = (e.hp + (max * percent / 100).max(1)).min(max);
+            e.hp = (e.hp + heal).min(max);
             e.sick = None;
         }
     }
@@ -2857,7 +2971,7 @@ impl World {
             let (Some(owner), true, true) = (e.owner, e.hp > 0, e.is_complete()) else { continue };
             let most = self.max_hp(e) as i64;
             let near = |m: &&(EntityId, PlayerId, Vec2, crate::defs::Aura)| {
-                m.0 != id && self.allied(m.1, owner) && e.pos.distance(m.2) <= m.3.radius
+                (m.0 != id || m.3.own) && self.allied(m.1, owner) && e.pos.distance(m.2) <= m.3.radius
             };
             let tended = menders
                 .iter()
@@ -3535,8 +3649,10 @@ impl World {
         });
         let state = e.deploy;
         if d.weapon().is_some() || d.deploy.is_some() || e.rigged.is_some() {
+            let tick = self.tick;
             let e = self.entities.get_mut(id).unwrap();
             e.cooldown = e.cooldown.saturating_sub(1);
+            e.refill(tick);
         }
         if let Some(container) = self.entities.get(id).unwrap().inside {
             self.fire_from_inside(id, container);
@@ -3867,7 +3983,14 @@ impl World {
                 Some(c) if self.enterable(owner, container, id) => {
                     // At the wall of a long house, wherever that is.
                     let (cpos, cr) = (c.pos, self.rules.def(c.def).radius);
-                    let contact = if c.body.is_some() { self.touch(id, container) } else { cr + radius };
+                    let contact = if c.body.is_some() {
+                        self.touch(id, container)
+                    } else if d.body.is_some() {
+                        // One vehicle can't drive up closer to another than bumper to bumper.
+                        cr.max(footprint(self.rules.def(c.def))[1]) + radius.max(footprint(d)[1])
+                    } else {
+                        cr + radius
+                    };
                     let (p, arrived) = self.approach(id, cpos, contact, speed);
                     if arrived && self.crewless(container) {
                         self.acts.push((id, container, crate::defs::Act::Hijack));
@@ -4030,7 +4153,7 @@ impl World {
         }
         let (cpos, owner) = (self.entities.get(container).unwrap().pos, self.entities.get(unit).unwrap().owner);
         let e = self.entities.get_mut(unit).unwrap();
-        e.inside = Some(container);
+        (e.inside, e.leaves) = (Some(container), None);
         e.busy_until = 0;
         e.carrier = None;
         e.pos = cpos;
@@ -4068,9 +4191,8 @@ impl World {
             // Shots from inside give a hidden vehicle away.
             let hides = cdef.stealth || self.entities.get(container).is_some_and(|c| c.disguise.is_some());
             if hides && ready && self.entities.get(id).is_some_and(|e| e.cooldown > 0) {
-                let until = Some(self.tick + STEALTH_REVEAL_TICKS);
-                let c = self.entities.get_mut(container).unwrap();
-                (c.revealed_until, c.disguise) = (until, None);
+                self.entities.get_mut(container).unwrap().disguise = None;
+                self.reveal(container);
             }
         }
     }
@@ -4364,7 +4486,7 @@ impl World {
             }
         }
         let e = self.entities.get(id).unwrap();
-        let (stealthy, leads) = (self.stealthy(e), self.second_of(e).is_some_and(|s| s.1));
+        let leads = self.second_of(e).is_some_and(|s| s.1);
         let quiet = self.rules.def(e.def).quiet;
         let e = self.entities.get_mut(id).unwrap();
         e.cooldown = e.shot(w, tick);
@@ -4377,8 +4499,8 @@ impl World {
         let e = self.entities.get_mut(id).unwrap();
         e.cooldown = (e.cooldown * 100 / lit.max(1)).max(1);
         // Firing gives a stealth unit away for a while; pointing something out doesn't.
-        if stealthy && w.mark.is_none() && !quiet {
-            e.revealed_until = Some(tick + STEALTH_REVEAL_TICKS);
+        if w.mark.is_none() && !quiet {
+            self.reveal(id);
         }
         if w.suicidal {
             // The charge goes off with the unit: its blast, set off as it is swept away.
@@ -5182,6 +5304,9 @@ impl World {
                     self.call_avengers(target, shooter);
                 }
                 self.linger(&Shot { damage, ..shot });
+                if self.rules.def(self.entities.get(target).unwrap().def).shows_hit {
+                    self.reveal(target);
+                }
             }
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;

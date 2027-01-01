@@ -195,6 +195,10 @@ impl World {
             if matches!(act, Act::Knife { .. }) {
                 self.entities.get_mut(id).unwrap().revealed_until = shown;
             }
+            // A shot is, whoever fires it.
+            if act == Act::Unman {
+                self.reveal(id);
+            }
             if !done {
                 return (pos, order);
             }

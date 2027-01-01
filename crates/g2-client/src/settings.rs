@@ -209,6 +209,8 @@ pub struct Settings {
     pub shake: bool,
     /// Whether the view glides when it zooms or jumps a short way.
     pub glide: bool,
+    /// Whether idle units go for who fires at a friend beside them (`CommandKind::Retaliate`).
+    pub retaliate: bool,
     /// How loud the effects and voices, and the music, play, in percent.
     pub sound: u8,
     pub music: u8,
@@ -235,6 +237,7 @@ impl Default for Settings {
             hud: HudSize::default(),
             shake: true,
             glide: true,
+            retaliate: true,
             sound: 100,
             music: 60,
             keys: crate::keys::Keys::default(),
@@ -311,6 +314,7 @@ impl Settings {
                 }
                 "shake" => s.shake = on.unwrap_or(s.shake),
                 "glide" => s.glide = on.unwrap_or(s.glide),
+                "retaliate" => s.retaliate = on.unwrap_or(s.retaliate),
                 "sound" => s.sound = volume.unwrap_or(s.sound),
                 "music" => s.music = volume.unwrap_or(s.music),
                 "key" => s.keys.load(value),
@@ -329,7 +333,7 @@ impl Settings {
             Scheme::Modern => "modern",
         };
         let out = format!(
-            "camera {}\nscheme {scheme}\npan {}\nalternate-pan {}\nedge-pan {}\nlock-mouse {}\npan-speed {}\nzoom-speed {}\nzoom-modifier {}\nfullscreen {}\nquality {}\nsettled {}\nhud {}\nshake {}\nglide {}\nsound {}\nmusic {}\n{}",
+            "camera {}\nscheme {scheme}\npan {}\nalternate-pan {}\nedge-pan {}\nlock-mouse {}\npan-speed {}\nzoom-speed {}\nzoom-modifier {}\nfullscreen {}\nquality {}\nsettled {}\nhud {}\nshake {}\nglide {}\nretaliate {}\nsound {}\nmusic {}\n{}",
             self.camera.name(),
             self.pan.name(),
             on(self.alternate_pan),
@@ -344,6 +348,7 @@ impl Settings {
             self.hud.name(),
             on(self.shake),
             on(self.glide),
+            on(self.retaliate),
             self.sound,
             self.music,
             self.keys.save(),
@@ -418,6 +423,7 @@ mod tests {
             settled: Level::Medium,
             hud: HudSize::Large,
             shake: false,
+            retaliate: false,
             glide: false,
             sound: 40,
             music: 0,
