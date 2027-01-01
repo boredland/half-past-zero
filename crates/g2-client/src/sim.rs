@@ -402,7 +402,8 @@ impl Fire {
                 | Event::Sprayed { shooter, at, .. }
                 | Event::Loosed { shooter, at, .. } => {
                     let gun = world.entity(shooter).map(|s| world.rules.def(s.def));
-                    let top = matches!(e, Event::Hit { .. }) && gun.is_some_and(crate::fx::hits_from_top);
+                    let top =
+                        matches!(*e, Event::Hit { kind, .. } if gun.is_some_and(|d| crate::fx::from_top(d, kind)));
                     let shots = if top { &mut self.1 } else { &mut self.0 };
                     let nth = shots.get(&shooter).map_or(0, |s| s.2.wrapping_add(1));
                     shots.insert(shooter, (tick, at, nth));
@@ -478,6 +479,8 @@ pub enum Shot {
         air: (f32, f32),
         /// What fired it, for where its muzzle is, and the entity it hit.
         gun: Option<g2_sim::DefId>,
+        /// It was a gun on top of it that did.
+        top: bool,
         on: Option<g2_sim::EntityId>,
         /// Which shot of its fight it was, for which of its barrels fired it, and the way the shooter
         /// faced, radians.
@@ -554,8 +557,8 @@ impl Shot {
     /// Something fired straight from `from` to `at` that does no harm there.
     fn line(from: g2_sim::Vec2, at: g2_sim::Vec2, look: crate::fx::Look, gun: Option<g2_sim::DefId>) -> Shot {
         let (killed, tracer, target, look, air) = (false, true, None, Some(look), (0.0, 0.0));
-        let (nth, hull, crushed, stood) = (0, 0.0, false, None);
-        Shot::Hit { from, at, killed, tracer, target, look, air, gun, on: None, nth, hull, crushed, stood }
+        let (top, nth, hull, crushed, stood) = (false, 0, 0.0, false, None);
+        Shot::Hit { from, at, killed, tracer, target, look, air, gun, top, on: None, nth, hull, crushed, stood }
     }
 
     /// `b` as it is `now`: how far it has flown and whether its muzzle flash still shows.
@@ -696,17 +699,17 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
     hits.0.extend(world.bolts().iter().filter(|b| b.fired + 1 == tick).map(|b| Shot::bolt(world, b, nth(b.shooter))));
     for e in world.events() {
         match *e {
-            g2_sim::world::Event::Hit { shooter, target, at, damage, killed, splash, target_def, .. } => {
+            g2_sim::world::Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, .. } => {
                 let s = world.entity(shooter);
                 let (from, up) = s.map_or((at, 0.0), |s| crate::crew::shoots_from(world, s, s.pos));
-                let top = s.filter(|s| crate::fx::hits_from_top(world.rules.def(s.def)));
-                let nth = top.map_or(nth(shooter), |_| fire.1.get(&shooter).map_or(0, |s| s.2));
+                let top = s.is_some_and(|s| crate::fx::from_top(world.rules.def(s.def), kind));
+                let nth = if top { fire.1.get(&shooter).map_or(0, |s| s.2) } else { nth(shooter) };
                 let look = if s
                     .is_some_and(|s| damage == 0 && world.rules.def(s.def).second.is_some_and(|w| w.mark.is_some()))
                 {
                     Some(crate::fx::Look::Ray { jam: false })
                 } else {
-                    s.map(|s| crate::fx::Look::of_hit(world, s))
+                    s.map(|s| crate::fx::Look::of_hit(world, s, kind))
                 };
                 let target_up = world
                     .entity(target)
@@ -720,6 +723,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     look,
                     air: (s.map_or(0.0, |s| height_of(world, s)) + up, target_up),
                     gun: s.map(|s| s.def),
+                    top,
                     on: Some(target),
                     nth,
                     hull: s.map_or(0.0, facing),
@@ -795,6 +799,7 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     hull: 0.0,
                     crushed: true,
                     stood: None,
+                    top: false,
                 });
             }
             g2_sim::world::Event::Transformed { at, .. } => hits.0.push(Shot::DigIn { at }),

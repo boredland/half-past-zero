@@ -30,7 +30,8 @@ impl World {
             return Vec::new();
         }
         let mut guns = self.guns_inside(e);
-        for mut w in self.building_gun(e).into_iter().chain(d.second) {
+        for w in self.building_gun(e).into_iter().chain(d.second) {
+            let mut w = self.unit_weapon(e, w);
             w.range += d.radius;
             w.air_range = w.air_range.map(|r| r + d.radius);
             guns.push(w);

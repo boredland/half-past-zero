@@ -1525,6 +1525,8 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         veteran: t.or("veteran", false, Val::bool)?,
         stealth_by: t.get("stealth_by", |v| v.upgrade(ids))?,
+        ignores: t
+            .or("ignores", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| v.upgrade(ids)).collect::<Res<_>>()?)))?,
         blast_by: t.get("blast_by", |v| v.upgrade(ids))?,
         better_blast: t.get("better_blast", |v| {
             let mut b = v.table()?;
