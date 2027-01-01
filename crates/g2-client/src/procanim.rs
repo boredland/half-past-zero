@@ -1353,6 +1353,13 @@ mod tests {
                 }
                 // Its plan isn't set up.
                 Motion::Plan(Stage { out: true, .. }) => assert_eq!(at.scale, Vec3::ZERO, "{p:?} shows"),
+                // Stowed until it is nearly ready, then as modelled.
+                Motion::Arms(_) => {
+                    let ready = crate::arms::Stance { open: 1.0, left: 0 };
+                    let at = place(p.motion, &rest, &Pose { arms: ready, ..still });
+                    let off = at.translation.distance(rest.translation) + at.scale.distance(rest.scale);
+                    assert!(off < 1e-3 && at.rotation.angle_between(rest.rotation) < 1e-3, "{p:?} is off: {at:?}");
+                }
                 _ => assert_eq!(at, rest, "{p:?} moves standing"),
             }
         }

@@ -2266,6 +2266,8 @@ pub enum Emitter {
     Aflame,
     /// A stack's pale steam plume.
     Plume,
+    /// Steam that pours out of a silo about to fire.
+    Steam,
     /// The smoke of a hearth, and the flames of an open one.
     Hearth,
     Camp,
@@ -2306,6 +2308,7 @@ impl Emitter {
             Emitter::Trail => 3.0,
             Emitter::Aflame => 18.0,
             Emitter::Plume => 1.2,
+            Emitter::Steam => 9.0,
             Emitter::Fire => 3.0,
             Emitter::Hearth => 1.4,
             Emitter::Camp => 6.0,
@@ -2329,6 +2332,7 @@ impl Emitter {
             Emitter::Trail => 2.2,
             Emitter::Aflame => 0.8,
             Emitter::Plume => 5.5,
+            Emitter::Steam => 2.2,
             Emitter::Fire => 0.9,
             Emitter::Hearth => 4.5,
             Emitter::Camp => 0.6,
@@ -2894,6 +2898,10 @@ fn emit(s: &mut Spawner, e: Emitter, at: Vec3, scale: f32, age: f32, rng: &mut R
             let p = haze(e.life(), Vec3::Y * 2.2, (0.7 * scale, 3.4 * scale), Fade::Steam, 0.3);
             card(s, at + jitter * 0.15, p);
         }
+        Emitter::Steam => {
+            let p = haze(e.life(), Vec3::new(jitter.x, 1.6, jitter.z) * 1.4, (1.0, 4.6), Fade::Steam, 0.5);
+            card(s, at + jitter * 0.6, p);
+        }
         Emitter::Exhaust { hard, dark } => {
             let fade = if dark { Fade::Soot } else { Fade::Smoke };
             let wide = if hard { 1.5 } else { 0.9 };
@@ -3330,7 +3338,7 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool, roofs: &mut Roofs, roof: Roo
         }
         // A missile about to leave its silo.
         if building && crate::arms::steams(world, e) {
-            emitters.extend([-1.0, 1.0].map(|s| (Emitter::Plume, Vec3::new(0.2 + s * 0.3, 0.22, -0.07) * r)));
+            emitters.extend([-1.0, 1.0].map(|s| (Emitter::Steam, Vec3::new(0.2 + s * 0.3, 0.22, -0.07) * r)));
         }
         // Stacks steam while the building stands finished and powered.
         let running = e.is_complete() && e.powered;
