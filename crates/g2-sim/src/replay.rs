@@ -409,14 +409,33 @@ impl Writer {
                 self.u8(32);
                 self.ids(units);
             }
-            CommandKind::Retaliate { on } => {
-                self.u8(33);
-                self.u8(*on as u8);
-            }
             CommandKind::LetOut { units, container } => {
                 self.u8(34);
                 self.ids(units);
                 self.id(*container);
+            }
+            CommandKind::AttackGround { units, at } => {
+                self.u8(35);
+                self.ids(units);
+                self.pos(*at);
+            }
+            CommandKind::ForceAttack { units, target } => {
+                self.u8(36);
+                self.ids(units);
+                self.id(*target);
+            }
+            CommandKind::Scatter { units } => {
+                self.u8(37);
+                self.ids(units);
+            }
+            CommandKind::GuardAir { units, what } => {
+                self.u8(38);
+                self.ids(units);
+                self.aim(what);
+            }
+            CommandKind::Retaliate { on } => {
+                self.u8(33);
+                self.u8(*on as u8);
             }
         }
     }
@@ -539,6 +558,10 @@ impl Reader<'_> {
             32 => CommandKind::Formation { units: self.ids()? },
             33 => CommandKind::Retaliate { on: self.u8()? != 0 },
             34 => CommandKind::LetOut { units: self.ids()?, container: self.id()? },
+            35 => CommandKind::AttackGround { units: self.ids()?, at: self.pos()? },
+            36 => CommandKind::ForceAttack { units: self.ids()?, target: self.id()? },
+            37 => CommandKind::Scatter { units: self.ids()? },
+            38 => CommandKind::GuardAir { units: self.ids()?, what: self.aim()? },
             t => return Err(DecodeError::BadTag(t)),
         })
     }

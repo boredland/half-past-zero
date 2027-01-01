@@ -1847,7 +1847,8 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     // A way out for everyone, then one for each of those inside, as far as there are cells for them
     // (src: `Command_Evacuate`, `Command_StructureExit`, `Command_TransportExit`).
     let way_out = |free: usize| {
-        let men = if ours { world.occupants(e.id) } else { Vec::new() };
+        let mut men = if ours { world.occupants(e.id) } else { Vec::new() };
+        men.retain(|&m| world.entity(m).is_some_and(|m| m.leaves.is_none()));
         let all = (!men.is_empty()).then_some(Some(Slot::Unload));
         let each = men.into_iter().filter_map(|id| Some(Some(Slot::Out(id, world.entity(id)?.def))));
         all.into_iter().chain(each).take(free).collect::<Vec<_>>()
@@ -1999,8 +2000,13 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
     use g2_sim::defs::AbilityAim;
     let world = &sim.world;
     let defs = || sel.0.iter().filter_map(|&id| world.entity(id)).map(|e| world.rules.def(e.def));
-    if aim == crate::input::GUARD {
-        return Some("Guard: click a spot, or who to go along with".to_owned());
+    match aim {
+        crate::input::GUARD => return Some("Guard: click a spot, or who to go along with".to_owned()),
+        crate::input::GUARD_AIR => {
+            return Some("Guard against aircraft: click a spot, or who to go along with".to_owned());
+        }
+        crate::input::ATTACK_MOVE => return Some("Attack-move: click where to".to_owned()),
+        _ => {}
     }
     let slot = aim.checked_sub(crate::input::ABILITY)? as usize;
     let a = defs().find_map(|d| d.abilities.get(slot))?;
@@ -2074,7 +2080,7 @@ fn update_fields(
             Field::Aim => {
                 let power = |slot: u8| sim.powers().get(slot as usize).copied().flatten();
                 t.0 = match aim {
-                    Some(a) if a >= crate::input::GUARD => aim_label(&sim, &sel, a).unwrap_or_default(),
+                    Some(a) if a >= crate::input::ATTACK_MOVE => aim_label(&sim, &sel, a).unwrap_or_default(),
                     Some(slot) => power(slot).map_or(String::new(), |p| format!("{}: click to aim", p.name)),
                     None => String::new(),
                 }
