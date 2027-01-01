@@ -284,7 +284,9 @@ fn measure(
             (MAN, men.into_iter().map(|(_, at)| Foot { at: at.xz(), half: Vec2::splat(FEET), round: FEET }).collect())
         } else {
             // Not by what turns or swings: a windmill's sails come down near the ground too.
-            let firm = |m: Option<&Moving>| m.is_none_or(|m| matches!(m.motion, Motion::Tread | Motion::Wheel(_)));
+            let firm = |m: Option<&Moving>| {
+                m.is_none_or(|m| matches!(m.motion, Motion::Tread | Motion::Wheel(_) | Motion::Steered { .. }))
+            };
             let stands = pieces().filter(|p| firm(p.3)).map(|(tf, _, aabb, _)| (tf, aabb));
             let Some(mut foot) = foot(stands) else { continue };
             if let (false, Some(foot), Some(assets)) = (def.is_unit(), &mut foot, &assets)

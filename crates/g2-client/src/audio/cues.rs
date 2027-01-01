@@ -98,7 +98,7 @@ impl Engine {
             _ if def.flies() => Engine::Rotor,
             Armour::Infantry | Armour::Structure => return None,
             _ if def.name.contains("Cycle") => Engine::Bike,
-            _ if crate::sculpt::tracked(def.name) => Engine::Tracks,
+            _ if crate::sculpt::tracked(def) => Engine::Tracks,
             _ => Engine::Wheels,
         })
     }
