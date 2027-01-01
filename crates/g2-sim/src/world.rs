@@ -159,13 +159,14 @@ pub enum Event {
     /// `shooter` hit `target` (standing at `at`) for `damage`; `killed` when that destroyed
     /// it; `splash` when the damage came from a blast or from what was fired earlier (`Loosed`)
     /// rather than from a shot that hits at once. `by` is
-    /// the shooter's player (a power's too), `victim` the target's owner. Output only, like
-    /// `Delivered`.
+    /// the shooter's player (a power's too), `victim` the target's owner; `kind` what did the
+    /// harm, poison and fire at work included. Output only, like `Delivered`.
     Hit {
         shooter: EntityId,
         target: EntityId,
         at: Vec2,
         damage: i32,
+        kind: crate::defs::DamageKind,
         killed: bool,
         splash: bool,
         /// What `target` was, for drawing what it leaves behind once it is swept away.
@@ -4442,6 +4443,7 @@ impl World {
                 target,
                 at,
                 damage: 0,
+                kind: w.kind,
                 killed: false,
                 splash: false,
                 target_def,
@@ -4497,6 +4499,7 @@ impl World {
                         target,
                         at: spot,
                         damage: 0,
+                        kind: w.kind,
                         killed: false,
                         splash: false,
                         target_def,
@@ -5187,7 +5190,7 @@ impl World {
     /// land their hit. `killed` is reported once, by the shot that took the target to zero.
     fn resolve_shots(&mut self) {
         for shot in core::mem::take(&mut self.shots) {
-            let Shot { shooter, by, target, damage, splash, after, .. } = shot;
+            let Shot { shooter, by, target, damage, kind, splash, after } = shot;
             let Some(t) = self.entities.get(target) else { continue };
             let held = t.owner.is_some_and(|o| self.plans(o)[1]) && crate::outfit::drilled(self.rules.def(t.def));
             let damage = if held && !after { (damage as i64 * crate::defs::PLAN_TAKEN / 100) as i32 } else { damage };
@@ -5218,7 +5221,8 @@ impl World {
             {
                 self.players[v.0 as usize].hit_by_stealth = true;
             }
-            self.events.push(Event::Hit { shooter, target, at, damage, killed, splash, target_def: def, by, victim });
+            let target_def = def;
+            self.events.push(Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, by, victim });
             if killed && counts {
                 // What it does to its own side earns nothing.
                 self.stats[by.0 as usize].kills += hostile as u32;
