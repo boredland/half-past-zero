@@ -106,6 +106,7 @@ mod view;
 mod voice;
 mod wire;
 mod work;
+mod worn;
 
 use bevy::prelude::*;
 use g2_sim::{Faction, GeneralId, PlayerId, PlayerSetup};

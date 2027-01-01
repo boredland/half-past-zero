@@ -19,7 +19,8 @@ pub fn force(v: &str) -> Result<Force, String> {
 }
 
 /// An order of the scene: at tick `at` the `nth` entity of `name` (from 0) uses its ability
-/// called `what`, is sold (`Sell`) or, a superweapon, fires at a spot (`Fire@X,Z`).
+/// called `what`, researches the upgrade called that, is sold (`Sell`) or, a superweapon, fires at a
+/// spot (`Fire@X,Z`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
     at: u32,
@@ -35,7 +36,9 @@ pub fn order(v: &str) -> Result<Order, String> {
     let (name, nth) = name.split_once('#').unwrap_or((name, "1"));
     let nth = nth.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(bad)? - 1;
     let d = g2_rules::rules().find(name).ok_or_else(|| format!("--order: there is no {name:?}"))?;
-    if what != "Sell" && target(what).is_none() && g2_rules::rules().def(d).abilities.iter().all(|a| a.name != what) {
+    let def = g2_rules::rules().def(d);
+    let known = def.abilities.iter().any(|a| a.name == what) || upgrade(def, what).is_some();
+    if what != "Sell" && target(what).is_none() && !known {
         return Err(format!("--order: {name} has no {what:?}"));
     }
     Ok(Order { at: at.parse().map_err(|_| bad())?, name: name.to_owned(), nth, what: what.to_owned() })
@@ -45,6 +48,11 @@ pub fn order(v: &str) -> Result<Order, String> {
 fn target(what: &str) -> Option<g2_sim::Vec2> {
     let (x, z) = what.strip_prefix("Fire@")?.split_once(',')?;
     Some(g2_sim::Vec2::from_int(x.trim().parse().ok()?, z.trim().parse().ok()?))
+}
+
+/// The upgrade called `what`, if `def` researches it.
+fn upgrade(def: &g2_sim::Def, what: &str) -> Option<g2_sim::defs::UpgradeId> {
+    def.researches.iter().copied().find(|&u| g2_rules::rules().upgrade(u).name == what)
 }
 
 /// Gives those of `orders` whose tick has come.
@@ -65,7 +73,10 @@ pub fn give(orders: &[Order], sim: &mut Sim) {
         let kind = match slot {
             _ if let Some((at, slot)) = fires => CommandKind::Power { slot: slot as u8, at },
             Some(slot) => CommandKind::Ability { units: vec![id], slot: slot as u8, aim: g2_sim::command::Aim::Here },
-            None => CommandKind::Sell { building: id },
+            None => match upgrade(world.rules.def(def), &o.what) {
+                Some(upgrade) => CommandKind::Research { producer: id, upgrade },
+                None => CommandKind::Sell { building: id },
+            },
         };
         world.submit(owner, kind);
     }
