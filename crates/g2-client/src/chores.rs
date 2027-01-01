@@ -53,10 +53,27 @@ pub fn now<T>(work: impl Future<Output = T>) -> T {
     }
 }
 
-/// The chores of a frame go on until this long after it began, which leaves the rest of a sixtieth of a
-/// second to draw it; and where the frame is full already, for a little while all the same.
-const UNTIL: Duration = Duration::from_millis(9);
-const AT_LEAST: Duration = Duration::from_millis(3);
+/// How long the chores of a frame go on, in milliseconds: as long as there is room for. It grows a
+/// little with every frame that came in time and shrinks at once with one that didn't, which is rare then.
+struct Room(f32);
+
+impl Room {
+    const LEAST: f32 = 1.0;
+    const MOST: f32 = 8.0;
+    /// A frame that took longer missed its turn on a display of 60 a second.
+    const LATE: Duration = Duration::from_millis(20);
+
+    fn after(&mut self, frame: Duration) -> Duration {
+        self.0 = if frame > Self::LATE { self.0 * 0.7 } else { self.0 + 0.02 }.clamp(Self::LEAST, Self::MOST);
+        Duration::from_secs_f32(self.0 / 1000.0)
+    }
+}
+
+impl Default for Room {
+    fn default() -> Room {
+        Room(4.0)
+    }
+}
 
 /// Whether the menu was seen whole. It goes together over the game's first frames, and until then the
 /// page waits with its own (`web/index.html`).
@@ -93,7 +110,7 @@ fn look(mut whole: ResMut<Whole>, compiling: Res<crate::rehearse::Compiling>, mu
     }
 }
 
-fn get_on(world: &mut World, mut played: Local<u32>) {
+fn get_on(world: &mut World, mut played: Local<u32>, mut room: Local<Room>) {
     let rises = world.get_resource::<crate::curtain::Curtain>().is_some_and(|c| c.rises());
     let playing = playing(world.get_resource::<Ui>()) && !rises;
     *played = if playing { played.saturating_add(1) } else { 0 };
@@ -106,8 +123,8 @@ fn get_on(world: &mut World, mut played: Local<u32>) {
     if starts {
         work(world, Duration::MAX);
     } else if playing || world.resource::<Whole>().0 == SEEN {
-        let spent = world.resource::<Time<Real>>().last_update().map_or(UNTIL, |began| began.elapsed());
-        work(world, UNTIL.saturating_sub(spent).max(AT_LEAST));
+        let most = room.after(world.resource::<Time<Real>>().delta());
+        work(world, most);
     }
 }
 
@@ -123,4 +140,37 @@ pub fn step(world: &mut World) -> bool {
         world.resource_mut::<Chores>().0.push_front(chore);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where a frame has room for five milliseconds, hardly one is late, and the chores still get on.
+    #[test]
+    fn chores_take_the_room_there_is() {
+        let (mut room, mut late, mut done) = (Room::default(), 0, 0.0);
+        let mut frame = Duration::from_millis(16);
+        for _ in 0..600 {
+            let most = room.after(frame).as_secs_f32() * 1000.0;
+            frame = Duration::from_millis(if most > 5.0 { 33 } else { 16 });
+            late += (most > 5.0) as u32;
+            done += most;
+        }
+        assert!(late < 12, "{late} of 600 frames late");
+        assert!(done > 600.0 * 3.5, "{done} ms done");
+    }
+
+    /// Work that pauses is done in as many steps, and comes to the same when it is done at once.
+    #[test]
+    fn slow_work_stops_where_it_pauses() {
+        let work = || async {
+            pause().await;
+            pause().await;
+            7
+        };
+        let mut slowly: Slowly<i32> = Box::pin(work());
+        assert_eq!([(); 3].map(|()| go_on(slowly.as_mut())), [None, None, Some(7)]);
+        assert_eq!(now(work()), 7);
+    }
 }
