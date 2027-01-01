@@ -79,6 +79,8 @@ impl Weapon {
             scatter_infantry: Fx::ZERO,
             aim_ticks: 0,
             spares: blast.spares,
+            shock: blast.shock,
+            wave: None,
             air_damage: None,
             clears: None,
             jolt_radius: Fx::ZERO,

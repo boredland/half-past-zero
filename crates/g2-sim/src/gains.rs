@@ -133,7 +133,7 @@ impl World {
 
     /// What its hits do to whoever is in a building, and with what.
     pub(crate) fn busts(&self, e: &Entity, kind: DamageKind) -> Option<(i32, DamageKind)> {
-        self.gains(e).find_map(|x| if let Effect::Busts { damage } = x { Some((damage, kind)) } else { None })
+        self.gains(e).find_map(|x| if let Effect::Busts { damage, .. } = x { Some((damage, kind)) } else { None })
     }
 
     /// Whether the missile `shooter` fires at `target` this tick goes after its flares. Drawn as a

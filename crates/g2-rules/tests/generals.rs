@@ -310,6 +310,24 @@ fn camouflage_netting_hides_the_base() {
     assert!(e.scrambled);
 }
 
+/// Short Fuse's trap throws what it doesn't destroy, the heavier the less far.
+#[test]
+fn a_blast_trap_throws_tanks() {
+    let forces = vec![
+        Force::new(0, GLA_DEMO_TRAP, 200, 200),
+        Force::new(1, APA_HEAVY_TANK, 210, 200),
+        Force::new(1, APA_WARLORD, 200, 260),
+    ];
+    let mut w = scene(SHORT_FUSE, Faction::Apa, forces);
+    let (trap, tank, far) = (the(&w, P0, GLA_DEMO_TRAP), the(&w, P1, APA_HEAVY_TANK), the(&w, P1, APA_WARLORD));
+    let at = w.entity(tank).unwrap().pos;
+    // It may have gone off by itself.
+    order(&mut w, P0, CommandKind::Ability { units: vec![trap], slot: 0, aim: Aim::Here });
+    assert!(w.entity(tank).unwrap().thrown.is_some() && w.entity(far).unwrap().thrown.is_none());
+    until(&mut w, 10 * S, "it lies still", |w| w.entity(tank).unwrap().thrown.is_none());
+    assert!(w.entity(tank).unwrap().pos.x > at.x + g2_sim::Fx::ONE);
+}
+
 /// Once Short Fuse has the research, what is destroyed goes up, and any of theirs can do so when
 /// told, far worse.
 #[test]

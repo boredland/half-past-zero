@@ -1294,6 +1294,16 @@ fn interpolate(
                 at.y = ground + was + (want - was).clamp(-14.0 * dt, 14.0 * dt);
             }
             let hull = prev.bearings(e, alpha)[0];
+            if let Some(t) = e.thrown {
+                // Between the last tick and this one, as everything on its way is.
+                let back = 1.0 - alpha;
+                let turned =
+                    |i: usize| (t.tilt[i].0 as i16 as f32 - t.spin[i] as f32 * back) / 65_536.0 * std::f32::consts::TAU;
+                at.y = ground + (want - t.climb.to_f32() * back).max(0.0);
+                let over = Quat::from_rotation_x(turned(0)) * Quat::from_rotation_z(turned(1));
+                (tf.translation, tf.rotation) = (at, Quat::from_rotation_y(hull) * over);
+                continue;
+            }
             (tf.translation, tf.rotation) =
                 crate::leave::on_the_way(&sim, e, alpha, hull).unwrap_or_else(|| (at, Quat::from_rotation_y(hull)));
             continue;
@@ -1424,7 +1434,7 @@ pub fn flight_height(sim: &Sim, e: &g2_sim::Entity) -> f32 {
     use g2_sim::entity::FlightPhase;
     let def = sim.world.rules.def(e.def);
     match e.flight {
-        _ if !def.flies() => 0.0,
+        _ if !def.flies() => e.thrown.map_or(0.0, |t| t.height.to_f32()),
         _ if def.collector().is_some() => lift(sim, e),
         _ if let Some(height) = way_height(sim, e, to_world(e.pos)) => height,
         // A drone comes down to its vehicle to mend it. src: RepairMinAltitude 18, RepairMaxAltitude 24.

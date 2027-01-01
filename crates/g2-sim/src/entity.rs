@@ -324,6 +324,8 @@ pub struct Entity {
     /// On its way to a spot to fire from: at whom, where, and when it
     /// looked for that spot (`World::fan_out`, `World::close_in`).
     pub spot: Option<(EntityId, Vec2, u32)>,
+    /// In the air after a shock wave (`World::throw`).
+    pub thrown: Option<crate::thrown::Thrown>,
     /// Timed changes from powers and abilities (`Status`), at most one raising and one
     /// lowering entry per kind, in `(kind, raising)` order. Every entry is active: an entry
     /// is dropped as the tick it ends on begins (`World::step`).
@@ -722,6 +724,7 @@ mod tests {
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
+            thrown: None,
             statuses: Vec::new(),
             subdued: 0,
             guard_at: 0,

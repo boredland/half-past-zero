@@ -15,9 +15,9 @@ use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
     Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer,
-    Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin, Squad,
-    StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked, Upgrade,
-    UpgradeId, Veterancy, Waves, Weapon,
+    Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Shock, Sort, Spares, Spin,
+    Squad, StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked,
+    Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -728,6 +728,8 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
         scatter_infantry: t.or("scatter_infantry", Fx::ZERO, Val::dist)?,
         aim_ticks: t.or("aim", 0, Val::time)?,
         spares: t.or("spares", Spares::Nobody, spares)?,
+        shock: t.get("shock", shock)?,
+        wave: None,
         air_damage: t.get("air_damage", Val::points)?,
         empties: t.or("empties", 0, Val::int)?,
         storm: t.get("storm", storm)?,
@@ -797,6 +799,21 @@ fn outer(v: &Val) -> Res<Outer> {
     Ok(o)
 }
 
+/// A shock wave, in the original's figures: `force` over a unit's `mass` is how far it flies in a tick.
+fn shock(v: &Val) -> Res<Shock> {
+    let mut t = v.table()?;
+    let s = Shock {
+        force: t.need("force", Val::dist)?,
+        radius: t.need("radius", Val::dist)?,
+        edge: t.need("edge", percent)?,
+    };
+    if s.force <= Fx::ZERO || s.radius <= Fx::ZERO {
+        return Err(t.err("a shock wave has a force and a radius"));
+    }
+    t.done()?;
+    Ok(s)
+}
+
 fn blast(v: &Val) -> Res<Blast> {
     let mut t = v.table()?;
     let b = Blast {
@@ -806,6 +823,7 @@ fn blast(v: &Val) -> Res<Blast> {
         outer: t.get("outer", outer)?,
         cloud: t.get("cloud", residue)?,
         spares: t.or("spares", Spares::Nobody, spares)?,
+        shock: t.get("shock", shock)?,
     };
     t.done()?;
     Ok(b)
@@ -1549,6 +1567,17 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         exit: t.or("exit", Fx::ZERO, Val::dist)?,
         within: t.or("within", Angle::degrees(2), |v| Ok(Angle::degrees(v.int()?)))?,
         crusher,
+        mass: t.or(
+            "mass",
+            if vehicle {
+                50
+            } else if matches!(class, Class::Unit { .. }) {
+                5
+            } else {
+                0
+            },
+            Val::int,
+        )?,
         crushable: t.or("crushable", if vehicle { 2 } else { 0 }, Val::int)?,
         hull,
         wary: t.or("wary", false, Val::bool)?,
@@ -1728,7 +1757,9 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
             15 => Effect::Safe,
             17 => Effect::Wired,
             18 => Effect::Clouds { percent: t.need("percent", Val::int)? },
-            _ => Effect::Busts { damage: t.need("damage", Val::points)? },
+            _ => {
+                Effect::Busts { damage: t.need("damage", Val::points)?, wave: t.get("wave", blast)?.map(|b| b.burst()) }
+            }
         };
         t.done()?;
         out.extend(defs.iter().map(|&d| (d, effect)));

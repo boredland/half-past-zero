@@ -421,6 +421,7 @@ pub struct ShellInFlight {
     pub kind: crate::defs::DamageKind,
     pub outer: Option<crate::defs::Outer>,
     pub spares: crate::defs::Spares,
+    pub shock: Option<crate::defs::Shock>,
     /// What it leaves (`Shell::residue`), and how far its neutrons reach (`Weapon::neutron`).
     pub residue: Option<crate::defs::Residue>,
     pub neutron: Fx,
@@ -440,6 +441,7 @@ impl ShellInFlight {
             kind: self.kind,
             outer: self.outer,
             spares: self.spares,
+            shock: self.shock,
         }
     }
 }
@@ -888,6 +890,7 @@ impl World {
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
+            thrown: None,
             statuses: Vec::new(),
             subdued: 0,
             guard_at: 0,
@@ -1297,6 +1300,7 @@ impl World {
                     Effect::Range { percent } => range += percent - 100,
                     Effect::Leaves(cloud) => leaves = Some(cloud),
                     Effect::Clouds { percent } => hotter += percent - 100,
+                    Effect::Busts { wave, .. } => w.wave = wave,
                     _ => {}
                 }
             }
@@ -3605,6 +3609,9 @@ impl World {
     }
 
     fn update_unit(&mut self, id: EntityId) {
+        if self.tumble(id) {
+            return;
+        }
         let e = self.entities.get(id).unwrap();
         // One with its crew dead stands where it is.
         if e.owner.is_none() {
@@ -4627,6 +4634,7 @@ impl World {
                     kind: w.kind,
                     outer: w.outer,
                     spares: w.spares,
+                    shock: w.shock,
                     residue: s.residue,
                     neutron: w.neutron,
                     storm: w.storm,
@@ -4744,6 +4752,9 @@ impl World {
         if w.splash > Fx::ZERO || w.outer.is_some() {
             self.burst(shooter, owner, Some(def), at, w.burst(), [Some(shooter), target]);
         }
+        if let Some(wave) = w.wave.filter(|_| !flying) {
+            self.burst(shooter, owner, Some(def), at, wave, [target, None]);
+        }
         if w.neutron > Fx::ZERO {
             self.neutron_blast(shooter, owner, at, w.neutron, false);
         }
@@ -4804,6 +4815,7 @@ impl World {
         except: [Option<EntityId>; 2],
     ) {
         use crate::defs::Spares;
+        let mut thrown = Vec::new();
         for e in self.entities.iter() {
             if !self.hurts(e) || e.inside.is_some() || except.contains(&Some(e.id)) || self.aloft(e) {
                 continue;
@@ -4826,6 +4838,14 @@ impl World {
             }
             if let Some(damage) = burst.damage_to(self.resists_of(e), gap) {
                 self.shots.push(Shot::spread(burst.kind, shooter, owner, e.id, damage));
+            }
+            if burst.shock.is_some() && gap <= burst.reach() {
+                thrown.push(e.id);
+            }
+        }
+        if let Some(shock) = burst.shock {
+            for id in thrown {
+                self.throw(id, at, shock);
             }
         }
     }
@@ -5269,7 +5289,7 @@ impl World {
         // A soldier counts as this wide, so that he has to be under it, not beside it.
         let man_wide = Fx::from_ratio(1, 4);
         let (mut heavy, mut men) = (Vec::new(), Vec::new());
-        for e in self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none()) {
+        for e in self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none() && e.thrown.is_none()) {
             let d = self.rules.def(e.def);
             if d.crusher > 0 && d.is_unit() && !d.flies() && e.vel != Vec2::ZERO {
                 heavy.push(e.id);
@@ -5625,7 +5645,8 @@ impl World {
         let mut walls: Vec<Hull> = Vec::new();
         for e in self.entities.iter() {
             let d = self.rules.def(e.def);
-            if e.hp <= 0 || e.inside.is_some() || e.flight.is_some_and(|f| !f.aloft()) || d.is_support_jet() {
+            let up = e.thrown.is_some() || e.flight.is_some_and(|f| !f.aloft());
+            if e.hp <= 0 || e.inside.is_some() || up || d.is_support_jet() {
                 continue;
             }
             let mut hull = Hull {
@@ -5871,7 +5892,8 @@ impl World {
             .copied()
             .filter(|&id| {
                 let e = self.entities.get(id).unwrap();
-                self.rules.def(e.def).is_unit() && e.inside.is_none() && e.flight.is_none_or(|f| f.aloft())
+                let up = e.thrown.is_some() || e.flight.is_some_and(|f| !f.aloft());
+                self.rules.def(e.def).is_unit() && e.inside.is_none() && !up
             })
             .collect();
         let statics: Vec<(Vec2, Fx)> = ids

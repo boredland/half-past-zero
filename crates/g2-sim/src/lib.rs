@@ -44,6 +44,7 @@ pub mod salvage;
 pub mod sea;
 mod sent;
 pub mod sight;
+pub mod thrown;
 pub mod train;
 pub mod world;
 

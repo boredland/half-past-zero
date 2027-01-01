@@ -73,7 +73,7 @@
 "Rocket Pods" = "Gives your Longbows rockets to cover a whole area, for groups and crowded bases."
 "Laser Missiles" = "Better missiles for your jets and Stealth Helicopters, so that the same target takes fewer flights."
 "Countermeasures" = "Flares for your aircraft, which lead some of the missiles astray. Worth it once the enemy has rockets in numbers."
-"Bunker Busters" = "Lets the missiles of your Stealth Helicopters harm the soldiers inside a building, not only its walls."
+"Bunker Busters" = "Lets the missiles of your Stealth Helicopters harm the soldiers inside a building, not only its walls. Each hit also throws whoever stands close by, friends too."
 "Longbow Stealth" = "Hides your Longbows until they open fire, so that they get to their target unhindered."
 "Heavy Fuel Air Bomb" = "Makes your Fuel Air Bomb destroy a wider area. It is of no use until you have bought that power with a point."
 "Composite Armour" = "Stronger plates for your tanks, so that more of them come back from a fight."
@@ -232,7 +232,7 @@
 "Sneak Tunnel" = "One more way out of your tunnels, right where you need it. It has no gun, so send somebody through to hold it."
 "Rocket Site" = "Guards your base with rockets, against vehicles and aircraft. Its crew falls one by one, and after a while others take their place."
 "Demo Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near."
-"Blast Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near. Cheap enough to build many."
+"Blast Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near. Cheap enough to build many. What it does not destroy it throws aside."
 "Scud Storm" = "Launches your superweapon: a volley of rockets at any spot on the map."
 "Battle Bus Wreck" = "What is left of a Battle Bus. The soldiers inside can hold out in it, or get out and walk."
 

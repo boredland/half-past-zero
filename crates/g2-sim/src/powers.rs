@@ -571,6 +571,7 @@ impl World {
                 kind: w.kind,
                 outer: w.outer,
                 spares: w.spares,
+                shock: w.shock,
                 residue: shell.residue,
                 neutron: w.neutron,
                 storm: w.storm,

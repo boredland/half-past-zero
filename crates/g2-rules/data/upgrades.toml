@@ -192,7 +192,8 @@ id = "bunker_busters"
 name = "Bunker Busters"
 cost = 1500
 research_time = 40
-effects = [{ unit = "eu_stealth", effect = "busts", damage = 100 }]
+# BunkerBusterShockwaveWeaponSmall: with every hit, whatever it is at.
+effects = [{ unit = "eu_stealth", effect = "busts", damage = 100, wave = { damage = 10, kind = "melee", radius = 50, shock = { force = 50, radius = 50, edge = 30 } } }]
 
 # From the silo. They are faster, and it shows when one is destroyed (their `blast_by`).
 [[upgrade]]

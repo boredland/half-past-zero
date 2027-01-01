@@ -60,6 +60,7 @@ body = [19, 32]
 speed = 30
 damaged_speed = 25
 momentum = { gain = 30, damaged = 8, brakes = 50 }
+mass = 75
 sight = 200
 constructor = true
 experience = 0
@@ -399,6 +400,7 @@ body = [18, 39]
 speed = 30
 damaged_speed = 25
 momentum = { gain = 30, damaged = 8, brakes = 50 }
+mass = 75
 sight = 300
 constructor = true
 experience = 0
@@ -420,6 +422,7 @@ body = [15, 32]
 speed = 40
 damaged_speed = 20
 momentum = { gain = 240, damaged = 180, brakes = 50 }
+mass = 5
 sight = 300
 experience = 50
 collector = { capacity = 300, load_time = 5, unload_time = 0.4, lines_up = 5.7 }
@@ -517,6 +520,7 @@ radius = 14
 hull = [26, 18]
 body = [18, 30]
 speed = 25
+mass = 40
 sight = 300
 turret = 120
 experience = [100, 100, 200, 400]
@@ -566,6 +570,7 @@ radius = 14
 hull = [30, 20]
 body = [19, 32]
 speed = 40
+mass = 40
 sight = 360
 turret = 180
 experience = [50, 50, 100, 150]
@@ -632,6 +637,7 @@ radius = 14
 hull = [30, 20]
 body = [19, 32]
 speed = 40
+mass = 40
 sight = 360
 strikes_back = "never"
 unasked = "never"
@@ -903,6 +909,7 @@ body = [14, 36]
 speed = 90
 damaged_speed = 80
 momentum = { gain = 100, brakes = 50 }
+mass = 40
 sight = 300
 turret = 240
 experience = [25, 25, 50, 100]
@@ -1026,6 +1033,7 @@ hull = [36, 14]
 body = [15, 36]
 speed = 40
 damaged_speed = 25
+mass = 40
 sight = 300
 unasked = "hidden"
 turret = 360
@@ -1054,6 +1062,7 @@ body = [6, 19]
 speed = 120
 damaged_speed = 90
 momentum = { gain = 90, damaged = 80, brakes = 60 }
+mass = 15
 sight = 300
 watch = 180
 unasked = "never"
@@ -1097,6 +1106,7 @@ hull = [38, 16]
 body = [17, 36]
 speed = 70
 damaged_speed = 50
+mass = 40
 sight = 200
 experience = 50
 garrison = { capacity = 8, fires = true, exit = 0.25 }
@@ -1120,6 +1130,7 @@ body = [15, 37]
 speed = 50
 turns = 90
 experience = 50
+mass = 40
 sight = 200
 strikes_back = "never"
 # It goes off beside what it was sent at, and wherever it is destroyed.
@@ -1145,6 +1156,7 @@ body = [13, 30]
 speed = 20
 damaged_speed = 15
 momentum = { gain = 160, damaged = 120, brakes = 50 }
+mass = 40
 sight = 300
 watch = 180
 unasked = "never"
