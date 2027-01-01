@@ -728,10 +728,11 @@ impl Ai {
         let middle = || {
             let n = Fx::from_int(map.zone.len().max(1) as i64);
             let sum = map.zone.iter().fold(Vec2::new(Fx::ZERO, Fx::ZERO), |s, &p| s + p);
-            match enemy.and_then(|p| world.start(p)).filter(|_| map.zone.is_empty()) {
-                Some(s) => home.step_toward(s, home.distance(s) / Fx::from_int(2)),
-                None => Vec2::new(sum.x / n, sum.y / n),
+            if !map.zone.is_empty() {
+                return Vec2::new(sum.x / n, sum.y / n);
             }
+            let theirs = enemy.and_then(|p| world.start(p)).or_else(|| self.enemy_base(world, home));
+            theirs.map_or(home, |s| home.step_toward(s, home.distance(s) / Fx::from_int(2)))
         };
         for b in bands.iter_mut().filter(|b| sallies(b)) {
             if b.stage == Stage::Ready && any {

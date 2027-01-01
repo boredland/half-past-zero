@@ -393,11 +393,13 @@ fn tunnels_and_traps_follow_a_rebel() {
         let (mut between, mut theirs, mut traps) = (false, false, false);
         for _ in 0..300 * S {
             w.step();
-            let map = &w.map;
+            let (ours, others) = (w.map.spawns[1], w.map.spawns[0]);
+            let away = |p: g2_sim::Vec2| p.distance(ours) > g2_sim::Fx::from_int(90);
             let own = |d| w.entities().filter(move |e| e.owner == Some(P1) && e.def == d);
-            between |= own(GLA_TUNNEL).any(|e| map.contested(e.pos));
-            theirs |= own(GLA_TUNNEL).any(|e| e.pos.distance(map.spawns[0]) < g2_sim::Fx::from_int(100));
-            traps |= own(GLA_DEMO_TRAP).any(|e| map.contested(e.pos));
+            let near = |p: g2_sim::Vec2| p.distance(others) < g2_sim::Fx::from_int(100);
+            between |= own(GLA_TUNNEL).any(|e| away(e.pos) && !near(e.pos));
+            theirs |= own(GLA_TUNNEL).any(|e| near(e.pos));
+            traps |= own(GLA_DEMO_TRAP).any(|e| away(e.pos));
         }
         assert_eq!(
             (between, theirs, traps),
