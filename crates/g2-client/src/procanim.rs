@@ -1521,7 +1521,7 @@ mod tests {
     /// on through the pauses between shots.
     #[test]
     fn a_labs_gun_stays_on_its_target() {
-        let forces: Vec<&str> = LAB.into_iter().chain(["1:EU Cannon Turret@200,330"]).collect();
+        let forces: Vec<&str> = LAB.into_iter().chain(["1:APA Bunker@200,290"]).collect();
         let orders = [crate::scene::order("0:EU Tech Lab:Bombardment").unwrap()];
         let (mut app, lab, root) = lab_scene(&forces, 0);
         shown(&mut app, root, 300, &orders);
