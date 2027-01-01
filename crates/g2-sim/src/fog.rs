@@ -29,6 +29,8 @@ pub struct Seen {
     pub def: DefId,
     pub owner: PlayerId,
     pub pos: Vec2,
+    /// How far out the parts of its plans were (`Entity::plan_parts`): to draw it by, not hashed.
+    pub parts: [u32; 3],
 }
 
 /// One player's view of the map.
@@ -244,7 +246,7 @@ pub fn update(visions: &mut [Vision], teams: &[u8], entities: &Entities, rules: 
             }
             // One that is hidden isn't seen, so not remembered either.
             if v.is_visible(e.pos) && (!hidden(rules, e, tick) || v.detected.contains(&e.id)) {
-                v.memory.insert(e.id, Seen { def: e.def, owner, pos: e.pos });
+                v.memory.insert(e.id, Seen { def: e.def, owner, pos: e.pos, parts: e.plan_parts(tick) });
             }
         }
     }

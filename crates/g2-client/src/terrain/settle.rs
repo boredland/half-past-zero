@@ -131,12 +131,8 @@ mod tests {
             out.extend(
                 mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|&p| Vec3::from(p)),
             );
-            // The ground's and the water's know more of each point.
-            for of in [Mesh::ATTRIBUTE_NORMAL] {
-                out.extend(
-                    mesh.attribute(of).and_then(|a| a.as_float3()).unwrap_or_default().iter().map(|&p| Vec3::from(p)),
-                );
-            }
+            let faces = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|a| a.as_float3()).unwrap_or_default();
+            out.extend(faces.iter().map(|&p| Vec3::from(p)));
         }
         out
     }

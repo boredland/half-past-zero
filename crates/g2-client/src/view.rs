@@ -806,7 +806,7 @@ fn choose_detail(
 
 /// One part of a model in `faction`'s materials, team-coloured in palette entry `team`; a
 /// `vehicle`'s metal in its own finer finish.
-fn part_bundle(
+pub(crate) fn part_bundle(
     assets: &Assets3d,
     faction: Option<Faction>,
     team: usize,
@@ -1622,7 +1622,7 @@ fn collapse(
             commands,
             sim,
             fall,
-            (root, stood.aim),
+            (root, stood.aim, stood.plans),
             (of, at, r, shaded),
             wreck,
             |c, k, chunk, tf| {
@@ -2006,7 +2006,12 @@ mod tests {
             stood,
         };
         let kill = |stood| kill_at(at, stood);
-        let stood = Some(crate::sim::Stood { owner: Some(PlayerId(1)), facing: 0.5, aim: 0.0 });
+        let stood = Some(crate::sim::Stood {
+            owner: Some(PlayerId(1)),
+            facing: 0.5,
+            aim: 0.0,
+            plans: crate::sculpt::rubble::NO_PLAN,
+        });
         let start = |sim: Sim| {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, AssetPlugin::default()))

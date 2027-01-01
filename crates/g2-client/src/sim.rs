@@ -406,13 +406,14 @@ struct Standing(
     std::collections::BTreeMap<g2_sim::EntityId, Stood>,
 );
 
-/// How a building stood: whose it was, the way it faced and how far from that its gun was turned,
-/// radians.
+/// How a building stood: whose it was, the way it faced, how far from that its gun was turned,
+/// radians, and which battle plans were set up (`rubble::Chunk::when`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stood {
     pub owner: Option<PlayerId>,
     pub facing: f32,
     pub aim: f32,
+    pub plans: u8,
 }
 
 type Shots = std::collections::BTreeMap<g2_sim::EntityId, (u32, g2_sim::Vec2, u32)>;
@@ -445,8 +446,21 @@ impl Fire {
             let falls = || crate::sculpt::rubble::falls(world.rules.def(e.def).name);
             e.is_complete() && e.selling.is_none() && !e.is_hole() && falls()
         };
-        let stand =
-            world.entities().filter(whole).map(|e| (e.id, Stood { owner: e.owner, facing: facing(e), aim: 0.0 }));
+        let plans = |e: &g2_sim::Entity| {
+            let out = e.plan_parts(tick).map(|t| u8::from(t * 2 > g2_sim::defs::PLAN_TICKS));
+            let out = out[0] | out[1] << 1 | out[2] << 2;
+            if out == 0 { crate::sculpt::rubble::NO_PLAN } else { out }
+        };
+        // A lab's gun is where the rules have it, and without a target it rests sideways.
+        let aim = |e: &g2_sim::Entity| match e.plan {
+            Some(_) if crate::procanim::lays(world, e) => radians(e.turret),
+            Some(_) => crate::procanim::PLAN_GUN_SIDE,
+            None => 0.0,
+        };
+        let stand = world
+            .entities()
+            .filter(whole)
+            .map(|e| (e.id, Stood { owner: e.owner, facing: facing(e), aim: aim(e), plans: plans(e) }));
         let now = stand.collect();
         self.2.0 = std::mem::replace(&mut self.2.1, now);
         self.0.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
@@ -457,7 +471,7 @@ impl Fire {
     /// defence's does (`procanim.rs`).
     fn stood(&self, id: g2_sim::EntityId, at: g2_sim::Vec2) -> Option<Stood> {
         let stood = *self.2.0.get(&id)?;
-        let aim = self.0.get(&id).map_or(0.0, |&(_, target, _)| {
+        let aim = self.0.get(&id).map_or(stood.aim, |&(_, target, _)| {
             let to = to_world(target) - to_world(at);
             to.x.atan2(to.z) - stood.facing
         });
@@ -880,7 +894,12 @@ mod tests {
         let (id, stood) = run(&mut sim, |e| e.is_complete());
         assert_eq!(
             stood,
-            Some(Stood { owner: Some(PlayerId(0)), facing: facing(sim.world.entity(id).unwrap()), aim: 0.0 })
+            Some(Stood {
+                owner: Some(PlayerId(0)),
+                facing: facing(sim.world.entity(id).unwrap()),
+                aim: 0.0,
+                plans: crate::sculpt::rubble::NO_PLAN
+            })
         );
         sim.world.submit(PlayerId(0), g2_sim::CommandKind::Sell { building: id });
         assert_eq!(run(&mut sim, |e| e.selling.is_some()).1, None);

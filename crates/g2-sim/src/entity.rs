@@ -346,6 +346,9 @@ pub struct Entity {
     pub crew_back: u32,
     /// A tech lab's plan and the tick it takes hold (`AbilityKind::Plan`).
     pub plan: Option<(crate::defs::Plan, u32)>,
+    /// How many ticks of its work were done on each plan's parts when the lab was last given one
+    /// (`Entity::plan_parts`). For whoever draws it: no rule reads it, and it isn't hashed.
+    pub plan_had: [u32; 3],
     /// The tick from which its superweapon can be used, for a building that launches one.
     pub launch_at: Option<u32>,
     /// A building that was destroyed, or is going up again after that (`crate::holes`).
@@ -510,6 +513,19 @@ impl Entity {
         let d = rules.def(self.def);
         // Only what draws power is ever told whether it has it.
         (self.powered || !d.needs_power && d.drain == 0) && !self.stunned()
+    }
+
+    /// How far out the parts of a lab's three plans are at `tick`, in ticks of `PLAN_TICKS`, in the
+    /// order of `Plan`: those of the plan it had go in first, at the pace they came out.
+    pub fn plan_parts(&self, tick: u32) -> [u32; 3] {
+        use crate::defs::PLAN_TICKS;
+        let Some((plan, holds)) = self.plan else { return [0; 3] };
+        let out = (tick + PLAN_TICKS).saturating_sub(holds).min(PLAN_TICKS);
+        // Whatever it had then, it was told twice that long before the new one holds.
+        let since = (tick + 2 * PLAN_TICKS).saturating_sub(holds);
+        let mut parts = self.plan_had.map(|had| had.saturating_sub(since));
+        parts[plan as usize] = parts[plan as usize].max(out);
+        parts
     }
 
     /// Takes on `effect` from `tick`, for `effect.ticks`. One of the same kind and direction
@@ -701,6 +717,7 @@ mod tests {
             crew_lost: 0,
             crew_back: 0,
             plan: None,
+            plan_had: [0; 3],
             launch_at: None,
         }
     }
