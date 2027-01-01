@@ -276,6 +276,7 @@ impl World {
                 target: id,
                 at,
                 damage,
+                kind: crate::defs::DamageKind::SubdualVehicle,
                 killed,
                 splash,
                 target_def,
