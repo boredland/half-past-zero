@@ -629,7 +629,8 @@ turret = { rate = 180, rests = 0 }
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 # Zero Hour's ECM tank: its beam stops a vehicle, and it jams missiles, a pulse every 0.65 s.
-weapon = { damage = 24, kind = "subdual_vehicle", range = 200, cooldown = 0.1, targets = "both" }
+# The beam reaches nothing in the air. src: `ECMTankVehicleDisabler`, `AntiAirborneVehicle = No`.
+weapon = { damage = 24, kind = "subdual_vehicle", range = 200, cooldown = 0.1 }
 guard = { range = 150, every = 0.65, jams = true }
 needs = ["apa_tech_lab"]
 
@@ -702,6 +703,8 @@ turret = { rate = 80, rests = 5 }
 turns = 90
 experience = [50, 100, 200, 400]
 ranks = { at = [400, 600, 1000] }
+# Destroyed, it leaks a little: two `RadiationFieldSmall` on the same spot, 5 each.
+blast = { damage = 0, kind = "explosion", radius = 0, cloud = { radius = 15, damage = 10, every = 0.75, duration = 2.5, kind = "radiation" } }
 # It has to set up to fire. The crater glows for 30 s: 15 every three quarters of a second.
 deploy = { time = 3.333, weapon = { damage = 400, kind = "explosion", outer = { damage = 20, radius = 60 }, range = 350, min_range = 150, cooldown = 10, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [50, 150], percent = [30, 70] }, speed = 200, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } } }
 needs = ["apa_tech_lab"]
@@ -1294,13 +1297,15 @@ weapon = { damage = 6, kind = "vulcan", range = 115, cooldown = 0.1 }
 garrison = { capacity = 5, vehicles = 3, exit = 0.1 }
 abilities = ["transport_gatling", "transport_speaker", "transport_bunker", "napalm_bomb"]
 
+# A gun of its own beside the transport's, which finds what hides. src: `ChinaHelixGattlingCannon`.
 [[unit]]
 id = "apa_transport_gatling"
 name = "APA Air Transport (Gatling)"
 like = "apa_transport"
 abilities = ["napalm_bomb"]
-weapon = { damage = 10, kind = "gatling", range = 225, cooldown = 0.25, spin = { after = [2, 6], percent = [200, 300], coast = 1 } }
-second_weapon = { damage = 5, kind = "small_arms", range = 400, cooldown = 0.25, targets = "air", spin = { after = [2, 6], percent = [200, 300], coast = 1 } }
+detection = 200
+top_gun = { damage = 10, kind = "gatling", range = 225, cooldown = 0.25, spin = { after = [1, 5], percent = [200, 300], coast = 2 } }
+top_gun_air = { damage = 5, kind = "small_arms", range = 400, cooldown = 0.25, targets = "air", spin = { after = [1, 5], percent = [200, 300], coast = 2 } }
 
 [[unit]]
 id = "apa_transport_speaker"

@@ -34,10 +34,13 @@ pub(super) fn per_second(d: &Def, w: &Weapon, damage: i32) -> i64 {
     damage as i64 * shots * second * spin / 100 / ticks.max(1)
 }
 
-/// The weapons `d` fights with: not a marker or a jammer, nor its own charge.
+/// The weapons `d` fights with, those on top of it too: not a marker or a jammer, nor its own charge.
 pub(super) fn guns(d: &Def) -> impl Iterator<Item = Weapon> {
     let main = d.weapon().or(d.deploy.map(|p| p.weapon));
-    main.into_iter().chain(d.second).filter(|w| !w.suicidal && w.mark.is_none() && !w.kind.subdues())
+    main.into_iter()
+        .chain(d.second)
+        .chain(d.guns.into_iter().flatten())
+        .filter(|w| !w.suicidal && w.mark.is_none() && !w.kind.subdues())
 }
 
 /// A unit worth less than this share of the best it could make, in percent, does poorly: soldiers

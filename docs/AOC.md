@@ -33,8 +33,8 @@ Budget Cruise's missile and both volleys (1.6) are this one rule.
 
 ### 1.2 Jamming
 
-The APA Shadow Tank also fires at drones: its beam becomes `targets = "both"`, and a new armour table for
-the AOC's drones takes `subdual_vehicle`. Aircraft have 0% of it, so nothing else in the air is affected.
+The APA Shadow Tank brings down drones with what throws missiles off course (`guard`), within 150. Its beam did so too until it
+became Zero Hour's, which reaches nothing in the air. An armour table for the AOC's drones takes `subdual_vehicle`.
 
 - A thing sent that has taken its hit points in interference **falls**. The Babushka and the Swatter hang
   still until it wears off, as a vehicle stands still.

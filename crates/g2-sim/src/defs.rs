@@ -1088,6 +1088,8 @@ pub struct Def {
     pub veteran: bool,
     /// It is hidden for good (as by `PowerKind::Scramble`) once its player has researched this.
     pub stealth_by: Option<UpgradeId>,
+    /// Upgrades that do nothing for it, though they do for what it stands in for.
+    pub ignores: &'static [UpgradeId],
     /// Its `blast` is there only once its player has researched this.
     pub blast_by: Option<UpgradeId>,
     /// What its `blast` is once its player has researched this.
