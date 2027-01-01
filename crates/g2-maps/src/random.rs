@@ -331,7 +331,7 @@ impl Recipe {
                 })
                 .collect(),
             terrain: raw.iter().zip(&deck).map(|(&raw, &deck)| raw && !deck).collect(),
-            cliffs,
+            cliffs: cliffs.iter().zip(&deck).map(|(&cliff, &deck)| cliff && !deck).collect(),
             water: water(&relief),
             decks: if bridges.is_empty() { Vec::new() } else { deck },
             civilians: homes.iter().map(house).collect(),

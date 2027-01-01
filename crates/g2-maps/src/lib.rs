@@ -502,6 +502,11 @@ impl MapFile {
         let (raw, cliffs) = self.impassable_nav_cells(width, height);
         let decks = self.deck_nav_cells(width, height);
         let bridges = self.bridge_defs(width, height, &raw);
+        let bare = |mut cells: Vec<bool>| {
+            cells.iter_mut().zip(&decks).for_each(|(c, &deck)| *c &= !deck);
+            cells
+        };
+        let (terrain, cliffs) = (bare(raw), bare(cliffs));
         MapDef {
             name: name.to_owned(),
             width,
@@ -509,7 +514,7 @@ impl MapFile {
             spawns: starts.iter().map(|&(_, o)| at(o.x, o.y)).collect(),
             supply_piles,
             tech,
-            terrain: raw.iter().enumerate().map(|(i, &r)| r && !decks.get(i).copied().unwrap_or(false)).collect(),
+            terrain,
             cliffs,
             water: self.water_nav_cells(width, height),
             decks,

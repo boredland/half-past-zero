@@ -14,7 +14,8 @@ pub struct MapDef {
     /// Cells ground units can't enter (cliffs, water), laid out like `nav::Grid`. Empty means
     /// open ground everywhere.
     pub terrain: Vec<bool>,
-    /// Those of them that are bare cliff, same layout: some climb them (`crate::climb`). Empty means none.
+    /// Those of them that are bare cliff, same layout: some climb them (`crate::climb`). Empty means none. None lies under
+    /// a deck.
     pub cliffs: Vec<bool>,
     /// Cells under water, same layout: what boats go by (`crate::sea`), under bridges too. Empty
     /// means a dry map.
