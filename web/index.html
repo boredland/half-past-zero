@@ -403,12 +403,13 @@
       // Let the page draw that before the game takes the thread.
       await new Promise((r) => setTimeout(r, 60));
       started = true;
+      const whole = new Promise((r) => { window.whole = r; });
       // winit leaves its start by throwing; that isn't an error.
       try { await init({ module_or_path: module }); } catch (e) {
         if (!String(e).includes('control flow')) return fail('The game could not start in this browser.', panic || String(e));
       }
-      // The game's first frames make everything and are black; the menu is whole in the fourth.
-      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      // The game's first frames are black or lack something; it says when its menu is whole.
+      await whole;
       if (!failed) { $('cover').style.display = 'none'; $('game').focus(); }
     };
   } catch (e) { fail('The game could not be loaded.', e.message || String(e)); }

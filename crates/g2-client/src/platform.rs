@@ -51,6 +51,8 @@ mod imp {
 
     pub fn curtain(_what: &str) {}
 
+    pub fn whole() {}
+
     pub fn page_music(_side: &str, _volume: f32) -> bool {
         false
     }
@@ -165,6 +167,11 @@ mod imp {
     /// while the game keeps the thread busy.
     pub fn curtain(what: &str) {
         page("curtain", what);
+    }
+
+    /// Tells the page that the main menu is there, so that it gives way.
+    pub fn whole() {
+        page("whole", "");
     }
 
     /// Has the page play the soundtrack from YouTube at `volume` (0: silence), the pieces of

@@ -40,8 +40,60 @@ impl Track {
 
 /// Renders `track` as a looping stereo sound.
 pub fn render(track: Track) -> crate::audio::Sound {
-    let samples = mix(track);
-    crate::audio::Sound::new(samples.into(), 2, RATE).looping(0)
+    let mut score = Score::new(track);
+    loop {
+        if let Some(sound) = score.step() {
+            return sound;
+        }
+    }
+}
+
+/// A track being rendered, a note at a time.
+pub struct Score {
+    players: Players,
+    notes: std::vec::IntoIter<Note>,
+    /// The loudest sample, once all notes are played, and how many samples were seen and levelled.
+    peak: f32,
+    heard: usize,
+    levelled: usize,
+}
+
+/// Samples looked at or levelled in a step: about as much work as a note.
+const CHUNK: usize = 1 << 15;
+
+impl Score {
+    pub fn new(track: Track) -> Score {
+        let Band { secs, notes } = match track {
+            Track::Menu => menu(),
+            Track::Calm => calm(),
+            Track::Fight => battle(),
+            Track::AocCalm => ballad(),
+            Track::AocFight => shchedryk(),
+        };
+        Score { players: Players::new(secs), notes: notes.into_iter(), peak: 1e-6, heard: 0, levelled: 0 }
+    }
+
+    /// The track, once this was the last step.
+    pub fn step(&mut self) -> Option<crate::audio::Sound> {
+        if let Some(note) = self.notes.next() {
+            note(&mut self.players);
+            return None;
+        }
+        let s = &mut self.players.mix.0;
+        let chunk = |from: usize| from..(from + CHUNK).min(s.len());
+        if self.heard < s.len() {
+            let now = chunk(self.heard);
+            self.heard = now.end;
+            self.peak = s[now].iter().fold(self.peak, |m, v| m.max(v.abs()));
+            return None;
+        }
+        let now = chunk(self.levelled);
+        self.levelled = now.end;
+        // Loud moments are rounded off rather than setting the level of all the rest.
+        s[now].iter_mut().for_each(|v| *v = (*v / self.peak * 1.8).tanh() / 1.8f32.tanh() * PEAK);
+        let done = self.levelled == s.len();
+        done.then(|| crate::audio::Sound::new(std::mem::take(s).into(), 2, RATE).looping(0))
+    }
 }
 
 /// Equal-tempered pitch, `n` semitones above the D below middle C.
@@ -104,7 +156,17 @@ impl Noise {
     }
 }
 
+/// One note, or what one of several players has of it.
+type Note = Box<dyn FnOnce(&mut Players) + Send + Sync>;
+
+/// What is to be played: how long it all is, and the notes in the order they are mixed.
 struct Band {
+    secs: f32,
+    notes: Vec<Note>,
+}
+
+/// Who plays it.
+struct Players {
     mix: Mix,
     strings: Wave,
     bass: Wave,
@@ -114,7 +176,56 @@ struct Band {
 
 impl Band {
     fn new(secs: f32) -> Band {
-        Band {
+        Band { secs, notes: Vec::new() }
+    }
+
+    fn add(&mut self, note: impl FnOnce(&mut Players) + Send + Sync + 'static) {
+        self.notes.push(Box::new(note));
+    }
+
+    /// A held string chord: each note three players, slightly apart in tune and place.
+    fn strings(&mut self, start: f32, secs: f32, notes: &[i32], gain: f32) {
+        for (k, &n) in notes.iter().enumerate() {
+            for (cents, pan) in [(-0.004, -0.6), (0.0, 0.1 * k as f32), (0.005, 0.6)] {
+                self.add(move |p| p.string(start, secs, pitch(n) * (1.0 + cents), pan, gain));
+            }
+        }
+    }
+
+    fn bass(&mut self, start: f32, n: i32, gain: f32) {
+        self.add(move |p| p.bass(start, n, gain));
+    }
+
+    fn horn(&mut self, start: f32, secs: f32, n: i32, gain: f32) {
+        self.add(move |p| p.horn(start, secs, n, gain));
+    }
+
+    fn pluck(&mut self, start: f32, n: i32, pan: f32, gain: f32) {
+        self.add(move |p| p.pluck(start, n, pan, gain));
+    }
+
+    fn drum(&mut self, start: f32, gain: f32, pan: f32) {
+        self.add(move |p| p.drum(start, gain, pan));
+    }
+
+    /// A bandura's note: a pluck with its octave beside it. Its many strings ring on.
+    fn bandura(&mut self, start: f32, n: i32, gain: f32) {
+        self.pluck(start, n, 0.3, gain);
+        self.pluck(start + 0.012, n + 12, -0.25, gain * 0.45);
+    }
+
+    fn flute(&mut self, start: f32, secs: f32, n: i32, gain: f32) {
+        self.add(move |p| p.flute(start, secs, n, gain));
+    }
+
+    fn shaker(&mut self, start: f32, gain: f32) {
+        self.add(move |p| p.shaker(start, gain));
+    }
+}
+
+impl Players {
+    fn new(secs: f32) -> Players {
+        Players {
             mix: Mix::new(secs),
             strings: Wave::new(&[1.0, 0.5, 0.33, 0.2, 0.12, 0.07, 0.04]),
             bass: Wave::new(&[1.0, 0.6, 0.25, 0.12]),
@@ -123,18 +234,13 @@ impl Band {
         }
     }
 
-    /// A held string chord: each note three players, slightly apart in tune and place.
-    fn strings(&mut self, start: f32, secs: f32, notes: &[i32], gain: f32) {
-        for (k, &n) in notes.iter().enumerate() {
-            for (cents, pan) in [(-0.004, -0.6), (0.0, 0.1 * k as f32), (0.005, 0.6)] {
-                let f = pitch(n) * (1.0 + cents);
-                let wave = &self.strings;
-                self.mix.add(start, secs + 1.2, pan, |t| {
-                    let swell = (t / 0.7).min(1.0) * if t > secs { (1.0 - (t - secs) / 1.2).max(0.0) } else { 1.0 };
-                    wave.at(f * t) * swell * swell * gain
-                });
-            }
-        }
+    /// One player's note of a held string chord.
+    fn string(&mut self, start: f32, secs: f32, f: f32, pan: f32, gain: f32) {
+        let wave = &self.strings;
+        self.mix.add(start, secs + 1.2, pan, |t| {
+            let swell = (t / 0.7).min(1.0) * if t > secs { (1.0 - (t - secs) / 1.2).max(0.0) } else { 1.0 };
+            wave.at(f * t) * swell * swell * gain
+        });
     }
 
     fn bass(&mut self, start: f32, n: i32, gain: f32) {
@@ -178,12 +284,6 @@ impl Band {
         });
     }
 
-    /// A bandura's note: a pluck with its octave beside it. Its many strings ring on.
-    fn bandura(&mut self, start: f32, n: i32, gain: f32) {
-        self.pluck(start, n, 0.3, gain);
-        self.pluck(start + 0.012, n + 12, -0.25, gain * 0.45);
-    }
-
     /// A wooden flute's note: nearly a pure tone, with breath in it.
     fn flute(&mut self, start: f32, secs: f32, n: i32, gain: f32) {
         let f = pitch(n);
@@ -217,21 +317,6 @@ const SEVEN: (i32, [i32; 3]) = (-14, [-2, 3, 7]);
 const SIX: (i32, [i32; 3]) = (-16, [-4, 3, 8]);
 const FOUR: (i32, [i32; 3]) = (-19, [-2, 5, 8]);
 const FIVE: (i32, [i32; 3]) = (-17, [-5, 1, 7]);
-
-fn mix(track: Track) -> Vec<f32> {
-    let band = match track {
-        Track::Menu => menu(),
-        Track::Calm => calm(),
-        Track::Fight => battle(),
-        Track::AocCalm => ballad(),
-        Track::AocFight => shchedryk(),
-    };
-    let mut s = band.mix.0;
-    let peak = s.iter().fold(0f32, |m, v| m.max(v.abs())).max(1e-6);
-    // Loud moments are rounded off rather than setting the level of all the rest.
-    s.iter_mut().for_each(|v| *v = (*v / peak * 1.8).tanh() / 1.8f32.tanh() * PEAK);
-    s
-}
 
 /// 16 bars at 66 beats a minute: held strings, a far drum, an oud's answer to a horn call.
 fn menu() -> Band {
@@ -483,7 +568,7 @@ mod tests {
     #[test]
     fn the_tracks_are_clean_loops() {
         for track in [Track::Menu, Track::Calm, Track::Fight, Track::AocCalm, Track::AocFight] {
-            let s = mix(track);
+            let s = render(track).samples().to_vec();
             let secs = s.len() as f32 / 2.0 / RATE as f32;
             assert!((50.0..90.0).contains(&secs), "{track:?}: {secs} s");
             assert!(s.iter().all(|v| v.is_finite() && v.abs() <= PEAK), "{track:?} clips");

@@ -46,6 +46,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use g2_sim::Faction;
 
+use crate::chores::{now, pause};
 use crate::models::{Leaf, Limb, Motion, Part, Prim, Slot};
 use crate::surface::{TILE, TREAD_PHASES};
 pub(crate) use eu_buildings::CANNON_WALKWAY;
@@ -351,6 +352,9 @@ static MODELS: [Model; 248] = [
     model("Rocket Silo", 9.6, tech::rocket_silo),
 ];
 
+/// Vertices made in a step: a millisecond's work or so in a browser.
+const STEP: usize = 300;
+
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
 /// out. `far` matches `near` piece by piece.
 struct Built {
@@ -376,27 +380,37 @@ fn stored(model: usize, far: bool) -> Option<&'static [u8]> {
 
 impl Model {
     /// Its pieces, shaded from `stored` if that fits, and the shade they were given.
-    fn cast(&self, far: bool, stored: Option<&[u8]>) -> (Vec<(usize, Piece)>, Vec<u8>) {
+    async fn cast(&self, far: bool, stored: Option<&[u8]>) -> (Vec<(usize, Piece)>, Vec<u8>) {
         let mut clay = Clay::new(far);
         let fin = (self.shape)(&mut clay);
-        clay.finish(&fin, stored)
+        pause().await;
+        clay.finish(&fin, stored).await
     }
 }
 
 /// Model `k`, near or far, shaded from the store.
-fn cast(k: usize, far: bool) -> Vec<(usize, Piece)> {
+async fn cast(k: usize, far: bool) -> Vec<(usize, Piece)> {
     let stored = stored(k, far);
-    let (pieces, cast) = MODELS[k].cast(far, stored);
+    let (pieces, cast) = MODELS[k].cast(far, stored).await;
     // A stale store is no use: every count after the first difference is off.
-    if stored.is_some_and(|s| s.len() == cast.len()) { pieces } else { MODELS[k].cast(far, None).0 }
+    if stored.is_some_and(|s| s.len() == cast.len()) { pieces } else { MODELS[k].cast(far, None).await.0 }
 }
 
 /// Model `k`, shaped anew: it takes long and holds much, so what is made of it is what to keep.
 fn built(k: usize) -> Built {
-    let near = cast(k, false);
-    let mut far: BTreeMap<usize, Piece> = cast(k, true).into_iter().collect();
-    let far = near.iter().map(|(k, _)| far.remove(k).map(|p| p.shape).unwrap_or_default()).collect();
-    Built { near: near.into_iter().map(|(_, p)| p).collect(), far }
+    now(shape(k))
+}
+
+async fn shape(k: usize) -> Built {
+    Built::of(cast(k, false).await, cast(k, true).await)
+}
+
+impl Built {
+    fn of(near: Vec<(usize, Piece)>, far: Vec<(usize, Piece)>) -> Built {
+        let mut far: BTreeMap<usize, Piece> = far.into_iter().collect();
+        let far = near.iter().map(|(k, _)| far.remove(k).map(|p| p.shape).unwrap_or_default()).collect();
+        Built { near: near.into_iter().map(|(_, p)| p).collect(), far }
+    }
 }
 
 /// The pieces of model `k` as parts at its own size: all that outlives the making of it.
@@ -412,7 +426,7 @@ fn parts(k: usize, shaped: Option<&[Piece]>) -> &'static [Part] {
     };
     PARTS[k].get_or_init(|| match shaped {
         Some(pieces) => pieces.iter().enumerate().map(part).collect(),
-        None => cast(k, false).iter().map(|(_, p)| p).enumerate().map(part).collect(),
+        None => now(cast(k, false)).iter().map(|(_, p)| p).enumerate().map(part).collect(),
     })
 }
 
@@ -536,13 +550,23 @@ pub fn radius(model: u8) -> f32 {
     MODELS[model as usize].radius
 }
 
-/// The meshes of every piece of `model`, in order, with the `snow` on it if that is wanted, and its
-/// outline and what it breaks into, if it does, at its own size.
-pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief, Option<rubble::Fall>) {
-    let built = built(model as usize);
-    let relief = site::Relief::of(&built.near);
-    let parts = parts(model as usize, Some(&built.near));
-    let of = |((part, p), far): ((&Part, &Piece), &Shape)| {
+/// What the game keeps of a model: the meshes of every piece, in order, with the `snow` on it if that is
+/// wanted, and its outline and what it breaks into, if it does, at its own size.
+pub struct Made {
+    pub model: u8,
+    pub snow: bool,
+    pub pieces: Vec<(Part, PieceMeshes)>,
+    pub relief: site::Relief,
+    pub fall: Option<rubble::Fall>,
+}
+
+/// Shapes `model`: work for longer than a frame, so it pauses now and then.
+pub async fn make(model: u8, snow: bool) -> Made {
+    let (k, snow) = (model as usize, snow && holds_snow(model));
+    let built = shape(k).await;
+    let mut pieces = Vec::new();
+    for ((part, p), far) in parts(k, Some(&built.near)).iter().zip(&built.near).zip(&built.far) {
+        pause().await;
         let mesh = match &p.belt {
             _ if p.slot == Slot::Screen => PieceMeshes::Reel(reel(&p.shape.mesh(p.at, p.size))),
             Some(belt) => PieceMeshes::Belt(
@@ -550,21 +574,25 @@ pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief,
             ),
             None => PieceMeshes::Still(Box::new([p.shape.mesh(p.at, p.size), far.mesh(p.at, p.size)])),
         };
-        (*part, mesh)
-    };
-    let mut made: Vec<_> = parts.iter().zip(&built.near).zip(&built.far).map(of).collect();
+        pieces.push((*part, mesh));
+    }
+    pause().await;
+    let relief = site::Relief::of(&built.near);
     let mut cover = None;
-    if snow && holds_snow(model) {
+    if snow {
         let manned = body(model).is_none();
+        pause().await;
         let near = snow::over(built.near.iter().map(|p| (p.slot, p.motion, &p.shape)), manned);
+        pause().await;
         let far = snow::over(built.near.iter().zip(&built.far).map(|(p, far)| (p.slot, p.motion, far)), manned);
-        let part = *SNOW[model as usize].get_or_init(|| snow_part(model, &near));
+        let part = *SNOW[k].get_or_init(|| snow_part(model, &near));
         let pair = [near.mesh(part.at, part.size), far.mesh(part.at, part.size)];
-        made.push((part, PieceMeshes::Still(Box::new(pair))));
+        pieces.push((part, PieceMeshes::Still(Box::new(pair))));
         cover = Some([near, far]);
     }
-    let fall = rubble::fall(name(model), faction(model), &built, cover.as_ref().map(|[a, b]| [a, b]));
-    (made, relief, fall)
+    pause().await;
+    let fall = rubble::fall(name(model), faction(model), &built, cover.as_ref().map(|[a, b]| [a, b])).await;
+    Made { model, snow, pieces, relief, fall }
 }
 
 /// The screen `mesh`, which fills the unit cube, with each window of the film on it in turn.
@@ -1389,7 +1417,7 @@ impl Clay {
 
     /// The model's pieces, each with the number of its group and material, and how much sky
     /// each vertex sees, in the order they were made; taken from `stored` where that is given.
-    fn finish(self, fin: &Finish, stored: Option<&[u8]>) -> (Vec<(usize, Piece)>, Vec<u8>) {
+    async fn finish(self, fin: &Finish, stored: Option<&[u8]>) -> (Vec<(usize, Piece)>, Vec<u8>) {
         let mut cast: Vec<u8> = Vec::new();
         let coarse = if self.far { 2.5 } else { 1.0 };
         let grain = fin.grain * coarse;
@@ -1404,7 +1432,12 @@ impl Clay {
         let blocks: Vec<Block> = self.blocks.iter().map(drawn).collect();
         let mut out: BTreeMap<(usize, u8), (Slot, Shape)> = BTreeMap::new();
         // Nothing is ever seen from below.
+        let mut rested = 0;
         for f in self.faces.iter().filter(|f| f.normal.y > -0.95) {
+            if cast.len() > rested + STEP {
+                rested = cast.len();
+                pause().await;
+            }
             let (_, shape) = out.entry((f.group, f.slot.index())).or_insert_with(|| (f.slot, Shape::default()));
             let corners: Vec<(Vec3, Vec3)> = f.corners.iter().map(|&(p, n)| (p * s, n)).collect();
             let mut colored: BTreeMap<[i32; 6], (f32, u32)> = BTreeMap::new();
@@ -1878,7 +1911,7 @@ mod tests {
             let jobs: Vec<_> = MODELS
                 .iter()
                 .flat_map(|m| [(m, false), (m, true)])
-                .map(|(m, far)| s.spawn(move || m.cast(far, None).1))
+                .map(|(m, far)| s.spawn(move || now(m.cast(far, None)).1))
                 .collect();
             jobs.into_iter().map(|j| j.join().unwrap()).collect()
         });

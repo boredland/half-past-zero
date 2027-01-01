@@ -392,7 +392,7 @@ impl<'a> Layout<'a> {
 
     /// Distance from `p` to the nearest road's edge, negative on a road.
     fn road(&self, p: Vec2) -> f32 {
-        self.roads.iter().map(|r| r.distance(p)).fold(f32::MAX, f32::min)
+        self.roads.iter().fold(f32::MAX, |best, r| r.nearer(p, best).map_or(best, |d| best.min(d)))
     }
 
     /// How far the ground goes on past the playable area: whole cells, so that water and darkness

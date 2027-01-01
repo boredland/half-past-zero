@@ -63,14 +63,8 @@ impl Sheet {
         }
     }
 
-    /// Whether it glows, and isn't lit.
-    pub fn glows(self) -> bool {
-        matches!(self, Sheet::Flame | Sheet::Ball)
-    }
-
-    /// All its frames in one texture. What is lit as the average shows half a colour's strength, so
-    /// that some of it can be brighter.
-    pub fn image(self) -> Image {
+    /// The colours of every pixel, at full size.
+    fn largest(self) -> Vec<[f32; 4]> {
         let (cover, light) = self.planes();
         // Hot where there is much of it, and redder where it thins out.
         let glow = |k: f32| [1.0, 0.45 + 0.55 * k, 0.25 + 0.75 * k];
@@ -90,42 +84,93 @@ impl Sheet {
             }
         };
         let wide = CELL * SIDE;
-        let mut level: Vec<[f32; 4]> = (0..wide * wide)
+        (0..wide * wide)
             .map(|k| {
                 let (x, y) = (k % wide, k / wide);
                 let i = (x / CELL + SIDE * (y / CELL)) * FRAME + x % CELL + CELL * (y % CELL);
                 let ([r, g, b], a) = pixel(i);
                 [r, g, b, a.min(1.0)]
             })
-            .collect();
-        let mut data = Vec::new();
-        for m in 0..MIPS {
-            let wide = wide >> m;
-            if m > 0 {
-                // Colours count by how much they cover, or the clear rim would tint the edges.
-                level = (0..wide * wide)
-                    .map(|k| {
-                        let (x, y) = (k % wide * 2, k / wide * 4 * wide);
-                        let four =
-                            [level[x + y], level[x + 1 + y], level[x + y + 2 * wide], level[x + 1 + y + 2 * wide]];
-                        let all: f32 = four.iter().map(|p| p[3] + 1e-3).sum();
-                        let of = |c: usize| four.iter().map(|p| p[c] * (p[3] + 1e-3)).sum::<f32>() / all;
-                        [of(0), of(1), of(2), four.iter().map(|p| p[3]).sum::<f32>() / 4.0]
-                    })
-                    .collect();
+            .collect()
+    }
+
+    /// Whether it glows, and isn't lit.
+    pub fn glows(self) -> bool {
+        matches!(self, Sheet::Flame | Sheet::Ball)
+    }
+}
+
+/// All frames of a sheet being put into one texture, a few rows a step. What is lit as the average shows
+/// half a colour's strength, so that some of it can be brighter.
+pub struct Making {
+    sheet: Sheet,
+    /// The colours of the size under way, each of which is half the one before.
+    level: Vec<[f32; 4]>,
+    size: usize,
+    data: Vec<u8>,
+}
+
+/// Pixels written in a step.
+const STEP: usize = 1 << 13;
+
+impl Making {
+    pub fn new(sheet: Sheet) -> Making {
+        Making { sheet, level: Vec::new(), size: 0, data: Vec::new() }
+    }
+
+    pub fn finish(mut self) -> Image {
+        loop {
+            if let Some(image) = self.step() {
+                return image;
             }
-            data.extend(level.iter().flat_map(|&[r, g, b, a]| Srgba::from(LinearRgba::new(r, g, b, a)).to_u8_array()));
         }
+    }
+
+    /// The texture, once this was the last step.
+    pub fn step(&mut self) -> Option<Image> {
+        let wide = (CELL * SIDE) >> self.size;
+        if self.level.is_empty() {
+            self.level = self.sheet.largest();
+            return None;
+        }
+        // Where this size begins in the data, in pixels.
+        let begun: usize = (0..self.size).map(|m| ((CELL * SIDE) >> m).pow(2)).sum();
+        let from = self.data.len() / 4 - begun;
+        let now = &self.level[from..(from + STEP).min(wide * wide)];
+        self.data.extend(now.iter().flat_map(|&[r, g, b, a]| Srgba::from(LinearRgba::new(r, g, b, a)).to_u8_array()));
+        if from + now.len() < wide * wide {
+            return None;
+        }
+        self.size += 1;
+        if self.size < MIPS {
+            self.level = halved(&self.level, wide / 2);
+            return None;
+        }
+        let wide = (CELL * SIDE) as u32;
         let mut image = Image::new_uninit(
-            Extent3d { width: wide as u32, height: wide as u32, depth_or_array_layers: 1 },
+            Extent3d { width: wide, height: wide, depth_or_array_layers: 1 },
             TextureDimension::D2,
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::RENDER_WORLD,
         );
         image.texture_descriptor.mip_level_count = MIPS as u32;
-        image.data = Some(data);
-        image
+        image.data = Some(std::mem::take(&mut self.data));
+        Some(image)
     }
+}
+
+/// `level` at half its size, which is `wide`. Colours count by how much they cover, or the clear rim
+/// would tint the edges.
+fn halved(level: &[[f32; 4]], wide: usize) -> Vec<[f32; 4]> {
+    (0..wide * wide)
+        .map(|k| {
+            let (x, y) = (k % wide * 2, k / wide * 4 * wide);
+            let four = [level[x + y], level[x + 1 + y], level[x + y + 2 * wide], level[x + 1 + y + 2 * wide]];
+            let all: f32 = four.iter().map(|p| p[3] + 1e-3).sum();
+            let of = |c: usize| four.iter().map(|p| p[c] * (p[3] + 1e-3)).sum::<f32>() / all;
+            [of(0), of(1), of(2), four.iter().map(|p| p[3]).sum::<f32>() / 4.0]
+        })
+        .collect()
 }
 
 /// Where frame `k` lies in its sheet.

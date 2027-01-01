@@ -25,6 +25,13 @@ const PATIENCE: u32 = 20;
 #[derive(Resource, Default)]
 pub struct Curtain(Option<Stage>);
 
+impl Curtain {
+    /// Whether the page is only coming up, and the match it is for isn't there yet.
+    pub fn rises(&self) -> bool {
+        matches!(self.0, Some(Stage::Raised { .. }))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Stage {
     /// `act` starts the match once the page is seen; refused, the menu is back at `from`.

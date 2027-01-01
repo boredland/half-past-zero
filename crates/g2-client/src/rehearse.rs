@@ -98,7 +98,13 @@ impl Rehearsal {
 
 /// How many shaders the renderer waits for.
 #[derive(Resource, Clone, Default)]
-struct Compiling(Arc<AtomicUsize>);
+pub struct Compiling(Arc<AtomicUsize>);
+
+impl Compiling {
+    pub fn none(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == 0
+    }
+}
 
 fn count(cache: Res<PipelineCache>, compiling: Res<Compiling>) {
     compiling.0.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
@@ -201,7 +207,7 @@ fn end(
     samples: Query<Entity, With<Sample>>,
 ) {
     let Some(since) = rehearsal.since else { return };
-    rehearsal.ready = if compiling.0.load(Ordering::Relaxed) == 0 { rehearsal.ready + 1 } else { 0 };
+    rehearsal.ready = if compiling.none() { rehearsal.ready + 1 } else { 0 };
     if rehearsal.ready > FRAMES || time.elapsed() - since > LIMIT {
         samples.iter().for_each(|e| commands.entity(e).despawn());
         rehearsal.since = None;

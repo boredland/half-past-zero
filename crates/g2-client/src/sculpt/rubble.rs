@@ -122,17 +122,26 @@ pub fn falls(name: &str) -> bool {
 }
 
 /// The chunks of `built`, the model called `name`, under `snow`, near and far.
-pub(super) fn fall(name: &str, faction: Option<Faction>, built: &Built, snow: Option<[&Shape; 2]>) -> Option<Fall> {
+pub(super) async fn fall(
+    name: &str,
+    faction: Option<Faction>,
+    built: &Built,
+    snow: Option<[&Shape; 2]>,
+) -> Option<Fall> {
     let which = COLLAPSES.iter().position(|c| c.0 == name)?;
     let plan = COLLAPSES[which].1();
     let near = built.near.iter().map(|p| (p.slot, &p.shape)).chain(snow.map(|s| (Slot::Matte, s[0])));
     let far = built.near.iter().zip(&built.far).map(|(p, s)| (p.slot, s)).chain(snow.map(|s| (Slot::Matte, s[1])));
     let (near, far) = (
-        carve(&plan, faction, near, false, stored(which, false)),
-        carve(&plan, faction, far, true, stored(which, true)),
+        carve(&plan, faction, near.collect(), false, stored(which, false)).await,
+        carve(&plan, faction, far.collect(), true, stored(which, true)).await,
     );
     let slab = 0..=plan.cuts.len();
-    let mut chunks: Vec<Chunk> = slab.zip(near).zip(far).filter_map(|((k, n), f)| chunk(&plan, k, n, f)).collect();
+    let mut chunks: Vec<Chunk> = Vec::new();
+    for ((k, near), far) in slab.zip(near).zip(far) {
+        pause().await;
+        chunks.extend(chunk(&plan, k, near, far));
+    }
     chunks.push(heap(&plan));
     Some(Fall { chunks })
 }
@@ -445,10 +454,10 @@ fn corners(shape: &Shape) -> Vec<Corner> {
 
 /// `shapes`, near by or `far` off, dealt out to the chunks of `plan`, the last being what is left. Only
 /// those for far off get backs: these do for both, being flat, dark and seldom seen from near by.
-fn carve<'a>(
+async fn carve(
     plan: &Plan,
     faction: Option<Faction>,
-    shapes: impl Iterator<Item = (Slot, &'a Shape)>,
+    shapes: Vec<(Slot, &Shape)>,
     far: bool,
     stored: &[u8],
 ) -> Vec<Sheets> {
@@ -457,6 +466,7 @@ fn carve<'a>(
     let mut stored = stored.iter();
     let spaces = spaces(plan);
     for (slot, shape) in shapes {
+        pause().await;
         // On the others the colour of a vertex multiplies the slot's own.
         let own = matches!(slot, Slot::Paint | Slot::Metal | Slot::Matte | Slot::Glass | Slot::Team);
         let tone = crate::models::color(faction, slot).to_linear();
@@ -504,7 +514,10 @@ fn carve<'a>(
         };
         let mut todo: Vec<(Vec<Corner>, usize)> = Vec::new();
         let mut close: Vec<Space> = Vec::new();
-        for t in shape.index.as_chunks::<3>().0 {
+        for (k, t) in shape.index.as_chunks::<3>().0.iter().enumerate() {
+            if k % STEP == STEP - 1 {
+                pause().await;
+            }
             let mut face = t.map(|i| corners[i as usize]);
             if let Some(&chunk) = stored.next()
                 && chunk != BROKEN
@@ -659,14 +672,15 @@ mod tests {
             let (built, plan) = (built(k), plan());
             let tall = built.near.iter().flat_map(|p| &p.shape.pos).map(|p| p.y).fold(0.0, f32::max);
             let whole: f32 = built.near.iter().map(|p| p.shape.area()).sum();
-            let cut = carve(&plan, faction(k as u8), built.near.iter().map(|p| (p.slot, &p.shape)), false, &[]);
+            let shapes = built.near.iter().map(|p| (p.slot, &p.shape)).collect();
+            let cut = now(carve(&plan, faction(k as u8), shapes, false, &[]));
             let dealt: f32 = cut.iter().map(|s| s.plain.area() + s.team.area()).sum();
             check((dealt / whole - 1.0).abs() < 0.01, format!("{dealt} of {whole} square metres"));
             // A strip here and there has nothing left to take where two halls meet.
             let empty = |s: &&Sheets| s.plain.pos.is_empty() && s.team.pos.is_empty();
             let missing = cut.iter().filter(empty).count();
             check(missing <= 2, format!("{missing} cuts come out empty"));
-            let fall = fall(name, faction(k as u8), &built, None).unwrap();
+            let fall = now(fall(name, faction(k as u8), &built, None)).unwrap();
             let count = |far: usize| -> usize {
                 let mesh = |m: &(bool, [Mesh; 2])| m.1[far].indices().map_or(0, |i| i.len() / 3);
                 fall.chunks.iter().flat_map(|c| &c.meshes).map(mesh).sum()
