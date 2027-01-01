@@ -122,6 +122,12 @@ pub enum CommandKind {
     Evacuate {
         container: EntityId,
     },
+    /// Each of `units` inside `container` gets out there, and nobody else: its own player's wish, or the
+    /// container's player's.
+    LetOut {
+        units: Vec<EntityId>,
+        container: EntityId,
+    },
     /// From now on, units that `producer` (a building that trains units) finishes walk to
     /// `at` (OpenRA's `SetRallyPoint`); collectors from a supply center still go gathering.
     SetRally {
