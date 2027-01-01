@@ -2312,19 +2312,15 @@ pub enum Gait {
 }
 
 impl Gait {
-    /// Following `models.rs`: infantry walk, aircraft fly; constructors, artillery and armed
-    /// vehicles up to 12 a second (`combat_unit`'s cut) run on tracks; supply trucks, the bus
-    /// and fast vehicles roll on wheels.
+    /// Infantry walk, aircraft fly, and a vehicle runs on what its model shows.
     pub fn of(def: &g2_sim::Def) -> Gait {
-        let fast = def.speed() > g2_sim::Fx::from_ratio(12, g2_sim::TICKS_PER_SECOND as i64);
-        let artillery = def.deploy.is_some() || def.weapon().is_some_and(|w| w.shell.is_some());
         if def.flies() {
             Gait::Airborne
         } else if def.floats {
             Gait::Afloat
         } else if def.armour == g2_sim::Armour::Infantry {
             Gait::Foot
-        } else if def.is_constructor() || artillery || (def.weapon().is_some() && !fast) {
+        } else if crate::sculpt::tracked(def.name) {
             Gait::Tracked
         } else {
             Gait::Wheeled
@@ -3628,8 +3624,8 @@ mod tests {
         assert!(distinct.len() > 25, "points vary between buildings: {}", distinct.len());
     }
 
-    /// Tanks and constructors lay tread marks, trucks and fast vehicles only dust, squads a
-    /// little dust, aircraft nothing; standing still throws none.
+    /// What runs on tracks lays tread marks, what rolls on wheels only dust, squads a little
+    /// dust, aircraft nothing; standing still throws none.
     #[test]
     fn gaits_follow_the_models() {
         assert_eq!(Gait::of(def("EU Aegis Tank")), Gait::Tracked);
@@ -3637,6 +3633,16 @@ mod tests {
         assert_eq!(Gait::of(def("EU Howitzer")), Gait::Tracked);
         assert_eq!(Gait::of(def("GLA Technical")), Gait::Wheeled);
         assert_eq!(Gait::of(def("APA Harvester")), Gait::Wheeled);
+        // Slow and armed, or a constructor, and still on wheels; fast, and still on tracks.
+        for name in ["APA Crane", "APA Sunstorm", "EU Assault APC", "GLA Gun Truck", "GLA Mobile Chemist"] {
+            assert_eq!(Gait::of(def(name)), Gait::Wheeled, "{name}");
+        }
+        for name in ["GLA Rocket Artillery", "AOC Tractor", "AOC Budget Cruise"] {
+            assert_eq!(Gait::of(def(name)), Gait::Wheeled, "{name}");
+        }
+        for name in ["EU Sentry Drone", "AOC Doorstop"] {
+            assert_eq!(Gait::of(def(name)), Gait::Tracked, "{name}");
+        }
         assert_eq!(Gait::of(def("EU Recon Trooper")), Gait::Foot);
         assert_eq!(Gait::of(def("EU Stealth Helicopter")), Gait::Airborne);
         for g in [Gait::Tracked, Gait::Wheeled, Gait::Foot, Gait::Afloat, Gait::Airborne] {

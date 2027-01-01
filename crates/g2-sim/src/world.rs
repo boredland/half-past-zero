@@ -1808,17 +1808,27 @@ impl World {
         let Some(c) = self.entities.get(container) else { return };
         let (at, r) = (c.pos, self.rules.def(c.def).radius);
         for (k, u) in self.occupants(container).into_iter().enumerate() {
-            let ur = self.radius_of(u);
-            let ring = r + ur + SLACK;
-            let spot = self.nav.free_point(self.map.clamp(at + around(k as u32, ring)));
-            let e = self.entities.get_mut(u).unwrap();
-            e.inside = None;
-            e.busy_until = 0;
-            e.pos = spot;
-            e.order = Order::Idle;
-            e.route = Route::default();
+            self.step_out(u, at, r, k as u32);
         }
-        if self.rules.def(self.entities.get(container).unwrap().def).role() == Some(BuildingRole::Civilian) {
+        self.left_empty(container);
+    }
+
+    /// `unit` gets out of what stands at `at` and is `r` across, as the `k`th around it.
+    fn step_out(&mut self, unit: EntityId, at: Vec2, r: Fx, k: u32) {
+        let ring = r + self.radius_of(unit) + SLACK;
+        let spot = self.nav.free_point(self.map.clamp(at + around(k, ring)));
+        let e = self.entities.get_mut(unit).unwrap();
+        e.inside = None;
+        e.busy_until = 0;
+        e.pos = spot;
+        e.order = Order::Idle;
+        e.route = Route::default();
+    }
+
+    /// A civilian building is nobody's again once the last has gone.
+    fn left_empty(&mut self, container: EntityId) {
+        let civilian = |c: &Entity| self.rules.def(c.def).role() == Some(BuildingRole::Civilian);
+        if self.entities.get(container).is_some_and(civilian) && self.occupants(container).is_empty() {
             self.abandon(container);
         }
     }
@@ -2172,6 +2182,25 @@ impl World {
                     return Err(Reject::CannotGarrison);
                 }
                 self.evacuate(*container);
+                Ok(())
+            }
+            CommandKind::LetOut { units, container } => {
+                let door = self.entities.get(*container).filter(|c| c.hp > 0).ok_or(Reject::NoSuchEntity)?;
+                let (at, r, host) = (door.pos, self.rules.def(door.def).radius, door.owner == Some(player));
+                let inside = self.occupants(*container);
+                let may = |u: &EntityId| {
+                    units.contains(u) && (host || self.entities.get(*u).is_some_and(|u| u.owner == Some(player)))
+                };
+                let out: Vec<_> = inside.iter().copied().filter(may).collect();
+                if out.is_empty() {
+                    return Err(Reject::CannotGarrison);
+                }
+                // Each time another side of it, so that two in a row don't stand in each other's way.
+                let left = inside.len() - out.len();
+                for (k, u) in out.into_iter().enumerate() {
+                    self.step_out(u, at, r, (left + k) as u32);
+                }
+                self.left_empty(*container);
                 Ok(())
             }
             CommandKind::SetRally { producer, at } => {
