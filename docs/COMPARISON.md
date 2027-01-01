@@ -237,6 +237,10 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | A man on a parachute | A soldier hanging in the straps | **Done**; two cylinders before |
 | A building hurt | Smokes below 70 %, burns below 35 %, from up to 14 spots, bursting as it crosses each line; broken walls | **Done** but for the broken walls: the same lines and as many spots, on the roofs |
 | Superweapons | The silo's doors open 8 s before it is ready, steam comes out, and shut behind the missile; the particle cannon unfolds and packs up; nine Scuds leave one by one and new ones come up | **Done** (`arms.rs`) at Zero Hour's times; how long new Scuds take to come up is ours, 4 s |
+| What is bought | The TOW on the Humvee, the Sentry's gun, pods on the Comanche, bombs on the Helix, the Scorpion's rocket, another rack on the Rocket Buggy; control rods, more dishes on the Internet Center, fortified and camouflaged houses | **Done** (`worn.rs`, `sculpt/extras.rs`). Composite armour, chain guns and the like show nothing in the original either |
+| Power plants past their limit | Sparks from control rods and overcharged reactors | **Done** |
+| The technical | Three different chassis; its gun looks around while it has nothing to do | **Done**, the Sentry's head as well. Salvage shows on all three |
+| The Battle Drone | Comes down to the vehicle it repairs and welds | **Done** |
 | A vehicle hurt | A small blast and smoke below 35 % | **Done** but for the battered models |
 | Life in a base | The GLA's houses smoke, a fire burns at the barracks, coloured smoke marks the drop zone | **Done** |
 | A factory at work | Its machines move while it builds, a supply center's while it is unloaded | **Done** for the cranes: they stand still otherwise |

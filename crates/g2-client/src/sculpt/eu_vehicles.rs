@@ -1425,6 +1425,12 @@ pub(super) fn sentry(c: &mut Clay) -> Finish {
     });
     c.glow();
     c.cuboid(v(0.0, 2.29, -0.36), v(0.3, 0.05, 0.06));
+    finish()
+}
+
+/// The guns at its sides, once they are bought.
+pub(super) fn sentry_gun(c: &mut Clay) -> Finish {
+    let ring = v(0.0, 1.14, -0.25);
     c.moving(Motion::Barrel { pivot: ring, trunnion: v(0.0, 1.4, 0.1) });
     gunmetal(c);
     c.both(|c| {

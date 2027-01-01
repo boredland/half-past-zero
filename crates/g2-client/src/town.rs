@@ -17,7 +17,7 @@ pub struct Stand {
     pub yaw: f32,
     /// How far above the ground: on top of another.
     pub lift: f32,
-    model: u8,
+    model: u16,
     /// Half its length and depth, and its height, in world units.
     size: [f32; 3],
     /// How many copies stand side by side and behind one another to fill it.
@@ -251,11 +251,11 @@ impl Stand {
     }
 
     /// Its model, if it isn't several side by side.
-    pub fn alone(&self) -> Option<u8> {
+    pub fn alone(&self) -> Option<u16> {
         (self.rows == (1, 1)).then_some(self.model)
     }
 
-    pub fn model(&self) -> u8 {
+    pub fn model(&self) -> u16 {
         self.model
     }
 
@@ -367,7 +367,7 @@ impl Town {
     }
 
     /// Every model the map needs.
-    pub fn models(&self) -> std::collections::BTreeSet<u8> {
+    pub fn models(&self) -> std::collections::BTreeSet<u16> {
         self.houses.values().chain(&self.landmarks).chain(self.trains.iter().flatten()).map(|s| s.model).collect()
     }
 }

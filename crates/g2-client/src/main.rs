@@ -103,6 +103,7 @@ mod utfwin;
 mod view;
 mod voice;
 mod wire;
+mod worn;
 
 use bevy::prelude::*;
 use g2_sim::{Faction, GeneralId, PlayerId, PlayerSetup};
