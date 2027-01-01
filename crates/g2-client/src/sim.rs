@@ -24,7 +24,7 @@ pub struct Sim {
     /// Orders given since the sound last acknowledged them (drained every frame by `audio`).
     pub unheard_orders: u32,
     /// What `set_retaliation` last told the sim.
-    retaliates: Option<bool>,
+    pub retaliates: Option<bool>,
     /// The unit that answers the latest order and whether it was an attack, for the
     /// alpha's voice responses (drained by `audio`).
     pub answering: Option<(g2_sim::EntityId, bool)>,
