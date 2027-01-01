@@ -372,9 +372,15 @@ fn tools(
     if units().any(|e| rules.def(e.def).weapon().is_some()) {
         out.push((Tool::Attack, "Attack".to_owned(), touch.attack));
     }
-    if !crate::input::guards(sim, &sel.0).is_empty() {
+    if !crate::input::guards(sim, &sel.0, false).is_empty() {
         out.push(key(Action::Guard, "Guard"));
+        if !crate::input::guards(sim, &sel.0, true).is_empty() {
+            out.push(key(Action::GuardAir, "Guard air"));
+        }
         out.push(key(Action::Hold, "Hold"));
+    }
+    if chosen.iter().filter(|e| world.scatters(e.id)).count() > 1 {
+        out.push(key(Action::Scatter, "Scatter"));
     }
     if crate::input::in_ranks(sim, &sel.0).len() > 1 {
         out.push(key(Action::Formation, "Formation"));
