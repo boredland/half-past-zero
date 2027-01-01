@@ -418,6 +418,7 @@ impl World {
                     let id = self.spawn_owned(def, d.owner, at);
                     let def = self.entities.get(id).unwrap().def;
                     if d.slot == crate::bail::BAILED {
+                        self.events.push(Event::GotOut { unit: id });
                         self.promote(id, d.rank);
                         continue;
                     }
