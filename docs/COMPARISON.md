@@ -47,6 +47,9 @@ repository.
 - **Soldiers show what they work at** (read, their `UNPACKING`, `RAISING_FLAG`, `FIRING_A`, `FIRING_B` and
   `ACTIVELY_CONSTRUCTING`): a flag over what they take, a computer to hack with, charge, knife, flash bang, petrol
   bomb, the worker's shovel. **Done** (`work.rs`); putting things away again isn't shown, as our rules give it no time.
+- **Soldiers stand and walk** (read, `IdleAnimation`, `REALLYDAMAGED`, `SPECIAL_CHEERING`): knees bend, now and then
+  one looks round, at his gun, or rests on his heels; at 35 % of his hit points he is bent and limps; the winners cheer
+  for three seconds. **Done** (`stance.rs`).
 - **Standing about**: the original's soldiers and tanks end up at different angles. Ours came out of
   the factory into a tidy row, all facing the same way.
 - **Construction**: ours is not worse. The slab, frame, scaffolding and walls closing in are more
