@@ -207,7 +207,15 @@ impl Fall {
         let sunk = ((age - down - rest).max(0.0) * SINK_RATE).min(1.2);
         let over = |far: f32| Quat::from_axis_angle(Vec3::Y.cross(self.away()), far);
         // He no longer fires, nor walks unless he runs; otherwise he falls as he was.
-        let still = Pose { fired: 1e3, joints: Joints::default(), work: None, ..self.pose };
+        let still = Pose {
+            fired: 1e3,
+            joints: Joints::default(),
+            work: None,
+            idle: 0.0,
+            hurt: false,
+            cheer: None,
+            ..self.pose
+        };
         let haul = |gone: f32| crate::haul::Haul { stoop: self.pose.haul.stoop * (1.0 - gone), ..self.pose.haul };
         let m = Moment { off: Vec3::ZERO, turned: Quat::IDENTITY, about: 0.0, pose: still, thick: 1.0, flames: 0.0 };
         let mut m = match self.how {

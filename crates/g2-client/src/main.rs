@@ -88,6 +88,7 @@ mod sketch;
 mod sky;
 mod skyfall;
 #[cfg(not(target_arch = "wasm32"))]
+mod stance;
 mod studio;
 mod surface;
 mod target;
@@ -153,7 +154,7 @@ struct Args {
     doors: Vec<f32>,
     /// How they die, and how long ago they were killed.
     dying: Vec<(death::Death, f32)>,
-    working: Vec<(work::Job, f32)>,
+    working: Vec<procanim::Pose>,
     /// How far each of their battle plans is set up, 0 to 1.
     plans: Vec<f32>,
     pitch: f32,
@@ -367,8 +368,9 @@ fn parse_args() -> Result<Args, String> {
             "--working" => {
                 let v = it.next().ok_or("--working needs jobs like flag@10, separated by commas")?;
                 let one = |s: &str| {
-                    let (job, t) = s.trim().split_once('@')?;
-                    Some((work::Job::named(job)?, t.parse().ok()?))
+                    let (what, t) = s.trim().split_once('@')?;
+                    let t = t.parse().ok()?;
+                    work::Job::named(what).map(|job| work::posed(job, t)).or_else(|| stance::posed(what, t))
                 };
                 let all = v.split(',').map(one).collect::<Option<_>>();
                 a.working = all.ok_or(format!("--working needs jobs like flag@10, got {v:?}"))?;
