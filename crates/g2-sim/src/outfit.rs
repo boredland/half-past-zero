@@ -275,6 +275,8 @@ impl World {
                         blast,
                         on: None,
                         launch: Some(Lift { tick: fired, from, site: None }),
+                        missile: false,
+                        falls: None,
                     });
                 }
             }

@@ -269,6 +269,41 @@ fn an_overcharged_plant_wears_out() {
     assert_eq!((supplied(&w), hp(&w, plant)), (plain, left));
 }
 
+/// A base defence gains by its owner's upgrades and its gun spins up, as a vehicle's does: three times as fast after
+/// five shots, and harder with Chain Guns.
+#[test]
+fn a_turret_gains_by_upgrades_and_spins_up() {
+    let grid = [(0, "APA Gatling Turret", 200, 200), (0, "APA Power Plant", 60, 330), (0, "APA Tech Lab", 60, 290)];
+    let mut w = scene(AE, &[&grid[..], &[(1, "EU Harvester", 380, 370), (1, "EU Harvester", 370, 370)]].concat());
+    let turret = the(&w, P0, "APA Gatling Turret");
+    let mut meets = |w: &mut World| {
+        let truck = the(w, P1, "EU Harvester");
+        order(w, P1, CommandKind::Move { units: vec![truck], target: Vec2::from_int(235, 200) });
+        let (mut first, mut hits, mut each) = (None, 0, 0);
+        for _ in 0..120 * S {
+            w.step();
+            for e in w.events() {
+                if let Event::Hit { shooter, damage, .. } = e
+                    && *shooter == turret
+                {
+                    first = first.or(Some(w.tick()));
+                    (hits, each) = (hits + 1, *damage);
+                }
+            }
+            if first.is_some_and(|f| w.tick() >= f + 3 * S) {
+                break;
+            }
+        }
+        order(w, P1, CommandKind::Stop { units: vec![truck] });
+        until(w, 120 * S, "its end", |w| w.entity(truck).is_none());
+        (hits, each)
+    };
+    let (hits, plain) = meets(&mut w);
+    assert!((28..=42).contains(&hits), "four a second, soon twelve: {hits}");
+    research(&mut w, P0, "APA Tech Lab", "Chain Guns");
+    assert_eq!(meets(&mut w).1, plain * 5 / 4);
+}
+
 /// Three men man a rocket site: with all of them dead it is silent until others come.
 #[test]
 fn a_rocket_sites_men_can_be_killed() {

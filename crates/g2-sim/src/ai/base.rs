@@ -471,13 +471,14 @@ impl Ai {
                     if p.science == Some(s) {
                         return Some(match p.kind {
                             PowerKind::Volley { origin: Origin::Water, .. } if !self.has_waterside(world) => 0,
-                            PowerKind::Shelling { .. } | PowerKind::Gunship { .. } | PowerKind::Volley { .. } => 9,
-                            PowerKind::Flyby { cargo: Cargo::Bomb(_), .. } => 9,
-                            PowerKind::Flyby { cargo: Cargo::Unit(_), .. } | PowerKind::Ambush { count: 2.., .. } => 7,
-                            PowerKind::Flyby { cargo: Cargo::Field(_), .. } => 6,
+                            PowerKind::Shelling { .. } | PowerKind::Gunship(_) | PowerKind::Volley { .. } => 9,
+                            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Bomb(_), .. }) => 9,
+                            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Unit(_), .. })
+                            | PowerKind::Ambush { count: 2.., .. } => 7,
+                            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Field(_), .. }) => 6,
                             PowerKind::CashHack { .. } => 5,
                             PowerKind::Field(_) => 3,
-                            PowerKind::Scramble { .. } | PowerKind::Flyby { .. } => 2,
+                            PowerKind::Scramble { .. } | PowerKind::Flyby(_) => 2,
                             // Its tunnel, its drone: nothing it knows what to do with.
                             _ => 0,
                         });
@@ -1662,17 +1663,17 @@ impl Ai {
                 best(if weapon { &buildings } else { &all }, reach, if weapon { 1 } else { least }, true)
             }
             PowerKind::Beam { length, .. } => best(&buildings, length, 1, true),
-            PowerKind::Gunship { area, .. } => best(&all, area, least, true),
-            PowerKind::Flyby { cargo: Cargo::Bomb(b), spacing, count, .. } => {
+            PowerKind::Gunship(crate::defs::Gunship { area, .. }) => best(&all, area, least, true),
+            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Bomb(b), spacing, count, .. }) => {
                 let run = spacing * Fx::from_int(count as i64) / Fx::from_int(3);
                 best(&all, b.radius.max(b.cloud.map_or(Fx::ZERO, |c| c.radius)).max(run), least, true)
             }
-            PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, false),
-            PowerKind::Flyby { cargo: Cargo::Unit(_), .. } => landing(),
+            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Field(f), .. }) => best(&units, f.radius, least, false),
+            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Unit(_), .. }) => landing(),
             PowerKind::Ambush { def, .. } if rules.def(def).weapon().is_some() => landing(),
             // The drone looks at what an attack would head for.
             PowerKind::Ambush { .. } => best(&buildings, Fx::from_int(50), 1, false).or(front),
-            PowerKind::Flyby { cargo: Cargo::Mines { .. }, .. } => front
+            PowerKind::Flyby(crate::defs::Flyby { cargo: Cargo::Mines { .. }, .. }) => front
                 .map(|f| look.home.step_toward(f, Fx::from_int(65)))
                 .filter(|&p| vision.is_explored(p) && !near_base(world, look.mine, p)),
             PowerKind::CashHack { .. } => world

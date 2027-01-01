@@ -2947,7 +2947,7 @@ fn beam_feet(s: &mut Spawner, living: &mut Living, sim: &Sim, frame: u32, dt: f3
     let burning = sim.world.beams().iter().filter(|b| (b.from..b.until).contains(&tick));
     for (k, b) in burning.enumerate() {
         let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame.wrapping_mul(0x85eb_ca6b) ^ 0xbea3 ^ (k as u32) << 8);
-        let (at, r) = (sim.to_world(b.foot), b.radius.to_f32());
+        let (at, r) = (sim.to_world(b.foot), b.width(tick).to_f32().max(1.0));
         // One as wide as the foot for every half of it that it moves.
         let trail = !living.scorched.is_some_and(|p| p.distance(at) < r * 0.5);
         if trail && !sim.over_water(b.foot) {

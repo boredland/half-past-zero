@@ -334,7 +334,8 @@ fn seen(sim: &Sim, now: f32) -> Vec<Seen> {
     });
     // Over the last second before it burns a beam is a thread of light where it will strike.
     let beams = sim.world.beams().iter().filter(|b| sim.world.tick() + TICKS_PER_SECOND >= b.from).map(|b| {
-        let radius = b.radius.to_f32().max(1.0);
+        let tick = sim.world.tick();
+        let radius = if tick < b.from { b.radius.to_f32() } else { b.width(tick).to_f32().max(1.0) };
         let (age, burning) = (now - secs(b.from), sim.world.tick() >= b.from);
         let coming = (1.0 + age / WARNING).clamp(0.0, 1.0);
         let left = ((secs(b.until) - now) / FADE).clamp(0.0, 1.0);

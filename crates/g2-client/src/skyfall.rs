@@ -126,6 +126,8 @@ fn canopy() -> Mesh {
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 struct Falling {
     at: SimVec2,
+    /// A bomb's: when it was let go and where (`PendingBlast::falls`).
+    from: Option<(u32, SimVec2)>,
     lands: u32,
     chute: bool,
     /// Crates, not a man, under the parachute.
@@ -139,9 +141,17 @@ fn fall(chute: bool) -> f32 {
     if chute { 4.0 } else { 0.9 }
 }
 
+impl Falling {
+    /// How long it is seen falling.
+    fn falls(&self) -> f32 {
+        let all = |(since, _)| (self.lands.saturating_sub(since)) as f32 / TICKS_PER_SECOND as f32;
+        self.from.map_or(fall(self.chute), all).max(0.1)
+    }
+}
+
 /// How high above the ground something `left` seconds from landing is.
-fn height(chute: bool, left: f32) -> f32 {
-    let part = (left / fall(chute)).clamp(0.0, 1.0);
+fn height(chute: bool, left: f32, whole: f32) -> f32 {
+    let part = (left / whole).clamp(0.0, 1.0);
     // A parachute sinks evenly; a bomb starts level with its plane and gathers speed.
     SUPPORT_HEIGHT * if chute { part } else { 1.0 - (1.0 - part).powi(2) }
 }
@@ -152,7 +162,7 @@ fn in_the_air(sim: &Sim) -> Vec<Falling> {
     let vision = w.vision(sim.local);
     let near = |f: &Falling| {
         let left = f.lands.saturating_sub(w.tick()) as f32 / TICKS_PER_SECOND as f32;
-        left > 0.0 && left <= fall(f.chute) && (!sim.fog || vision.is_visible(f.at))
+        left > 0.0 && left <= f.falls() && (!sim.fog || vision.is_visible(f.at))
     };
     let drops = w.drops().iter().filter_map(|d| match d.cargo {
         // A tunnel comes from below.
@@ -167,12 +177,13 @@ fn in_the_air(sim: &Sim) -> Vec<Falling> {
                 _ => None,
             };
             let chute = goods || matches!(cargo, Cargo::Unit(_));
-            Some(Falling { at: d.at, lands: d.lands, chute, goods, vehicle })
+            Some(Falling { at: d.at, from: None, lands: d.lands, chute, goods, vehicle })
         }
     });
     // A blast with a flight of its own is drawn as the shell it is (`Event::Fired`).
     let bombs = w.blasts().iter().filter(|b| b.launch.is_none() && b.shooter == g2_sim::world::POWER_SOURCE);
-    let bombs = bombs.map(|b| Falling { at: b.at, lands: b.lands, chute: false, goods: false, vehicle: None });
+    let bombs =
+        bombs.map(|b| Falling { at: b.at, from: b.falls, lands: b.lands, chute: false, goods: false, vehicle: None });
     drops.chain(bombs).filter(near).collect()
 }
 
@@ -194,8 +205,15 @@ fn falling(
     let place = |f: &Falling| {
         let left = f.lands.saturating_sub(sim.world.tick()) as f32 / TICKS_PER_SECOND as f32 - since(&sim, &fixed);
         let sway = if f.chute { (left * 2.1 + f.at.x.to_f32()).sin() * 0.12 } else { 0.0 };
-        Transform::from_translation(sim.to_world(f.at) + Vec3::Y * height(f.chute, left))
-            .with_rotation(Quat::from_rotation_z(sway))
+        let (to, up) = (sim.to_world(f.at), height(f.chute, left, f.falls()));
+        let Some((_, from)) = f.from else {
+            return Transform::from_translation(to + Vec3::Y * up).with_rotation(Quat::from_rotation_z(sway));
+        };
+        // It keeps the way of the plane it fell from, less and less of it, and noses down.
+        let (from, gone) = (crate::sim::to_world(from), 1.0 - (left / f.falls()).clamp(0.0, 1.0));
+        let along = crate::sim::to_world(f.at) - from;
+        let nose = Quat::from_rotation_y(along.x.atan2(along.z)) * Quat::from_rotation_x(gone * 1.2);
+        Transform::from_translation(to - along * (1.0 - gone).powf(1.3) + Vec3::Y * up).with_rotation(nose)
     };
     for (e, f, mut tf) in &mut drawn {
         match now.iter().position(|n| n == f) {
@@ -386,11 +404,11 @@ mod tests {
     #[test]
     fn it_falls_from_the_plane_to_the_ground() {
         for chute in [false, true] {
-            assert_eq!(height(chute, fall(chute)), SUPPORT_HEIGHT);
-            assert_eq!(height(chute, 0.0), 0.0);
+            assert_eq!(height(chute, fall(chute), fall(chute)), SUPPORT_HEIGHT);
+            assert_eq!(height(chute, 0.0, fall(chute)), 0.0);
             let mut last = f32::MAX;
             for k in (0..=20).rev() {
-                let h = height(chute, fall(chute) * k as f32 / 20.0);
+                let h = height(chute, fall(chute) * k as f32 / 20.0, fall(chute));
                 assert!(h < last, "falls");
                 last = h;
             }

@@ -3,7 +3,7 @@
 //!
 //! cargo test --release -p g2-rules --test called_planes -- --ignored --nocapture
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use g2_rules::{crater_ridge, rules};
 use g2_sim::defs::UpgradeId;
@@ -73,10 +73,10 @@ fn world(c: &Case, guns: (Faction, &str, i64), flares: bool, turn: i64, seed: u6
     let sides = vec![
         Side {
             faction: c.side,
-            credits: if computer { 1_000 } else { 50_000 },
+            credits: if computer { 1_000 + 2_000 * flares as i64 } else { 50_000 },
             ai: computer.then_some(AiLevel::Normal),
             general: c.general.map(|g| {
-                g2_sim::defs::GeneralId(base.generals.iter().position(|x| x.name == g).expect("a general") as u8)
+                g2_sim::defs::GeneralId(base.generals.iter().position(|x| x.name == g).expect("a general") as u16)
             }),
             builds: computer.then_some(&[][..]),
         },
@@ -85,8 +85,7 @@ fn world(c: &Case, guns: (Faction, &str, i64), flares: bool, turn: i64, seed: u6
     let mut all = vec![
         Force::new(0, base.command_center(c.side), 30, 370),
         Force::new(1, base.command_center(guns.0), 370, 30),
-        // It sees the spot and is out of everybody's way.
-        Force::new(0, def("EU Tech Lab"), 200, 288),
+        Force::new(0, def("EU Tech Lab"), 30, 320),
     ];
     if c.side == Faction::Eu {
         for x in [70, 90, 110, 130, 150] {
@@ -123,26 +122,33 @@ fn world(c: &Case, guns: (Faction, &str, i64), flares: bool, turn: i64, seed: u6
     let ranks: &'static [(u32, u32)] =
         Box::leak(vec![(0, c.sciences.len() as u32), (0, 0), (0, 0), (0, 0), (0, 0)].into_boxed_slice());
     let r: &'static Rules = Box::leak(Box::new(Rules { missions: Box::leak(Box::new([mission])), ranks, ..*base }));
-    let s = r.missions[0].setup(crater_ridge(), seed, computer.then_some(AiLevel::Normal));
+    // Nobody of its own is near to see the spot.
+    let mut s = r.missions[0].setup(crater_ridge(), seed, computer.then_some(AiLevel::Normal));
+    s.options.fog = g2_sim::map::Fog::Explored;
     let mut w = World::with_mission(&s, r, MissionId(0), Difficulty::Normal);
-    for name in c.sciences {
-        let science = r.find_science(name).unwrap_or_else(|| panic!("no {name}"));
-        w.submit(P0, CommandKind::BuyScience { science });
-        (0..4).for_each(|_| w.step());
-        assert!(w.player(P0).sciences.contains(&science), "{name}");
-    }
-    let wanted = c.upgrade.into_iter().chain(flares.then_some(("EU Airfield", "Countermeasures")));
-    for (at, name) in wanted {
+    let research = |w: &mut World, (at, name): (&str, &str)| {
         let producer = w.entities().find(|e| e.owner == Some(P0) && e.def == def(at)).expect("its building").id;
         let upgrade = UpgradeId(r.upgrades.iter().position(|u| u.name == name).unwrap() as u16);
         w.submit(P0, CommandKind::Research { producer, upgrade });
-        for _ in 0..90 * S {
+        for _ in 0..240 * S {
             w.step();
             if w.player(P0).upgrades.contains(&upgrade) {
                 break;
             }
         }
         assert!(w.player(P0).upgrades.contains(&upgrade), "{name}");
+    };
+    for name in c.sciences {
+        let science = r.find_science(name).unwrap_or_else(|| panic!("no {name}"));
+        w.submit(P0, CommandKind::BuyScience { science });
+        (0..4).for_each(|_| w.step());
+        assert!(w.player(P0).sciences.contains(&science), "{name}");
+    }
+    if flares {
+        research(&mut w, ("EU Airfield", "Countermeasures"));
+    }
+    if let Some(upgrade) = c.upgrade {
+        research(&mut w, upgrade);
     }
     w
 }
@@ -163,20 +169,29 @@ fn play(c: &Case, guns: (Faction, &str, i64), flares: bool, turn: i64, seed: u64
     let alive = |w: &World, id| w.entity(id).is_some_and(|e| e.hp > 0);
     let spot = Vec2::from_int(SPOT.0, SPOT.1);
     w.submit(P0, CommandKind::Power { slot, at: spot });
-    let (mut o, mut planes, mut pieces) = (Outcome::default(), BTreeSet::new(), BTreeSet::new());
+    let (mut o, mut planes, mut pieces) = (Outcome::default(), BTreeMap::new(), BTreeMap::new());
     let mut aim = spot;
     for t in 0..75 * S {
         w.step();
-        let now: BTreeSet<EntityId> = w
+        let now: BTreeMap<EntityId, Vec2> = w
             .entities()
             .filter(|e| e.owner == Some(P0) && matches!(e.order, Order::Sortie { .. } | Order::Orbit { .. }))
             .filter(|e| e.hp > 0)
-            .map(|e| e.id)
+            .map(|e| (e.id, e.pos))
             .collect();
-        o.lived += now.len() as f64 / S as f64;
-        o.planes += now.difference(&planes).count() as u32;
+        // One that waits beyond the edge of the map doesn't count yet.
+        o.lived += now.iter().filter(|(id, pos)| planes.get(*id) != Some(*pos)).count() as f64 / S as f64;
+        o.planes += now.keys().filter(|id| !planes.contains_key(*id)).count() as u32;
         planes = now;
-        pieces.extend(w.blasts().iter().filter(|b| b.owner == P0).map(|b| (b.at.x, b.at.y, b.lands)));
+        // Two that go the same way at once are two.
+        let mut falling = BTreeMap::new();
+        for b in w.blasts().iter().filter(|b| b.owner == P0) {
+            *falling.entry((b.at.x, b.at.y, b.lands)).or_insert(0) += 1;
+        }
+        for (piece, n) in falling {
+            let most = pieces.entry(piece).or_insert(0);
+            *most = n.max(*most);
+        }
         if c.hand == Hand::Aimed && t % (S / 2) == 0 && w.redirects(P0, slot) {
             let next = group.iter().filter(|g| alive(&w, g.0)).filter_map(|g| w.entity(g.0)).map(|e| e.pos);
             if let Some(next) = next.min_by_key(|p| p.distance(aim)) {
@@ -186,7 +201,7 @@ fn play(c: &Case, guns: (Faction, &str, i64), flares: bool, turn: i64, seed: u64
         }
     }
     o.lost = w.stats(P0).units_lost;
-    o.dropped = pieces.len() as u32;
+    o.dropped = pieces.values().sum();
     o.killed = group.iter().filter(|g| !alive(&w, g.0)).map(|g| g.1).sum::<f64>() / worth;
     let left = |g: &(EntityId, f64, i32)| w.entity(g.0).map_or(0, |e| e.hp.max(0)) as f64 / g.2 as f64;
     o.burnt = group.iter().map(|g| g.1 * (1.0 - left(g))).sum::<f64>() / worth;
@@ -217,6 +232,7 @@ fn table() {
         ("Gunship, by hand", case(Eu, gunship, "Gunship", Hand::Aimed)),
         ("Gunship, computer's", case(Eu, gunship, "Gunship", Hand::Computer)),
         ("Orbital Cannon", case(Eu, &[], "Orbital Cannon", Hand::Once)),
+        ("Orbital Cannon, by hand", case(Eu, &[], "Orbital Cannon", Hand::Aimed)),
         ("APA Carpet Bombing", case(Apa, &["Carpet Bombing"], "Carpet Bombing", Hand::Once)),
         ("Toxin Bomb", case(Gla, &["Toxin Bomb"], "Toxin Bomb", Hand::Once)),
     ];
@@ -235,11 +251,12 @@ fn table() {
     for (name, c) in cases.iter().filter(|c| c.0.contains(&only)) {
         for g in guns {
             for flares in [false, true] {
-                if flares && (c.side != Eu || g.2 == 0 || c.power == "Orbital Cannon") {
+                // How long the computer's lasts is no other matter than how long a person's does.
+                let (own, armed) = (c.side == Eu && c.power != "Orbital Cannon", g.2 > 0);
+                if flares && !(own && armed && c.hand != Hand::Computer) {
                     continue;
                 }
-                let runs: Vec<(i64, u64)> =
-                    (0..8).flat_map(|t| (1..=2).map(move |s| (t * 12 + 3, s))).collect();
+                let runs: Vec<(i64, u64)> = (0..8).flat_map(|t| (1..=2).map(move |s| (t * 12 + 3, s))).collect();
                 let all: Vec<Outcome> = std::thread::scope(|s| {
                     let jobs: Vec<_> = runs
                         .chunks(2)

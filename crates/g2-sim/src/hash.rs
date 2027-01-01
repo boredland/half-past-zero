@@ -292,6 +292,9 @@ impl World {
                 h.u64(0x7475_0000_0000_0000 | (e.hull.0 as u64) << 16 | e.turret.0 as u64);
                 h.u64(e.laid as u64);
             }
+            if let Some(t) = e.flares {
+                h.u64(0x666c_6172_0000_0000 | t as u64);
+            }
             if let Some(t) = e.laying {
                 h.u64(0x6c61_7969);
                 id(&mut h, t);
@@ -411,6 +414,9 @@ impl World {
             h.i64(b.at.y.0);
             h.u64((b.fired as u64) << 32 | b.lands as u64);
             h.i64(b.weapon.damage as i64);
+            if b.lured {
+                h.u64(0x6c75_7265);
+            }
         }
         h.u64(self.formations as u64);
         self.hash_ropes(|v| h.u64(v));
@@ -565,7 +571,7 @@ impl World {
                 h.i64(p.y.0);
             }
             h.u64(((b.from as u64) << 32) | b.until as u64);
-            h.u64(b.sent.is_some() as u64);
+            h.u64((b.sent_at as u64) << 2 | (b.fast as u64) << 1 | b.sent.is_some() as u64);
         }
         // Only once a bridge has been hurt, so matches without that hash as before.
         self.bridges.hash_into(|x| h.u64(x));
@@ -708,21 +714,24 @@ fn hash_order(h: &mut Fnv, o: Order) {
                 }
             }
         }
-        Order::Sortie { aim, exit, slot, dropped } => {
+        Order::Sortie { aim, exit, slot, dropped, next } => {
             h.u64(7);
             h.i64(aim.x.0);
             h.i64(aim.y.0);
             h.i64(exit.x.0);
             h.i64(exit.y.0);
-            h.u64(((slot as u64) << 1) | dropped as u64);
+            h.u64(((slot as u64) << 32) | dropped as u64);
+            h.u64(next as u64);
         }
-        Order::Orbit { at, aim, slot, until } => {
+        Order::Orbit { at, aim, slot, until, prey, spot, steady } => {
             h.u64(11);
-            for p in [at, aim] {
+            for p in [at, aim, spot] {
                 h.i64(p.x.0);
                 h.i64(p.y.0);
             }
             h.u64(((slot as u64) << 32) | until as u64);
+            h.u64(prey.map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
+            h.u64(steady as u64);
         }
         Order::AttackBridge { bridge } => h.u64(0x6162_0000 | bridge as u64),
         Order::RepairBridge { bridge } => h.u64(0x7262_0000 | bridge as u64),

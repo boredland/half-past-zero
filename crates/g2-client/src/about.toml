@@ -70,7 +70,7 @@
 "TOW Missile" = "Fits a missile to your Foxes, so that they can also take on tanks, buildings and aircraft."
 "Rocket Pods" = "Gives your Longbows rockets to cover a whole area, for groups and crowded bases."
 "Laser Missiles" = "Better missiles for your jets and Stealth Helicopters, so that the same target takes fewer flights."
-"Countermeasures" = "Flares for your aircraft, which lead some of the missiles astray. Worth it once the enemy has rockets in numbers."
+"Countermeasures" = "Flares for your aircraft, those you call in too, which lead some of the missiles astray for a few seconds, and tougher hulls. Worth it once the enemy has rockets in numbers."
 "Bunker Busters" = "Lets the missiles of your Stealth Helicopters harm the soldiers inside a building, not only its walls."
 "Longbow Stealth" = "Hides your Longbows until they open fire, so that they get to their target unhindered."
 "Heavy Fuel Air Bomb" = "Makes your Fuel Air Bomb destroy a wider area. It is of no use until you have bought that power with a point."
@@ -107,8 +107,8 @@
 "Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
 "Fuel Air Bomb" = "One very big bomb that destroys most of what stands around a spot, buildings too. The plane that carries it can be shot down."
 "Doomscroll" = "Drops phones on parachutes. Whoever they reach stops to look and neither moves nor fires for a while, which is the time for your attack."
-"Gunship" = "A big plane that circles above a spot for a while and shoots at the enemies there. You can turn its guns elsewhere meanwhile."
-"Orbital Cannon" = "Your superweapon: burns a path through whatever you aim at, anywhere on the map. While it burns, you can send it elsewhere."
+"Gunship" = "Circles above a spot for a while. You aim it yourself: once called it is selected, and fires where you order within the big circle, at whoever is inside the small one."
+"Orbital Cannon" = "Your superweapon: burns a path through whatever you aim at, planes above it too, anywhere on the map. While it burns, you can send it elsewhere; twice, and it hurries."
 "Carpet Bombing" = "A plane drops a row of bombs across a spot: for a base, or for a column on the road."
 
 [apa.made]

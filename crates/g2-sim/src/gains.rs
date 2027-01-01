@@ -130,11 +130,25 @@ impl World {
 
     /// Whether the missile `shooter` fires at `target` this tick goes after its flares. Drawn as a
     /// stray shot is (`World::stray`), so the order in which units fire makes no difference.
-    pub(crate) fn evades(&self, target: EntityId, shooter: EntityId) -> bool {
+    pub(crate) fn evades(&mut self, target: EntityId, shooter: EntityId) -> bool {
+        let tick = self.tick();
         let Some(t) = self.entity(target).filter(|t| self.aloft(t)) else { return false };
-        let share: i32 = self.gains(t).map(|x| if let Effect::Evade { percent } = x { percent } else { 0 }).sum();
-        let seed = (self.tick() as u64) << 32 | shooter.index as u64;
-        share > 0 && (Pcg32::new(seed, target.index as u64).below(100) as i32) < share
+        let flares = self.gains(t).find_map(|x| match x {
+            Effect::Evade { percent, ticks, again } => Some((percent, ticks, again)),
+            _ => None,
+        });
+        let Some((share, lasts, again)) = flares else { return false };
+        // What is left of them: all, until the first that goes after one.
+        let since = t.flares.filter(|f| again.is_none_or(|a| tick < f + lasts + a));
+        if since.is_some_and(|f| tick >= f + lasts) {
+            return false;
+        }
+        let seed = (tick as u64) << 32 | shooter.index as u64;
+        let lured = (Pcg32::new(seed, target.index as u64).below(100) as i32) < share;
+        if lured {
+            self.entities.get_mut(target).unwrap().flares = since.or(Some(tick));
+        }
+        lured
     }
 
     pub(crate) fn has(&self, player: PlayerId, upgrade: crate::defs::UpgradeId) -> bool {

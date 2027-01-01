@@ -89,10 +89,11 @@ In the order they were built.
    makes a unit come out a veteran, a power or a better one, a bounty on kills. All of it is in
    `powers.toml`, with the three superweapons and their timers (orbital cannon 4:00, nuclear missile
    6:00, Scud storm 5:00), which only run while the side has power enough. Without it one that is ready
-   doesn't fire, and the orbital cannon's beam goes out, as Zero Hour's do. The same goes for one that is
+   doesn't fire, and the orbital cannon's beam fades, as Zero Hour's do. The same goes for one that is
    shut down, by whatever means; what it has yet to fire of a volley waits. The planes that bring a
-   power's load can be shot down before they let go of it; the orbital cannon's beam and the EU's
-   gunship take a new aim while they are at work.
+   power's load come from the edge nearest their command center and can be shot down before they let go of it;
+   the orbital cannon's beam takes a new aim while it burns. So does the EU's gunship, which needs it: only the
+   computer's finds its own targets.
    Every superweapon has a timer of its own. Bombs grow with their upgrades and harm their own side too.
    The EU's satellites and the APA's network center see what Zero Hour's do, and workers clear mines.
    Ours: the EU's two satellites are abilities of its command center and tech lab, not powers, so that
@@ -192,20 +193,21 @@ keeps up to eight units beside its teams, picked against what the enemy has (`ex
 no script for this side either. A person's side is paid in full, and so
 is the computer's with only its own kind against it.
 Each side against each other from both starts of the 33 two-player maps (66 matches a pairing and level, at most 30
-minutes, December 2026; won-lost, the rest undecided; a share may be off by 9 points):
+minutes, January 2027; won-lost, the rest undecided; a share may be off by 9 points):
 
 | | APA-EU | APA-GLA | EU-GLA | GLA's share |
 |---|---|---|---|---|
-| Hard | 34-23 | 13-36 | 26-35 | 65% |
-| Normal | 22-26 | 14-20 | 26-16 | 47% |
+| Hard | 26-26 | 10-36 | 30-31 | 63% |
+| Normal | 17-25 | 12-21 | 35-11 | 41% |
 
 | | AOC-EU | AOC-APA | AOC-GLA |
 |---|---|---|---|
-| Hard | 20-38 | 22-38 | 53-12 |
-| Normal | 17-32 | 23-24 | 27-20 |
+| Hard | 10-48 | 14-40 | 54-12 |
+| Normal | 14-38 | 18-32 | 30-18 |
 
-Over its three pairings the EU wins 49% on Hard and 60% on Normal, the APA 51 and 46%, the GLA 47 and 45%, the
-AntiOrcCoalition 52 and 46%. Paid 55% on Hard, the GLA won 38% there (17-36, 38-25 and 56-9), and paid 65% it won 55%.
+Over its three pairings the EU wins 61% on Hard and 70% on Normal, the APA 50 and 49%, the GLA 46 and 39%, the
+AntiOrcCoalition 44 and 41%. Before what is called in flew and lasted as in Zero Hour, and base defences gained by upgrades
+and the Gatling Turret spun up, the EU won 49 and 60%, the APA 51 and 46, the GLA 47 and 45 and the AntiOrcCoalition 52 and 46%. Paid 55% on Hard, the GLA won 38% there (17-36, 38-25 and 56-9), and paid 65% it won 55%.
 Before the maps' other buildings could be captured, and paid 55%, it won 41% on Hard and 49% on Normal. Without its extra units the AntiOrcCoalition won 31% on Normal (6-53, 31-26 and 13-32). The computer holds one derrick on average, whichever side it plays. While it could only
 send men to derricks in sight, the EU held twice as many as the others and won 74% on Normal. Before there were oil derricks the GLA's share was 67% (Hard) and 72% (Normal), and the AntiOrcCoalition won 60%
 on Hard. The rest of this section was measured without them.
@@ -323,6 +325,71 @@ building (docs/RULES.md):
 `EVERY=2 cargo test --release -p g2-maps --test ai_balance balance -- --ignored --nocapture`.
 `PAIR=Apa-Gla` plays one pairing only, `EXTRA=450` with that much more money to start with.
 These are the AI's games. People may play the sides differently, which is what the preview is for.
+
+## What is called in, over defences
+
+A group worth $4,300 (a GLA Barracks, four Dragon Tanks, four Rebels) with turrets round it at 140, from eight sides and with two
+seeds each: `cargo test --release -p g2-rules --test called_planes -- --ignored --nocapture` prints all of it (January 2027).
+"Before" is when planes let go only over the spot; 1.04's column is calculated from its figures and its engine's rules,
+without what the plane does to the turrets. That is why it has planes shot down that in ours bombed the turret first: the
+carpet over Rocket Sites, the computer's gunship over Rocket Turrets.
+
+Over no turret or a single one nothing was ever shot down, before or now. In 1.04 a single Gatling Turret gets a lone jet from
+one side in four. Whatever was called let go of its whole load every time, in all three. "By hand" a person gives the gunship its next target every half second.
+
+| Called | Over three of | Shot down: before, now, 1.04 | Seconds in the air: before, now, 1.04 | Destroyed: before, now |
+|---|---|---|---|---|
+| Missile Strike 1 | EU Rocket Turret | 100, 100, 100 % | 12.4, 11.2, 10.8 | 21, 21 % |
+| Missile Strike 1, flares | EU Rocket Turret | 100, 0, 19 % | 12.4, 17.5, 16.8 | 21, 21 % |
+| Missile Strike 1 | APA Gatling Turret | 0, 100, 100 % | 18.9, 8.5, 7.9 | 21, 21 % |
+| Missile Strike 1, flares | APA Gatling Turret | 0, 100, 100 % | 18.9, 9.9, 9.3 | 21, 21 % |
+| Missile Strike 1 | GLA Rocket Site | 100, 100, 100 % | 12.5, 9.1, 8.8 | 21, 21 % |
+| Missile Strike 1, flares | GLA Rocket Site | 100, 100, 100 % | 12.5, 11.6, 11.6 | 21, 21 % |
+| Missile Strike 3 | EU Rocket Turret | 0, 0, 33 % | 18.7, 17.5, 15.4 | 79, 72 % |
+| Missile Strike 3, flares | EU Rocket Turret | 0, 0, 4 % | 18.7, 17.5, 17.5 | 79, 72 % |
+| Missile Strike 3 | APA Gatling Turret | 0, 33, 100 % | 18.7, 15.6, 10.8 | 79, 72 % |
+| Missile Strike 3, flares | APA Gatling Turret | 0, 0, 0 % | 18.7, 17.5, 17.7 | 79, 72 % |
+| Missile Strike 3 | GLA Rocket Site | 0, 0, 33 % | 18.7, 17.5, 14.8 | 79, 72 % |
+| Missile Strike 3, flares | GLA Rocket Site | 0, 0, 33 % | 18.7, 17.5, 15.8 | 79, 72 % |
+| Fuel Air Bomb | EU Rocket Turret | 0, 0, 0 % | 18.1, 18.0, 20.3 | 100, 100 % |
+| Fuel Air Bomb, flares | EU Rocket Turret | 0, 0, 0 % | 18.1, 16.9, 16.8 | 100, 100 % |
+| Fuel Air Bomb | APA Gatling Turret | 0, 100, 100 % | 18.1, 9.7, 9.1 | 100, 100 % |
+| Fuel Air Bomb, flares | APA Gatling Turret | 0, 100, 100 % | 18.1, 12.1, 11.3 | 100, 100 % |
+| Fuel Air Bomb | GLA Rocket Site | 0, 100, 100 % | 18.1, 12.4, 12.3 | 100, 100 % |
+| Fuel Air Bomb, flares | GLA Rocket Site | 0, 0, 0 % | 18.1, 18.9, 18.9 | 100, 100 % |
+| Heavy Fuel Air Bomb | EU Rocket Turret | 0, 0, 0 % | 18.1, 10.5, 10.5 | 100, 100 % |
+| Heavy Fuel Air Bomb, flares | EU Rocket Turret | 0, 0, 0 % | 18.1, 10.5, 10.5 | 100, 100 % |
+| Heavy Fuel Air Bomb | APA Gatling Turret | 0, 0, 100 % | 18.1, 10.6, 7.3 | 100, 100 % |
+| Heavy Fuel Air Bomb, flares | APA Gatling Turret | 0, 0, 0 % | 18.1, 10.5, 10.8 | 100, 100 % |
+| Heavy Fuel Air Bomb | GLA Rocket Site | 0, 0, 0 % | 18.1, 10.5, 10.8 | 100, 100 % |
+| Heavy Fuel Air Bomb, flares | GLA Rocket Site | 0, 0, 0 % | 18.1, 10.5, 10.5 | 100, 100 % |
+| Gunship, left alone | EU Rocket Turret | 100, 100, 100 % | 8.7, 16.8, 16.2 | 35, 12 % |
+| Gunship, left alone, flares | EU Rocket Turret | 100, 88, 97 % | 8.7, 19.4, 19.1 | 35, 12 % |
+| Gunship, left alone | APA Gatling Turret | 100, 100, 100 % | 12.0, 9.9, 9.5 | 100, 12 % |
+| Gunship, left alone, flares | APA Gatling Turret | 100, 100, 100 % | 12.0, 12.1, 11.7 | 100, 12 % |
+| Gunship, left alone | GLA Rocket Site | 100, 100, 100 % | 9.2, 13.4, 13.3 | 49, 12 % |
+| Gunship, left alone, flares | GLA Rocket Site | 100, 100, 100 % | 9.2, 15.9, 15.7 | 49, 12 % |
+| Gunship, by hand | EU Rocket Turret | 100, 100, 100 % | 8.7, 16.8, 16.2 | 49, 100 % |
+| Gunship, by hand, flares | EU Rocket Turret | 100, 88, 97 % | 8.7, 19.4, 19.1 | 55, 100 % |
+| Gunship, by hand | APA Gatling Turret | 100, 100, 100 % | 12.0, 9.9, 9.5 | 100, 71 % |
+| Gunship, by hand, flares | APA Gatling Turret | 100, 100, 100 % | 12.0, 12.1, 11.7 | 100, 93 % |
+| Gunship, by hand | GLA Rocket Site | 100, 100, 100 % | 9.3, 13.8, 13.3 | 58, 96 % |
+| Gunship, by hand, flares | GLA Rocket Site | 100, 100, 100 % | 9.2, 17.0, 15.7 | 60, 100 % |
+| Gunship, computer's | EU Rocket Turret | 100, 0, 100 % | 8.7, 23.5, 16.2 | 35, 100 % |
+| Gunship, computer's | APA Gatling Turret | 100, 100, 100 % | 12.0, 9.9, 9.5 | 100, 90 % |
+| Gunship, computer's | GLA Rocket Site | 100, 100, 100 % | 9.2, 13.8, 13.3 | 49, 100 % |
+| APA Carpet Bombing | EU Rocket Turret | 0, 0, 0 % | 18.1, 18.0, 20.3 | 100, 100 % |
+| APA Carpet Bombing | APA Gatling Turret | 0, 100, 100 % | 18.1, 9.8, 9.1 | 100, 100 % |
+| APA Carpet Bombing | GLA Rocket Site | 0, 0, 100 % | 18.1, 21.7, 12.3 | 100, 100 % |
+| Toxin Bomb | EU Rocket Turret | 0, 0, 0 % | 18.1, 18.0, 20.3 | 88, 88 % |
+| Toxin Bomb | APA Gatling Turret | 0, 100, 100 % | 18.1, 9.7, 9.1 | 88, 88 % |
+| Toxin Bomb | GLA Rocket Site | 0, 100, 100 % | 18.1, 12.4, 12.3 | 88, 88 % |
+
+- A called plane that has dropped its load may be lost as easily as in Zero Hour; it costs nothing.
+- Of three jets Zero Hour's turrets get one more: they stay with a target until it is gone, ours take the nearest at every shot.
+- A gunship left alone fires at the one spot for all its fifteen seconds. That is Zero Hour's: aim it.
+- The orbital cannon destroys 56% of that group left alone and 74% steered, where it was 94 and 83%. Zero Hour's beam only hurts
+  whose middle it covers, and takes two of its twelve seconds to swell and two to fade.
 
 ## Roster
 

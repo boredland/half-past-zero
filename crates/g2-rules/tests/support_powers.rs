@@ -23,6 +23,16 @@ fn def(name: &str) -> DefId {
 /// `side` against the GLA (or, for the GLA itself, the EU) on Crater Ridge with `forces`, the
 /// command centers in far corners and `ranks` for the match.
 fn scene(side: Faction, ranks: &'static [(u32, u32)], forces: &[(u8, &str, i64, i64)]) -> World {
+    scene_for(None, side, ranks, forces)
+}
+
+/// The same with a computer in player 0's seat that builds nothing, if `ai` says so.
+fn scene_for(
+    ai: Option<g2_sim::AiLevel>,
+    side: Faction,
+    ranks: &'static [(u32, u32)],
+    forces: &[(u8, &str, i64, i64)],
+) -> World {
     let base = rules();
     let other = if side == Faction::Gla { Faction::Eu } else { Faction::Gla };
     let seat = |faction| Side { faction, credits: 50_000, ai: None, general: None, builds: None };
@@ -35,7 +45,7 @@ fn scene(side: Faction, ranks: &'static [(u32, u32)], forces: &[(u8, &str, i64, 
         name: "Test",
         map: "Crater Ridge",
         briefing: "",
-        sides: Box::leak(vec![seat(side), seat(other)].into_boxed_slice()),
+        sides: Box::leak(vec![Side { ai, builds: ai.map(|_| &[][..]), ..seat(side) }, seat(other)].into_boxed_slice()),
         forces: Box::leak(all.into_boxed_slice()),
         objectives: Box::leak(
             vec![Objective { text: "", goal: Goal::Survive { ticks: 9_000 * S } }].into_boxed_slice(),
@@ -336,43 +346,82 @@ fn a_stopped_van_finds_nobody() {
     }
 }
 
-/// The gunship circles for fifteen seconds firing at what is near the point, first at what is
-/// nearest to where it is told to aim, then leaves.
+/// Flown by a person the gunship fires only where it is aimed: what stands within reach of the point, but outside its
+/// small circle, is left alone until its aim is moved there. It circles for fifteen seconds and leaves.
 #[test]
-fn a_gunship_circles_and_fires() {
-    let forces = [EYES, (1, "GLA Barracks", 180, 200), (1, "GLA Supply Stash", 230, 200)];
+fn a_gunship_is_aimed_by_hand() {
+    let forces = [EYES, (1, "GLA Barracks", 168, 200), (1, "GLA Supply Stash", 230, 200)];
     let mut w = scene(Faction::Eu, ALL, &forces);
-    let stash = the(&w, P1, "GLA Supply Stash");
+    let (barracks, stash) = (the(&w, P1, "GLA Barracks"), the(&w, P1, "GLA Supply Stash"));
     use_new(&mut w, &["Gunship"], "Gunship");
-    let ship = the(&w, P0, "EU Gunship");
-    let mut first = None;
-    let mut on = 0;
+    let (ship, slot) = (the(&w, P0, "EU Gunship"), slot(&w, "Gunship"));
+    assert!(w.outside(w.entity(ship).unwrap()).is_some(), "on its way");
+    assert!(w.redirects(P0, slot) && w.aims(w.entity(ship).unwrap()) == Some(slot), "it can be aimed from the start");
+    let (mut there, mut on, mut shells) = (0, [0; 2], 0);
     for _ in 0..60 * S {
         w.step();
-        if first.is_none()
-            && let Some(e) = w.entity(ship)
-            && let Order::Orbit { until: 1.., .. } = e.order
-        {
-            // A new aim, while it fires: no new use, and no wait before it.
-            w.submit(P0, CommandKind::Power { slot: slot(&w, "Gunship"), at: Vec2::from_int(230, 200) });
-            first = Some(w.tick());
+        if there == 5 * S {
+            assert_eq!((on, shells > 5), ([0, 0], true), "nobody in the circle, and the howitzer follows");
+            w.submit(P0, CommandKind::Power { slot, at: Vec2::from_int(230, 200) });
         }
-        // The side its guns are drawn on is turned to what it circles.
         if let Some(e) = w.entity(ship)
             && let Order::Orbit { at, until: 1.., .. } = e.order
-            && first.is_some_and(|t| w.tick() > t + S)
         {
+            there += 1;
+            // The side its guns are drawn on is turned to what it circles.
             let (ahead, to) = (e.hull.ahead(), at - e.pos);
-            assert!(ahead.x * to.y - ahead.y * to.x > Fx::ZERO, "its back to {at:?} at {:?}", e.pos);
+            assert!(there < S || ahead.x * to.y - ahead.y * to.x > Fx::ZERO, "its back to {at:?} at {:?}", e.pos);
         }
-        on += w.events().iter().filter(|e| matches!(e, Event::Hit { target, .. } if *target == stash)).count();
+        let hits = |id| w.events().iter().filter(|e| matches!(e, Event::Hit { target, .. } if *target == id)).count();
+        on = [on[0] + hits(barracks), on[1] + hits(stash)];
+        shells += w.events().iter().filter(|e| matches!(e, Event::Fired { .. })).count();
     }
-    assert!(first.is_some(), "never got there");
-    assert!(on > 50, "{on} hits where it was told to aim");
+    assert!((15 * S - 1..=15 * S + 1).contains(&there), "{there}");
+    assert!(on[0] == 0 && on[1] > 10, "{on:?}");
     assert!(w.entity(ship).is_none(), "gone home");
 }
 
-/// 400 a second for ten seconds along an S, from two and a half seconds after the order; sent
+/// Flown by a computer it looks round its big circle for itself.
+#[test]
+fn a_computers_gunship_finds_its_targets() {
+    let forces = [EYES, (1, "GLA Barracks", 180, 200), (1, "GLA Supply Stash", 230, 200)];
+    let mut w = scene_for(Some(g2_sim::AiLevel::Normal), Faction::Eu, ALL, &forces);
+    let barracks = the(&w, P1, "GLA Barracks");
+    use_new(&mut w, &["Gunship"], "Gunship");
+    run(&mut w, 60);
+    assert!(hp(&w, barracks) < 500, "{}", hp(&w, barracks));
+}
+
+/// An aim beyond the big circle goes as far as its edge, the small one inside it.
+#[test]
+fn a_gunships_aim_stays_in_its_circle() {
+    let mut w = scene(Faction::Eu, ALL, &[EYES]);
+    use_new(&mut w, &["Gunship"], "Gunship");
+    assert_eq!(fire(&mut w, "Gunship", (300, 200)), None);
+    let Order::Orbit { aim, .. } = w.entity(the(&w, P0, "EU Gunship")).unwrap().order else { panic!("no orbit") };
+    assert!((aim.x.to_f32() - 243.75).abs() < 0.1 && aim.y == Fx::from_int(200), "{aim:?}");
+}
+
+/// A plane shot down on its run has let go of what it had by then, and no more; who goes after its flares misses it.
+#[test]
+fn planes_let_go_before_they_are_there() {
+    let mut w = scene(Faction::Eu, ALL, &[EYES]);
+    use_new(&mut w, &["Missile Strike 1"], "Missile Strike");
+    let jet = the(&w, P0, "EU Strike Jet");
+    let spot = Vec2::from_int(SPOT.0, SPOT.1);
+    let mut let_go = Vec::new();
+    for _ in 0..25 * S {
+        let before = w.blasts().len();
+        w.step();
+        if let Some(e) = w.entity(jet).filter(|_| w.blasts().len() > before) {
+            let_go.push((w.blasts().len() - before, (e.pos.distance(spot).to_f32() * 4.0).round() as i32));
+        }
+    }
+    let [(2, a), (2, b), (2, c)] = let_go[..] else { panic!("{let_go:?}") };
+    assert!((440..=446).contains(&a) && a - b == 64 && b - c == 64, "{let_go:?}");
+}
+
+/// 4,000 in twelve seconds (two to swell, two to fade) along an S, from two and a half seconds after the order; sent
 /// elsewhere it creeps there. Without its building it goes out.
 #[test]
 fn the_orbital_cannon_burns_a_path() {
@@ -399,7 +448,7 @@ fn the_orbital_cannon_burns_a_path() {
     assert_eq!(hp(&w, the(&w, P1, "GLA Barracks")), 1_000);
     // Its way through the point takes it over the barracks, 25 to either side of its middle.
     let (mut min, mut max) = (Fx::from_int(999), Fx::ZERO);
-    for _ in 0..11 * S {
+    for _ in 0..13 * S {
         w.step();
         if let Some(b) = w.beams().first() {
             let off = b.foot.distance(Vec2::from_int(200, 200));
@@ -414,6 +463,8 @@ fn the_orbital_cannon_burns_a_path() {
     run(&mut w, 230);
     assert_eq!(fire(&mut w, "Orbital Cannon", SPOT), None);
     run(&mut w, 4);
+    let share = w.beams()[0].width(w.tick()).to_f32() / w.beams()[0].radius.to_f32();
+    assert!((0.6..0.9).contains(&share), "it swells for two seconds: {share}");
     let from = w.beams()[0].foot;
     let slot = w.powers_of(P0).iter().position(|p| p.is_some_and(|p| p.name == "Orbital Cannon")).unwrap() as u8;
     assert!(w.redirects(P0, slot) && !w.redirects(P1, slot));
@@ -421,6 +472,15 @@ fn the_orbital_cannon_burns_a_path() {
     run(&mut w, 2);
     let gone = w.beams()[0].foot.distance(from);
     assert!(gone > Fx::from_int(9) && gone < Fx::from_int(13), "20 a second: {gone:?}");
+    // Twice within half a second: twice as fast.
+    let slow = w.beams()[0].foot;
+    for _ in 0..2 {
+        assert_eq!(fire(&mut w, "Orbital Cannon", (300, 200)), None);
+    }
+    let from = w.beams()[0].foot;
+    run(&mut w, 1);
+    let gone = w.beams()[0].foot.distance(from);
+    assert!(from != slow && gone > Fx::from_int(9) && gone < Fx::from_int(11), "40 a second: {gone:?}");
     let site = the(&w, P0, "EU Orbital Cannon");
     order(&mut w, P0, CommandKind::Sell { building: site });
     assert!(w.beams().is_empty() && !w.redirects(P0, slot));
@@ -504,7 +564,7 @@ fn a_superweapon_needs_power_to_charge() {
 }
 
 /// One that is ready can't fire while its side is short of power, and can at once when there is enough again;
-/// a beam goes out with the power (Zero Hour's paused special powers and `ParticleUplinkCannonUpdate`).
+/// a beam fades with the power (Zero Hour's paused special powers and `ParticleUplinkCannonUpdate`).
 #[test]
 fn a_superweapon_needs_power_to_fire() {
     let grid = [
@@ -532,10 +592,19 @@ fn a_superweapon_needs_power_to_fire() {
     assert_eq!(w.beams().len(), 1);
     let plant = the(&w, P0, "EU Power Plant");
     order(&mut w, P0, CommandKind::Sell { building: plant });
+    let (mut dark, mut wide) = (0, Fx::from_int(99));
     for _ in 0..15 * S {
         w.step();
-        assert!(w.beams().is_empty() || w.entity(the(&w, P0, "EU Orbital Cannon")).unwrap().powered);
+        if w.entity(the(&w, P0, "EU Orbital Cannon")).unwrap().powered {
+            continue;
+        }
+        if let Some(b) = w.beams().first() {
+            dark += 1;
+            assert!(b.width(w.tick()) <= wide, "narrower and narrower");
+            wide = b.width(w.tick());
+        }
     }
+    assert!((1..=2 * S).contains(&dark), "{dark}");
     assert!(w.player(P0).power_supply < w.player(P0).power_drain);
 }
 

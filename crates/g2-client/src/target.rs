@@ -10,6 +10,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use g2_sim::Order;
 use g2_sim::defs::{AbilityAim, AbilityKind, Cargo, PowerKind};
 
 use crate::camera::RtsCamera;
@@ -29,6 +30,7 @@ pub struct TargetPlugin;
 impl Plugin for TargetPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, draw.after(crate::input::InputSet).after(crate::view::ViewSet))
+            .add_systems(Update, gunship.after(crate::input::InputSet).after(crate::view::ViewSet))
             .add_systems(Rehearse, rehearse);
     }
 }
@@ -41,7 +43,16 @@ pub struct Target {
     color: Color,
     ok: bool,
     way: Vec<Vec3>,
+    /// Only its edge, for one that stays.
+    bare: bool,
 }
+
+/// One of the two circles of a gunship at work.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub struct Ship(g2_sim::EntityId, bool);
+
+/// Draws it as if it were a quarter nearer than it is.
+const OVER_ROOFS: f32 = 3e6;
 
 /// It lies this far over the ground, as a building in hand does: over the paving.
 const LIFT: f32 = 1.3;
@@ -57,13 +68,18 @@ fn of_power(sim: &Sim, slot: u8, at: Vec3) -> Option<Target> {
         PowerKind::Ambush { def, .. } if !armed(def) => LOOK,
         PowerKind::Raise { .. }
         | PowerKind::Scramble { .. }
-        | PowerKind::Flyby { cargo: Cargo::Unit(_) | Cargo::Supplies(_), .. } => HELP,
+        | PowerKind::Flyby(g2_sim::defs::Flyby { cargo: Cargo::Unit(_) | Cargo::Supplies(_), .. }) => HELP,
         PowerKind::Field(f) if f.hp > 0 || f.allies.iter().any(Option::is_some) => HELP,
         _ => HARM,
     };
     let spot = to_sim(at);
     let way = world.beam_path(me, slot, spot).into_iter().map(|p| sim.to_world(p)).collect();
-    Some(Target { at, reach: power.circle.to_f32(), color, ok: world.may_aim(me, slot, spot), way })
+    // At work a gunship is sent a new aim: what its guns reach from there.
+    let reach = match power.kind {
+        PowerKind::Gunship(g) if world.redirects(me, slot) => g.reticle,
+        _ => power.circle,
+    };
+    Some(Target { at, reach: reach.to_f32(), color, ok: world.may_aim(me, slot, spot), way, bare: false })
 }
 
 /// An ability that is aimed at the ground; one that is done to somebody has no target of its own.
@@ -78,7 +94,7 @@ fn of_ability(sim: &Sim, sel: &Selection, slot: u8, at: Vec3) -> Option<Target> 
         AbilityKind::Drop => (6.0, HELP),
         _ => (6.0, HARM),
     };
-    Some(Target { at, reach, color, ok: world.map.contains(to_sim(at)), way: Vec::new() })
+    Some(Target { at, reach, color, ok: world.map.contains(to_sim(at)), way: Vec::new(), bare: false })
 }
 
 /// Guarding reaches as far as the farthest gun does from there, and the bit they follow beyond.
@@ -87,7 +103,7 @@ fn of_guard(sim: &Sim, sel: &Selection, at: Vec3) -> Option<Target> {
     let guns = crate::input::guards(sim, &sel.0);
     let range = guns.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).weapon()).map(|w| w.range).max();
     let reach = (range? + g2_sim::world::GUARD).to_f32();
-    Some(Target { at, reach, color: LOOK, ok: world.map.contains(to_sim(at)), way: Vec::new() })
+    Some(Target { at, reach, color: LOOK, ok: world.map.contains(to_sim(at)), way: Vec::new(), bare: false })
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -101,7 +117,7 @@ fn draw(
     cam: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
     panels: crate::hud::Panels,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
-    mut drawn: Query<(Entity, &mut Target, &mut Transform, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
+    mut drawn: Query<(Entity, &mut Target, &mut Transform, &Mesh3d, &MeshMaterial3d<StandardMaterial>), Without<Ship>>,
 ) {
     let cursor = || {
         let window = window.single().ok()?;
@@ -150,6 +166,58 @@ fn draw(
         NotShadowReceiver,
         want,
     ));
+}
+
+/// While the player's gunship is at work, where it can be aimed and where it is: both circles lie there until it
+/// leaves, as Zero Hour's `AttackAreaDecal` and `TargetingReticleDecal` do.
+fn gunship(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    mut drawn: Query<(Entity, &Ship, &mut Target, &mut Transform, &Mesh3d)>,
+) {
+    let mut want = Vec::new();
+    let (world, me) = (&sim.world, sim.local);
+    for e in world.entities().filter(|e| e.owner == Some(me) && world.aims(e).is_some()) {
+        let Order::Orbit { at, aim, slot, .. } = e.order else { continue };
+        let Some(PowerKind::Gunship(g)) = world.power_in(me, slot).map(|p| p.kind) else { continue };
+        let circle = |at, reach: g2_sim::Fx, bare| {
+            let (at, reach) = (sim.to_world(at), reach.to_f32());
+            (Ship(e.id, bare), Target { at, reach, color: HARM, ok: true, way: Vec::new(), bare })
+        };
+        want.extend([circle(at, g.area, true), circle(aim, g.reticle, false)]);
+    }
+    for (entity, ship, mut now, mut tf, mesh) in &mut drawn {
+        let Some(k) = want.iter().position(|w| w.0 == *ship) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let (_, next) = want.swap_remove(k);
+        if *now != next {
+            tf.translation = next.at;
+            if let Some(mut m) = meshes.get_mut(&mesh.0) {
+                *m = lay(&sim, &next);
+            }
+            *now = next;
+        }
+    }
+    for (ship, t) in want {
+        let mut look = paint(t.color.with_alpha(if t.bare { 0.55 } else { 0.9 }));
+        if !t.bare {
+            // Over the building it is aimed at, whose roof would hide it.
+            look.depth_bias = OVER_ROOFS;
+        }
+        commands.spawn((
+            crate::menu::MatchEntity,
+            Mesh3d(meshes.add(lay(&sim, &t))),
+            MeshMaterial3d(materials.add(look)),
+            Transform::from_translation(t.at),
+            NotShadowCaster,
+            NotShadowReceiver,
+            ship,
+            t,
+        ));
+    }
 }
 
 fn paint(base_color: Color) -> StandardMaterial {
@@ -221,7 +289,7 @@ fn lay(sim: &Sim, t: &Target) -> Mesh {
     let edge = (r * 0.025).clamp(0.45, 0.8);
     // A faint fill that grows toward the edge, and the edge itself.
     let shade = |k: usize| 0.10 + 0.22 * (k as f32 / RINGS as f32).powi(3);
-    for k in 0..RINGS {
+    for k in 0..if t.bare { 0 } else { RINGS } {
         let at = |k: usize| (r - edge) * k as f32 / RINGS as f32;
         s.ring(at(k), at(k + 1), [shade(k), shade(k + 1)], 0.0);
     }
@@ -232,7 +300,9 @@ fn lay(sim: &Sim, t: &Target) -> Mesh {
         let way = Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_2);
         let (a, b) = (r * 0.86, r + edge * 3.0);
         s.line(&[way * a, way * (a + b) / 2.0, way * b], edge * 1.4, 0.05);
-        s.line(&[way * gap, way * gap * 3.5], edge, 0.05);
+        if !t.bare {
+            s.line(&[way * gap, way * gap * 3.5], edge, 0.05);
+        }
     }
     if t.way.len() > 1 {
         let way: Vec<Vec2> = t.way.iter().map(|p| (*p - t.at).xz()).collect();
@@ -302,6 +372,41 @@ mod tests {
         assert_eq!(shown(&mut app), None);
     }
 
+    /// While a gunship is there both its circles lie on the ground, the small one where it is aimed, and the aim in hand
+    /// is as wide as that; they go with it, and nobody else sees them.
+    #[test]
+    fn a_gunship_shows_its_circles() {
+        let (mut app, _) = app(Faction::Eu);
+        app.add_systems(Update, gunship);
+        let (sim, ship, spot) = crate::select::tests::sim_with_gunship();
+        let (middle, me) = (sim.to_world(spot), sim.local);
+        let Order::Orbit { slot, .. } = sim.world.entity(ship).unwrap().order else { panic!() };
+        app.insert_resource(sim);
+        let circles = |app: &mut App| {
+            app.update();
+            let w = app.world_mut();
+            let mut all: Vec<_> = w.query::<(&Ship, &Target)>().iter(w).map(|(_, t)| (t.reach, t.bare, t.at)).collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0));
+            all
+        };
+        assert_eq!(circles(&mut app), [(6.25, false, middle), (50.0, true, middle)]);
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        let to = spot + g2_sim::Vec2::from_int(20, 5);
+        sim.world.submit(me, g2_sim::CommandKind::Power { slot, at: to });
+        (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+        let to = sim.to_world(to);
+        assert_eq!(circles(&mut app), [(6.25, false, to), (50.0, true, middle)]);
+        assert_eq!(of_power(app.world().resource::<Sim>(), slot, to).unwrap().reach, 6.25);
+        app.world_mut().resource_mut::<Sim>().local = g2_sim::PlayerId(1 - me.0);
+        assert!(circles(&mut app).is_empty(), "the enemy learns nothing by it");
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.local = me;
+        while sim.world.entity(ship).is_some_and(|e| sim.world.aims(e).is_some()) {
+            sim.world.step();
+        }
+        assert!(circles(&mut app).is_empty());
+    }
+
     /// Every power has a circle of a sensible size, and those that strike are red.
     #[test]
     fn every_power_has_its_circle() {
@@ -320,7 +425,7 @@ mod tests {
         let (app, home) = app(Faction::Eu);
         let sim = app.world().resource::<Sim>();
         let way = (-5..=5).map(|k| home + Vec3::X * k as f32 * 5.0).collect();
-        let t = Target { at: home, reach: 20.0, color: HARM, ok: true, way };
+        let t = Target { at: home, reach: 20.0, color: HARM, ok: true, way, bare: false };
         let mesh = lay(sim, &t);
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         let far = points.iter().map(|p| Vec2::new(p[0], p[2]).length()).fold(0.0, f32::max);

@@ -53,21 +53,27 @@ pub enum Order {
         slot: u8,
         aim: crate::command::Aim,
     },
-    /// A support power's jet: flies straight to `aim`, does its power slot `slot`'s work there
-    /// (lets go of its load), then flies on to `exit` and leaves the map. Takes no orders.
+    /// A support power's jet: flies straight to `aim`, does its power slot `slot`'s work on the way
+    /// (lets go of its load), then flies on to `exit` and leaves the map. It has let go of `dropped`
+    /// pieces (`DROPPED`: of everything), the next on tick `next`. Takes no orders.
     Sortie {
         aim: Vec2,
         exit: Vec2,
         slot: u8,
-        dropped: bool,
+        dropped: u32,
+        next: u32,
     },
     /// A support power's gunship: to its circle around `at`, round it until the tick `until` (0:
-    /// not there yet), firing at those nearest `aim`, then off the map. Takes no orders.
+    /// not there yet), then off the map. Its player aims at `aim`; its guns are on `prey` or, without one,
+    /// on `spot`, which follows, and have been there for `steady` ticks. Takes no orders but its aim.
     Orbit {
         at: Vec2,
         aim: Vec2,
         slot: u8,
         until: u32,
+        prey: Option<EntityId>,
+        spot: Vec2,
+        steady: u32,
     },
     /// A drone's: stay with the vehicle `leader`, and go with it. Takes no orders.
     Escort {
@@ -266,6 +272,8 @@ pub struct Entity {
     pub laid: u32,
     /// The target its gun is still being turned onto.
     pub laying: Option<EntityId>,
+    /// The tick a missile first went after its flares (`Effect::Evade`), until it has new ones.
+    pub flares: Option<u32>,
     /// Shots fired from the current clip (`Weapon::clip`).
     pub clip_spent: u32,
     /// Shots fired in a row (`Weapon::spin`), and the tick they are forgotten.
@@ -690,6 +698,7 @@ mod tests {
             turret: Angle(0),
             laid: 0,
             laying: None,
+            flares: None,
             busy_until: 0,
             second_at: 0,
             flight: None,

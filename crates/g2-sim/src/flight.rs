@@ -253,7 +253,7 @@ impl World {
                     e.hp = (e.hp + mends).min(most);
                 }
                 if tick >= loaded {
-                    e.clip_spent = 0;
+                    (e.clip_spent, e.flares) = (0, None);
                 }
                 if gone {
                     order = Order::Idle;

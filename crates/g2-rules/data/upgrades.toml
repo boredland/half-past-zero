@@ -147,7 +147,7 @@ id = "ap_rockets"
 name = "AP Rockets"
 cost = 2000
 research_time = 60
-effects = [{ unit = "gla_rpg", effect = "damage", percent = 125 }, { unit = "gla_rocket_buggy", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 125 }]
+effects = [{ unit = "gla_rpg", effect = "damage", percent = 125 }, { unit = "gla_rocket_buggy", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 125, air = 100 }]
 
 # What they do and shoot teaches them twice as much.
 [[upgrade]]
@@ -179,12 +179,14 @@ cost = 800
 research_time = 30
 effects = [{ unit = "eu_fox", effect = "second_weapon", leads = true, weapon = { damage = 30, air_damage = 50, kind = "explosion", splash = 5, scatter_infantry = 10, range = 150, air_range = 320, targets = "both", cooldown = 0.2, clip = { shots = 1, reload = 2 }, speed = { from = 150, to = 225, gain = 675 }, missile = true } }]
 
+# A volley of flares a second from the first missile that goes after them, each burning three seconds: three
+# volleys, five in the big ones. A helicopter makes more in the air, a plane gets more at home.
 [[upgrade]]
 id = "countermeasures"
 name = "Countermeasures"
 cost = 1000
 research_time = 40
-effects = [{ units = ["eu_fighter", "eu_stealth", "eu_bomber"], effect = "resists", resists = "plane_flares" }, { unit = "eu_longbow", effect = "resists", resists = "helicopter_flares" }, { units = ["eu_fighter", "eu_stealth", "eu_bomber", "eu_longbow"], effect = "evade", percent = 30 }]
+effects = [{ units = ["eu_fighter", "eu_stealth", "eu_bomber"], effect = "resists", resists = "plane_flares" }, { unit = "eu_longbow", effect = "resists", resists = "helicopter_flares" }, { units = ["eu_strike_jet", "eu_cargo_plane", "eu_heavy_bomber"], effect = "resists", resists = "plane_flares" }, { unit = "eu_gunship", effect = "resists", resists = "gunship_flares" }, { units = ["eu_fighter", "eu_stealth", "eu_bomber", "eu_strike_jet"], effect = "evade", percent = 30, lasts = 5 }, { unit = "eu_longbow", effect = "evade", percent = 30, lasts = 5, again = 1 }, { units = ["eu_cargo_plane", "eu_gunship"], effect = "evade", percent = 30, lasts = 7 }, { unit = "eu_heavy_bomber", effect = "evade", percent = 50, lasts = 7 }]
 
 [[upgrade]]
 id = "bunker_busters"
@@ -335,7 +337,7 @@ id = "strong_toxins"
 name = "Stronger Toxins"
 cost = 1500
 research_time = 60
-effects = [{ unit = "gla_rebel", effect = "damage", percent = 125 }, { unit = "gla_rpg", effect = "damage", percent = 130 }, { unit = "gla_mobile_chemist", effect = "damage", percent = 164 }, { unit = "gla_tunnel", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 200 }]
+effects = [{ unit = "gla_rebel", effect = "damage", percent = 125 }, { unit = "gla_rpg", effect = "damage", percent = 130 }, { unit = "gla_mobile_chemist", effect = "damage", percent = 164 }, { unit = "gla_tunnel", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 200, air = 167 }]
 
 # Mirage's: hides all their buildings. Ours: once for all of them; in Zero Hour each building's
 # own, for 500 and in 5 seconds.

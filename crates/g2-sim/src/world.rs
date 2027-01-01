@@ -156,6 +156,12 @@ pub enum Event {
         player: PlayerId,
         at: Vec2,
     },
+    /// The gun of the plane `shooter` is on the ground at `at`, where nobody need be.
+    Raked {
+        shooter: EntityId,
+        from: Vec2,
+        at: Vec2,
+    },
     /// `shooter` hit `target` (standing at `at`) for `damage`; `killed` when that destroyed
     /// it; `splash` when the damage came from a blast or from what was fired earlier (`Loosed`)
     /// rather than from a shot that hits at once. `by` is
@@ -459,6 +465,8 @@ pub struct Bolt {
     /// Tick it was fired on, and the tick on which it hits.
     pub fired: u32,
     pub lands: u32,
+    /// It goes after its target's flares (`World::evades`), and does no harm.
+    pub lured: bool,
 }
 
 /// A lingering cloud of poison, fire or radiation. Part of the state hash.
@@ -506,6 +514,10 @@ pub struct PendingBlast {
     pub on: Option<EntityId>,
     /// If it is seen to be fired: when, and from where.
     pub launch: Option<Lift>,
+    /// It can be shot down.
+    pub missile: bool,
+    /// A bomb's: when it was let go and from where. Only for drawing, so not in the state's hash.
+    pub falls: Option<(u32, Vec2)>,
 }
 
 /// A blast on its way through the air (`PendingBlast::launch`).
@@ -618,6 +630,13 @@ pub struct World {
 
 /// The largest vehicle a helicopter lifts.
 const LOADABLE: Fx = Fx::from_int(4);
+
+/// How far off a unit notices a plane by itself, in what it watches (`Def::watch`): a person's, and the computer's.
+///
+/// src: Zero Hour's `AI::getAdjustedVisionRangeForObject` with `GuardOuterModifierHuman`, and `GuardOuterModifierAI`
+/// times `AggressiveRangeModifier`: all but a few of its computer's teams are aggressive.
+const NOTICES: Fx = Fx::from_ratio(11, 5);
+const NOTICES_AI: Fx = Fx::from_int(2);
 
 /// How far beyond its reach whoever has `w` takes notice of an enemy.
 fn acquires(w: crate::defs::Weapon) -> Fx {
@@ -884,6 +903,7 @@ impl World {
             turret: Angle(0),
             laid: 0,
             laying: None,
+            flares: None,
             busy_until: 0,
             second_at: 0,
             flight: None,
@@ -1260,7 +1280,7 @@ impl World {
     /// `unit_weapon`, or with `on_top` for one of its guns on top (`Def::guns`).
     fn bettered(&self, e: &Entity, mut w: crate::defs::Weapon, on_top: bool) -> crate::defs::Weapon {
         let (mut damage, mut rate, mut range) = (100, 100, 100);
-        let (mut leaves, mut hotter) = (None, 100);
+        let (mut leaves, mut hotter, mut aloft) = (None, 100, 0);
         // Of a crowd only those still standing fire.
         let (crowd, max) = (self.rules.def(e.def).crowd as i64, self.max_hp(e).max(1) as i64);
         if crowd > 0 {
@@ -1277,7 +1297,10 @@ impl World {
             for x in self.effects(owner, e.def) {
                 match x {
                     Effect::Horde { percent } if horde.is_some() => rate += percent - 100,
-                    Effect::Damage { percent, top } if top == on_top => damage += percent - 100,
+                    Effect::Damage { percent, top, air } if top == on_top => {
+                        damage += percent - 100;
+                        aloft += air.unwrap_or(percent) - percent;
+                    }
                     Effect::Rate { percent } => rate += percent - 100,
                     Effect::Range { percent } => range += percent - 100,
                     Effect::Leaves(cloud) => leaves = Some(cloud),
@@ -1306,7 +1329,7 @@ impl World {
         let scaled = |v: i32| (v as i64 * damage / 100) as i32;
         let faster = |t: u32| (t * 100 / rate).max(1);
         w.damage = scaled(w.damage);
-        w.air_damage = w.air_damage.map(scaled);
+        w.air_damage = w.air_damage.map(|a| (a as i64 * (damage + aloft as i64).max(0) / 100) as i32);
         w.outer = w.outer.map(|o| crate::defs::Outer { damage: scaled(o.damage), ..o });
         w.cooldown_ticks = faster(w.cooldown_ticks);
         w.clip = w.clip.map(|c| crate::defs::Clip { reload_ticks: faster(c.reload_ticks), ..c });
@@ -3490,12 +3513,15 @@ impl World {
         self.next_step(id);
         self.look_for_work(id);
         let e = self.entities.get(id).unwrap();
-        if let Order::Sortie { aim, exit, slot, dropped } = e.order {
-            self.fly_sortie(id, aim, exit, slot, dropped);
+        if self.outside(e).is_some() {
             return;
         }
-        if let Order::Orbit { at, aim, slot, until } = e.order {
-            self.circle(id, at, aim, slot, until);
+        if let Order::Sortie { .. } = e.order {
+            self.fly_sortie(id);
+            return;
+        }
+        if let Order::Orbit { .. } = e.order {
+            self.circle(id);
             return;
         }
         if let Order::Escort { leader } = e.order {
@@ -4013,7 +4039,18 @@ impl World {
         let (source, lands) = (ShellSource::Blast { def: e.def }, self.tick + 1);
         self.entities.get_mut(id).unwrap().trap = None;
         let (on, launch) = (None, None);
-        self.blasts.push(PendingBlast { shooter: POWER_SOURCE, owner, source, at: at.0, lands, blast, on, launch });
+        self.blasts.push(PendingBlast {
+            shooter: POWER_SOURCE,
+            owner,
+            source,
+            at: at.0,
+            lands,
+            blast,
+            on,
+            launch,
+            missile: false,
+            falls: None,
+        });
         true
     }
 
@@ -4090,7 +4127,9 @@ impl World {
         if standing == 0 {
             return;
         }
-        for mut w in gun.into_iter().chain(d.second) {
+        for w in gun.into_iter().chain(d.second) {
+            // With its owner's upgrades, and as fast as it has spun up to.
+            let mut w = self.unit_weapon(self.entities.get(id).unwrap(), w);
             w.range += d.radius;
             w.air_range = w.air_range.map(|r| r + d.radius);
             (w.damage, w.air_damage) = (w.damage * standing / men, w.air_damage.map(|a| a * standing / men));
@@ -4106,7 +4145,8 @@ impl World {
                 return;
             }
         }
-        if let Some(mut w) = d.assist {
+        if let Some(w) = d.assist {
+            let mut w = self.unit_weapon(self.entities.get(id).unwrap(), w);
             w.range += d.radius;
             if let Some(t) = self.call_for_help(id, w) {
                 self.engage(id, t, w, Fx::ZERO);
@@ -4240,6 +4280,10 @@ impl World {
         harmless: bool,
     ) -> Option<EntityId> {
         let near = w.min_range;
+        // A plane a unit in the open notices only as far as it looks out for anything.
+        let notices = shooter.and_then(|s| self.entities.get(s)).filter(|s| s.inside.is_none());
+        let notices = notices.map(|s| self.rules.def(s.def)).filter(|d| d.is_unit());
+        let notices = notices.map(|d| d.watch * if self.is_human(owner) { NOTICES } else { NOTICES_AI });
         let mut best: Option<(bool, Fx, EntityId)> = None;
         for e in self.entities.iter() {
             if !self.hostile(owner, e.owner) || e.hp <= 0 || e.inside.is_some() {
@@ -4257,6 +4301,9 @@ impl World {
                 continue;
             }
             let gap = (e.pos.distance(pos) - girth).max(Fx::ZERO);
+            if aloft && (notices.is_some_and(|n| gap > n) || self.outside(e).is_some()) {
+                continue;
+            }
             if gap > reach || gap < near || !w.harms_at(d, aloft) || !self.sees(owner, e) {
                 continue;
             }
@@ -4423,7 +4470,7 @@ impl World {
         if w.shell.is_none() && w.speed.is_none() && w.is_missile() && self.intercepted(owner, tpos, false) {
             return pos;
         }
-        // A bolt meets them where it hits (`land_bolts`).
+        // For a bolt it is settled as it leaves, below.
         if flying && w.speed.is_none() && w.is_missile() && self.evades(target, id) {
             self.events.push(Event::Intercepted { by: target, from: tpos, at: tpos });
             return pos;
@@ -4441,6 +4488,7 @@ impl World {
                 let (def, hit) = (self.entities.get(id).unwrap().def, (!strays).then_some(target));
                 if let Some(speed) = w.speed {
                     let lands = tick + w.bolt_ticks(speed, pos.distance(spot));
+                    let lured = flying && w.is_missile() && self.evades(target, id);
                     self.bolts.push(Bolt {
                         shooter: id,
                         owner,
@@ -4452,6 +4500,7 @@ impl World {
                         at: spot,
                         fired: tick,
                         lands,
+                        lured,
                     });
                     self.events.push(Event::Loosed { shooter: id, def, target: hit, from: pos, at: spot, lands });
                     return pos;
@@ -4630,7 +4679,7 @@ impl World {
             if b.weapon.is_missile() && self.intercepted(b.owner, b.at, false) {
                 continue;
             }
-            if let Some(by) = b.target.filter(|&t| b.weapon.is_missile() && self.evades(t, b.shooter)) {
+            if let Some(by) = b.target.filter(|_| b.lured) {
                 self.events.push(Event::Intercepted { by, from: b.at, at: b.at });
                 continue;
             }
@@ -4966,6 +5015,9 @@ impl World {
         self.blasts = later;
         for p in due {
             let b = p.blast;
+            if p.missile && self.intercepted(p.owner, p.at, false) {
+                continue;
+            }
             self.events.push(Event::Landed { at: p.at, radius: b.radius, source: p.source });
             // Whoever set a charge had better be gone.
             self.burst(p.shooter, p.owner, p.source.def(), p.at, b.burst(), [None, None]);
@@ -5016,9 +5068,9 @@ impl World {
             }
             PowerKind::Shelling { .. }
             | PowerKind::Volley { .. }
-            | PowerKind::Flyby { .. }
+            | PowerKind::Flyby(_)
             | PowerKind::Beam { .. }
-            | PowerKind::Gunship { .. }
+            | PowerKind::Gunship(_)
             | PowerKind::CashHack { .. }
             | PowerKind::Raise { .. }
             | PowerKind::Scramble { .. } => self.call(player, slot, &power, at)?,
@@ -5052,38 +5104,19 @@ impl World {
     pub(crate) fn launch(&mut self, def: DefId, player: PlayerId, entry: Vec2, aim: Vec2, exit: Vec2, slot: u8) {
         let (aim, exit) = (self.map.clamp(aim), self.map.clamp(exit));
         let id = self.spawn_owned(def, player, self.map.clamp(entry));
-        self.entities.get_mut(id).unwrap().order = Order::Sortie { aim, exit, slot, dropped: false };
+        self.entities.get_mut(id).unwrap().order = Order::Sortie { aim, exit, slot, dropped: 0, next: 0 };
     }
 
-    /// A jet's pass: straight at full speed to its aim point, where it lets go of its load, then
-    /// on to the exit, where it leaves the map without counting as lost.
-    fn fly_sortie(&mut self, id: EntityId, aim: Vec2, exit: Vec2, slot: u8, dropped: bool) {
-        let e = self.entities.get(id).unwrap();
-        let (pos, owner, speed) = (e.pos, e.owner.unwrap(), self.speed_of(e));
-        if !dropped {
-            let next = pos.step_toward(aim, speed);
-            self.entities.get_mut(id).unwrap().pos = next;
-            if next == aim {
-                match slot {
-                    crate::outfit::SUPPLIES => self.drop_supplies(owner, aim),
-                    crate::outfit::FLOWN_IN => self.drop_in(owner, aim, exit),
-                    _ => {}
-                }
-                let kind = self.power_in(owner, slot).map(|p| p.kind);
-                if let Some(kind @ PowerKind::Flyby { .. }) = kind {
-                    self.let_go(owner, slot, aim, exit, kind);
-                }
-                self.entities.get_mut(id).unwrap().order = Order::Sortie { aim, exit, slot, dropped: true };
-            }
-            return;
-        }
-        let next = pos.step_toward(exit, speed);
-        let e = self.entities.get_mut(id).unwrap();
-        e.pos = next;
-        if next == exit {
-            // Gone home: removed now, so nothing counts it as a loss.
-            self.entities.despawn(id);
-        }
+    /// The point on the map's edge nearest `p`.
+    pub(crate) fn nearest_edge(&self, p: Vec2) -> Vec2 {
+        let (w, h) = (self.map.width, self.map.height);
+        let all = [
+            (p.x, Vec2::new(Fx::ZERO, p.y)),
+            (w - p.x, Vec2::new(w, p.y)),
+            (p.y, Vec2::new(p.x, Fx::ZERO)),
+            (h - p.y, Vec2::new(p.x, h)),
+        ];
+        all.into_iter().min_by_key(|a| a.0).unwrap().1
     }
 
     /// Whether `id`, on its way, `runs_over` `other`.
@@ -5930,6 +5963,8 @@ impl World {
                         blast,
                         on: None,
                         launch: None,
+                        missile: false,
+                        falls: None,
                     });
                 }
                 self.entities.despawn(id);

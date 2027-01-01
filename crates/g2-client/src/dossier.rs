@@ -144,7 +144,7 @@ fn does(effect: g2_sim::defs::Effect) -> String {
     use g2_sim::defs::{Effect, HP_SCALE};
     let more = |percent: i32| format!("{}{}%", if percent < 100 { "-" } else { "+" }, (percent - 100).abs());
     match effect {
-        Effect::Damage { percent, top } => {
+        Effect::Damage { percent, top, .. } => {
             format!("{} damage{}", more(percent), if top { " of the gun on top" } else { "" })
         }
         Effect::Rate { percent } => format!("{} rate of fire", more(percent)),
@@ -154,7 +154,9 @@ fn does(effect: g2_sim::defs::Effect) -> String {
         Effect::Experience { percent } => format!("{} experience", more(percent)),
         Effect::Speed { .. } => "faster".into(),
         Effect::Resists(_) => "better armour".into(),
-        Effect::Evade { percent } => format!("flares draw off {percent}% of missiles"),
+        Effect::Evade { percent, ticks, .. } => {
+            format!("flares draw off {percent}% of missiles for {} seconds", ticks / g2_sim::TICKS_PER_SECOND)
+        }
         Effect::Mend { hp } => format!("mends itself, {} a second", hp / HP_SCALE),
         Effect::Load { credits } => format!("+${credits} a load"),
         Effect::Wired => "flown by wire: jamming and lost links don't touch it".into(),
