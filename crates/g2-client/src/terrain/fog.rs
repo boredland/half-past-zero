@@ -5,14 +5,15 @@
 //! shader, so that it is as dark as the ground at its foot.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
 use bevy::image::{ImageSampler, ImageSamplerDescriptor};
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
 use bevy::pbr::MaterialExtension;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 
-use super::{Layout, cell_size};
+use super::{Land, Layout, Tile};
 use crate::sim::Sim;
 
 /// How dark it is where the player has never been, where nobody looks now, and in sight.
@@ -127,48 +128,77 @@ pub(super) fn update(
     }
 }
 
-/// The sheet, on the same points as the ground's, over the `water` and with a hem round it.
-pub(super) fn sheet(layout: &Layout, water: &[Mesh]) -> Mesh {
-    let cell = cell_size(layout);
-    let margin = layout.margin();
-    let nx = ((layout.width + 2.0 * margin) / cell) as usize + 1;
-    let nz = ((layout.height + 2.0 * margin) / cell) as usize + 1;
-    let at = |i: usize, j: usize| Vec2::new(i as f32, j as f32) * cell - margin;
-    let mut tops: Vec<f32> = (0..nx * nz).map(|k| layout.height(at(k % nx, k / nx))).collect();
-    // The water's meshes have the same points. The sheet lies on them, or they would cover it.
-    for mesh in water {
-        let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { continue };
-        for &[x, y, z] in points {
-            let (i, j) = (((x + margin) / cell).round() as usize, ((z + margin) / cell).round() as usize);
-            let top = &mut tops[j * nx + i];
-            *top = top.max(y);
+/// The sheet: on the same points as the ground's, over the water, with a hem round it. It lies in tiles
+/// as the ground does.
+#[derive(Component)]
+pub(super) struct Sheet {
+    /// How high the water stands at each of the ground's points, where it does.
+    water: Vec<f32>,
+    /// The lowest and the highest point of all of it.
+    bounds: [Vec3; 2],
+}
+
+/// A tile of the sheet, on the ground's points and one more row of them all round.
+#[derive(Component, Clone, Copy)]
+pub(super) struct SheetTile(pub Tile);
+
+impl Sheet {
+    pub fn over<'a>(land: &Land, water: impl Iterator<Item = &'a Mesh>) -> Sheet {
+        let mut wet = vec![f32::MIN; land.across * land.down];
+        // The water's meshes have the same points. The sheet lies on them, or they would cover it.
+        for mesh in water {
+            let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+                continue;
+            };
+            for &[x, y, z] in points {
+                let [i, j] = [x, z].map(|v| ((v + land.margin) / land.cell).round() as usize);
+                let top = &mut wet[j * land.across + i];
+                *top = top.max(y);
+            }
         }
+        let mut sheet = Sheet { water: wet, bounds: [Vec3::ZERO; 2] };
+        let all = (0..land.down + 2).flat_map(|j| (0..land.across + 2).map(move |i| (i, j)));
+        let (lo, hi) = all
+            .map(|(i, j)| sheet.point(land, i, j))
+            .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        sheet.bounds = [lo, hi];
+        sheet
     }
-    // One more row of points all round hangs down as a hem, or the ground's own edge would show
-    // below the sheet's.
-    let (mx, mz) = (nx + 2, nz + 2);
-    let mut positions = Vec::with_capacity(mx * mz);
-    for j in 0..mz {
-        for i in 0..mx {
-            let (x, z) = (i.clamp(1, nx) - 1, j.clamp(1, nz) - 1);
-            let out = Vec2::new(i as f32 - 1.0 - x as f32, j as f32 - 1.0 - z as f32);
-            let p = at(x, z) + out * 0.05;
-            let drop = if out == Vec2::ZERO { 0.0 } else { HEM };
-            positions.push([p.x, tops[z * nx + x] + 0.25 - drop, p.y]);
-        }
+
+    pub fn tiles(&self, land: &Land) -> Vec<Tile> {
+        Tile::all(land.across + 2, land.down + 2)
     }
-    let mut indices = Vec::with_capacity((mx - 1) * (mz - 1) * 6);
-    for j in 0..mz - 1 {
-        for i in 0..mx - 1 {
-            let a = (j * mx + i) as u32;
-            let (b, c, d) = (a + 1, a + mx as u32, a + mx as u32 + 1);
-            indices.extend_from_slice(&[a, c, b, b, c, d]);
-        }
+
+    /// The row of points all round hangs down as a hem, or the ground's own edge would show below the
+    /// sheet's.
+    fn point(&self, land: &Land, i: usize, j: usize) -> Vec3 {
+        let (x, z) = (i.clamp(1, land.across) - 1, j.clamp(1, land.down) - 1);
+        let out = Vec2::new(i as f32 - 1.0 - x as f32, j as f32 - 1.0 - z as f32);
+        let p = land.at(x, z) + out * 0.05;
+        let drop = if out == Vec2::ZERO { 0.0 } else { HEM };
+        let top = land.top(x, z).max(self.water[z * land.across + x]);
+        Vec3::new(p.x, top + 0.25 - drop, p.y)
     }
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_indices(Indices::U32(indices));
-    mesh
+
+    /// The mesh of `tile`, and how far it reaches.
+    pub fn mesh(&self, land: &Land, tile: Tile) -> (Mesh, Aabb) {
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        let bounds = self.shape(&mut mesh, land, tile);
+        mesh.insert_indices(tile.faces());
+        (mesh, bounds)
+    }
+
+    /// Lays the `mesh` of `tile` over the ground as it is now.
+    pub fn shape(&self, mesh: &mut Mesh, land: &Land, tile: Tile) -> Aabb {
+        let mut points: Vec<Vec3> = tile.0.points().map(|(i, j)| self.point(land, i, j)).collect();
+        let (lo, hi) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+        // What is clear is drawn in the order of how far off the middle of each mesh is. Two points that
+        // no face has put the middle of every tile where that of the whole sheet is: it is drawn before
+        // or after what is on it as one.
+        points.extend(self.bounds);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);
+        Aabb::from_min_max(lo, hi)
+    }
 }
 
 #[cfg(test)]
