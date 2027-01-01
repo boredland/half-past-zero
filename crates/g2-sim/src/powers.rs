@@ -405,6 +405,7 @@ impl World {
                 Cargo::Unit(def) if self.rules.def(def).is_building() => {
                     if self.check_placement(def, d.at, crate::fixed::Angle(0)).is_ok() {
                         let id = self.spawn_owned(def, d.owner, d.at);
+                        self.level_ground(id);
                         let def = self.entities.get(id).unwrap().def;
                         self.stats[d.owner.0 as usize].buildings_built += 1;
                         self.events.push(Event::Completed { player: d.owner, def, at: d.at });
