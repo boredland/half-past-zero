@@ -47,6 +47,30 @@ struct Plan {
     pit: f32,
     cuts: Vec<Cut>,
     heap: Heap,
+    gear: Vec<Gear>,
+}
+
+/// What only stands on a building at times, the gear of a lab's battle plans, and how it comes down.
+struct Gear {
+    /// When it is there, as in `Chunk::when`.
+    when: u8,
+    cuts: Vec<Cut>,
+}
+
+/// The bit of `Chunk::when` for a building with no plan on.
+pub const NO_PLAN: u8 = 1 << 3;
+/// All of them.
+const ALWAYS: u8 = 0xf;
+
+impl Gear {
+    /// Whether a part that moves like `m` is of it. Without a plan, it is what sinks out of the way.
+    fn takes(&self, m: Motion) -> bool {
+        match m {
+            Motion::Plan(s) if s.out => s.plans == self.when,
+            Motion::Plan(s) => self.when == NO_PLAN && s.by != Vec3::ZERO,
+            _ => false,
+        }
+    }
 }
 
 /// One chunk: what lies in any of these convex spaces and in none of an earlier chunk's.
@@ -54,8 +78,8 @@ struct Cut {
     spaces: Vec<Vec<Plane>>,
     go: Go,
     thick: Option<f32>,
-    /// It is a gun on its ring, and goes from the way it last aimed.
-    aims: bool,
+    /// It is a gun on a ring about this, and goes from the way it last aimed.
+    aims: Option<Vec3>,
 }
 
 /// The side of a plane where `normal · p < at`.
@@ -110,8 +134,11 @@ pub struct Chunk {
     pub hub: Vec3,
     /// The box it comes to rest in.
     pub rest: (Vec3, Vec3),
-    /// Whether it starts turned the way the building's gun last aimed.
-    pub aims: bool,
+    /// What it starts turned about, if it does the way the building's gun last aimed.
+    pub aims: Option<Vec3>,
+    /// Whether it was there when the building came down: a bit for each battle plan that was more
+    /// than half set up, and `NO_PLAN`.
+    pub when: u8,
     /// Its meshes, near and far, and whether they are in the owner's colour.
     pub meshes: Vec<(bool, [Mesh; 2])>,
 }
@@ -125,16 +152,48 @@ pub fn falls(name: &str) -> bool {
 pub(super) fn fall(name: &str, faction: Option<Faction>, built: &Built, snow: Option<[&Shape; 2]>) -> Option<Fall> {
     let which = COLLAPSES.iter().position(|c| c.0 == name)?;
     let plan = COLLAPSES[which].1();
-    let near = built.near.iter().map(|p| (p.slot, &p.shape)).chain(snow.map(|s| (Slot::Matte, s[0])));
-    let far = built.near.iter().zip(&built.far).map(|(p, s)| (p.slot, s)).chain(snow.map(|s| (Slot::Matte, s[1])));
+    let near = plan.stands(built).map(|(p, _)| (p.slot, &p.shape)).chain(snow.map(|s| (Slot::Matte, s[0])));
+    let far = plan.stands(built).map(|(p, s)| (p.slot, s)).chain(snow.map(|s| (Slot::Matte, s[1])));
     let (near, far) = (
         carve(&plan, faction, near, false, stored(which, false)),
         carve(&plan, faction, far, true, stored(which, true)),
     );
-    let slab = 0..=plan.cuts.len();
-    let mut chunks: Vec<Chunk> = slab.zip(near).zip(far).filter_map(|((k, n), f)| chunk(&plan, k, n, f)).collect();
-    chunks.push(heap(&plan));
+    let chunks = |cuts: &[Cut], when: u8, near: Vec<Sheets>, far: Vec<Sheets>| -> Vec<Chunk> {
+        let all = (0..).zip(near).zip(far);
+        all.filter_map(|((k, n), f)| chunk(&plan, cuts.get(k), when, n, f)).collect()
+    };
+    let mut all = chunks(&plan.cuts, ALWAYS, near, far);
+    for gear in &plan.gear {
+        let parts = || built.near.iter().zip(&built.far).filter(|(p, _)| gear.takes(p.motion));
+        let near: Vec<(Slot, Shape)> = parts().map(|(p, _)| (p.slot, raised(&p.shape, p.motion))).collect();
+        let far: Vec<(Slot, Shape)> = parts().map(|(p, s)| (p.slot, raised(s, p.motion))).collect();
+        let [near, far] = [(near, false), (far, true)]
+            .map(|(s, far)| carve_by(&plan, &gear.cuts, faction, s.iter().map(|(slot, s)| (*slot, s)), far, &[]));
+        all.extend(chunks(&gear.cuts, gear.when, near, far));
+    }
+    all.push(heap(&plan));
+    let chunks = all;
     Some(Fall { chunks })
+}
+
+/// `shape`, a part that moves like `m`, as it is while its building has nothing to do: a lab's gun
+/// points up.
+fn raised(shape: &Shape, m: Motion) -> Shape {
+    let mut shape = shape.clone();
+    if let (Motion::Plan(_), Some((_, trunnion))) = (m, m.barrel()) {
+        let up = Quat::from_rotation_x(-crate::procanim::PLAN_GUN_REST);
+        shape.pos.iter_mut().for_each(|p| *p = trunnion + up * (*p - trunnion));
+        shape.normal.iter_mut().for_each(|n| *n = up * *n);
+        shape.run.iter_mut().flatten().for_each(|r| *r = up * *r);
+    }
+    shape
+}
+
+impl Plan {
+    /// The pieces of `built` that always stand there, each with its plainer shape.
+    fn stands<'a>(&'a self, built: &'a Built) -> impl Iterator<Item = (&'a Piece, &'a Shape)> {
+        built.near.iter().zip(&built.far).filter(|(p, _)| !self.gear.iter().any(|g| g.takes(p.motion)))
+    }
 }
 
 /// What was cut out for one chunk: its outside in one material, the owner's colour, and the backs and
@@ -146,7 +205,7 @@ struct Sheets {
     back: Shape,
 }
 
-fn chunk(plan: &Plan, k: usize, near: Sheets, far: Sheets) -> Option<Chunk> {
+fn chunk(plan: &Plan, cut: Option<&Cut>, when: u8, near: Sheets, far: Sheets) -> Option<Chunk> {
     if near.plain.pos.is_empty() && near.team.pos.is_empty() {
         return None;
     }
@@ -157,7 +216,6 @@ fn chunk(plan: &Plan, k: usize, near: Sheets, far: Sheets) -> Option<Chunk> {
         let end = way.pose(hub, f32::MAX);
         (way, hub, edges(pos.iter().map(|p| end.transform_point(*p - hub))))
     };
-    let cut = plan.cuts.get(k);
     let (mut way, mut hub, mut rest) = match cut {
         Some(cut) => ends(settle(cut.go, &pos, HIGH)),
         None => ends((Way::Stay { by: plan.pad }, Vec3::ZERO)),
@@ -186,7 +244,7 @@ fn chunk(plan: &Plan, k: usize, near: Sheets, far: Sheets) -> Option<Chunk> {
             meshes.push((team, [near, far].map(|s| s.mesh(hub, Vec3::ONE))));
         }
     }
-    Some(Chunk { way, hub, rest, aims: cut.is_some_and(|c| c.aims), meshes })
+    Some(Chunk { way, hub, rest, aims: cut.and_then(|c| c.aims), when, meshes })
 }
 
 /// The box around `pos`.
@@ -365,11 +423,11 @@ fn stored(which: usize, far: bool) -> &'static [u8] {
 /// A convex space with its chunk and the number of its first plane.
 type Space<'a> = (usize, &'a [Plane], u32);
 
-/// The spaces of `plan` in the order they take their share.
-fn spaces(plan: &Plan) -> Vec<Space<'_>> {
+/// The spaces of `cuts` in the order they take their share.
+fn spaces(cuts: &[Cut]) -> Vec<Space<'_>> {
     let mut bit = 0;
     let mut spaces = Vec::new();
-    for (k, planes) in plan.cuts.iter().enumerate().flat_map(|(k, c)| c.spaces.iter().map(move |s| (k, s))) {
+    for (k, planes) in cuts.iter().enumerate().flat_map(|(k, c)| c.spaces.iter().map(move |s| (k, s))) {
         spaces.push((k, &planes[..], bit));
         bit += planes.len() as u32;
     }
@@ -452,10 +510,22 @@ fn carve<'a>(
     far: bool,
     stored: &[u8],
 ) -> Vec<Sheets> {
-    let slab = plan.cuts.len();
+    carve_by(plan, &plan.cuts, faction, shapes, far, stored)
+}
+
+/// The same, along other `cuts`.
+fn carve_by<'a>(
+    plan: &Plan,
+    cuts: &[Cut],
+    faction: Option<Faction>,
+    shapes: impl Iterator<Item = (Slot, &'a Shape)>,
+    far: bool,
+    stored: &[u8],
+) -> Vec<Sheets> {
+    let slab = cuts.len();
     let mut out: Vec<Sheets> = (0..=slab).map(|_| Sheets::default()).collect();
     let mut stored = stored.iter();
-    let spaces = spaces(plan);
+    let spaces = spaces(cuts);
     for (slot, shape) in shapes {
         // On the others the colour of a vertex multiplies the slot's own.
         let own = matches!(slot, Slot::Paint | Slot::Metal | Slot::Matte | Slot::Glass | Slot::Team);
@@ -497,7 +567,7 @@ fn carve<'a>(
                 })
                 .collect();
             to.index.extend((1..i.len() - 1).flat_map(|k| [i[0], i[k], i[k + 1]]));
-            let cut = plan.cuts.get(chunk).filter(|c| !matches!(c.go, Go::Crush { .. } | Go::Slump { .. }));
+            let cut = cuts.get(chunk).filter(|c| !matches!(c.go, Go::Crush { .. } | Go::Slump { .. }));
             if let Some(cut) = cut.filter(|_| far) {
                 back(&mut sheets.back, face, plan, cut.thick.unwrap_or(plan.thick));
             }
@@ -625,7 +695,7 @@ fn heap(plan: &Plan) -> Chunk {
     let shapes = [false, true].map(bits);
     let rest = edges(shapes[0].pos.iter().copied());
     let meshes = vec![(false, shapes.map(|s| s.mesh(Vec3::ZERO, Vec3::ONE)))];
-    Chunk { way: Way::Rise { lag: h.lag }, hub: Vec3::ZERO, rest, aims: false, meshes }
+    Chunk { way: Way::Rise { lag: h.lag }, hub: Vec3::ZERO, rest, aims: None, when: ALWAYS, meshes }
 }
 
 #[cfg(test)]
@@ -658,8 +728,9 @@ mod tests {
             let k = model_of(name).unwrap_or_else(|| panic!("no {name}")) as usize;
             let (built, plan) = (built(k), plan());
             let tall = built.near.iter().flat_map(|p| &p.shape.pos).map(|p| p.y).fold(0.0, f32::max);
-            let whole: f32 = built.near.iter().map(|p| p.shape.area()).sum();
-            let cut = carve(&plan, faction(k as u8), built.near.iter().map(|p| (p.slot, &p.shape)), false, &[]);
+            let whole: f32 = plan.stands(&built).map(|(p, _)| p.shape.area()).sum();
+            let stands = plan.stands(&built).map(|(p, _)| (p.slot, &p.shape));
+            let cut = carve(&plan, faction(k as u8), stands, false, &[]);
             let dealt: f32 = cut.iter().map(|s| s.plain.area() + s.team.area()).sum();
             check((dealt / whole - 1.0).abs() < 0.01, format!("{dealt} of {whole} square metres"));
             // A strip here and there has nothing left to take where two halls meet.
@@ -671,7 +742,15 @@ mod tests {
                 let mesh = |m: &(bool, [Mesh; 2])| m.1[far].indices().map_or(0, |i| i.len() / 3);
                 fall.chunks.iter().flat_map(|c| &c.meshes).map(mesh).sum()
             };
-            let draws: usize = fall.chunks.iter().map(|c| c.meshes.len()).sum();
+            // With the gear of whichever of its plans, or none.
+            let draws = |when: u32| -> usize {
+                fall.chunks.iter().filter(|c| c.when & 1 << when != 0).map(|c| c.meshes.len()).sum()
+            };
+            let draws = (0..4).map(draws).max().unwrap();
+            for gear in &plan.gear {
+                let there = fall.chunks.iter().filter(|c| c.when == gear.when).count();
+                check(there == gear.cuts.len(), format!("{there} of {} pieces of {:b}", gear.cuts.len(), gear.when));
+            }
             let stood = |s: &[&Shape]| -> usize { s.iter().map(|s| s.index.len() / 3).sum() };
             println!(
                 "{name}: {} chunks, {draws} draws, {} triangles, {} far; it stood with {} draws, {} and {}",
@@ -686,7 +765,7 @@ mod tests {
             for (k, c) in fall.chunks.iter().enumerate() {
                 let (lo, hi) = c.rest;
                 // Fittings on a roof may stick out a little further.
-                check(hi.y < HIGH * 1.6, format!("chunk {k} lies {} high", hi.y));
+                check(hi.y < HIGH * 1.6, format!("chunk {k} of {:b} lies {} high", c.when, hi.y));
                 let reach = lo.abs().max(hi.abs()).xz().max_element();
                 let far = (radius(k_of(name)) * 2.1).max(radius(k_of(name)) + tall);
                 check(reach < far, format!("chunk {k} ends {reach} away"));
@@ -708,11 +787,10 @@ mod tests {
             let plan = plan();
             let slab = plan.cuts.len();
             assert!(slab < BROKEN as usize, "{name}: too many cuts");
-            let spaces = spaces(&plan);
+            let spaces = spaces(&plan.cuts);
             let mut to = Vec::new();
             let built = built(model_of(name).unwrap() as usize);
-            let shapes: Vec<&Shape> =
-                if far { built.far.iter().collect() } else { built.near.iter().map(|p| &p.shape).collect() };
+            let shapes: Vec<&Shape> = plan.stands(&built).map(|(p, s)| if far { s } else { &p.shape }).collect();
             for shape in shapes {
                 let corners = corners(shape);
                 to.extend(shape.index.as_chunks::<3>().0.iter().map(|t| {

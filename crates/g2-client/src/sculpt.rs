@@ -427,6 +427,11 @@ pub fn model_of(name: &str) -> Option<u8> {
     MODELS.iter().position(|m| m.name == name).map(|k| k as u8)
 }
 
+/// Whether the def called `name` runs on tracks, by its model.
+pub fn tracked(name: &str) -> bool {
+    model_of(name).is_some_and(|k| parts(k as usize, None).iter().any(|p| p.motion == Motion::Tread))
+}
+
 /// The parts of `model` at radius `r`.
 pub fn parts_for(model: u8, r: f32) -> Vec<Part> {
     let s = r / radius(model);
@@ -646,7 +651,7 @@ struct Piece {
 }
 
 /// A triangle list in metres in the model's frame.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Shape {
     pos: Vec<Vec3>,
     normal: Vec<Vec3>,
@@ -1425,7 +1430,10 @@ impl Clay {
             let mid = corners.iter().map(|c| c.0).sum::<Vec3>() / corners.len() as f32;
             let size = corners.iter().map(|c| c.0.distance(mid)).fold(0.0, f32::max);
             // What isn't always there leaves the others as open as they are without it.
-            let still = |b: &Block| b.group == f.group || !passing[b.group];
+            // What makes way for a plan is gone when that plan's own parts are there.
+            let way = |g: usize| matches!(self.groups[g], Motion::Plan(s) if !s.out);
+            let gone = |b: &Block| way(b.group) && matches!(self.groups[f.group], Motion::Plan(_));
+            let still = |b: &Block| b.group == f.group || !passing[b.group] && !gone(b);
             let near: Vec<&Block> = blocks
                 .iter()
                 .take(if stored.is_some() { 0 } else { usize::MAX })
@@ -1788,7 +1796,15 @@ mod tests {
             if triangles > most {
                 heavy.push(format!("{name} has {triangles} triangles"));
             }
-            assert!(pieces.len() <= draws, "{name} has {} pieces", pieces.len());
+            // The gear of a lab's battle plans is out for one of them at a time, and only then drawn. It has
+            // a few more pieces than the rest, as there are never many labs.
+            let drawn = |plan: u8| {
+                let there = |m: Motion| !matches!(m, Motion::Plan(s) if s.out && s.plans & plan == 0);
+                pieces.iter().filter(|p| there(p.motion)).count()
+            };
+            let (out, draws) =
+                ((0..3).map(|k| drawn(1 << k)).max().unwrap(), draws + 8 * (name == "EU Tech Lab") as usize);
+            assert!(out <= draws, "{name} has {out} pieces");
             for p in pieces {
                 assert!(!p.shape.index.is_empty(), "{name}: a {:?} piece came out empty", p.slot);
                 let numbers = p.shape.pos.iter().chain(&p.shape.normal).chain(&p.shape.color);

@@ -107,6 +107,9 @@ g2-client --screenshot shot.png --select "EU War Factory"  # select the first en
 g2-client --screenshot shot.png --quality low              # high|medium|low, as in the options
 g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models; --sides: from all four sides
 g2-client --frames 900 --screenshot "clip/{}.png"          # a clip, one tick a frame, the camera drifting after the fighting
+g2-client --screenshot shot.png --ticks 400 --stand "0:EU Tech Lab@90,90" --stand "1:GLA Technical@160,90" \
+  --order "0:EU Tech Lab:Bombardment"                      # a scene of one's own: what stands where (PLAYER:NAME@X,Z) and
+                                                           # who uses which ability when (TICK:NAME[#N]:ABILITY, or Sell)
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json WGPU_BACKEND=vulkan g2-client --screenshot shot.png   # on the CPU
 ```
 

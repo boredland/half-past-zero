@@ -307,6 +307,8 @@ mod tests {
         }
         assert_eq!((of("AOC Bee"), of("AOC Gamer")), (Some(Engine::Bees), None));
         assert_eq!(of("AOC Special Delivery"), Some(Engine::Wheels));
+        // By what the model runs on, not by its armour.
+        assert_eq!((of("APA Troop Carrier"), of("EU Howitzer")), (Some(Engine::Wheels), Some(Engine::Tracks)));
         assert_eq!((of("AOC Bathtub"), of("APA Flagship")), (Some(Engine::Boat), Some(Engine::Boat)));
         assert_eq!(of("AOC Rubber Duck"), Some(Engine::Duck));
     }

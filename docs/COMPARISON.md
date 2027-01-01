@@ -238,6 +238,12 @@ Read again in January 2027, each against the 1.04 data.
 | Magazines | The Rocket Buggy's and the Comanche's rockets fill up again after a pause in the firing | **Done** |
 | Speaker on an Emperor, an Overlord or a Helix | Mends and spurs its carrier too | **Done**; a Troop Crawler's leaves it out, as the original's |
 
+### What is seen of units and buildings
+
+| What | Original | Ours |
+|---|---|---|
+| Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+
 ### Economy
 
 | What | Original | Ours |
