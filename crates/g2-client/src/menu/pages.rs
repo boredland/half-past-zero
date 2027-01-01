@@ -211,14 +211,13 @@ pub(super) fn rebuild(
     // The map preview is decoded once per map, not on every rebuild: the skirmish page's map,
     // the campaign page's picked mission's, or the network game's as offered.
     let shown = match ui.screen {
-        Screen::Setup => Some(ui.config.map.clone()),
+        Screen::Setup | Screen::NetGame => crate::sketch::shown_map(&ui, &net),
         Screen::Missions => Some(g2_rules::rules().mission(ui.mission).map.to_owned()),
         Screen::Challenge => Some(ui.battle().map(g2_rules::rules()).to_owned()),
-        Screen::NetGame => net.offered_map(),
         _ => None,
     };
     // A random map has to be made first, which happens elsewhere (`sketch.rs`).
-    let drawn = shown.as_ref().filter(|m| ui.screen == Screen::Setup && crate::sketch::is_random(m));
+    let drawn = shown.as_ref().filter(|m| crate::sketch::is_random(m));
     let drawn = drawn.map(|m| (sketches.of(m).cloned(), sketches.trouble(m).map(str::to_owned)));
     if let Some(map) = shown
         && drawn.is_none()
@@ -297,7 +296,7 @@ pub(super) fn rebuild(
                 Screen::Missions => missions(c, &kit, &ui, &profile, map_image),
                 Screen::Challenge => challenge(c, &kit, &ui, &profile, map_image),
                 Screen::Lobby => lobby(c, &kit, &ui, &net),
-                Screen::NetGame => net_game(c, &kit, &ui, &net, maps, map_image, spots),
+                Screen::NetGame => net_game(c, &kit, &ui, &net, maps, (map_image, &making), spots),
             },
         );
     });
@@ -1430,8 +1429,8 @@ fn setup(
 }
 
 /// The map list with the picked map's preview beside it. `current` is lit; a row does `pick` (the
-/// skirmish page keeps the list open on a pick, the network host's closes it). Only the skirmish page has
-/// random maps, on a row before all others.
+/// skirmish page keeps the list open on a pick, the network host's closes it). Random
+/// maps have a row before all others.
 fn map_select(
     c: &mut ChildSpawnerCommands,
     kit: &Kit,
@@ -1448,12 +1447,12 @@ fn map_select(
         label(c, kit, "Loading the maps…", rect(88.0, 330.0, 812.0, 390.0), 18.0, MUTED, true);
         return;
     };
-    let random = (ui.screen == Screen::Setup).then_some(g2_maps::random::Recipe::named(current).ok());
-    let first = random.map(|now| ("Random map".to_owned(), 2, Act::RandomMap, now.is_some()));
+    let random = g2_maps::random::Recipe::named(current).ok();
+    let first = ("Random map".to_owned(), 2, Act::RandomMap, random.is_some());
     let rows = maps.iter().enumerate().map(|(i, m)| (map_title(&m.name), m.starts, pick(i), m.name == current));
-    let pages = (maps.len() + usize::from(first.is_some())).div_ceil(MAPS_PER_PAGE).max(1);
+    let pages = (maps.len() + 1).div_ceil(MAPS_PER_PAGE);
     let page = ui.map_page.min(pages - 1);
-    let shown = first.into_iter().chain(rows).skip(page * MAPS_PER_PAGE).take(MAPS_PER_PAGE);
+    let shown = std::iter::once(first).chain(rows).skip(page * MAPS_PER_PAGE).take(MAPS_PER_PAGE);
     for (line, (title, starts, act, on)) in shown.enumerate() {
         let (column, row) = (line / (MAPS_PER_PAGE / 2), line % (MAPS_PER_PAGE / 2));
         let (x, y) = (76.0 + 376.0 * column as f32, 112.0 + 42.0 * row as f32);
@@ -1471,7 +1470,7 @@ fn map_select(
     picture(c, kit, preview, rect(876.0, 124.0, 1192.0, 440.0));
     progress(c, kit, making, rect(876.0, 124.0, 1192.0, 440.0));
     let starts = starts_on(maps, current).unwrap_or(2);
-    match random.flatten() {
+    match random {
         Some(recipe) => random_map(c, kit, ui, recipe),
         None => {
             strong(c, kit, &map_title(current), rect(876.0, 452.0, 1192.0, 500.0), 22.0, TEXT);
@@ -1643,7 +1642,7 @@ fn net_game(
     ui: &Ui,
     net: &crate::lobby::Net,
     maps: Option<&[g2_maps::SkirmishMap]>,
-    preview: Option<Handle<Image>>,
+    (preview, making): (Option<Handle<Image>>, &Making),
     spots: &[Vec2],
 ) {
     use crate::lobby::{Fill, Kind};
@@ -1651,7 +1650,8 @@ fn net_game(
     if ui.map_select.is_some()
         && let Some(g) = game.as_ref().filter(|g| g.host)
     {
-        map_select(c, kit, ui, maps, (preview, &Making::Done), &g.map, Act::NetMap);
+        let map = ui.map_draft.as_deref().unwrap_or(&g.map);
+        map_select(c, kit, ui, maps, (preview, making), map, Act::NetMap);
         return;
     }
     header(c, kit, "Game lobby", Act::LeaveGame);
@@ -1717,9 +1717,24 @@ fn net_game(
     let picked: Vec<_> = game.rows.iter().map(|r| r.colour).collect();
     card(c, kit, rect(852.0, 100.0, 1216.0, 458.0));
     start_map(c, kit, preview, spots, &picks, &colours, own, Act::NetPlace);
-    strong(c, kit, &map_title(&game.map), rect(876.0, 344.0, 1192.0, 392.0), 18.0, TEXT);
+    progress(c, kit, making, rect(924.0, 116.0, 1144.0, 336.0));
+    let random = g2_maps::random::Recipe::named(&game.map).ok();
+    match random {
+        Some(r) => {
+            strong(c, kit, r.scene().title(), rect(876.0, 344.0, 1090.0, 392.0), 18.0, TEXT);
+            label(c, kit, &r.code(), rect(1100.0, 344.0, 1192.0, 392.0), 15.0, MUTED, false);
+        }
+        None => strong(c, kit, &map_title(&game.map), rect(876.0, 344.0, 1192.0, 392.0), 18.0, TEXT),
+    }
+    let mut left = 876.0;
+    if random.is_some() {
+        let (s, act) = if host { ("New map", Act::NewMap) } else { ("Copy map code", Act::CopyMapCode) };
+        let right = if host { 1029.0 } else { 1192.0 };
+        button(c, kit, s, act, Look::Button, rect(left, 398.0, right, 442.0), 16.0);
+        left = 1039.0;
+    }
     if host {
-        button(c, kit, "Change map", Act::ToggleMapList, Look::Button, rect(876.0, 398.0, 1192.0, 442.0), 16.0);
+        button(c, kit, "Change map", Act::ToggleMapList, Look::Button, rect(left, 398.0, 1192.0, 442.0), 16.0);
     }
 
     heading(c, kit, "Ready", rect(82.0, 108.0, 132.0, 134.0));
@@ -1832,8 +1847,11 @@ fn net_game(
         let i = n - usize::from(game.coop);
         combo(c, kit, ui, "Add a seat", Combo::NetSeat(i), seat(i, None), (136.0, y, 300.0, y + 35.0));
     }
-    if let Some(note) = &ui.lobby.note {
-        footnote(c, kit, note, WARN);
+    match (&ui.lobby.note, &ui.map_note, &game.hold) {
+        (Some(why), ..) | (_, Some(Err(why)), _) | (.., Some((why, true))) => footnote(c, kit, why, WARN),
+        (_, Some(Ok(done)), _) => footnote(c, kit, done, TEXT),
+        (.., Some((what, _))) => footnote(c, kit, what, MUTED),
+        _ => {}
     }
     if host {
         if matches!(net, crate::lobby::Net::Hosting(h) if h.code.is_some()) {
@@ -1842,7 +1860,12 @@ fn net_game(
         let s = if game.ready { "Starting…" } else { "Start match" };
         button(c, kit, s, Act::NetStart, Look::Primary, action(0), 18.0);
     } else {
-        let (s, look) = if game.ready { ("Not ready", Look::Button) } else { ("Ready", Look::Primary) };
+        let (s, look) = match game.ready {
+            _ if game.making => ("Making the map…", Look::Button),
+            _ if game.hold.is_some() => ("Can't play this", Look::Button),
+            true => ("Not ready", Look::Button),
+            false => ("Ready", Look::Primary),
+        };
         button(c, kit, s, Act::NetAccept, look, action(0), 18.0);
     }
 }
@@ -1952,6 +1975,10 @@ fn end_screen(c: &mut ChildSpawnerCommands, kit: &Kit, sim: &Sim, ui: &Ui) {
         let (a, b) = if on { (1, 0) } else { (0, 1) };
         button(c, kit, if on { "Next battle" } else { "Challenge" }, Act::OpenChallenge, next, action(b), 18.0);
         button(c, kit, "Play again", Act::StartBattle, again, action(a), 18.0);
+        return;
+    }
+    if sim.online.is_some() {
+        button(c, kit, "Play again", Act::AgainOnline, Look::Primary, action(0), 18.0);
         return;
     }
     let (again, other, other_label) = if ui.in_mission {

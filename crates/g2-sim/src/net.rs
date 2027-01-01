@@ -53,7 +53,7 @@ use crate::replay::{DecodeError, HASH_INTERVAL, Reader, Replay, Writer};
 use crate::world::World;
 
 /// Bumped on any change to `Message` or to how turns are scheduled.
-pub const PROTOCOL: u16 = 14;
+pub const PROTOCOL: u16 = 15;
 /// Bumped on any change to simulation logic that the rules tables don't show (AI, combat,
 /// movement): two machines must run the same sim, or they drift apart within a second.
 pub const SIM_VERSION: u32 = 79;
@@ -221,6 +221,22 @@ pub struct Seat {
     pub colour: Option<u8>,
     /// Ready for the host's offer of this `revision`; `None` while not ready.
     pub ready: Option<u32>,
+    /// The `revision` last heard of: `ground` is about that offer's map.
+    pub seen: u32,
+    pub ground: Ground,
+}
+
+/// What became of the offer's map on the joiner's machine, if every machine makes it for itself
+/// (random maps). Nothing of the map is sent but its name, so the host compares this with its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Ground {
+    /// Not made yet; of any other map always this.
+    #[default]
+    Pending,
+    /// Made, with this `MapDef::fingerprint`.
+    Made(u64),
+    /// This machine can't make it: it makes maps by another version, say.
+    Impossible,
 }
 
 /// One player's orders for one turn.
@@ -455,6 +471,15 @@ impl Message {
                     }
                     None => w.u8(0),
                 }
+                w.u32(s.seen);
+                match s.ground {
+                    Ground::Pending => w.u8(0),
+                    Ground::Made(print) => {
+                        w.u8(1);
+                        w.u64(print);
+                    }
+                    Ground::Impossible => w.u8(2),
+                }
             }
             Message::Ping { stamp } => {
                 w.u8(5);
@@ -546,7 +571,14 @@ impl Message {
                     1 => Some(r.u32()?),
                     t => return Err(DecodeError::BadTag(t)),
                 };
-                Message::Seat(Seat { name, faction, general, random, start, colour, ready })
+                let seen = r.u32()?;
+                let ground = match r.u8()? {
+                    0 => Ground::Pending,
+                    1 => Ground::Made(r.u64()?),
+                    2 => Ground::Impossible,
+                    t => return Err(DecodeError::BadTag(t)),
+                };
+                Message::Seat(Seat { name, faction, general, random, start, colour, ready, seen, ground })
             }
             5 => Message::Ping { stamp: r.u64()? },
             6 => Message::Pong { stamp: r.u64()? },

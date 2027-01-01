@@ -72,9 +72,13 @@ pub enum Act {
     RandomMap,
     /// Another random map.
     NewMap,
+    /// The random map a game online goes on.
+    NetRandom(Recipe),
     /// The random map whose code was typed in.
     UseMapCode,
     CopyMapCode,
+    /// After a match online: its host opens a new game like it, the others look for that.
+    AgainOnline,
     /// A skirmish row's Player cell: the seat's AI level, or `None` to close the last seat
     /// (two players always stay); on an Open row, adds an AI player at that level. On the first row
     /// a level has the computer play and the player watch, `None` has them play.
@@ -372,15 +376,7 @@ impl SkirmishConfig {
         if self.slots[0].team != 0 && self.slots.iter().all(|s| s.team == self.slots[0].team) {
             return Err("Every player is on one team: there is no one to fight.".to_owned());
         }
-        let source = if self.map.contains(':') {
-            Some(g2_maps::load_file_named(&g2_maps::vendored_root(), &self.map)?)
-        } else {
-            None
-        };
-        let map = match &source {
-            Some(file) => file.to_map_def(&self.map),
-            None => g2_maps::resolve(&self.map)?,
-        };
+        let (map, source) = crate::net::resolve_map(&self.map)?;
         if map.spawns.len() < self.slots.len() {
             return Err(format!("{} has {} starts for {} players", self.map, map.spawns.len(), self.slots.len()));
         }
@@ -506,6 +502,9 @@ pub struct Ui {
     pub in_mission: bool,
     /// What the lobby pages edit.
     pub lobby: crate::lobby::Form,
+    /// The random map the host of a game online looks at in the map list, which nobody else sees before
+    /// it is used.
+    pub map_draft: Option<String>,
     /// What became of the last random map's code that was typed in or copied, until the next act.
     pub map_note: Option<Result<String, String>>,
     /// The combo cell whose list of choices is open, if any.
@@ -549,6 +548,7 @@ impl Default for Ui {
             map_page: 0,
             map_select: None,
             map_note: None,
+            map_draft: None,
             shown_general: GeneralId(0),
             start_refused: None,
             options_before: None,
@@ -708,7 +708,7 @@ fn poll_maps(mut commands: Commands, rx: Option<Res<MapListChannel>>, done: Opti
             }
             c.clamp_slots(starts(&c.map).unwrap_or(2));
         }
-        if starts(&lobby.map).is_none() || crate::sketch::is_random(&lobby.map) {
+        if starts(&lobby.map).is_none() {
             lobby.map = SkirmishConfig::default().map;
         }
         commands.insert_resource(MapList(maps));
@@ -871,7 +871,13 @@ fn apply_one(world: &mut World, act: Act) {
         let mut ui = world.resource_mut::<Ui>();
         let dropped = matches!(
             act,
-            Act::Type(_) | Act::CancelMapList | Act::NewMap | Act::RandomMap | Act::MapPick(_) | Act::BackToMain
+            Act::Type(_)
+                | Act::CancelMapList
+                | Act::NewMap
+                | Act::RandomMap
+                | Act::MapPick(_)
+                | Act::NetMap(_)
+                | Act::BackToMain
         );
         ui.lobby.typing = None;
         if !dropped && !use_map_code(&mut ui) {
@@ -879,8 +885,8 @@ fn apply_one(world: &mut World, act: Act) {
         }
     }
     if act == Act::Type(Some(crate::lobby::Entry::Map)) {
+        let code = shown_random(world).map(Recipe::code).unwrap_or_default();
         let mut ui = world.resource_mut::<Ui>();
-        let code = Recipe::named(&ui.config.map).map(Recipe::code).unwrap_or_default();
         (ui.lobby.map_code, ui.lobby.fresh) = (code, true);
     }
     // Picking from a list, or doing anything else, closes the list that was open.
@@ -1022,6 +1028,11 @@ fn apply_one(world: &mut World, act: Act) {
                 // The others of an online match play on (`Online::drop`).
                 sim.online = None;
             }
+            Act::AgainOnline => {
+                let host = world.resource::<Sim>().local == PlayerId(0);
+                apply_one(world, Act::QuitToMenu);
+                apply_one(world, if host { Act::HostGame } else { Act::OpenLobby });
+            }
             // Online the menu opens over a running match: the clock is shared, so stopping it
             // here would only stall the others.
             Act::Pause => {
@@ -1050,9 +1061,7 @@ fn apply_one(world: &mut World, act: Act) {
             Act::MapPage(d) => {
                 let last = map_list(world).map_or(0, |m| m.len().saturating_sub(1));
                 let mut ui = world.resource_mut::<Ui>();
-                // A game online has no random map on its list.
-                let pages = if ui.screen == Screen::Setup { page_of(last) } else { last / MAPS_PER_PAGE };
-                ui.map_page = ui.map_page.saturating_add_signed(d as isize).min(pages);
+                ui.map_page = ui.map_page.saturating_add_signed(d as isize).min(page_of(last));
             }
             // Picking keeps the list open, as Generals' map selection: the preview follows the
             // pick, and Use this map closes it.
@@ -1064,17 +1073,23 @@ fn apply_one(world: &mut World, act: Act) {
                 }
             }
             Act::RandomMap | Act::NewMap => {
+                let now = shown_random(world);
+                if act == Act::RandomMap && now.is_some() {
+                    return;
+                }
+                let recipe = crate::sketch::new_map(now);
                 let mut ui = world.resource_mut::<Ui>();
-                if act == Act::NewMap || !crate::sketch::is_random(&ui.config.map) {
-                    let recipe = crate::sketch::new_map(&ui.config.map);
-                    take_map(&mut ui, recipe.name(), recipe.starts());
+                if ui.screen == Screen::NetGame && ui.map_select.is_none() {
+                    crate::lobby::apply(world, Act::NetRandom(recipe), &[]);
+                } else {
+                    take_random(&mut ui, recipe);
                 }
             }
             Act::UseMapCode => {
                 use_map_code(&mut world.resource_mut::<Ui>());
             }
             Act::CopyMapCode => {
-                let Ok(recipe) = Recipe::named(&world.resource::<Ui>().config.map) else { return };
+                let Some(recipe) = shown_random(world) else { return };
                 let code = recipe.code();
                 // The web page says itself whether it could.
                 if crate::platform::WEB {
@@ -1148,12 +1163,16 @@ fn apply_one(world: &mut World, act: Act) {
                     Some(_) => None,
                     None => Some((ui.config.map.clone(), ui.config.slots.clone())),
                 };
+                if let Some(Ok(recipe)) = ui.map_draft.take().map(|map| Recipe::named(&map)) {
+                    crate::lobby::apply(world, Act::NetRandom(recipe), &[]);
+                }
             }
             Act::CancelMapList => {
                 let mut ui = world.resource_mut::<Ui>();
                 if let Some((map, slots)) = ui.map_select.take() {
                     ui.config.map = map;
                     ui.config.slots = slots;
+                    ui.map_draft = None;
                 }
             }
             Act::SetCredits(c) => world.resource_mut::<Ui>().config.credits = c,
@@ -1272,6 +1291,7 @@ fn apply_one(world: &mut World, act: Act) {
             | Act::NetPlace(..)
             | Act::NetColour(..)
             | Act::NetMap(_)
+            | Act::NetRandom(_)
             | Act::NetSide(..)
             | Act::NetSeat(..)
             | Act::NetRowSide(..)
@@ -1284,7 +1304,8 @@ fn apply_one(world: &mut World, act: Act) {
                     .map_or_else(|| vec!["Crater Ridge".to_owned()], |m| m.iter().map(|m| m.name.clone()).collect());
                 crate::lobby::apply(world, act, &maps);
                 if let Act::NetMap(_) = act {
-                    world.resource_mut::<Ui>().map_select = None;
+                    let mut ui = world.resource_mut::<Ui>();
+                    (ui.map_select, ui.map_draft) = (None, None);
                 }
             }
             Act::Start
@@ -1452,12 +1473,27 @@ fn take_map(ui: &mut Ui, map: String, starts: usize) {
     ui.config.clamp_slots(starts);
 }
 
+/// Takes a random map for the setup page, or to look at in the map list of a game online.
+fn take_random(ui: &mut Ui, recipe: Recipe) {
+    if ui.screen == Screen::NetGame {
+        ui.map_draft = Some(recipe.name());
+    } else {
+        take_map(ui, recipe.name(), recipe.starts());
+    }
+}
+
+/// The random map on the page, if it is one.
+fn shown_random(world: &World) -> Option<Recipe> {
+    let map = crate::sketch::shown_map(world.resource::<Ui>(), world.resource::<crate::lobby::Net>())?;
+    Recipe::named(&map).ok()
+}
+
 /// Takes the random map whose code is in the field; false, and the reason on the page, if there is none.
 fn use_map_code(ui: &mut Ui) -> bool {
     ui.lobby.typing = None;
     match Recipe::typed(&ui.lobby.map_code) {
         Ok(recipe) => {
-            take_map(ui, recipe.name(), recipe.starts());
+            take_random(ui, recipe);
             true
         }
         Err(why) => {
@@ -1623,7 +1659,7 @@ fn ai_name(level: AiLevel) -> &'static str {
 /// A map's name as the menus show it: the original game's maps without their `gen:` prefix,
 /// random maps by what is on them and their code,
 /// Zero Hour's marked as such, and those of its missions, which have only file names, by ours.
-fn map_title(name: &str) -> String {
+pub(crate) fn map_title(name: &str) -> String {
     if crate::sketch::is_random(name) {
         return Recipe::named(name)
             .map_or_else(|_| other_title(name), |r| format!("{} ({})", r.scene().title(), r.code()));
@@ -2043,6 +2079,54 @@ mod tests {
         assert_ne!(wide, config(&app).map);
     }
 
+    /// The host of a game online looks at random maps in the list without the others seeing them; what they
+    /// use, or roll on the lobby's page, the game goes on. Playing again opens one on the same map.
+    #[test]
+    fn a_host_picks_a_random_map() {
+        use crate::lobby::Net;
+        let (mut app, _) = app();
+        let hosted = |app: &App| app.world().resource::<Net>().offered_map().expect("a game");
+        let made = |app: &mut App| {
+            let started = std::time::Instant::now();
+            while app.world().resource::<Net>().game().expect("a game").making {
+                app.update();
+                assert!(started.elapsed().as_secs() < 30, "never made");
+            }
+        };
+        act(&mut app, Act::OpenLobby);
+        act(&mut app, Act::HostGame);
+        act(&mut app, Act::ToggleMapList);
+        act(&mut app, Act::RandomMap);
+        act(&mut app, Act::NewMap);
+        type_net_code(&mut app, "1-7");
+        assert!(app.world().resource::<Ui>().map_note.clone().unwrap().is_err());
+        type_net_code(&mut app, "2-7");
+        assert_eq!(hosted(&app), "Crater Ridge", "only looked at");
+        assert_eq!(app.world().resource::<Ui>().map_draft.as_deref(), Some("random:2:7:400:2"));
+        act(&mut app, Act::ToggleMapList);
+        assert_eq!(hosted(&app), "random:2:7:400:2");
+        made(&mut app);
+        act(&mut app, Act::NewMap);
+        let next = hosted(&app);
+        assert!(Recipe::named(&next).is_ok_and(|r| r.scene() != Recipe::new(7).scene()));
+        made(&mut app);
+        assert_eq!(hosted(&app), next);
+        act(&mut app, Act::ToggleMapList);
+        act(&mut app, Act::NewMap);
+        act(&mut app, Act::CancelMapList);
+        assert_eq!(hosted(&app), next, "nothing used");
+        assert_eq!(config(&app).map, "Crater Ridge", "the skirmish page's own");
+
+        act(&mut app, Act::AgainOnline);
+        assert_eq!((screen(&app), hosted(&app)), (Screen::NetGame, next));
+    }
+
+    fn type_net_code(app: &mut App, code: &str) {
+        act(app, Act::Type(Some(crate::lobby::Entry::Map)));
+        app.world_mut().resource_mut::<Ui>().lobby.map_code = code.into();
+        act(app, Act::UseMapCode);
+    }
+
     /// Onslaught's waves come on a random map, too.
     #[test]
     fn onslaught_starts_on_a_random_map() {
@@ -2071,7 +2155,7 @@ mod tests {
             app.insert_resource(MapListChannel(std::sync::Mutex::new(rx)));
             app.update();
             assert_eq!(config(&app).map, found);
-            assert_eq!(app.world().resource::<Ui>().lobby.map, "Crater Ridge", "none online");
+            assert_eq!(app.world().resource::<Ui>().lobby.map, found, "the same online");
         }
         assert_eq!(map_title("random:2:7:400:2"), format!("{} (2-7)", Recipe::new(7).scene().title()));
         assert_eq!(map_title("random:1:7:400:2"), "Random map 1-7");
@@ -2595,6 +2679,7 @@ mod tests {
             (Screen::Challenge, false, false),
             (Screen::Lobby, false, false),
             (Screen::NetGame, false, false),
+            (Screen::NetGame, false, true),
             (Screen::Match, true, false),
             (Screen::End, false, false),
         ];

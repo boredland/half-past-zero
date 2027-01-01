@@ -14,6 +14,7 @@ use crate::lobby::Polled;
 use crate::net::{Heard, Link, Online, SEAT_HELD, describe, match_sim};
 use crate::platform;
 use crate::sim::Sim;
+use crate::sketch::Maker;
 
 /// Where the browser keeps the seat: `<CODE>/<TOKEN> <player>`, and a line of the players' names.
 const FILE: &str = "seat";
@@ -80,6 +81,8 @@ pub struct Return {
 enum Stage {
     /// Connecting, waiting for someone to come back who has the match, and getting it.
     Asking { link: Box<Link>, regain: Regain, connected: bool },
+    /// Making the map it is on, which a page that went away has to do again.
+    Mapping { link: Box<Link>, whole: Box<(Handover, Vec<Word>)>, maker: Maker },
     /// Playing it through, up to the tick the other game stood at, against the hashes it took.
     Playing { sim: Box<Sim>, until: u32, hashes: Vec<(u32, u64)> },
     /// Done, or failed.
@@ -98,6 +101,7 @@ impl Return {
         match &self.stage {
             Stage::Asking { regain, connected: true, .. } if regain.alone() => "Waiting for the others",
             Stage::Asking { .. } => "Going back to the match",
+            Stage::Mapping { .. } => "Making the map",
             _ => "Catching up",
         }
     }
@@ -114,7 +118,7 @@ impl Return {
             Err(why) => {
                 // There is no other try: the others needn't wait.
                 match &self.stage {
-                    Stage::Asking { link, .. } => link.tell("leave"),
+                    Stage::Asking { link, .. } | Stage::Mapping { link, .. } => link.tell("leave"),
                     Stage::Playing { sim, .. } => sim.online.iter().for_each(|net| net.link.tell("leave")),
                     Stage::Over => {}
                 }
@@ -144,13 +148,27 @@ impl Return {
                     let mut out = Vec::new();
                     let got = regain.hear(word, &mut out).map_err(describe)?;
                     out.iter().for_each(|(to, m)| link.send(to.0, m));
-                    if let Some((h, heard)) = got {
-                        let link = std::mem::replace(&mut **link, Link::closed());
-                        let sim = Box::new(restore(&h, self.me, link, self.names.clone(), heard)?);
-                        self.stage = Stage::Playing { sim, until: h.replay.length_ticks, hashes: h.replay.hashes };
+                    if let Some(whole) = got {
+                        let link = Box::new(std::mem::replace(&mut **link, Link::closed()));
+                        self.stage = Stage::Mapping { link, whole: Box::new(whole), maker: Maker::default() };
                         break;
                     }
                 }
+                Ok(None)
+            }
+            Stage::Mapping { link, whole, maker } => {
+                let map = &whole.0.replay.map;
+                if crate::sketch::is_random(map) {
+                    match maker.poll(map) {
+                        None => return Ok(None),
+                        Some(made) => made.map(|_| ())?,
+                    }
+                }
+                let link = std::mem::replace(&mut **link, Link::closed());
+                let (h, heard) = &mut **whole;
+                let sim = Box::new(restore(h, self.me, link, self.names.clone(), std::mem::take(heard))?);
+                let (until, hashes) = (h.replay.length_ticks, std::mem::take(&mut h.replay.hashes));
+                self.stage = Stage::Playing { sim, until, hashes };
                 Ok(None)
             }
             Stage::Playing { sim, until, hashes } => {
@@ -394,6 +412,44 @@ mod tests {
         let log = |s: &Sim| s.world.replay(&s.setup).commands;
         assert_eq!(log(&sims[0]), log(&sims[1]));
         assert!(log(&sims[0]).iter().any(|c| c.player == PlayerId(0) && c.kind == CommandKind::Surrender));
+    }
+
+    /// The same on a random map, which the page that comes back has to make again: nobody sent it. The host
+    /// leaves afterwards, and the other plays on alone against the waves. The replay plays it once more.
+    #[test]
+    fn a_match_on_a_random_map_is_come_back_to() {
+        let mut sims = crate::lobby::tests::two_together();
+        let past = |t: u32| move |s: &[Sim]| s.iter().all(|s| s.world.tick() >= t);
+        run(&mut sims, "played", past(200));
+        let ada = sims.pop().unwrap();
+        let net = ada.online.as_ref().unwrap();
+        let seat = Kept { seat: net.link.seat.clone().unwrap(), me: ada.local, names: net.names().to_vec() };
+        close_page(ada);
+        crate::sketch::forget();
+        let (mut back, started, mut stages) = (Return::new(seat), Instant::now(), Vec::new());
+        loop {
+            stages.push(back.stage());
+            match back.poll() {
+                Polled::Started(sim) => break sims.push(*sim),
+                Polled::Failed(why) => panic!("{why}"),
+                _ => {}
+            }
+            sims.iter_mut().for_each(|s| frame(s, u32::MAX));
+            assert!(started.elapsed() < Duration::from_secs(20), "stuck {}", back.stage());
+        }
+        assert!(stages.contains(&"Making the map"));
+        let at = sims[0].world.tick() + 200;
+        run(&mut sims, "played on", past(at));
+        drop(sims.remove(0));
+        let at = sims[0].world.tick() + 200;
+        run(&mut sims, "played on alone", past(at));
+        assert_eq!(sims[0].world.winner(), None);
+
+        let replay = sims[0].world.replay(&sims[0].setup);
+        assert_eq!(replay.map, "random:2:7:400:2");
+        crate::sketch::forget();
+        let (map, _) = crate::net::resolve_map(&replay.map).unwrap();
+        assert_eq!(map.fingerprint(), replay.map_fingerprint);
     }
 
     /// Leaving is no broken connection: the one who stays has won, and there is no way back. Nor
