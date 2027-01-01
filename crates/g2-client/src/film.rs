@@ -1,4 +1,4 @@
-//! The briefing films of the missions and the ending of our own campaign, made by
+//! The briefing films of the missions and the ending of the AntiOrcCoalition's campaign, made by
 //! `scripts/make-films.py` from `films/films.toml`. The page plays them over the game
 //! (`web/index.html`), and a key, a click or a tap skips the rest; what was asked for then goes on.
 //! Without a page there are none.
@@ -8,7 +8,7 @@ use g2_sim::mission::Campaign;
 
 use crate::menu::{Act, Pending};
 
-/// What comes after the last mission of our own campaign is won.
+/// What comes after the last mission of the AntiOrcCoalition's campaign is won.
 pub const ENDING: &str = "ending";
 
 /// Whether the mission `key` is briefed by a film.
@@ -27,9 +27,9 @@ pub fn briefs(key: &str) -> bool {
     )
 }
 
-/// Whether our own campaign ends with mission `key`, and its film follows.
+/// Whether the AntiOrcCoalition's campaign ends with mission `key`, and its film follows.
 pub fn ends(key: &str) -> bool {
-    g2_rules::rules().campaign(Campaign::HalfPastZero).next_back().is_some_and(|(_, m)| m.key == key)
+    g2_rules::rules().campaign(Campaign::AntiOrcCoalition).next_back().is_some_and(|(_, m)| m.key == key)
 }
 
 /// A film is on, and what is to be done after it.
