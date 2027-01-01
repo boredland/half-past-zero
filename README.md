@@ -9,7 +9,7 @@ The engine needs no game files. EA's GPL release of *Generals/Zero Hour* in `ven
 ## Status
 
 Playable now: a training match, skirmish for up to eight sides against three AI levels, Onslaught's
-waves, a campaign of eighteen missions, and up to eight people online. The rules are Zero Hour's
+waves, three campaigns with eighteen missions, and up to eight people online. The rules are Zero Hour's
 (1.04), with the figures of our own that [docs/ZERO_HOUR.md](docs/ZERO_HOUR.md) lists; the same page says
 what does another job than in Zero Hour, unit by unit.
 
@@ -45,7 +45,7 @@ what does another job than in Zero Hour, unit by unit.
 - **AI** in three levels. Easy sends a few small teams. Normal and Hard attack in Zero Hour's waves, with teams that
   answer what the enemy builds; they expand, spend their points and use their general's units, powers and
   superweapons, and Hard is given extra money.
-- **Training** walks through a first match step by step. The **campaign** opens a mission with each one
+- **Training** walks through a first match step by step. Each **campaign** opens a mission with each one
   won; the Normal AI wins every one of them on Easy and Normal in a test. The **Challenge** is one
   general against the eleven others in turn. **Onslaught** is ten waves
   against one base, alone or side by side with a friend.
@@ -146,7 +146,7 @@ Rust 1.99+.
 cargo test --workspace                               # unit, economy, determinism, golden replay
 cargo run -p g2-client --release                     # main menu: Training, Missions, Skirmish, Onslaught, Online, Load game, Replays, Generals, Options...
 cargo run -p g2-client --release -- --general "Iron Tide" --enemy-general Mirage   # any match flag skips the menu
-cargo run -p g2-client --release -- --mission 2      # a mission of the campaign (1-18 or its key, e.g. dust-line; --difficulty easy|normal|hard); --spectate lets the Normal AI play it
+cargo run -p g2-client --release -- --mission 2      # a mission of the campaigns (1-18 or its key, e.g. dust-line; --difficulty easy|normal|hard); --spectate lets the Normal AI play it
 cargo run -p g2-client --release -- --faction gla --enemy apa --seed 4
 cargo run -p g2-client --release -- --spectate       # AI vs AI
 cargo run -p g2-client --release -- --spectate --reveal   # AI vs AI without fog

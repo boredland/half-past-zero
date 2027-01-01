@@ -90,11 +90,13 @@ impl Difficulty {
     }
 }
 
-/// Which campaign a mission belongs to. Each is played in order and has its own end. The original
-/// games' are one a side.
+/// Which campaign a mission belongs to. Each is played in order and has its own end. Two are ours: a
+/// war seen from three sides, and the AntiOrcCoalition's, which ends with a film. The original games'
+/// are one a side.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Campaign {
     HalfPastZero,
+    AntiOrcCoalition,
     Generals(Faction),
     ZeroHour(Faction),
 }

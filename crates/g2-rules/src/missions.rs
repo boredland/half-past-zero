@@ -1,8 +1,9 @@
-//! The campaign: thirteen missions, played from all four sides, and after them Zero Hour's own.
+//! The campaigns: eight missions of a war seen from three sides, five of the AntiOrcCoalition and
+//! Zero Hour's own.
 //!
 //! Positions are world units on each map. Wave sizes and timings are placeholders, tuned until
 //! the `Normal` AI in the player's seat wins every mission on Easy and Normal
-//! (`g2-maps/tests/campaign.rs`); the last four also until the `Easy` AI can't rush them on
+//! (`g2-maps/tests/campaign.rs`); the AntiOrcCoalition's last four also until the `Easy` AI can't rush them on
 //! Normal. The difficulty scales them from `Difficulty`.
 //!
 //! A mission's place in the list is its id: new ones go at the end, whichever campaign they are of.
@@ -813,7 +814,7 @@ pub static MISSIONS: [Mission; 18] = [
     // 9. AOC: a flagship in its harbour, a landing on the far shore, and what the bathroom had to give.
     Mission {
         key: "bath-night",
-        campaign: Campaign::HalfPastZero,
+        campaign: Campaign::AntiOrcCoalition,
         name: "Bath Night",
         map: "zh:Bombardment Beach",
         briefing: "The APA's flagship is moored in the bay: the pride of an invasion that was going to take \
@@ -920,7 +921,7 @@ pub static MISSIONS: [Mission; 18] = [
     // 10. AOC: a mail room to get into, and a whole base that then stands still for a minute.
     Mission {
         key: "youve-got-mail",
-        campaign: Campaign::HalfPastZero,
+        campaign: Campaign::AntiOrcCoalition,
         name: "You've Got Mail",
         map: "gen:Desert Fury",
         briefing: "Abu Discount's cell has given up telephones: too easy to listen to. It ordered five \
@@ -1061,7 +1062,7 @@ pub static MISSIONS: [Mission; 18] = [
     // 11. AOC: bombers parked in rows far behind the lines, and vans nobody stops.
     Mission {
         key: "signed-for",
-        campaign: Campaign::HalfPastZero,
+        campaign: Campaign::AntiOrcCoalition,
         name: "Signed For",
         map: "zh:Bitter Winter",
         briefing: "Marshal Shortly promised to win this war in three days. That was five years ago, and his \
@@ -1174,7 +1175,7 @@ pub static MISSIONS: [Mission; 18] = [
     // 12. AOC: a strait with a toll on it, and a convoy that comes whether it is clear or not.
     Mission {
         key: "strait-talk",
-        campaign: Campaign::HalfPastZero,
+        campaign: Campaign::AntiOrcCoalition,
         name: "Strait Talk",
         map: "zh:Tournament Island",
         briefing: "A man with more medals than boats has declared the northern strait his own. The Toll \
@@ -1315,7 +1316,7 @@ pub static MISSIONS: [Mission; 18] = [
     // 13. AOC: a gang that steals a town's food, the tunnels it hides in, and the way home for the bread.
     Mission {
         key: "aid-and-abet",
-        campaign: Campaign::HalfPastZero,
+        campaign: Campaign::AntiOrcCoalition,
         name: "Aid and Abet",
         map: "zh:Cairo Commandos",
         briefing: "Flour, medicine and baby milk for a hungry town: we posted it, it arrived, and the town \
