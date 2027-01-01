@@ -399,10 +399,10 @@ pub(in crate::sculpt) fn apa_commando(c: &mut Clay) -> Finish {
     let slim = Affine3A::from_scale(v(0.88, 1.0, 0.86));
     for (s, foot, limb) in [(1.0, v(0.24, 0.0, 0.24), Limb::LeftLeg), (-1.0, v(-0.25, 0.0, -0.2), Limb::RightLeg)] {
         c.speck = 0.3;
-        c.moving(on(limb));
         c.within(slim, |c| {
-            leg(c, s, foot, Legs { cloth: suit, boot: rgb(0.07, 0.07, 0.075), shin: Shin::Wraps(soft), sides: 12 })
+            leg(c, s, foot, Legs { cloth: suit, boot: rgb(0.07, 0.07, 0.075), shin: Shin::Wraps(soft), sides: 12 }, on)
         });
+        c.moving(on(limb));
         // Bands round the thigh; blades in the right one.
         c.matte(apa::red() * 0.8);
         limb_band(c, s, 1.02);

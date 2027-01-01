@@ -134,19 +134,35 @@ struct Legs {
 /// Both legs in a fighting stance, the left foot forward.
 fn stand(c: &mut Clay, w: Legs) {
     c.speck = 0.3;
-    for (s, foot, limb) in [(1.0, v(0.25, 0.0, 0.17), Limb::LeftLeg), (-1.0, v(-0.27, 0.0, -0.17), Limb::RightLeg)] {
-        c.moving(on(limb));
-        leg(c, s, foot, w);
+    for (s, foot) in [(1.0, v(0.25, 0.0, 0.17)), (-1.0, v(-0.27, 0.0, -0.17))] {
+        leg(c, s, foot, w, on);
     }
 }
 
-/// One leg, its foot at `foot`.
-fn leg(c: &mut Clay, s: f32, foot: Vec3, Legs { cloth, boot, shin, sides }: Legs) {
+/// One leg, its foot at `foot`: the thigh down to a round knee, and what turns about that.
+fn leg(c: &mut Clay, s: f32, foot: Vec3, Legs { cloth, boot, shin, sides }: Legs, on: impl Fn(Limb) -> Motion) {
     let hip = v(s * 0.165, HIP + 0.05, 0.0);
     let ankle = foot + v(0.0, 0.2, -0.05);
     let knee = joint(hip, ankle, 0.555, 0.55, v(s * 0.25, 0.0, 1.0));
     let (thigh, calf) = (|t: f32| hip.lerp(knee, t), |t: f32| knee.lerp(ankle, t));
-    let upper = [(hip, 0.165, 0.19), (thigh(0.4), 0.158, 0.178), (thigh(0.8), 0.128, 0.142), (knee, 0.118, 0.13)];
+    let upper = [
+        (hip, 0.165, 0.19),
+        (thigh(0.4), 0.158, 0.178),
+        (thigh(0.8), 0.128, 0.142),
+        (knee, 0.118, 0.13),
+        (thigh(1.13), 0.098, 0.108),
+        (thigh(1.19), 0.05, 0.055),
+    ];
+    let turns = c.frame.transform_point3(knee);
+    let (above, mut below) = if s > 0.0 {
+        (on(Limb::LeftLeg), on(Limb::LeftShin(turns)))
+    } else {
+        (on(Limb::RightLeg), on(Limb::RightShin(turns)))
+    };
+    // A crowd has too many legs for two pieces each.
+    if sides < 10 {
+        below = above;
+    }
     let back = Vec3::Z * 0.02;
     let lower = match shin {
         Shin::Pads(_) => [(calf(0.3) - back, 0.122, 0.142), (calf(0.72), 0.124, 0.136), (calf(0.84), 0.085, 0.095)],
@@ -154,7 +170,18 @@ fn leg(c: &mut Clay, s: f32, foot: Vec3, Legs { cloth, boot, shin, sides }: Legs
         Shin::Loose => [(calf(0.3) - back, 0.122, 0.14), (calf(0.75), 0.118, 0.132), (calf(1.12), 0.112, 0.13)],
     };
     c.matte(cloth);
-    limb(c, Vec3::X, &[&upper[..], &lower].concat(), sides, 2.2, if matches!(shin, Shin::Loose) { 0.07 } else { 0.05 });
+    let loose = if matches!(shin, Shin::Loose) { 0.07 } else { 0.05 };
+    c.moving(above);
+    limb(c, Vec3::X, &upper, sides, 2.2, loose);
+    c.moving(below);
+    limb(
+        c,
+        Vec3::X,
+        &[&[(calf(-0.06), 0.1, 0.11), (calf(0.04), 0.119, 0.131)], &lower[..]].concat(),
+        sides,
+        2.2,
+        loose,
+    );
     if let Shin::Wraps(tint) = shin {
         c.matte(tint);
         for k in 0..7 {
@@ -211,8 +238,15 @@ fn leg(c: &mut Clay, s: f32, foot: Vec3, Legs { cloth, boot, shin, sides }: Legs
     let along = (ankle - knee).normalize();
     let tip = along.z.atan2(-along.y);
     c.matte(boot);
-    limb(c, Vec3::X, &[(knee + Vec3::Y * 0.09, 0.132, 0.145), (knee + Vec3::Y * 0.05, 0.13, 0.145)], 10, 2.0, 0.0);
     limb(c, Vec3::X, &[(knee - Vec3::Y * 0.1, 0.13, 0.145), (knee - Vec3::Y * 0.14, 0.13, 0.145)], 10, 2.0, 0.0);
+    c.matte(pad);
+    against(c, calf(0.42) + v(0.0, 0.0, 0.1), s * 0.15, tip, |c| {
+        c.plan(0.0, 0.04, 0.025, &[(-0.08, -0.11), (0.08, -0.11), (0.055, 0.12), (-0.055, 0.12)]);
+    });
+    // The knee's pad stays with the thigh.
+    c.moving(above);
+    c.matte(boot);
+    limb(c, Vec3::X, &[(knee + Vec3::Y * 0.09, 0.132, 0.145), (knee + Vec3::Y * 0.05, 0.13, 0.145)], 10, 2.0, 0.0);
     c.matte(pad);
     against(c, knee + v(s * 0.02, 0.0, 0.105), s * 0.15, 0.0, |c| {
         c.bevel = 0.02;
@@ -223,10 +257,6 @@ fn leg(c: &mut Clay, s: f32, foot: Vec3, Legs { cloth, boot, shin, sides }: Legs
             &[(-0.07, -0.15), (0.07, -0.15), (0.115, -0.04), (0.09, 0.11), (-0.09, 0.11), (-0.115, -0.04)],
         );
         c.matte(pad * 0.75).cuboid(v(0.0, 0.075, -0.02), v(0.1, 0.02, 0.1));
-    });
-    c.matte(pad);
-    against(c, calf(0.42) + v(0.0, 0.0, 0.1), s * 0.15, tip, |c| {
-        c.plan(0.0, 0.04, 0.025, &[(-0.08, -0.11), (0.08, -0.11), (0.055, 0.12), (-0.055, 0.12)]);
     });
 }
 
@@ -353,13 +383,13 @@ fn launcher(c: &mut Clay, w: Sleeve, f: impl FnOnce(&mut Clay)) {
     c.set(v(-0.37, 2.2, 0.0), FLAT, f);
 }
 
-/// Arms at the rope of a flag, its pole and, in the owner's colour, its cloth as it is once up; `facing`
+/// Arms at the rope of a flag, its pole, which reaches into the ground as that may fall away, and, in the owner's colour, its cloth as it is once up; `facing`
 /// is how his chest is turned.
 fn flag(c: &mut Clay, facing: Quat, w: Sleeve) {
     c.moving(on(Limb::Tool(Tool::Rope, SHOULDER)));
     reach(c, facing, w, v(-0.05, 1.66, POLE - 0.07), v(0.05, 2.0, POLE - 0.07));
     c.moving(on(Limb::Tool(Tool::Pole, SHOULDER)));
-    c.matte(rgb(0.46, 0.45, 0.42)).rod(v(0.0, 0.0, POLE), v(0.0, 4.1, POLE), 0.032, 7);
+    c.matte(rgb(0.46, 0.45, 0.42)).rod(v(0.0, -0.4, POLE), v(0.0, 4.1, POLE), 0.032, 7);
     c.matte(brass()).lump(v(0.0, 4.13, POLE), FLAT, v(0.1, 0.1, 0.1), 7);
     c.moving(on(Limb::Tool(Tool::Cloth, SHOULDER)));
     c.team();
