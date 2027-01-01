@@ -314,3 +314,130 @@ fn a_squad_goes_for_its_prey_first() {
         assert_eq!(hurt, Some(first_hit), "{prey:?}");
     }
 }
+
+/// Hackers come with the office they sit in: two on Easy, four on Normal. On Hard a dozen heroes of them come as
+/// soon as there is what the office needs. It is given 750 for each.
+/// src: "Hackers" and "Hacker Create" in SkirmishScripts.scb.
+#[test]
+fn the_computer_has_its_hackers() {
+    for (level, office, n, rank) in [
+        (AiLevel::Easy, true, 2, 0),
+        (AiLevel::Normal, true, 4, 0),
+        (AiLevel::Normal, false, 0, 0),
+        (AiLevel::Hard, false, 12, 3),
+    ] {
+        let mut forces = vec![
+            Force::new(0, GLA_CC, 80, 80),
+            Force::new(1, APA_CC, 320, 320),
+            Force::new(1, APA_POWER, 350, 280).times(3),
+            Force::new(1, APA_BARRACKS, 320, 270),
+            Force::new(1, APA_TECH_LAB, 270, 320),
+        ];
+        if office {
+            forces.push(Force::new(1, APA_NETWORK, 360, 340));
+        }
+        let mut w = against([Faction::Gla, Faction::Apa], level, forces);
+        let mut most = 0;
+        for _ in 0..400 * S {
+            w.step();
+            most = most.max(all(&w, P1, APA_SABOTEUR).len());
+        }
+        assert_eq!(most, n, "{level:?}, office {office}");
+        let ranks: Vec<_> = all(&w, P1, APA_SABOTEUR).iter().map(|&h| w.rank(w.entity(h).unwrap())).collect();
+        assert!(ranks.iter().all(|&r| r >= rank), "{level:?}: {ranks:?}");
+    }
+}
+
+/// One Commando goes round to the enemy's base by himself and blows something up there, and leaves alone what he
+/// passes. Nobody else trains him.
+/// src: the "Burton" teams of waves 4 and 5 in SkirmishScripts.scb.
+#[test]
+fn a_hero_goes_alone() {
+    let one: &'static [(DefId, u32, u32)] = &[(EU_COMMANDO, 1, 1)];
+    let forces = vec![
+        Force::new(0, GLA_CC, 80, 80),
+        Force::new(0, GLA_SUPPLY, 110, 60),
+        Force::new(0, GLA_BARRACKS, 60, 110),
+        Force::new(1, EU_CC, 320, 320),
+        Force::new(1, EU_BARRACKS, 320, 270),
+        Force::new(1, EU_TECH_LAB, 270, 320),
+        Force::new(1, EU_POWER, 350, 350).times(2),
+    ];
+    let mut w = by(only(Faction::Eu, squad(one, Prey::Dear)), [Faction::Gla, Faction::Eu], forces);
+    let mut most = 0;
+    until(&mut w, 400 * S, "a charge at the enemy's", |w| {
+        most = most.max(all(w, P1, EU_COMMANDO).len());
+        w.entities().any(|e| e.owner == Some(P0) && e.hp > 0 && e.hp < w.max_hp(e) / 2)
+            || w.entities().filter(|e| e.owner == Some(P0)).count() < 3
+    });
+    assert_eq!(most, 1);
+}
+
+/// Where a Rebel gets to, a Worker builds a tunnel between the bases and one at the enemy's, and traps in between.
+/// src: "Build TN in CZ", "Build TN at Enemy Base" and "Demo Trap In CZ" in SkirmishScripts.scb.
+#[test]
+fn tunnels_and_traps_follow_a_rebel() {
+    let one: &'static [(DefId, u32, u32)] = &[(GLA_REBEL, 1, 1)];
+    for builds in [&[][..], &[GLA_TUNNEL, GLA_DEMO_TRAP]] {
+        let forces = vec![
+            Force::new(0, EU_CC, 80, 80),
+            Force::new(1, GLA_CC, 320, 320),
+            Force::new(1, GLA_BARRACKS, 320, 270),
+            Force::new(1, GLA_FACTORY, 270, 320),
+            Force::new(1, GLA_WORKER, 290, 290).times(3),
+        ];
+        let band = Squad { builds, ..squad(one, Prey::Dear) };
+        let mut w = by(only(Faction::Gla, band), [Faction::Eu, Faction::Gla], forces);
+        let (mut between, mut theirs, mut traps) = (false, false, false);
+        for _ in 0..300 * S {
+            w.step();
+            let map = &w.map;
+            let own = |d| w.entities().filter(move |e| e.owner == Some(P1) && e.def == d);
+            between |= own(GLA_TUNNEL).any(|e| map.contested(e.pos));
+            theirs |= own(GLA_TUNNEL).any(|e| e.pos.distance(map.spawns[0]) < g2_sim::Fx::from_int(100));
+            traps |= own(GLA_DEMO_TRAP).any(|e| map.contested(e.pos));
+        }
+        assert_eq!(
+            (between, theirs, traps),
+            if builds.is_empty() { (false, false, false) } else { (true, true, true) }
+        );
+    }
+}
+
+/// Guards go out between the bases once there is artillery of the enemy's, and stay there when it is gone. Others
+/// keep to the base.
+/// src: "Guard CZ from Artillery" in SkirmishScripts.scb.
+#[test]
+fn guards_go_out_to_artillery() {
+    let two: &'static [(DefId, u32, u32)] = &[(EU_LONGBOW, 2, 2)];
+    for (sallies, gun, goes) in
+        [(true, GLA_ARTILLERY, true), (true, GLA_SCORPION, false), (false, GLA_ARTILLERY, false)]
+    {
+        let guards = Squad { task: Task::Guard, sallies, ..squad(two, Prey::Dear) };
+        let forces = vec![
+            Force::new(0, GLA_CC, 80, 80),
+            Force::new(0, gun, 180, 180),
+            Force::new(1, EU_CC, 320, 320),
+            Force::new(1, EU_LONGBOW, 320, 280).times(2),
+        ];
+        let mut w = by(only(Faction::Eu, guards), [Faction::Gla, Faction::Eu], forces);
+        run(&mut w, 90 * S);
+        let bows = all(&w, P1, EU_LONGBOW);
+        assert!(!bows.is_empty(), "{gun:?}");
+        let out = bows.iter().all(|&b| w.map.contested(w.entity(b).unwrap().pos));
+        assert_eq!(out, goes, "{gun:?} {sallies}");
+    }
+}
+
+/// The ground between the bases is what the map's author drew, else what is a third of the way from any start.
+#[test]
+fn the_ground_between_the_bases() {
+    let at = g2_sim::Vec2::from_int;
+    let mut map = crater_ridge();
+    assert!(map.contested(at(200, 200)) && map.contested(at(300, 60)));
+    assert!(!map.contested(at(130, 130)) && !map.contested(at(300, 300)));
+    // A hook.
+    map.zone = [(0, 0), (100, 0), (100, 20), (20, 20), (20, 100), (0, 100)].map(|(x, y)| at(x, y)).to_vec();
+    assert!(map.contested(at(90, 10)) && map.contested(at(10, 90)));
+    assert!(!map.contested(at(90, 90)) && !map.contested(at(200, 200)));
+}
