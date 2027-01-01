@@ -69,6 +69,14 @@ impl Room {
     }
 }
 
+/// How long they go on where a match may begin without a loading page: in a lobby and among the saved
+/// games and replays. Nothing moves on these pages, and what is left would hold up the match's first frame.
+const HURRY: Duration = Duration::from_millis(20);
+
+fn hurries(screen: Screen) -> bool {
+    matches!(screen, Screen::Lobby | Screen::NetGame | Screen::Files | Screen::Loading)
+}
+
 impl Default for Room {
     fn default() -> Room {
         Room(4.0)
@@ -77,8 +85,12 @@ impl Default for Room {
 
 /// Whether the menu was seen whole. It goes together over the game's first frames, and until then the
 /// page waits with its own (`web/index.html`).
-#[derive(Resource, Default)]
-struct Whole(u32);
+#[derive(Resource)]
+struct Whole {
+    seen: u32,
+    /// Who comes by an invitation may be in a match at once, and waits for everything with the page's bar.
+    with_all: bool,
+}
 
 /// A frame that left nothing to compile was drawn with everything, and so was the one after it. In the
 /// very first the cameras rest (`rehearse.rs`).
@@ -94,17 +106,23 @@ pub fn playing(ui: Option<&Ui>) -> bool {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Chores>()
-        .init_resource::<Whole>()
+        .insert_resource(Whole { seen: 0, with_all: crate::platform::invited() })
         .add_systems(Update, get_on.after(crate::view::ViewSet))
         .add_systems(Last, look);
 }
 
-fn look(mut whole: ResMut<Whole>, compiling: Res<crate::rehearse::Compiling>, mut frame: Local<u32>) {
+fn look(
+    mut whole: ResMut<Whole>,
+    chores: Res<Chores>,
+    compiling: Res<crate::rehearse::Compiling>,
+    mut frame: Local<u32>,
+) {
     *frame = frame.saturating_add(1);
     // What is counted is the frame before.
-    if *frame > 2 && whole.0 < SEEN {
-        whole.0 = if compiling.none() || *frame > AT_MOST { whole.0 + 1 } else { 0 };
-        if whole.0 == SEEN {
+    if *frame > 2 && whole.seen < SEEN {
+        let all = chores.0.is_empty() || !whole.with_all;
+        whole.seen = if (compiling.none() && all) || *frame > AT_MOST { whole.seen + 1 } else { 0 };
+        if whole.seen == SEEN {
             crate::platform::whole();
         }
     }
@@ -120,11 +138,13 @@ fn get_on(world: &mut World, mut played: Local<u32>, mut room: Local<Room>) {
     // A match is set up: all that is left is done now. Those without a loading page (online, a saved
     // game) have their first frames for it. What turns up later must not hold the match up.
     let starts = playing && (*played <= 2 || world.get_resource::<Ui>().is_some_and(|u| u.screen == Screen::Starting));
-    if starts {
+    let whole = world.resource::<Whole>().seen == SEEN;
+    if starts || (!whole && world.resource::<Whole>().with_all) {
         work(world, Duration::MAX);
-    } else if playing || world.resource::<Whole>().0 == SEEN {
+    } else if playing || whole {
+        let hurry = world.get_resource::<Ui>().is_some_and(|u| hurries(u.screen));
         let most = room.after(world.resource::<Time<Real>>().delta());
-        work(world, most);
+        work(world, if hurry { HURRY } else { most });
     }
 }
 

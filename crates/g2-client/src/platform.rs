@@ -74,6 +74,10 @@ mod imp {
         None
     }
 
+    pub fn invited() -> bool {
+        false
+    }
+
     /// Only a page can tell (`quality.rs`).
     pub fn pace() -> Option<f32> {
         None
@@ -221,6 +225,12 @@ mod imp {
         let w = web_sys::window()?;
         let f = js_sys::Reflect::get(&w, &f.into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
         f.call1(&w, &arg.into()).ok()
+    }
+
+    /// Whether a host's link opened the page, until `invitation` takes its code.
+    pub fn invited() -> bool {
+        let query = web_sys::window().and_then(|w| w.location().search().ok());
+        query.and_then(|q| web_sys::UrlSearchParams::new_with_str(&q).ok()).is_some_and(|q| q.has("join"))
     }
 
     /// The code in the page's address, if a host's link opened it. Only once: the address
