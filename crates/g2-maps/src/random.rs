@@ -543,6 +543,7 @@ fn file(
             .collect(),
         cliffs: cells.iter().map(|&i| relief.cliff(i)).collect(),
         water: if relief.on.wet.contains(&true) { vec![lake] } else { Vec::new() },
+        zone: Vec::new(),
         world: Props::new(),
         objects,
         bridges,
