@@ -135,7 +135,7 @@ fn sector(x: f32, z: f32, r: f32, (from, to): (f32, f32), y0: f32, y1: f32) -> V
 }
 
 fn cut(space: Vec<Plane>, go: Go) -> Cut {
-    Cut { spaces: vec![space], go, thick: None, aims: false }
+    Cut { spaces: vec![space], go, thick: None, aims: None }
 }
 
 fn tip(lag: f32, toward: f32) -> Go {
@@ -201,7 +201,7 @@ impl Cut {
 
     /// The gun on its ring.
     fn aims(self) -> Cut {
-        Cut { aims: true, ..self }
+        Cut { aims: Some(Vec3::ZERO), ..self }
     }
 
     /// More that goes with it.
@@ -531,6 +531,7 @@ fn plan(stuff: Stuff, cuts: Vec<Cut>, heap: Heap) -> Plan {
         pit: 0.0,
         cuts,
         heap: Heap { tints: stuff.tints.iter().map(color).collect(), ..heap },
+        gear: Vec::new(),
     }
 }
 
@@ -558,7 +559,7 @@ fn eu_war_factory() -> Plan {
         spaces: vec![boxed([6.4, 8.4, -2.7, -0.6], 0.4, FAR), boxed([3.85, 9.5, -3.0, 4.6], 2.0, FAR)],
         go: tip(0.75, 80.0),
         thick: None,
-        aims: false,
+        aims: None,
     });
     // The gate: its lintel breaks in the middle, the pillars go to the sides.
     for (x0, x1, lag, turn) in [(-9.0, -2.0, 0.7, v(0.35, 0.0, 0.16)), (-2.0, 3.9, 0.85, v(0.5, 0.0, -0.2))] {
@@ -718,19 +719,49 @@ fn eu_barracks() -> Plan {
 
 /// The dish drops, the glass tower bursts ring by ring, and the building round its foot falls outward.
 fn eu_tech_lab() -> Plan {
-    let mut cuts = vec![
-        cut(round(0.0, 0.9, 2.2, 7.35, FAR), falls(0.05, (0.8, 3.2), v(1.1, 0.4, -0.5))),
-        cut(round(-5.2, -4.7, 1.0, 3.6, FAR), tip(0.5, 235.0)),
-    ];
-    cuts.extend(crown(0.0, 0.6, 4.6, 4.75, 40.0, 0.25, 1.6));
-    cuts.extend(staves(0.0, 0.6, 4.6, 2.9, 4.8, 4, 20.0, 0.45, 0.25));
+    let drum = || {
+        let mut cuts = crown(0.0, 0.6, 4.6, 4.75, 40.0, 0.25, 1.6);
+        cuts.extend(staves(0.0, 0.6, 4.6, 2.9, 4.8, 4, 20.0, 0.45, 0.25));
+        cuts
+    };
+    let mut cuts = vec![cut(round(-5.2, -4.7, 1.0, 3.6, FAR), tip(0.5, 235.0))];
+    cuts.extend(drum());
     // Below it has only its front to the open.
     let front = |a: f32, b: f32| sector(0.0, 0.6, 4.6, (a.to_radians(), b.to_radians()), 0.45, 2.9);
     cuts.push(cut(front(-88.0, 5.0), tip(0.6, 330.0)));
     cuts.push(cut(front(5.0, 88.0), tip(0.72, 40.0)));
     cuts.extend(hall([-7.0, 7.0, -6.6, 2.4], 3.2, 0.35, -0.4));
     cuts.push(rest(0.5));
-    plan(EU, cuts, Heap { over: 0.2, ..heap(210, 0.0, 8.0) })
+    // What stands on the tower goes first: the dish, or what a battle plan put in its place.
+    let all = |y0: f32| boxed([-FAR, FAR, -FAR, FAR], y0, FAR);
+    let dish = vec![cut(all(-FAR), falls(0.05, (0.8, 3.2), v(1.1, 0.4, -0.5)))];
+    let gun = Cut { aims: Some(v(0.0, 0.0, 0.6)), ..cut(all(-FAR), falls(0.1, (0.7, 2.6), v(0.45, 0.25, 0.4))) };
+    let radar = vec![
+        cut(all(9.9), falls(0.05, (1.6, 3.4), v(1.3, 0.3, -0.4))),
+        cut(all(-FAR), falls(0.2, (-0.9, 1.8), v(0.9, 0.2, 0.7))),
+    ];
+    // The armour round the slab goes over outward, and the shutters with the walls they cover.
+    let mut plates = Vec::new();
+    for (k, (x, z, toward)) in [
+        (-4.9, 7.35, 0.0),
+        (4.9, 7.35, 0.0),
+        (-7.45, 4.6, 270.0),
+        (7.45, 4.6, 90.0),
+        (-7.75, 0.2, 270.0),
+        (7.75, 0.2, 90.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (w, d) = if toward == 0.0 { (2.1, 0.75) } else { (0.75, 2.2) };
+        let space = boxed([x - w, x + w, z - d, z + d], -FAR, FAR);
+        plates.push(cut(space, tip(0.5 + 0.13 * (k * 5 % 6) as f32, toward + 14.0 * (k % 3) as f32 - 14.0)));
+    }
+    plates.extend(drum());
+    plates.push(cut(all(-FAR), Go::Crush { lag: 0.6, to: 0.2 }));
+    let gear = [(NO_PLAN, dish), (1 << 0, vec![gun]), (1 << 1, plates), (1 << 2, radar)];
+    let gear = gear.into_iter().map(|(when, cuts)| Gear { when, cuts }).collect();
+    Plan { gear, ..plan(EU, cuts, Heap { over: 0.2, ..heap(210, 0.0, 8.0) }) }
 }
 
 /// The little control tower goes over backward, and the crates tumble off the pad.

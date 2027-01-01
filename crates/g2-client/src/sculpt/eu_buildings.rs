@@ -586,14 +586,14 @@ pub(super) fn tech_lab(c: &mut Clay) -> Finish {
         }
         c.paint(pale()).plan(6.7, 7.0, 0.2, &ring(3.5));
         c.team().plan(6.99, 7.08, 0.05, &ring(2.9));
-        c.paint(slate()).plan(7.0, 7.5, 0.3, &ring(1.7));
         c.paint(slate());
         for (x, z) in ring(1.0) {
             c.rod(v(x * 4.05, G, z * 4.05), v(x * 3.75, 2.9, z * 3.75), 0.11, 5);
             c.rod(v(x * 3.75, 2.9, z * 3.75), v(x * 3.15, 6.8, z * 3.15), 0.11, 5);
         }
-        dish(c, v(0.0, 7.45, 0.0), 1.5, pale(), 0.7);
+        plan_gear(c);
     });
+    barriers(c);
     c.set(v(0.0, 0.0, 4.35), FLAT, |c| {
         c.paint(pale()).cuboid(v(0.0, 2.75, 0.4), v(3.4, 0.3, 1.8));
         c.team().cuboid(v(0.0, 2.93, 0.4), v(3.0, 0.08, 1.5));
@@ -617,6 +617,236 @@ pub(super) fn tech_lab(c: &mut Clay) -> Finish {
     lamp(c, v(-2.6, G, 7.3), 3.0);
     lamp(c, v(2.6, G, 7.3), 3.0);
     done(finish())
+}
+
+/// The hatch in the roof of the lab's drum with the dish on it, and what comes up through it for a
+/// battle plan (`models::Stage`), in the drum's frame: the howitzer, the surveillance radar, or
+/// shutters over the glass and a lid of plates over the roof.
+fn plan_gear(c: &mut Clay) {
+    use crate::models::{Also, Stage};
+    use g2_sim::defs::Plan;
+    let way = |c: &mut Clay, s: Stage| {
+        // Points of the drum's frame, which is not turned.
+        let at = |p: Vec3| c.frame.transform_point3(p);
+        let also = match s.also {
+            Also::Barrel(t) => Also::Barrel(at(t)),
+            Also::Sweep(hub, rate) => Also::Sweep(at(hub), rate),
+            a => a,
+        };
+        c.moving(Motion::Plan(Stage { pivot: at(s.pivot), also, ..s }));
+    };
+    let ring = |w: f32, n: usize| {
+        (0..n).map(|k| ((k as f32 + 0.5) * TAU / n as f32).sin_cos()).map(|(s, z)| (s * w, z * w)).collect::<Vec<_>>()
+    };
+    let roof = 7.0;
+    // The kerb round the hatch, and the dark below it, which only an open hatch shows.
+    c.bevel = 0.04;
+    c.paint(slate());
+    rim(c, &ring(2.08, 12), roof, 0.34, 0.24);
+    way(c, Stage::WAY);
+    c.paint(dark() * 0.25).plan(roof + 0.04, roof + 0.12, 0.0, &ring(1.98, 12));
+    // Six leaves that open like a flower. They stay shut for Hold the Line.
+    for k in 0..6 {
+        let turned = Quat::from_rotation_y(k as f32 * TAU / 6.0);
+        let hinge = turned * v(0.0, roof + 0.36, 1.78);
+        let leaf = Stage { plans: 0b101, span: (0.08, 0.26), pivot: hinge, tilt: turned * Vec3::X * 2.0, ..Stage::WAY };
+        way(c, leaf);
+        c.set(Vec3::ZERO, turned, |c| {
+            let (w, r) = (1.02, 1.8);
+            c.paint(slate()).plan(roof + 0.28, roof + 0.46, 0.04, &[(0.0, 0.04), (w, r), (-w, r)]);
+            c.paint(orange()).cuboid(v(0.0, roof + 0.465, r - 0.2), v(1.3, 0.04, 0.12));
+        });
+    }
+    // The dish everybody knows it by sinks out of the way.
+    let sinks = Stage { span: (0.0, 0.2), by: Vec3::NEG_Y * 3.2, ..Stage::WAY };
+    way(c, sinks);
+    dish_on(c, v(0.0, roof + 0.44, 0.0), 1.5, pale(), |c, hub| {
+        way(c, Stage { also: Also::Sweep(hub, 0.7), ..sinks });
+    });
+
+    // Bombardment: a howitzer on a turntable. It comes up on end.
+    let hub = v(0.0, roof + 0.3, 0.0);
+    let gun =
+        Stage { pivot: hub, by: Vec3::NEG_Y * 9.0, also: Also::Turret, ..Stage::of(Plan::Bombardment, (0.2, 0.78)) };
+    let trunnion = hub + v(0.0, 1.55, 0.1);
+    way(c, gun);
+    c.set(hub, FLAT, |c| {
+        c.bevel = 0.05;
+        c.paint(slate()).turned(Vec3::ZERO, Vec3::Y, &[(-0.3, 1.72), (0.24, 1.72), (0.34, 1.6)], 24);
+        // Two cheeks, plated, the gun between them.
+        c.both(|c| {
+            c.paint(grey());
+            c.slab(0.62, 1.2, &[(1.15, 0.3), (1.2, 1.1), (0.62, 2.2), (-0.5, 2.3), (-1.3, 1.3), (-1.3, 0.3)]);
+            c.paint(pale());
+            c.slab(1.18, 1.38, &[(0.9, 0.45), (0.95, 1.05), (0.5, 1.95), (-0.4, 2.02), (-1.05, 1.2), (-1.05, 0.45)]);
+            c.paint(orange()).slab(1.37, 1.41, &[(0.86, 0.5), (0.9, 0.72), (-1.0, 0.72), (-1.0, 0.5)]);
+            c.metal(rgb(0.45, 0.46, 0.47)).turned(v(1.36, 1.55, 0.1), Vec3::X, &[(0.0, 0.36), (0.12, 0.3)], 14);
+        });
+        c.paint(slate()).cuboid(v(0.0, 0.75, -0.95), v(1.3, 1.0, 0.6));
+        c.team().cuboid(v(0.0, 1.28, -0.95), v(1.0, 0.08, 0.5));
+    });
+    way(c, Stage { also: Also::Barrel(trunnion), ..gun });
+    c.set(trunnion, FLAT, |c| {
+        c.bevel = 0.05;
+        c.paint(slate()).slab(
+            -0.56,
+            0.56,
+            &[(-1.3, -0.34), (1.1, -0.5), (1.5, -0.3), (1.5, 0.42), (1.1, 0.6), (-1.3, 0.5)],
+        );
+        c.metal(rgb(0.45, 0.46, 0.47));
+        for x in [-0.3, 0.3] {
+            c.turned(v(x, 0.5, 0.9), Vec3::Z, &[(0.0, 0.14), (1.5, 0.14), (1.52, 0.08), (2.1, 0.08)], 10);
+        }
+        c.paint(pale());
+        let bore = [(1.4, 0.47), (2.4, 0.45), (2.46, 0.36), (4.3, 0.33), (5.9, 0.3)];
+        c.turned(Vec3::ZERO, Vec3::Z, &bore, 16);
+        c.paint(orange()).turned(Vec3::ZERO, Vec3::Z, &[(3.3, 0.38), (3.7, 0.375)], 16);
+        // The brake.
+        gunmetal(c).turned(Vec3::ZERO, Vec3::Z, &[(5.8, 0.28), (6.7, 0.28), (6.7, 0.17), (6.5, 0.16)], 14);
+        c.paint(slate());
+        for z in [5.9, 6.25, 6.6] {
+            c.set(v(0.0, 0.0, z), FLAT, |c| {
+                let o = oct([-0.5, 0.5, -0.36, 0.36], 0.15);
+                c.loft(&o.map(|(x, y)| v(x, y, -0.08)), &o.map(|(x, y)| v(x * 0.94, y * 0.94, 0.08)));
+            });
+        }
+    });
+
+    // Search and Destroy: a mast with a wide surveillance radar that goes round and round.
+    let top = roof + 3.1;
+    let up = Stage { by: Vec3::NEG_Y * 6.2, ..Stage::of(Plan::Search, (0.2, 0.9)) };
+    way(c, up);
+    c.bevel = 0.04;
+    c.paint(slate()).turned(v(0.0, roof, 0.0), Vec3::Y, &[(0.0, 1.5), (0.5, 1.4), (0.56, 0.95), (1.3, 0.72)], 14);
+    c.paint(pale()).turned(v(0.0, roof + 1.2, 0.0), Vec3::Y, &[(0.0, 0.58), (1.5, 0.5), (1.52, 0.7), (1.8, 0.7)], 14);
+    c.paint(orange()).turned(v(0.0, roof + 1.75, 0.0), Vec3::Y, &[(0.0, 0.6), (0.28, 0.58)], 14);
+    let goes =
+        Stage { pivot: v(0.0, top, 0.0), size: v(0.3, 1.0, 1.0), also: Also::Sweep(v(0.0, top, 0.0), 1.5), ..up };
+    way(c, goes);
+    c.set(v(0.0, top, 0.0), FLAT, |c| {
+        c.paint(slate()).cuboid(v(0.0, 0.1, 0.0), v(1.5, 0.5, 1.1));
+        // The reflector: a wide dished band in panels, ribbed behind, leaning back a little.
+        c.set(v(0.0, 1.35, -0.1), turn(0.0, -0.16, 0.0), |c| {
+            for k in 0..7 {
+                let x = (k as f32 - 3.0) * 1.04;
+                let bow = |x: f32| x * x * 0.085;
+                let (a, b) = (x - 0.5, x + 0.5);
+                let h = 1.15 - (k as f32 - 3.0).abs() * 0.07;
+                let face =
+                    |z: f32| [v(a, -h, bow(a) + z), v(b, -h, bow(b) + z), v(b, h, bow(b) + z), v(a, h, bow(a) + z)];
+                c.paint(if k % 2 == 0 { pale() } else { grey() }).loft(&face(-0.1), &face(0.06));
+                c.paint(slate()).cuboid(v(x, 0.0, bow(x) - 0.2), v(0.14, h * 1.9, 0.2));
+            }
+            c.paint(orange());
+            for (y, s) in [(1.02, 1.0), (-1.02, 1.0)] {
+                c.cuboid(v(0.0, y, 0.12), v(2.4 * s, 0.14, 0.1));
+            }
+        });
+        // The horn that feeds it, on two arms, and a small one back to back.
+        c.paint(slate());
+        for x in [-0.5, 0.5] {
+            c.rod(v(x, 0.1, 0.3), v(x * 0.5, 1.0, 2.3), 0.08, 6);
+        }
+        c.cuboid(v(0.0, 1.1, 2.35), v(1.5, 0.34, 0.3));
+        c.glow().cuboid(v(0.0, 1.1, 2.18), v(1.3, 0.2, 0.06));
+        c.team().cuboid(v(0.0, 0.75, -0.95), v(2.2, 0.8, 0.24));
+    });
+
+    // Hold the Line: shutters run down over each course of the glass, and a lid of plates slides out
+    // from the kerb to the edge of the roof.
+    for (k, (y, w)) in [(G + 0.6, 4.0), (2.7, 3.75), (4.7, 3.3)].into_iter().enumerate() {
+        let (foot, head) = (if k == 0 { G + 0.3 } else { y - 0.02 }, y + 1.9);
+        let late = (2 - k) as f32 * 0.2;
+        let down = Stage {
+            pivot: v(0.0, head, 0.0),
+            size: v(1.0, 0.02, 1.0),
+            ..Stage::of(Plan::Hold, (0.15 + late, 0.5 + late))
+        };
+        way(c, down);
+        c.bevel = 0.05;
+        // Slats, each a little out over the one below.
+        let n = 4;
+        let step = (head - foot) / n as f32;
+        for s in 0..n {
+            let low = foot + s as f32 * step;
+            let out = |y: f32| w - 0.1 * (y - foot) + 0.24;
+            c.paint(if s == 1 { grey() } else { slate() });
+            c.plan(low, low + step - 0.03, 0.1, &ring(out(low), 12));
+        }
+        c.paint(orange());
+        for a in [0.0, 1.0, 2.0, 3.0] {
+            c.set(Vec3::ZERO, Quat::from_rotation_y((a * 3.0 + 0.5) * TAU / 12.0 + TAU / 24.0), |c| {
+                c.cuboid(v(0.0, foot + step * 1.5, w * 0.966 + 0.15), v(0.9, 0.16, 0.14));
+            });
+        }
+    }
+    let lid = Stage { pivot: v(0.0, roof, 0.0), size: v(0.45, 1.0, 0.45), ..Stage::of(Plan::Hold, (0.15, 0.6)) };
+    way(c, lid);
+    c.bevel = 0.05;
+    for k in 0..12 {
+        c.set(Vec3::ZERO, Quat::from_rotation_y(k as f32 * TAU / 12.0), |c| {
+            let (i, o) = (1.9f32, 3.78f32);
+            let (wi, wo) = (i * 0.262, o * 0.262);
+            let high = if k % 2 == 0 { 0.12 } else { 0.0 };
+            let face = |d: f32| {
+                [v(-wi, 0.34 + d, i), v(wi, 0.34 + d, i), v(wo, d, o), v(-wo, d, o)]
+                    .map(|p| p + Vec3::Y * (roof + high))
+            };
+            c.paint(if k % 2 == 0 { slate() } else { grey() }).loft(&face(-0.02), &face(0.26));
+            if k % 2 == 0 {
+                c.paint(orange()).loft(
+                    &[v(-0.42, 0.33, 3.3), v(0.42, 0.33, 3.3), v(0.42, 0.28, 3.55), v(-0.42, 0.28, 3.55)]
+                        .map(|p| p + Vec3::Y * (roof + high)),
+                    &[v(-0.42, 0.39, 3.3), v(0.42, 0.39, 3.3), v(0.42, 0.34, 3.55), v(-0.42, 0.34, 3.55)]
+                        .map(|p| p + Vec3::Y * (roof + high)),
+                );
+            }
+        });
+    }
+    // A cap on the shut hatch, which nothing stands on now.
+    let cap = Stage { by: Vec3::NEG_Y * 1.2, ..Stage::of(Plan::Hold, (0.25, 0.6)) };
+    way(c, cap);
+    c.paint(grey()).plan(roof + 0.4, roof + 0.72, 0.5, &ring(2.0, 12));
+    c.paint(slate()).plan(roof + 0.7, roof + 0.86, 0.2, &ring(1.3, 6));
+    c.team().plan(roof + 0.85, roof + 0.92, 0.03, &ring(0.95, 6));
+    c.moving(Motion::Still);
+}
+
+/// Armour that rises out of the lab's slab for Hold the Line, all round but for the way to the door.
+fn barriers(c: &mut Clay) {
+    use crate::models::Stage;
+    for (k, &(x, z, yaw, w)) in [
+        (-4.9, 7.35, 0.0, 3.6),
+        (4.9, 7.35, 0.0, 3.6),
+        (-7.45, 4.6, -PI / 2.0, 3.4),
+        (7.45, 4.6, PI / 2.0, 3.4),
+        (-7.75, 0.2, -PI / 2.0, 3.8),
+        (7.75, 0.2, PI / 2.0, 3.8),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let at = 0.25 + 0.1 * (k / 2) as f32;
+        let rises = Stage { by: Vec3::NEG_Y * 2.3, ..Stage::of(g2_sim::defs::Plan::Hold, (at, at + 0.45)) };
+        c.moving(Motion::Plan(rises));
+        c.set(v(x, G, z), turn(yaw, 0.0, 0.0), |c| {
+            c.bevel = 0.05;
+            let h = w / 2.0;
+            c.paint(slate()).slab(
+                -h,
+                h,
+                &[(-0.42, 0.0), (0.5, 0.0), (0.5, 0.3), (0.1, 1.9), (-0.2, 1.9), (-0.42, 1.5)],
+            );
+            c.paint(grey());
+            for s in [-1.0, 1.0] {
+                let m = s * h * 0.52;
+                c.slab(m - h * 0.4, m + h * 0.4, &[(0.5, 0.2), (0.62, 0.26), (0.26, 1.68), (0.14, 1.68)]);
+            }
+            c.paint(orange()).cuboid(v(0.0, 1.9, -0.05), v(w * 0.94, 0.1, 0.24));
+            c.glow().cuboid(v(0.0, 0.95, 0.36), v(0.16, 0.7, 0.16));
+        });
+    }
+    c.moving(Motion::Still);
 }
 
 /// A freight pod as the EU drops them, `l` long: cut corners, ribs, lit latches, on two skids.

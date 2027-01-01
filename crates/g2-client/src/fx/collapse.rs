@@ -158,14 +158,15 @@ pub(crate) const CROWD: usize = 3;
 /// How much later the upper part of what breaks on the way down lies there.
 const LATE: f32 = 0.22;
 
-/// On a chunk until it lies still: its way, what it is laid out about, how much lower or higher the
-/// ground is where it ends, and how far it is all turned about the building's middle.
+/// On a chunk until it lies still: its way, what it is laid out about, and how much lower or higher the
+/// ground is where it ends.
 #[derive(Component)]
 pub struct Chunk {
     way: Way,
     hub: Vec3,
     drop: f32,
-    turned: Quat,
+    /// How far it is all turned, and about what.
+    turned: (Quat, Vec3),
 }
 
 impl Collapse {
@@ -182,8 +183,9 @@ impl Collapse {
 impl Chunk {
     fn place(&self, age: f32) -> Transform {
         let mut tf = self.way.pose(self.hub, age);
-        tf.translation = self.turned * tf.translation;
-        tf.rotation = self.turned * tf.rotation;
+        let (turned, about) = self.turned;
+        tf.translation = about + turned * (tf.translation - about);
+        tf.rotation = turned * tf.rotation;
         tf.translation.y += self.drop * ease(age / self.way.lands().unwrap_or(1.0));
         tf
     }
@@ -213,14 +215,15 @@ struct Puff {
 }
 
 /// Puts the chunks of `fall` where a building stood, `root` its place on the ground and `aim` the way
-/// its gun was turned, if it has one, and has them come down; `of` is where the building stood that this
+/// its gun was turned, if it has one, and has them come down; only those that were there with these
+/// `plans` on (`rubble::Chunk::when`); `of` is where the building stood that this
 /// is a copy of, and `dress` makes what draws a chunk. `wreck` keeps the time and takes them away in the
 /// end.
 pub(crate) fn spawn(
     c: &mut Commands,
     sim: &Sim,
     fall: &crate::sculpt::rubble::Fall,
-    (root, aim): (Transform, f32),
+    (root, aim, plans): (Transform, f32, u8),
     (of, at, radius, shaded): (SimVec2, SimVec2, f32, bool),
     wreck: Wreck,
     dress: impl Fn(&mut ChildSpawnerCommands, usize, Chunk, Transform),
@@ -233,17 +236,20 @@ pub(crate) fn spawn(
         .chunks
         .iter()
         .enumerate()
+        .filter(|(_, c)| c.when & plans != 0)
         .map(|(k, c)| {
             let way = c.way.varied(std::array::from_fn(|_| rng.range(-1.0, 1.0)));
-            let turned = Quat::from_rotation_y(if c.aims { aim } else { 0.0 });
-            let lies = root.transform_point(turned * ((c.rest.0 + c.rest.1) / 2.0));
+            let turned = c.aims.map_or((Quat::IDENTITY, Vec3::ZERO), |about| (Quat::from_rotation_y(aim), about));
+            let lies = root.transform_point(turned.1 + turned.0 * ((c.rest.0 + c.rest.1) / 2.0 - turned.1));
             let drop = if way.lands().is_some() { ground(lies) / scale } else { 0.0 };
             (k, Chunk { way, hub: c.hub, drop, turned })
         })
         .collect();
     let mut puffs = Vec::new();
-    let all =
-        fall.chunks.iter().map(|c| c.rest).fold(0.0f32, |r, (lo, hi)| r.max(lo.abs().max(hi.abs()).xz().max_element()));
+    let all = chunks
+        .iter()
+        .map(|c| fall.chunks[c.0].rest)
+        .fold(0.0f32, |r, (lo, hi)| r.max(lo.abs().max(hi.abs()).xz().max_element()));
     // What is blown out from under it as it gives way; less of it from a gun or a trap.
     let small = (all / 7.0).clamp(0.4, 1.0);
     for k in 0..9 {
@@ -257,9 +263,9 @@ pub(crate) fn spawn(
         });
     }
     // Then a cloud wherever something heavy comes down.
-    for ((_, chunk), c) in chunks.iter().zip(&fall.chunks) {
+    for (k, chunk) in &chunks {
         let Some(at) = chunk.way.lands() else { continue };
-        let (lo, hi) = c.rest;
+        let (lo, hi) = fall.chunks[*k].rest;
         let (mid, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
         let wide = (half.x * half.z).sqrt();
         if wide < 0.5 {

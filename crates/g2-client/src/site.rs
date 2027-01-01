@@ -146,7 +146,7 @@ pub fn build(
     mut rising: ResMut<Assets<RisingMaterial>>,
     mut roots: Query<(Entity, &SimRef, &Children, Option<&mut Site>)>,
     bodies: Query<&Children, With<Body>>,
-    parts: Query<&MeshMaterial3d<StandardMaterial>>,
+    parts: Query<(&MeshMaterial3d<StandardMaterial>, Option<&crate::procanim::Moving>)>,
     living: Option<ResMut<crate::fx::Living>>,
 ) {
     let Some(mut assets) = assets.filter(|a| a.sculpted_look()) else { return };
@@ -170,7 +170,11 @@ pub fn build(
             let mut wear = |layer, base: &Handle<StandardMaterial>| wardrobe.wear(layer, base, &plain, &mut rising);
             let mut walls = Vec::new();
             for part in children.iter().filter_map(|c| bodies.get(c).ok()).flatten() {
-                let Ok(own) = parts.get(*part) else { continue };
+                let Ok((own, moves)) = parts.get(*part) else { continue };
+                // What a plan brought out is put away before the walls come down to it.
+                if moves.is_some_and(|m| matches!(m.motion, crate::models::Motion::Plan(s) if s.out)) {
+                    continue;
+                }
                 let m = wear(Layer::Walls, &own.0);
                 commands.entity(*part).remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(m));
                 walls.push((*part, own.0.clone()));
