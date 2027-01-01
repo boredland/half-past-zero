@@ -291,7 +291,7 @@ Each step is its own change, with the AI surveys run again after it.
 2. **Done. Easy:** small attacks at the original's times, no generals' powers, no handicap, and its buildings by the
    original's clock: a turret at 3:20, technology at 13:20, a superweapon at an hour. Its teams are in `opponent.toml`.
    Two differences are left: ours replaces each loss at once where the original waits until the whole team is dead,
-   and ours has to find the enemy first. China's two Hackers are left out.
+   and ours has to find the enemy first. China's two Hackers came in January 2027.
 3. **Done. How units behave:** a person's units take only targets in range and in view, leave plain buildings alone
    until told, and strike back together (`avenge.rs`). The computer's are as they were, but for one thing: turrets and
    houses with riflemen in them now count as much to them as units do.
@@ -308,8 +308,7 @@ Each step is its own change, with the AI surveys run again after it.
    Buildings block shots since (`sight.rs`), the EU Harvester carries men (`ropes.rs`), a house whose last man was
    killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
-   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out: China's Hackers,
-   teams of one specialist (Burton, Jarmen Kell, saboteurs), and tunnels and demo traps out in the field.
-   **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
+   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
    wave leaves, Overlords and Helixes are fitted out against what the enemy has, squads go for power or supplies first
    where the original's do, empty vehicles get a crew and the EU's hurt go to the barracks.
+   Hackers, teams of one specialist, tunnels and demo traps out in the field, and guards that go out to artillery came with that.
