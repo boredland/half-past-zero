@@ -298,6 +298,8 @@ pub fn clock(sim: &Sim, fixed: &Time<Fixed>) -> f32 {
 enum Which {
     Storm(SimVec2, u32),
     Beam(g2_sim::PlayerId, u8),
+    /// What the cannon sends up to orbit, by the building.
+    Rising(g2_sim::EntityId),
 }
 
 /// A firestorm or a beam as it is now.
@@ -316,6 +318,10 @@ struct Seen {
 /// How many seconds the light grows before a beam strikes, and it and a storm take to die away.
 const WARNING: f32 = 1.0;
 const FADE: f32 = 0.35;
+/// How many seconds a beam takes up to orbit and down. src: Zero Hour's `BeamTravelTime`.
+const RISES: f32 = 2.5;
+/// How high the cannon's lens stands once it is unfolded, by the building's radius.
+const LENS: f32 = 1.2;
 
 fn seen(sim: &Sim, now: f32) -> Vec<Seen> {
     let secs = |tick: u32| tick as f32 / TICKS_PER_SECOND as f32;
@@ -349,7 +355,23 @@ fn seen(sim: &Sim, now: f32) -> Vec<Seen> {
             tall: SKY,
         }
     });
-    storms.chain(beams).collect()
+    // It is sent up so long before it comes down, and ends as much earlier.
+    let rising = sim.world.beams().iter().filter_map(|b| {
+        let site = sim.world.entity(b.site)?;
+        let (from, until) = (secs(b.from) - RISES, secs(b.until) - RISES);
+        let there = ((now - from) / FADE).min((until - now) / FADE).clamp(0.0, 1.0);
+        let r = sim.world.rules.def(site.def).radius.to_f32();
+        (there > 0.0).then_some(Seen {
+            which: Which::Rising(b.site),
+            at: sim.to_world(site.pos) + Vec3::Y * LENS * r,
+            reach: r * 0.3,
+            wide: r * (0.1 + 0.2 * there),
+            age: now - from + WARNING,
+            there: [there; 2],
+            tall: SKY,
+        })
+    });
+    storms.chain(beams).chain(rising).collect()
 }
 
 /// How far the ground lies above or below `at` round about it.
@@ -422,7 +444,11 @@ fn draw(
                 Transform::from_translation(s.at).with_rotation(turn).with_scale(Vec3::new(reach, s.tall, reach));
             (shape, mesh, place)
         };
-        let parts = if storm { [Part::Fire, Part::Wall] } else { [Part::Foot, Part::Shaft] };
+        let parts: &[Part] = match s.which {
+            Which::Storm(..) => &[Part::Fire, Part::Wall],
+            Which::Beam(..) => &[Part::Foot, Part::Shaft],
+            Which::Rising(_) => &[Part::Shaft],
+        };
         let flicker = 1.0 + 0.12 * (s.age * 31.0).sin() + 0.08 * (s.age * 47.0 + 1.0).sin();
         let (color, power, range, up) = if storm {
             (Color::srgb(1.0, 0.5, 0.15), 6.0e6 * (s.reach / 14.0).min(1.5), s.reach * 3.0, 3.0 + s.reach * 0.3)
@@ -452,7 +478,7 @@ fn draw(
         if !is_new {
             continue;
         }
-        for p in parts {
+        for &p in parts {
             let (shape, mesh, place) = part(p);
             commands.spawn((
                 MatchEntity,

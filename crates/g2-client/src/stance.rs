@@ -130,8 +130,6 @@ pub fn joints(p: &Pose, k: u8, t: f32, stride: f32, hip: f32) -> Joints {
     let mut sinks = 1.0;
     if let Some(since) = p.cheer {
         j = cheer(since - LATE * (k as f32 * 0.618).fract());
-    } else if p.prone {
-        return j;
     } else if p.pace > 0.0 {
         let w = walk(stride, p.hurt);
         j = Joints {
@@ -232,6 +230,23 @@ mod tests {
             }
             assert!(lifts > 0.15, "{name} lifts his feet {lifts}");
             assert!(bends > 0.2, "{name}'s shin swings {bends}");
+        }
+    }
+
+    /// Nobody crawls. src: Zero Hour's Pathfinder runs upright (`AIPFDR_RNA`), and is hidden only while
+    /// standing still.
+    #[test]
+    fn everybody_walks_upright() {
+        for (name, parts) in men() {
+            let head = |pose: &Pose| {
+                let tops = parts.iter().filter(|p| matches!(p.motion, Motion::Soldier { k: 0, limb: Limb::Body, .. }));
+                tops.map(|p| place(p.motion, &p.transform(), pose).translation.y).fold(0.0, f32::max)
+            };
+            let stands = head(&standing());
+            for k in 0..20 {
+                let walks = head(&Pose { t: k as f32 * 0.07, pace: 4.0, ..standing() });
+                assert!(walks > 0.8 * stands, "{name}: {walks} of {stands}");
+            }
         }
     }
 

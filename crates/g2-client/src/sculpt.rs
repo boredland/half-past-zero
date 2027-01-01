@@ -428,10 +428,11 @@ pub fn model_of(name: &str) -> Option<u8> {
     MODELS.iter().position(|m| m.name == name).map(|k| k as u8)
 }
 
-/// What a vehicle moves on, as its model shows it.
+/// What a vehicle moves on or an aircraft is carried by, as its model shows it.
 #[derive(Clone, Copy, Default)]
 struct Runs {
     tracked: bool,
+    rotored: bool,
     /// How far apart the wheels it steers with are, middle to middle, where it has a pair of them.
     gauge: Option<f32>,
 }
@@ -446,6 +447,7 @@ fn runs(def: &g2_sim::Def) -> Runs {
         let out = parts.iter().filter(steers).map(|p| p.at.x.abs()).reduce(f32::max);
         Runs {
             tracked: parts.iter().any(|p| p.motion == Motion::Tread),
+            rotored: parts.iter().any(|p| matches!(p.motion, Motion::Spin { .. })),
             // A bike has one, in its middle.
             gauge: out.filter(|&x| x > 0.1).map(|x| x * 2.0 * def.radius.to_f32() / radius(model)),
         }
@@ -548,6 +550,38 @@ pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
     at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
 }
 
+/// What comes out of a building that is lived in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Vent {
+    Steam,
+    Smoke,
+    /// An open fire.
+    Fire,
+    /// The coloured smoke that marks where to drop something.
+    Flare,
+}
+
+/// Where the building called `name` with radius `r` smokes and steams while nothing is wrong with it,
+/// beside the `stacks` of industry.
+///
+/// src: Zero Hour's GLA buildings, the barracks of China and the supply drop zone.
+pub fn hearths(name: &str, r: f32) -> Vec<(Vent, Vec3)> {
+    use Vent::*;
+    let at: &[(Vent, [f32; 3])] = match name {
+        "GLA Command Center" => &[(Steam, [1.2, 6.0, -2.6]), (Smoke, [-5.2, 5.8, -0.6])],
+        "GLA Supply Stash" => &[(Steam, [-3.4, 3.9, -4.6])],
+        "GLA Barracks" => &[(Fire, [-0.6, 0.45, 0.9]), (Smoke, [-0.6, 1.6, 0.9])],
+        "GLA Tech Lab" => &[(Smoke, [-5.5, 4.4, -5.6])],
+        "GLA Black Market" => &[(Smoke, [-0.6, 3.8, -4.2])],
+        "GLA Scud Storm" => &[(Steam, [0.3, 1.0, 2.0]), (Steam, [-2.7, 1.0, -6.6])],
+        "APA Barracks" => &[(Smoke, [-4.1, 6.8, -4.4])],
+        "EU Supply Drop Zone" => &[(Flare, [0.0, 0.8, 0.75])],
+        _ => &[],
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&(vent, p)| (vent, Vec3::from(p) * r / radius(model))).collect()
+}
+
 /// Where the def called `name` with radius `r` lets its exhaust out, if that is to be seen.
 ///
 /// src: Zero Hour's bulldozers (`DozerSmokeLight`, `DozerSmokeHeavy`), Helix and Combat Bike.
@@ -557,6 +591,46 @@ pub fn exhausts(name: &str, r: f32) -> Vec<Vec3> {
         "APA Crane" => &[[-0.3, 2.4, -1.9]],
         "GLA Combat Cycle" => &[[0.25, 0.68, -1.4], [-0.25, 0.68, -1.4]],
         _ if name.starts_with("APA Air Transport") => &[[3.55, 3.55, -1.75], [-3.55, 3.55, -1.75]],
+        _ => return Vec::new(),
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
+}
+
+/// Whether `def` is carried by rotors.
+pub fn rotored(def: &g2_sim::Def) -> bool {
+    runs(def).rotored
+}
+
+/// The tips of the wings of the plane called `name` with radius `r`, if it leaves trails, and the
+/// seconds those hang in the air.
+///
+/// src: Zero Hour's `JetContrail` and `JetContrailThin`.
+pub fn wingtips(name: &str, r: f32) -> Option<([Vec3; 2], f32)> {
+    let ([x, y, z], secs) = match name {
+        "EU Fighter" => ([2.05, 0.97, -1.75], 1.0),
+        "EU Storm Fighter" => ([2.55, 0.98, -1.6], 1.0),
+        "EU Bomber" => ([2.05, 0.93, -2.45], 1.0),
+        "APA Fighter" => ([2.07, 0.9, -1.9], 1.0),
+        "EU Cargo Plane" => ([7.75, 3.95, -2.2], 2.5),
+        "EU Gunship" => ([7.1, 3.2, -0.86], 2.5),
+        "EU Heavy Bomber" => ([7.75, 1.9, -2.95], 2.5),
+        "EU Strike Jet" => ([4.0, 1.13, -2.3], 2.5),
+        "APA Cargo Plane" => ([7.4, 3.3, -1.78], 2.5),
+        "GLA Cargo Plane" => ([7.4, 1.95, -0.5], 2.5),
+        _ => return None,
+    };
+    let s = r / radius(model_of(name)?);
+    Some(([Vec3::new(x, y, z) * s, Vec3::new(-x, y, z) * s], secs))
+}
+
+/// The nozzles of the jet called `name` with radius `r` that take off with their afterburners lit.
+pub fn nozzles(name: &str, r: f32) -> Vec<Vec3> {
+    let at: &[[f32; 3]] = match name {
+        "EU Fighter" => &[[0.33, 0.98, -3.0], [-0.33, 0.98, -3.0]],
+        "EU Storm Fighter" => &[[0.46, 0.98, -3.1], [-0.46, 0.98, -3.1]],
+        "EU Bomber" => &[[0.76, 1.1, -2.9], [-0.76, 1.1, -2.9]],
+        "APA Fighter" => &[[0.0, 1.02, -3.05]],
         _ => return Vec::new(),
     };
     let Some(model) = model_of(name) else { return Vec::new() };
@@ -797,6 +871,12 @@ impl Shape {
         mesh.insert_indices(Indices::U32(index));
         mesh
     }
+}
+
+/// The paint of a Scud in the air, a linear factor: between the sand and rust of those on the rack, and
+/// as dirty.
+pub fn scud_paint() -> Vec3 {
+    kit::gla::sand().lerp(kit::gla::rust(), 0.5) * 0.6
 }
 
 /// An sRGB colour as the linear factor vertex colours are.
@@ -1854,14 +1934,18 @@ mod tests {
                 heavy.push(format!("{name} has {triangles} triangles"));
             }
             // The gear of a lab's battle plans is out for one of them at a time, and only then drawn. It has
-            // a few more pieces than the rest, as there are never many labs.
+            // a few more pieces than the rest, as there are never many labs; superweapons neither.
             let drawn = |plan: u8| {
                 let there = |m: Motion| !matches!(m, Motion::Plan(s) if s.out && s.plans & plan == 0);
                 pieces.iter().filter(|p| there(p.motion)).count()
             };
-            let (out, draws) =
-                ((0..3).map(|k| drawn(1 << k)).max().unwrap(), draws + 8 * (name == "EU Tech Lab") as usize);
-            assert!(out <= draws, "{name} has {out} pieces");
+            let (out, draws) = (
+                (0..3).map(|k| drawn(1 << k)).max().unwrap(),
+                draws + 8 * ["EU Tech Lab", "GLA Scud Storm", "EU Orbital Cannon"].contains(&name) as usize,
+            );
+            if out > draws {
+                heavy.push(format!("{name} has {out} pieces"));
+            }
             for p in pieces {
                 assert!(!p.shape.index.is_empty(), "{name}: a {:?} piece came out empty", p.slot);
                 let numbers = p.shape.pos.iter().chain(&p.shape.normal).chain(&p.shape.color);
