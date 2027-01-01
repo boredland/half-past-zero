@@ -415,9 +415,9 @@ impl World {
                     let id = self.spawn_owned(def, d.owner, at);
                     let def = self.entities.get(id).unwrap().def;
                     self.stats[d.owner.0 as usize].units_built += 1;
+                    self.drill(id, d.owner);
                     // As it comes out of a factory.
                     if d.slot == crate::outfit::FLOWN_IN {
-                        self.promote(id, self.rules.def(def).veteran as u8 + self.trained(d.owner, def) as u8);
                         self.man(id, d.owner);
                     }
                     self.events.push(Event::Produced { player: d.owner, def, at });

@@ -214,7 +214,7 @@ id = "subliminal"
 name = "Subliminal Messaging"
 cost = 500
 research_time = 40
-effects = [{ units = ["apa_tower", "apa_transport_speaker", "apa_heavy_tank_speaker"], effect = "aura", share = 200, rate = 25 }]
+effects = [{ units = ["apa_tower", "apa_transport_speaker", "apa_heavy_tank_speaker", "apa_troop_carrier", "apa_listening_post"], effect = "aura", share = 200, rate = 25 }]
 
 # Every ring of mines around a building ("mines" in abilities.toml) kills crews from now on.
 [[upgrade]]
@@ -322,13 +322,13 @@ cost = 2000
 research_time = 60
 effects = [{ units = ["apa_warlord", "apa_heavy_tank"], effect = "safe" }]
 
-# Critical Mass's.
+# Critical Mass's: another missile. src: `Nuke_NukeMissileWeapon`.
 [[upgrade]]
 id = "tactical_nukes"
 name = "Tactical Nukes"
 cost = 2000
 research_time = 40
-effects = [{ unit = "apa_fighter", effect = "damage", percent = 150 }]
+effects = [{ unit = "apa_fighter", effect = "weapon", weapon = { damage = 150, kind = "explosion", splash = 50, outer = { damage = 50, radius = 60 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } }]
 
 # Green Wind's.
 [[upgrade]]
