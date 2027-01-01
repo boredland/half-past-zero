@@ -198,13 +198,14 @@ fn a_line_can_end_in_a_guard() {
     assert!(matches!(w.entity(tank).unwrap().order, Order::Move { .. }));
 }
 
-/// Planes can neither stand still nor stay near: Hold stops them, Guard is refused.
+/// Planes can't stand still, so Hold stops them; they guard by circling (`force.rs`).
 #[test]
-fn planes_neither_hold_nor_guard() {
+fn planes_guard_but_do_not_hold() {
     let mut w = field(&[Force::new(0, EU_AIRFIELD, 110, 140), Force::new(0, EU_FIGHTER, 110, 140)]).w;
     let plane = first(&w, P0, EU_FIGHTER);
     let guard = CommandKind::Guard { units: vec![plane], what: Aim::Point(at(150, 150)) };
-    assert_eq!(order(&mut w, P0, guard), vec![Reject::CannotAttack]);
+    assert_eq!(order(&mut w, P0, guard), vec![]);
+    assert!(matches!(w.entity(plane).unwrap().order, Order::Guard { .. }));
     assert_eq!(order(&mut w, P0, CommandKind::Hold { units: vec![plane] }), vec![]);
     assert_eq!(w.entity(plane).unwrap().order, Order::Idle);
 }
