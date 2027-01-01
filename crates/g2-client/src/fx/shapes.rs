@@ -360,7 +360,7 @@ fn seen(sim: &Sim, now: f32) -> Vec<Seen> {
         let (from, until) = (secs(b.from) - RISES, secs(b.until) - RISES);
         let there = ((now - from) / FADE).min((until - now) / FADE).clamp(0.0, 1.0);
         let r = sim.world.rules.def(site.def).radius.to_f32();
-        (there > 0.0).then(|| Seen {
+        (there > 0.0).then_some(Seen {
             which: Which::Rising(b.site),
             at: sim.to_world(site.pos) + Vec3::Y * LENS * r,
             reach: r * 0.3,
