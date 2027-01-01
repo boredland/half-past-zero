@@ -78,8 +78,9 @@ pub fn check_known() -> Result<(), String> {
 /// What the names of random maps begin with.
 pub const PREFIX: &str = "random:";
 
-/// How many times a seed is tried before it is given up: far more than any has needed.
-const ATTEMPTS: u64 = 200;
+/// How many times a seed is tried before it is given up: of 12,000 seeds the worst needed 12. Codes
+/// come from others, and none may keep a page busy for long.
+const ATTEMPTS: u64 = 40;
 
 /// SAGE units, in which everything is laid out, to a world unit and to a height cell.
 const WORLD: i64 = SAGE_PER_WORLD;

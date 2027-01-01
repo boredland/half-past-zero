@@ -648,9 +648,9 @@ fn windowed(
             touch::TouchPlugin,
             (quality::plugin, rehearse::plugin),
         ))
-        .add_systems(Startup, (spawn_camera, lobby::follow_invitation))
+        .add_systems(Startup, spawn_camera)
         .add_systems(Last, saves::autosave_on_exit)
-        .add_systems(Update, settings::apply_window);
+        .add_systems(Update, (settings::apply_window, lobby::follow_invitation));
     if let Some(path) = record {
         app.insert_resource(sim::RecordTo(path)).add_systems(Last, sim::save_replay_on_exit);
     }

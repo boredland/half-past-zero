@@ -176,7 +176,7 @@ pub struct MapObject {
 
 /// A parsed map. Decoded chunks: `HeightMapData`, `BlendTileData` (base texture per cell),
 /// `ObjectsList`, `WaypointsList`, `PolygonTriggers` (water areas) and `WorldInfo`; the rest are skipped.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MapFile {
     /// Height map grid, including `border` cells on every side.
     pub grid_w: u32,
