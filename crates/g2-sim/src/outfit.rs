@@ -425,7 +425,10 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let had = e.plan;
         let whole = self.max_hp(e);
-        self.entities.get_mut(id).unwrap().plan = Some((plan, tick + PLAN_TICKS * if had.is_some() { 2 } else { 1 }));
+        let parts = e.plan_parts(tick);
+        let e = self.entities.get_mut(id).unwrap();
+        e.plan_had = parts;
+        e.plan = Some((plan, tick + PLAN_TICKS * if had.is_some() { 2 } else { 1 }));
         self.raise_hp(id, whole);
         if had.is_none() {
             return;

@@ -244,6 +244,12 @@ Read again in January 2027, each against the 1.04 data.
 | The radar | A right click sends the selection there, attack-move works there and powers can be aimed there | **Done** |
 | Force move | Alt, but left out of the retail key map | Not built: nobody has it in 1.04 |
 
+### What is seen of units and buildings
+
+| What | Original | Ours |
+|---|---|---|
+| Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+
 ### Economy
 
 | What | Original | Ours |

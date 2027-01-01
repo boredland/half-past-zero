@@ -906,6 +906,7 @@ impl World {
             crew_lost: 0,
             crew_back: 0,
             plan: None,
+            plan_had: [0; 3],
             launch_at: None,
             fitted: false,
             gun_at: 0,

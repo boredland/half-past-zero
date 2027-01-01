@@ -176,13 +176,11 @@ pub fn gun_of(source: ShellSource) -> Option<g2_sim::DefId> {
 
 /// How far ahead of a model's middle and how high the end of its gun is with the gun laid `angle`
 /// above level; `None` for one without a barrel.
-fn laid_muzzle(def: g2_sim::DefId, angle: f32) -> Option<(f32, f32)> {
-    let trunnion = crate::models::parts_for(g2_rules::rules().def(def)).into_iter().find_map(|p| match p.motion {
-        crate::models::Motion::Barrel { trunnion, .. } => Some(trunnion),
-        _ => None,
-    })?;
+fn laid_muzzle(def: g2_sim::DefId, angle: f32) -> Option<(f32, f32, Vec3)> {
+    let parts = crate::models::parts_for(g2_rules::rules().def(def));
+    let (pivot, trunnion) = parts.into_iter().find_map(|p| p.motion.barrel())?;
     let long = muzzle_of(def).0 - trunnion.z;
-    Some((trunnion.z + long * angle.cos(), trunnion.y + long * angle.sin()))
+    Some((trunnion.z - pivot.z + long * angle.cos(), trunnion.y + long * angle.sin(), pivot.with_y(0.0)))
 }
 
 /// Where shot `nth` of a fight leaves a model that has several barrels or tubes, in its frame with
@@ -237,10 +235,8 @@ fn muzzle_of(def: g2_sim::DefId) -> (f32, f32) {
     static ALL: std::sync::OnceLock<Vec<(f32, f32)>> = std::sync::OnceLock::new();
     let find = |d: &g2_sim::Def| {
         let r = d.radius.to_f32();
-        let guns = crate::models::parts_for(d).into_iter().filter_map(|p| match p.motion {
-            crate::models::Motion::Barrel { .. } => Some((p.at.z + p.size.z / 2.0, p.at.y)),
-            _ => None,
-        });
+        let barrels = crate::models::parts_for(d).into_iter().filter(|p| p.motion.barrel().is_some());
+        let guns = barrels.map(|p| (p.at.z + p.size.z / 2.0, p.at.y));
         let front = guns.max_by(|a, b| a.0.total_cmp(&b.0));
         front.unwrap_or(match d.armour {
             g2_sim::Armour::Infantry => (0.7, 1.4),
@@ -2008,7 +2004,9 @@ fn shell(
     // It leaves the end of the barrel, laid the way it goes.
     let ahead = f.at(0.02) - a;
     let laid = ahead.y.atan2(ahead.with_y(0.0).length()).clamp(0.0, crate::procanim::MAX_ELEVATION);
-    if let Some((reach, up)) = gun.filter(|_| above.is_none()).and_then(|g| laid_muzzle(g, laid)) {
+    if let Some((reach, up, pivot)) = gun.filter(|_| above.is_none()).and_then(|g| laid_muzzle(g, laid)) {
+        // Its ring may be off the model's middle.
+        a += Quat::from_rotation_y(hull) * pivot;
         a += ahead.with_y(0.0).normalize_or_zero() * reach + Vec3::Y * (up - SHELL_MUZZLE);
         f.from = a;
     }
@@ -2312,19 +2310,15 @@ pub enum Gait {
 }
 
 impl Gait {
-    /// Following `models.rs`: infantry walk, aircraft fly; constructors, artillery and armed
-    /// vehicles up to 12 a second (`combat_unit`'s cut) run on tracks; supply trucks, the bus
-    /// and fast vehicles roll on wheels.
+    /// Infantry walk, aircraft fly, and a vehicle runs on what its model shows.
     pub fn of(def: &g2_sim::Def) -> Gait {
-        let fast = def.speed() > g2_sim::Fx::from_ratio(12, g2_sim::TICKS_PER_SECOND as i64);
-        let artillery = def.deploy.is_some() || def.weapon().is_some_and(|w| w.shell.is_some());
         if def.flies() {
             Gait::Airborne
         } else if def.floats {
             Gait::Afloat
         } else if def.armour == g2_sim::Armour::Infantry {
             Gait::Foot
-        } else if def.is_constructor() || artillery || (def.weapon().is_some() && !fast) {
+        } else if crate::sculpt::tracked(def.name) {
             Gait::Tracked
         } else {
             Gait::Wheeled
@@ -3628,8 +3622,8 @@ mod tests {
         assert!(distinct.len() > 25, "points vary between buildings: {}", distinct.len());
     }
 
-    /// Tanks and constructors lay tread marks, trucks and fast vehicles only dust, squads a
-    /// little dust, aircraft nothing; standing still throws none.
+    /// What runs on tracks lays tread marks, what rolls on wheels only dust, squads a little
+    /// dust, aircraft nothing; standing still throws none.
     #[test]
     fn gaits_follow_the_models() {
         assert_eq!(Gait::of(def("EU Aegis Tank")), Gait::Tracked);
@@ -3637,6 +3631,16 @@ mod tests {
         assert_eq!(Gait::of(def("EU Howitzer")), Gait::Tracked);
         assert_eq!(Gait::of(def("GLA Technical")), Gait::Wheeled);
         assert_eq!(Gait::of(def("APA Harvester")), Gait::Wheeled);
+        // Slow and armed, or a constructor, and still on wheels; fast, and still on tracks.
+        for name in ["APA Crane", "APA Sunstorm", "EU Assault APC", "GLA Gun Truck", "GLA Mobile Chemist"] {
+            assert_eq!(Gait::of(def(name)), Gait::Wheeled, "{name}");
+        }
+        for name in ["GLA Rocket Artillery", "AOC Tractor", "AOC Budget Cruise"] {
+            assert_eq!(Gait::of(def(name)), Gait::Wheeled, "{name}");
+        }
+        for name in ["EU Sentry Drone", "AOC Doorstop"] {
+            assert_eq!(Gait::of(def(name)), Gait::Tracked, "{name}");
+        }
         assert_eq!(Gait::of(def("EU Recon Trooper")), Gait::Foot);
         assert_eq!(Gait::of(def("EU Stealth Helicopter")), Gait::Airborne);
         for g in [Gait::Tracked, Gait::Wheeled, Gait::Foot, Gait::Afloat, Gait::Airborne] {
