@@ -2160,7 +2160,7 @@ impl World {
                 if units.is_empty() {
                     return Err(Reject::NotOwner);
                 }
-                self.scatter(&units);
+                self.run_apart(&units);
                 Ok(())
             }
             CommandKind::LetOut { units, container } => {
@@ -2317,7 +2317,7 @@ impl World {
     /// `units` each go four times their own radius away from their middle, the furthest out first.
     ///
     /// src: Zero Hour's `AIGroup::groupScatter`.
-    fn scatter(&mut self, units: &[EntityId]) {
+    fn run_apart(&mut self, units: &[EntityId]) {
         let n = Fx::from_int(units.len() as i64);
         let sum = units.iter().fold(Vec2::ZERO, |s, &u| s + self.entities.get(u).unwrap().pos);
         let mut middle = Vec2::new(sum.x / n, sum.y / n);
