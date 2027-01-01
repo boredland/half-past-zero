@@ -2125,6 +2125,8 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
         Some(_) => side_name(Pick { faction: s.faction, general: s.general, random: false }),
         None => faction_tag(s.faction).to_owned(),
     };
+    let mut enemies: Vec<String> = picked.sides[1..].iter().map(side).collect();
+    enemies.dedup();
     let enemy = picked.sides[1..].iter().map(|s| ui.difficulty.credits(s.credits)).sum::<i64>();
     stats(
         c,
@@ -2134,7 +2136,7 @@ fn missions(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, profile: &Profile,
         &[
             ("You", side(&picked.sides[0])),
             ("Money", format!("${}", thousands(picked.sides[0].credits))),
-            ("Enemy", side(&picked.sides[1])),
+            ("Enemy", enemies.join(" and ")),
             ("Money", format!("${}", thousands(enemy))),
         ],
     );

@@ -265,6 +265,14 @@ pub enum Goal {
     Clear { owner: u8, area: Area },
     /// Every wagon that `Action::Ramps` opened under `tag` is full.
     Board { tag: u8 },
+    /// The town's opinion of the player (`Opinion`) stays above nothing until all that is tagged
+    /// `statues` is destroyed. Each one that falls raises it, and so does the player's first `tower`.
+    Opinion { statues: u8, tower: DefId },
+    /// No unit of seat `owner`'s gets to one of the `exits`. Done once the match has reached `after`
+    /// and none of them is left. Until `radios` the player hears where each of them is.
+    Stop { owner: u8, exits: &'static [Area], after: u32, radios: u32 },
+    /// No superweapon of seat `owner`'s is at work: without power, or gone.
+    Outage { owner: u8 },
 }
 
 impl Goal {
@@ -313,6 +321,10 @@ pub enum When {
     Done(u8),
     /// The player holds a civilian building in `area`: somebody of theirs is inside.
     Held(Area),
+    /// At least `n` of all that starts out tagged `tag` are destroyed, or captured.
+    Fallen { tag: u8, n: u8 },
+    /// The town's opinion of the player (`Goal::Opinion`) is below that, and not yet settled.
+    Disliked(u8),
     /// Train `train` stands at that station of its line.
     Stopped { train: u8, station: u8 },
     /// `ticks` after objective `done` was.
@@ -358,6 +370,9 @@ pub enum Action {
     /// Every building seat `player` has stops for `ticks`, as under an electromagnetic pulse: its
     /// defences, its power and what it trains.
     Stun { player: u8, ticks: u32 },
+    /// Seat `player` fires its superweapon, if it has one ready, at the dearest lot of the player's
+    /// that it sees in `area`. The rest of the time it waits.
+    Fire { player: u8, area: Area },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -382,6 +397,43 @@ pub struct Squad {
     pub since: u32,
 }
 
+/// What a town thinks of the player, out of `Opinion::MOST` (`Goal::Opinion`): it falls by itself,
+/// the faster the better it is. The figures are those of Zero Hour's Coburg.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opinion {
+    pub points: u8,
+    /// The tick it last fell, or began.
+    pub since: u32,
+    /// How many statues it has been raised for, and whether for a tower.
+    pub fallen: u8,
+    pub tower: bool,
+}
+
+impl Opinion {
+    pub const MOST: u8 = 100;
+
+    fn new(d: Difficulty) -> Opinion {
+        let points = [60, 50, 40][d as usize];
+        Opinion { points, since: 0, fallen: 0, tower: false }
+    }
+
+    /// What one statue is worth.
+    fn statue(d: Difficulty) -> u8 {
+        [40, 22, 15][d as usize]
+    }
+
+    /// The seconds until it falls by another point.
+    fn lasts(self) -> u32 {
+        const SECONDS: [(u8, u32); 9] =
+            [(70, 3), (60, 4), (50, 5), (40, 7), (30, 9), (20, 12), (15, 15), (10, 20), (5, 30)];
+        SECONDS.iter().find(|s| self.points >= s.0).map_or(60, |s| s.1)
+    }
+
+    fn raise(&mut self, by: u8) {
+        self.points = (self.points + by).min(Opinion::MOST);
+    }
+}
+
 /// A mission in play. Everything but `said` is part of the state hash.
 #[derive(Clone, Debug)]
 pub struct Run {
@@ -398,6 +450,8 @@ pub struct Run {
     pub tags: Vec<(u8, EntityId)>,
     /// Squads with standing orders, in spawn order.
     pub squads: Vec<Squad>,
+    /// What the town thinks of the player, in a mission with `Goal::Opinion`.
+    pub opinion: Option<Opinion>,
     /// `Some(true)` won, `Some(false)` lost.
     pub result: Option<bool>,
     /// Every message said, with its tick. Output only: nothing reads it back.
@@ -437,10 +491,17 @@ impl Mission {
         MatchSetup { map, seed, players, options: Default::default() }
     }
 
-    /// Where each side first stands: the first force placed for it. Its start, where the map has
-    /// none for it.
+    /// Where each side first stands: the first force placed for it, or brought in later. Its
+    /// start, where the map has none for it.
     pub fn homes(&self) -> Vec<Option<Vec2>> {
-        let first = |i| self.forces.iter().find(|f| f.owner as usize == i).map(|f| Vec2::from_int(f.at.0, f.at.1));
+        let later = self.triggers.iter().flat_map(|t| t.then).flat_map(|a| match *a {
+            Action::Spawn { forces, .. } => forces,
+            _ => &[],
+        });
+        let first = |i| {
+            let mut all = self.forces.iter().chain(later.clone());
+            all.find(|f| f.owner as usize == i).map(|f| Vec2::from_int(f.at.0, f.at.1))
+        };
         (0..self.sides.len()).map(first).collect()
     }
 
@@ -476,6 +537,11 @@ impl World {
             fired: vec![0; def.triggers.len()],
             tags: Vec::new(),
             squads: Vec::new(),
+            opinion: def
+                .objectives
+                .iter()
+                .any(|o| matches!(o.goal, Goal::Opinion { .. }))
+                .then(|| Opinion::new(difficulty)),
             result: None,
             said: Vec::new(),
         };
@@ -540,6 +606,8 @@ impl World {
     pub(crate) fn update_mission(&mut self) {
         let Some(mut run) = self.mission.take() else { return };
         if run.result.is_none() {
+            self.listen(&run);
+            self.judge(&mut run);
             self.check_objectives(&mut run);
             for (i, t) in run.def.triggers.iter().enumerate() {
                 let limit = match t.when {
@@ -731,10 +799,8 @@ impl World {
     pub fn objective_count(&self, i: usize) -> Option<(usize, usize)> {
         let run = self.mission.as_ref()?;
         match run.def.objectives.get(i)?.goal {
-            Goal::DestroyEach { tag } => {
-                let all = run.tags.iter().filter(|t| t.0 == tag);
-                Some((all.clone().filter(|t| !self.kept(run, tag, t.1)).count(), all.count()))
-            }
+            Goal::DestroyEach { tag } => Some(self.fallen(run, tag)),
+            Goal::Opinion { .. } => run.opinion.map(|o| (o.points as usize, Opinion::MOST as usize)),
             Goal::Take { tag } => {
                 let all = run.tags.iter().filter(|t| t.0 == tag);
                 let ours = |t: &&(u8, EntityId)| self.entities.get(t.1).is_some_and(|e| e.owner == Some(PLAYER));
@@ -776,6 +842,88 @@ impl World {
                 e.owner == Some(player) && e.hp > 0 && self.rules.def(e.def).is_unit() && area.contains(e.pos)
             }),
         }
+    }
+
+    /// Of all that starts out tagged `tag`: how many are destroyed or captured, and how many there were.
+    fn fallen(&self, run: &Run, tag: u8) -> (usize, usize) {
+        let all = run.tags.iter().filter(|t| t.0 == tag);
+        (all.clone().filter(|t| !self.kept(run, tag, t.1)).count(), all.count())
+    }
+
+    /// Seat `owner`'s units that are out on the map.
+    fn units_of(&self, owner: u8) -> impl Iterator<Item = &Entity> {
+        self.entities.iter().filter(move |e| {
+            let d = self.rules.def(e.def);
+            e.owner == Some(PlayerId(owner)) && e.hp > 0 && d.is_unit() && !d.is_support_jet() && e.inside.is_none()
+        })
+    }
+
+    /// `Action::Fire`. What of its own stands beside the target counts against it.
+    fn fire(&mut self, seat: PlayerId, area: Area) {
+        let least = 1_500;
+        let launcher = |p: &crate::defs::Power| {
+            p.requires.is_some_and(|r| self.rules.def(r).role() == Some(BuildingRole::Superweapon))
+        };
+        let all = self.powers_of(seat);
+        let found = all.into_iter().enumerate().find_map(|(i, p)| Some((i as u8, p.filter(launcher)?)));
+        let Some((slot, power)) = found.filter(|f| self.power_wait(seat, f.0) == Some(0)) else { return };
+        let there = self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none() && !self.aloft(e));
+        let (theirs, ours): (Vec<&Entity>, Vec<&Entity>) =
+            there.filter(|e| e.owner.is_some_and(|o| o.0 < NOBODY)).partition(|e| e.owner == Some(PLAYER));
+        let worth = |all: &[&Entity], at: Vec2| {
+            let near = all.iter().filter(|e| e.pos.distance(at) <= power.circle);
+            near.map(|e| self.rules.def(e.def).cost.credits).sum::<i64>()
+        };
+        let at = theirs
+            .iter()
+            .filter(|e| area.contains(e.pos) && self.sees(seat, e))
+            .map(|e| (worth(&theirs, e.pos) - worth(&ours, e.pos), e.pos))
+            .filter(|t| t.0 >= least)
+            .max_by_key(|&(w, p)| (w, p.x, p.y));
+        if let Some((_, at)) = at {
+            let _ = self.use_power(seat, slot, at);
+        }
+    }
+
+    /// Whoever must not get out and has the radio on is heard, and seen (`Goal::Stop`).
+    fn listen(&mut self, run: &Run) {
+        if !self.tick.is_multiple_of(TICKS_PER_SECOND) {
+            return;
+        }
+        for (o, s) in run.def.objectives.iter().zip(&run.objectives) {
+            let Goal::Stop { owner, radios, .. } = o.goal else { continue };
+            if *s == Status::Active && self.tick < radios {
+                let heard: Vec<EntityId> = self.units_of(owner).map(|e| e.id).collect();
+                for id in heard {
+                    self.bug(PLAYER, id, 2 * TICKS_PER_SECOND);
+                }
+            }
+        }
+    }
+
+    /// The town makes up its mind about the player.
+    fn judge(&self, run: &mut Run) {
+        let goals = run.def.objectives.iter().zip(&run.objectives);
+        let goal = goals.filter(|g| *g.1 == Status::Active).find_map(|(o, _)| match o.goal {
+            Goal::Opinion { statues, tower } => Some((statues, tower)),
+            _ => None,
+        });
+        let (Some((statues, tower)), Some(mut o)) = (goal, run.opinion) else { return };
+        let fallen = self.fallen(run, statues).0 as u8;
+        for _ in o.fallen..fallen {
+            o.raise(Opinion::statue(run.difficulty));
+        }
+        o.fallen = o.fallen.max(fallen);
+        let built = |e: &Entity| e.owner == Some(PLAYER) && e.def == tower && e.hp > 0 && e.construction.is_none();
+        if !o.tower && self.entities.iter().any(built) {
+            o.tower = true;
+            o.raise(10);
+        }
+        if self.tick >= o.since + o.lasts() * TICKS_PER_SECOND {
+            o.points = o.points.saturating_sub(1);
+            o.since = self.tick;
+        }
+        run.opinion = Some(o);
     }
 
     fn check_objectives(&self, run: &mut Run) {
@@ -833,6 +981,26 @@ impl World {
                     let full = ramps.peek().is_some() && ramps.all(|t| self.garrison_room(PLAYER, t.1) == Some(0));
                     full.then_some(Status::Done)
                 }
+                Goal::Stop { owner, exits, after, .. } => {
+                    if self.units_of(owner).any(|e| exits.iter().any(|x| x.contains(e.pos))) {
+                        Some(Status::Failed)
+                    } else {
+                        (self.tick >= after && self.units_of(owner).next().is_none()).then_some(Status::Done)
+                    }
+                }
+                Goal::Outage { owner } => {
+                    let big = |e: &&Entity| self.rules.def(e.def).role() == Some(BuildingRole::Superweapon);
+                    let mut all = self.entities.iter().filter(|e| e.owner == Some(PlayerId(owner))).filter(big);
+                    (self.tick > 1 && !all.any(|e| e.hp > 0 && e.works(self.rules))).then_some(Status::Done)
+                }
+                Goal::Opinion { statues, .. } => {
+                    let (fallen, all) = self.fallen(run, statues);
+                    match run.opinion {
+                        _ if fallen == all => Some(Status::Done),
+                        Some(o) if o.points == 0 => Some(Status::Failed),
+                        _ => None,
+                    }
+                }
             };
             if let Some(s) = now {
                 run.objectives[i] = s;
@@ -848,6 +1016,13 @@ impl World {
             When::At(t) => self.tick >= t,
             When::Entered { player, area } => self.in_area(run, PlayerId(player), area, None),
             When::Destroyed(tag) => !self.alive(run, tag),
+            When::Fallen { tag, n } => self.fallen(run, tag).0 >= n as usize,
+            When::Disliked(below) => {
+                let settled =
+                    |g: (&Objective, &Status)| matches!(g.0.goal, Goal::Opinion { .. }) && *g.1 != Status::Active;
+                run.opinion.is_some_and(|o| o.points < below)
+                    && !run.def.objectives.iter().zip(&run.objectives).any(settled)
+            }
             When::Done(n) => run.objectives.get(n as usize) == Some(&Status::Done),
             When::After { done, ticks } => {
                 run.done_at.get(done as usize).copied().flatten().is_some_and(|t| self.tick >= t + ticks)
@@ -959,6 +1134,7 @@ impl World {
                     let _ = self.call(PLAYER, slot as u8, &power, at);
                 }
             }
+            Action::Fire { player, area } => self.fire(PlayerId(player), area),
             // An AI already playing keeps what it has learnt; a second trigger may wake it too.
             Action::Wake { player, level } => {
                 self.ai[player as usize].get_or_insert_with(|| crate::ai::Ai::new(PlayerId(player), level, true));
@@ -1125,6 +1301,14 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
                 enemy && m.forces.iter().any(|f| f.owner == owner && area.contains(Vec2::from_int(f.at.0, f.at.1)))
             }
             Goal::Board { tag } => ramps(tag),
+            Goal::Stop { owner, exits, .. } => {
+                (owner as usize) < seats && owner != PLAYER.0 && !exits.is_empty() && exits.iter().all(|x| x.radius > 0)
+            }
+            Goal::Outage { owner } => {
+                let big = |f: &Force| rules.def(f.def).role() == Some(BuildingRole::Superweapon);
+                owner != PLAYER.0 && m.forces.iter().any(|f| f.owner == owner && big(f))
+            }
+            Goal::Opinion { statues, tower } => tag_ok(statues) && rules.def(tower).is_building(),
         };
         if !ok {
             return Err(format!("{}: objective {:?}", m.name, o.text));
@@ -1133,6 +1317,10 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
     for t in m.triggers {
         let ok = match t.when {
             When::Destroyed(tag) => tag_ok(tag),
+            When::Fallen { tag, n } => n > 0 && m.forces.iter().filter(|f| f.tag == Some(tag)).count() >= n as usize,
+            When::Disliked(below) => {
+                below <= Opinion::MOST && m.objectives.iter().any(|o| matches!(o.goal, Goal::Opinion { .. }))
+            }
             When::Done(n) | When::After { done: n, .. } => (n as usize) < m.objectives.len(),
             When::Entered { player, .. } => (player as usize) < seats,
             When::At(_) => true,
@@ -1160,6 +1348,9 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
             }
             Action::Wake { player, .. } => {
                 player != PLAYER.0 && m.sides.get(player as usize).is_some_and(|s| s.ai.is_none())
+            }
+            Action::Fire { player, area } => {
+                player != PLAYER.0 && (player as usize) < seats && area.radius > 0 && map.contains(area.centre())
             }
             Action::Credits { player, .. } | Action::Stun { player, .. } => (player as usize) < seats,
             Action::Upgrade { player, name } => {

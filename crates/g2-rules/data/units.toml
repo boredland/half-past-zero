@@ -2117,3 +2117,19 @@ turns = 90
 momentum = { gain = 240, damaged = 180, brakes = 50 }
 sight = 200
 experience = 50
+
+# One of Abu Discount's generators on its way to the coast: as the bomb truck, but for what it carries. Ours.
+[[unit]]
+id = "gla_generator"
+name = "GLA Generator Lorry"
+faction = "gla"
+hp = 220
+armour = "light"
+resists = "truck"
+radius = 14
+hull = [38, 16]
+body = [15, 37]
+speed = 50
+turns = 90
+sight = 200
+experience = 50

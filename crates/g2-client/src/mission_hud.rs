@@ -62,7 +62,9 @@ fn spawn(
     commands.spawn((crate::menu::MatchEntity, Panel, crate::theme::panel(list, SURFACE, k))).with_children(|l| {
         l.spawn(text(run.def.name, 17.0 * k, TEXT));
         for i in 0..run.def.objectives.len() {
-            l.spawn((text("", 14.0 * k, MUTED), ObjectiveLine(i)));
+            // Its own limit, or the panel leaves no room for the second line of a long one.
+            let wraps = Node { max_width: px(302.0 * k), ..default() };
+            l.spawn((text("", 14.0 * k, MUTED), wraps, ObjectiveLine(i)));
         }
     });
     // Clear of the objectives at any width, and centred where the window is wide enough.

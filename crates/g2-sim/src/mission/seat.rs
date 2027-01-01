@@ -90,6 +90,9 @@ impl World {
         {
             return;
         }
+        if based && (self.topple(run) || self.bar(run)) {
+            return;
+        }
         let road: Vec<(i64, i64)> = match goal {
             Some(Goal::Clear { area, .. }) if !based => vec![area.at],
             Some(Goal::Deliver { tag, .. }) if !based => {
@@ -155,6 +158,78 @@ impl World {
         }
         run.squads.push(Squad { tag: Some(SWEEP), owner: PLAYER, script: Script::Route(&[]), units: army, leg, since });
         self.bombard(point(leg), AHEAD);
+    }
+
+    /// While somebody must be kept in (`Goal::Stop`) the whole army goes for whoever of them is nearest
+    /// a way out. `false` if nobody is to be stopped, or nobody is there.
+    fn bar(&mut self, run: &mut Run) -> bool {
+        run.squads.retain(|s| s.tag != Some(SWEEP));
+        let goals = run.def.objectives.iter().zip(&run.objectives).filter(|g| *g.1 == Status::Active);
+        let found = goals.map(|g| g.0.goal).find_map(|g| match g {
+            Goal::Stop { owner, exits, .. } => Some((owner, exits)),
+            _ => None,
+        });
+        let Some((owner, exits)) = found else { return false };
+        let far = |p: Vec2| exits.iter().map(|x| x.centre().distance(p)).min().unwrap_or(Fx::ZERO);
+        let first = self.units_of(owner).filter(|e| self.sees(PLAYER, e)).min_by_key(|e| (far(e.pos), e.id));
+        let Some((at, way)) =
+            first.and_then(|e| Some((e.pos, exits.iter().min_by_key(|x| x.centre().distance(e.pos))?.centre())))
+        else {
+            return false;
+        };
+        let units = self.army();
+        // Ahead of him, not behind.
+        let gap = way - at;
+        let to = at + gap.scale((NEARBY / gap.length().max(NEARBY)).min(Fx::ONE));
+        if self.tick.is_multiple_of(PATIENCE / 2) {
+            let free = |u: &EntityId| {
+                matches!(
+                    self.entities.get(*u).unwrap().order,
+                    Order::Idle | Order::Move { .. } | Order::AttackMove { engaged: None, .. }
+                )
+            };
+            let free: Vec<EntityId> = units.iter().copied().filter(free).collect();
+            if !free.is_empty() {
+                self.attack_move(&free, to);
+            }
+        }
+        let script = Script::Route(&[]);
+        run.squads.push(Squad { tag: Some(SWEEP), owner: PLAYER, script, units, leg: 0, since: self.tick });
+        true
+    }
+
+    /// While the town makes up its mind (`Goal::Opinion`) the army goes for its statues, the nearest
+    /// home first. `false` once there is nothing of the kind.
+    fn topple(&mut self, run: &mut Run) -> bool {
+        let goals = run.def.objectives.iter().zip(&run.objectives).filter(|g| *g.1 == Status::Active);
+        let goal = goals
+            .map(|g| g.0.goal)
+            .find_map(|g| if let Goal::Opinion { statues, .. } = g { Some(statues) } else { None });
+        let (Some(tag), Some(home)) = (goal, self.start(PLAYER)) else { return false };
+        let left = run.tags.iter().filter(|t| t.0 == tag && self.kept(run, tag, t.1));
+        let left = left.filter_map(|t| self.entities.get(t.1)).map(|e| (e.pos.distance(home), e.id, e.pos));
+        let Some((_, statue, at)) = left.min_by_key(|l| (l.0, l.1)) else { return false };
+        let mut army = self.army();
+        army.truncate(MUSTER);
+        let under_way = run.squads.iter().any(|s| s.tag == Some(SWEEP) && s.leg > 0) && !army.is_empty();
+        run.squads.retain(|s| s.tag != Some(SWEEP));
+        // It can't wait for long: the town won't.
+        let go = (under_way || self.tick >= GUARD) && army.len() >= FEW || army.len() >= ENOUGH;
+        if go {
+            let idle: Vec<EntityId> =
+                army.iter().copied().filter(|&u| self.entities.get(u).unwrap().order == Order::Idle).collect();
+            let (there, late): (Vec<_>, Vec<_>) =
+                idle.into_iter().partition(|&u| self.entities.get(u).unwrap().pos.distance(at) <= NEARBY);
+            if !late.is_empty() {
+                self.attack_move(&late, at);
+            }
+            for u in there {
+                self.entities.get_mut(u).unwrap().order = Order::Attack { target: statue };
+            }
+        }
+        let (script, leg) = (Script::Route(&[]), u16::from(go));
+        run.squads.push(Squad { tag: Some(SWEEP), owner: PLAYER, script, units: army, leg, since: self.tick });
+        true
     }
 
     /// Without a base but with somebody to keep alive who lays charges: the others go ahead to the

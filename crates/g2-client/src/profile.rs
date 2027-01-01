@@ -218,16 +218,17 @@ mod tests {
         assert_eq!((p.unfinished(&r, zero), p.unfinished(&r, ours)), (zero, ours), "nothing is left");
     }
 
-    /// The war of three sides, the AntiOrcCoalition and Zero Hour's: each open from the start, and
+    /// The war of three sides, the AntiOrcCoalition and Zero Hour's two: each open from the start, and
     /// the ending follows the AntiOrcCoalition's last.
     #[test]
-    fn the_campaigns_are_three() {
-        use g2_sim::Faction::{Aoc, Eu};
+    fn the_campaigns_are_four() {
+        use g2_sim::Faction::{Aoc, Apa, Eu};
         let (r, p) = (rules(), Profile::default());
-        let all = [Campaign::HalfPastZero, Campaign::AntiOrcCoalition, Campaign::ZeroHour(Eu)];
+        let all = [Campaign::HalfPastZero, Campaign::AntiOrcCoalition, Campaign::ZeroHour(Eu), Campaign::ZeroHour(Apa)];
         assert_eq!(r.campaigns(), all);
-        assert_eq!(all.map(|c| r.campaign(c).count()), [8, 5, 5]);
-        assert_eq!(all.map(|c| r.mission(p.next(r, c)).key), ["first-light", "bath-night", "mind-the-gap"]);
+        assert_eq!(all.map(|c| r.campaign(c).count()), [8, 5, 5, 5]);
+        let firsts = ["first-light", "bath-night", "mind-the-gap", "finders-keepers"];
+        assert_eq!(all.map(|c| r.mission(p.next(r, c)).key), firsts);
         assert!(all.iter().all(|&c| p.unlocked(r, p.next(r, c).0 as usize)));
         assert!(r.campaign(Campaign::AntiOrcCoalition).all(|(_, m)| m.sides[0].faction == Aoc));
         assert!(crate::film::ends("aid-and-abet") && !crate::film::ends("cold-front"));

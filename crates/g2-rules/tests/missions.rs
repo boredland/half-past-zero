@@ -1010,3 +1010,137 @@ fn a_village_joins() {
     assert!(w.entities().any(|e| e.def == GLA_REBEL && e.owner == Some(ME)));
     assert_eq!(g2_sim::verify_replay(&w.replay(&s), s.map.clone(), r), Ok(w.state_hash()));
 }
+
+/// A town's opinion falls by itself and loses the mission at nothing; a statue on the ground and the
+/// first tower raise it, and with the last statue gone it is settled.
+#[test]
+fn a_town_makes_up_its_mind() {
+    static FORCES: [Force; 6] = [
+        Force::new(0, EU_DOZER, 60, 60),
+        Force::new(0, EU_AEGIS, 300, 170).times(4),
+        Force::new(0, EU_AEGIS, 200, 176).times(4),
+        Force::new(1, GLA_STATUE, 200, 200).tagged(1),
+        Force::new(1, GLA_STATUE, 300, 200).tagged(1),
+        Force::new(1, GLA_CC, 340, 60),
+    ];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Opinion { statues: 1, tower: EU_POWER } },
+        Objective { text: "", goal: Goal::Survive { ticks: 3_600 * S } },
+    ];
+    static SAYS: [Trigger; 2] = [
+        Trigger { when: When::Disliked(30), then: &[Action::Say("low")] },
+        Trigger { when: When::Fallen { tag: 1, n: 1 }, then: &[Action::Say("one")] },
+    ];
+    let r = with(vec![mission(&FORCES, &OBJ, &SAYS)]);
+    let points = |w: &World| w.mission().unwrap().opinion.unwrap().points;
+    let (mut w, _) = start(r);
+    assert_eq!((points(&w), w.objective_count(0)), (50, Some((50, 100))));
+    // Left alone it goes down, and says so on the way.
+    while w.winner().is_none() && w.tick() < 1_800 * S {
+        let before = points(&w);
+        w.step();
+        assert!(points(&w) <= before);
+    }
+    assert_eq!((status(&w)[0], w.mission().unwrap().result), (Status::Failed, Some(false)));
+    assert_eq!(w.mission().unwrap().said.iter().map(|s| s.1).collect::<Vec<_>>(), ["low"]);
+
+    let (mut w, _) = start(r);
+    let statues: Vec<_> = w.entities().filter(|e| e.def == GLA_STATUE).map(|e| e.id).collect();
+    let tanks: Vec<_> = w.entities().filter(|e| e.def == EU_AEGIS).map(|e| e.id).collect();
+    for (i, &target) in statues.iter().enumerate() {
+        w.submit(ME, CommandKind::Attack { units: tanks.clone(), target });
+        let mut before = 0;
+        while w.entity(target).is_some() && w.tick() < 300 * S {
+            before = points(&w);
+            w.step();
+        }
+        w.step();
+        if i == 0 {
+            assert!((before + 20..=before + 22).contains(&points(&w)), "{before} to {}", points(&w));
+        }
+    }
+    assert_eq!(status(&w), [Status::Done, Status::Active]);
+}
+
+/// Whoever is to be stopped is heard, and so seen, until the radios go off; one of them at the way
+/// out loses the mission, and with all of them gone in time it is won.
+#[test]
+fn nobody_gets_out() {
+    const ROAD: &[(i64, i64)] = &[(200, 200), (300, 200)];
+    const OUT: &[Area] = &[Area { at: (300, 200), radius: 20 }];
+    static FORCES: [Force; 1] = [Force::new(0, EU_DOZER, 60, 60)];
+    static LORRY: [Trigger; 1] = [Trigger {
+        when: When::At(S),
+        then: &[Action::Spawn { forces: &[Force::new(1, GLA_GENERATOR, 100, 200).convoy(ROAD)], route: &[] }],
+    }];
+    static GUARD: [Force; 2] = [Force::new(0, EU_DOZER, 60, 60), Force::new(0, EU_AEGIS, 200, 190).times(6)];
+    static OBJ: [Objective; 1] =
+        [Objective { text: "", goal: Goal::Stop { owner: 1, exits: OUT, after: 5 * S, radios: 3 * S } }];
+    let r = with(vec![mission(&FORCES, &OBJ, &LORRY), mission(&GUARD, &OBJ, &LORRY)]);
+    for m in r.missions {
+        assert_eq!(g2_sim::mission::validate(r, m, &crater_ridge()), Ok(()));
+    }
+    let (mut w, _) = start(r);
+    run_until(&mut w, 2 * S + 5);
+    let lorry = w.entities().find(|e| e.def == GLA_GENERATOR).expect("on its way");
+    assert!(w.sees(PlayerId(0), lorry), "by radio, far from anybody");
+    run_until(&mut w, 8 * S);
+    let lorry = w.entities().find(|e| e.def == GLA_GENERATOR).unwrap();
+    assert!(!w.sees(PlayerId(0), lorry), "the radio is off");
+    run_until(&mut w, 60 * S);
+    assert_eq!(w.mission().unwrap().result, Some(false));
+
+    let s = r.missions[1].setup(crater_ridge(), 1, None);
+    let mut w = World::with_mission(&s, r, MissionId(1), Difficulty::Normal);
+    run_until(&mut w, 60 * S);
+    assert_eq!(w.mission().unwrap().result, Some(true));
+}
+
+/// A cannon without power is an objective done; with it, it fires at what its seat sees in its area,
+/// and at nothing outside it.
+#[test]
+fn a_cannon_fires_while_it_has_power() {
+    const NEAR: Area = Area { at: (300, 300), radius: 60 };
+    static FIRE: [Trigger; 1] = [Trigger {
+        when: When::Every { from: S, every: S, times: 2_000, while_alive: None },
+        then: &[Action::Fire { player: 1, area: NEAR }],
+    }];
+    static OBJ: [Objective; 2] = [
+        Objective { text: "", goal: Goal::Outage { owner: 1 } },
+        Objective { text: "", goal: Goal::Survive { ticks: 3_600 * S } },
+    ];
+    const BASE: [Force; 4] = [
+        Force::new(1, EU_ORBITAL_CANNON, 340, 100),
+        Force::new(1, EU_POWER, 340, 200),
+        Force::new(1, EU_POWER, 340, 230),
+        Force::new(0, APA_CC, 60, 330),
+    ];
+    // One who sees them, unarmed.
+    const EYE: Force = Force::new(1, EU_DOZER, 300, 330);
+    static THERE: [Force; 6] = [BASE[0], BASE[1], BASE[2], BASE[3], EYE, Force::new(0, APA_CRANE, 300, 300).times(2)];
+    static AWAY: [Force; 6] = [BASE[0], BASE[1], BASE[2], BASE[3], EYE, Force::new(0, APA_CRANE, 200, 300).times(2)];
+    static DARK: [Force; 3] = [BASE[0], BASE[3], EYE];
+    let side = |m: Mission| Mission {
+        sides: Box::leak(Box::new([
+            Side { faction: Faction::Apa, credits: 0, ai: None, general: None, builds: None },
+            Side { faction: Faction::Eu, credits: 0, ai: None, general: None, builds: None },
+        ])),
+        ..m
+    };
+    let fired = |forces: &'static [Force]| {
+        let r = with(vec![side(mission(forces, &OBJ, &FIRE))]);
+        let (mut w, _) = start(r);
+        let slot = w.powers_of(PlayerId(1)).iter().position(|p| p.as_ref().is_some_and(|p| p.name == "Orbital Cannon"));
+        let mut at = None;
+        while at.is_none() && w.tick() < 300 * S {
+            let ready = slot.is_some_and(|s| w.power_wait(PlayerId(1), s as u8) == Some(0));
+            w.step();
+            let still = slot.is_some_and(|s| w.power_wait(PlayerId(1), s as u8) == Some(0));
+            at = (ready && !still).then_some(w.tick() / S);
+        }
+        (at.is_some(), status(&w)[0])
+    };
+    assert_eq!(fired(&THERE), (true, Status::Active));
+    assert_eq!(fired(&AWAY), (false, Status::Active));
+    assert_eq!(fired(&DARK), (false, Status::Done));
+}

@@ -201,7 +201,7 @@ fn a_tunnel_comes_back_without_its_defenders() {
 #[test]
 fn which_leave_a_hole() {
     for d in rules().defs.iter().filter(|d| d.is_building()) {
-        let not = ["GLA Demo Trap", "GLA Blast Trap", "GLA Battle Bus Wreck"];
+        let not = ["GLA Demo Trap", "GLA Blast Trap", "GLA Battle Bus Wreck", "GLA Statue"];
         let own = d.faction == Some(Faction::Gla) && !not.contains(&d.name);
         assert_eq!(d.rebuilt.is_some(), own, "{}", d.name);
     }

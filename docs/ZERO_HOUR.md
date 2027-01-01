@@ -99,7 +99,7 @@ In the order they were built.
    no general has more than nine powers (F1 to F9).
 6. **AI, training, missions, menus and effects (done).** The AI (`g2-sim/src/ai.rs`, `ai/`) builds,
    expands, trains what works against its enemy, spends points, and uses powers, superweapons, planes and
-   specialists. A training course and eighteen missions in three campaigns, which the Normal AI wins in the player's seat on
+   specialists. A training course and twenty-three missions in four campaigns, which the Normal AI wins in the player's seat on
    Easy and Normal (`g2-maps/tests/campaign.rs`). The points sheet (B), powers with their timers, every side's
    superweapon counted down at the top, what a grayed button waits for, and the powers' effects.
 7. **The nine other generals (done);** the AntiOrcCoalition's three are ours ([AOC.md](AOC.md)). `generals.toml` holds what each changes of their side; the
@@ -298,6 +298,7 @@ What is ours:
 - The computer's GLA, and on Hard its AntiOrcCoalition, is paid only part of its money (`income`, above).
 - A new supply center goes where three collectors can be on their way at once.
   Nothing else is built beside a pile that has no center yet.
+- Where a building of its was destroyed half done, it begins nothing within 160 for five minutes: who did it may be out of sight.
 - Without a supply center or the money for one, it sells what it can do without to build another. The original sells all it
   has and attacks.
 - It looks for the enemy at the starts first, not at every supply pile round its own base.

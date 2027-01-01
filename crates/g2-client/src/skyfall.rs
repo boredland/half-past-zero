@@ -314,9 +314,12 @@ fn charges(
     }
 }
 
-/// The ring round a spot being looked at from above, by where and until when.
+/// The ring round a spot being looked at from above, by where and until when, or round what is bugged.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
-struct Scan(SimVec2, u32);
+enum Scan {
+    Spot(SimVec2, u32),
+    Bug(g2_sim::EntityId),
+}
 
 /// What the player's side scans is ringed on the ground, a second ring sweeping out across it.
 fn scans(
@@ -330,26 +333,27 @@ fn scans(
     let w = &sim.world;
     let t = w.tick() as f32 / TICKS_PER_SECOND as f32 + since(&sim, &fixed);
     let ours = |p: g2_sim::PlayerId| p == sim.local || w.allied(p, sim.local);
-    // A bugged building is ringed as well, close by.
+    // Whatever is bugged is ringed as well, close by, and wherever it drives.
     let bugs = w.bugs().iter().filter_map(|b| {
         let e = w.entity(b.on)?;
         let radius = w.rules.def(e.def).radius + Fx::from_int(2);
-        Some(g2_sim::outfit::Ping { owner: b.owner, at: e.pos, radius, until: b.until })
+        Some((Scan::Bug(b.on), g2_sim::outfit::Ping { owner: b.owner, at: e.pos, radius, until: b.until }))
     });
-    let on: Vec<_> = w.pings().iter().copied().chain(bugs).filter(|p| ours(p.owner)).collect();
+    let on: Vec<_> =
+        w.pings().iter().map(|p| (Scan::Spot(p.at, p.until), *p)).chain(bugs).filter(|p| ours(p.1.owner)).collect();
     let place = |p: &g2_sim::outfit::Ping, sweep: bool| {
         let part = if sweep { (t * 0.6).fract() } else { 1.0 };
         let r = p.radius.to_f32() * part.max(0.02);
         Transform::from_translation(sim.to_world(p.at) + Vec3::Y * 1.2).with_scale(Vec3::new(r, 12.0, r))
     };
     for (e, s, mut tf, sweep) in &mut drawn {
-        match on.iter().find(|p| Scan(p.at, p.until) == *s) {
-            Some(p) => *tf = place(p, sweep),
+        match on.iter().find(|p| p.0 == *s) {
+            Some((_, p)) => *tf = place(p, sweep),
             None => commands.entity(e).despawn(),
         }
     }
-    for p in &on {
-        let s = Scan(p.at, p.until);
+    for (s, p) in &on {
+        let s = *s;
         if drawn.iter().any(|(_, d, ..)| *d == s) {
             continue;
         }

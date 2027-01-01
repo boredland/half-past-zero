@@ -71,7 +71,17 @@ pub struct Ai {
     regroup_until: u32,
     /// When it last sent its army out.
     last_wave: u32,
+    /// Where it has begun to build: some of it is gone again before it looks.
+    begun: Vec<Vec2>,
+    /// Where such a thing was destroyed before it was done, and when: the next goes up elsewhere. Who
+    /// does it may be out of sight (ours: in Coburg it lost thirteen airfields on one spot to a
+    /// rocket site under a net).
+    razed: Vec<(Vec2, u32)>,
 }
+
+/// How long it keeps away from where a building of its was destroyed half done, and how far.
+const WARY_TICKS: u32 = 5 * 60 * TICKS_PER_SECOND;
+const WARY_RADIUS: Fx = Fx::from_int(40);
 
 /// What a unit adds to a fight: hit points times damage per second, so a fresh tank counts
 /// for more than a damaged one and a fast gun for more than a slow one, with its owner's
@@ -111,6 +121,8 @@ impl Ai {
             known: Vec::new(),
             regroup_until: 0,
             last_wave: 0,
+            begun: Vec::new(),
+            razed: Vec::new(),
         }
     }
 
@@ -130,6 +142,9 @@ impl Ai {
         }
         if self.waves {
             self.campaign.hash_into(&mut put);
+        }
+        for &(p, t) in &self.razed {
+            put(p.x.0 as u64 ^ (p.y.0 as u64).rotate_left(32) ^ t as u64);
         }
         for e in &self.sent {
             put((e.index as u64) << 32 | e.generation as u64);
@@ -183,6 +198,15 @@ impl Ai {
         let me = self.player;
         let rules = world.rules;
         let mine: Vec<_> = world.entities().filter(|e| e.owner == Some(me) && !e.bound).collect();
+        // Nothing there any more is a building lost; a finished one is none of its worries.
+        let (tick, mut begun) = (world.tick(), std::mem::take(&mut self.begun));
+        begun.retain(|&at| {
+            let it = mine.iter().find(|e| rules.def(e.def).is_building() && e.pos == at);
+            self.razed.extend(it.is_none().then_some((at, tick)));
+            it.is_some_and(|e| !e.is_complete())
+        });
+        self.begun = begun;
+        self.razed.retain(|r| r.1 + WARY_TICKS > tick);
         let cc = mine.iter().find(|e| rules.def(e.def).role() == Some(BuildingRole::CommandCenter));
         // Endangered constructors get away first; one sent off this second builds nothing.
         let fleeing = self.protect_constructors(world, &mine, cc.map(|c| c.pos), out);
@@ -199,7 +223,12 @@ impl Ai {
         self.mend(world, &mine, idle_constructor, out);
         let home = cc.map(|c| c.pos).or_else(|| mine.first().map(|e| e.pos));
         self.remember(world);
+        let given = out.len();
         let busy = self.manage(world, &mine, home, &fleeing, out);
+        self.begun.extend(out[given..].iter().filter_map(|c| match *c {
+            CommandKind::Build { pos, .. } => Some(pos),
+            _ => None,
+        }));
         self.fight(world, &mine, home, &busy, out);
     }
 
@@ -1069,10 +1098,22 @@ fn suits(world: &World, me: PlayerId, def: crate::defs::DefId, pos: Vec2, anyhow
 /// Spiral search outward from `around` for the first valid foundation spot: level ground as far as Zero Hour's
 /// computer looks for it, with a closer look where the ground is broken, and else, as that does, any.
 pub(crate) fn find_spot(world: &World, me: PlayerId, def: crate::defs::DefId, around: Vec2) -> Option<Vec2> {
+    find_spot_off(world, me, def, around, &[])
+}
+
+/// The same, away from all of `razed` (`Ai::razed`).
+fn find_spot_off(
+    world: &World,
+    me: PlayerId,
+    def: crate::defs::DefId,
+    around: Vec2,
+    razed: &[(Vec2, u32)],
+) -> Option<Vec2> {
     let step = world.rules.def(def).radius * Fx::from_int(2) + Fx::from_int(4);
     let on = |ring: i64, step: Fx, anyhow: bool| {
         let cells = (0..8 * ring).map(move |k| spiral_cell(world, around, step, ring, k));
-        cells.into_iter().find(|&pos| suits(world, me, def, pos, anyhow))
+        let wary = |pos: Vec2| razed.iter().any(|r| r.0.distance(pos) < WARY_RADIUS);
+        cells.into_iter().find(|&pos| !wary(pos) && suits(world, me, def, pos, anyhow))
     };
     // src: `AIPlayer::buildStructureNow`, whose `limit` is 120 cells across, half of them to each side.
     let rings = (Fx::from_int(150) / step).floor_int().max(1);

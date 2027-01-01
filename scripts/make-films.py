@@ -189,6 +189,21 @@ def font(size, style="Bold"):
     return ImageFont.truetype(found.stdout.decode(), size)
 
 
+def strip(name, side):
+    """Who is speaking, as a strip at the lower left: its picture with transparency."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    wide = max(font(24).getlength(name), font(15).getlength(side))
+    x, y = 36, SIZE[1] - 152
+    d.rectangle([x, y, x + wide + 32, y + 56], fill=(8, 18, 40, 205))
+    d.rectangle([x, y, x + 5, y + 56], fill=(255, 220, 60, 255))
+    d.text((x + 18, y + 5), name, font=font(24), fill=(255, 255, 255, 255))
+    d.text((x + 18, y + 33), side, font=font(15), fill=(190, 210, 235, 255))
+    return np.asarray(image, np.float32)
+
+
 def chart(shot, secs, mission):
     """A map as the command post's screen shows it: light blue contours drawn by a sweep, and where the
     mission's sides stand. Frames, as arrays."""
@@ -321,7 +336,7 @@ def cut(args):
         encode = subprocess.Popen(
             f"ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {w}x{h} -r {FPS} -i - -c:v ffv1 {silent}".split(), stdin=subprocess.PIPE
         )
-        heard = []
+        heard, met = [], set()
         y, x = np.mgrid[-1 : 1 : h * 1j, -1 : 1 : w * 1j]
         rim = (1 - 0.35 * np.clip((x * x + y * y) / 2, 0, 1) ** 1.6)[..., None]
         for i, shot in enumerate(film["shot"]):
@@ -338,11 +353,19 @@ def cut(args):
                     capture_output=True, check=True,
                 ).stdout  # fmt: skip
                 frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+            # Whoever belongs to a side named in their cast is introduced the first time they are seen.
+            person = films["cast"].get(shot.get("who"), {})
+            label = strip(person["name"], person["side"]) if "side" in person and shot["who"] not in met else None
+            met.add(shot.get("who"))
             last, made = None, 0
             for last in frames:
                 if made == n:
                     break
-                encode.stdin.write((last * rim).astype(np.uint8).tobytes())
+                shown = last * rim
+                if label is not None:
+                    seen = np.clip(min(made / FPS - 0.3, 3.6 - made / FPS) / 0.25, 0, 1) * label[..., 3:] / 255
+                    shown = shown * (1 - seen) + label[..., :3] * seen
+                encode.stdin.write(shown.astype(np.uint8).tobytes())
                 made += 1
             for _ in range(n - made):
                 encode.stdin.write(last.tobytes())

@@ -1,6 +1,7 @@
 //! The GLA's people: loose shirts, sashes and head cloths, whatever they had to fight with.
 
 use super::*;
+use crate::sculpt::yard::hoop;
 
 fn boot() -> Vec3 {
     rgb(0.21, 0.14, 0.09)
@@ -1098,4 +1099,77 @@ pub(in crate::sculpt) fn phantom(c: &mut Clay) -> Finish {
         }
     });
     done(gla::finish())
+}
+
+/// Abu Discount in gold on a stone plinth: parka, chains and sunglasses, the key to the cannon held
+/// up for the whole town to see.
+pub(in crate::sculpt) fn statue(c: &mut Clay) -> Finish {
+    c.speck = 0.5;
+    let stone = |k: f32| rgb(0.56, 0.53, 0.47) * k;
+    c.bevel = 0.05;
+    for (half, y0, y1, k) in
+        [(1.7, 0.0, 0.34, 0.85), (1.36, 0.34, 0.66, 0.95), (1.02, 0.66, 2.2, 1.0), (1.16, 2.2, 2.45, 0.92)]
+    {
+        c.matte(stone(k)).cuboid(v(0.0, (y0 + y1) / 2.0, 0.0), v(half * 2.0, y1 - y0, half * 2.0));
+    }
+    // His banner down the front, and a plate to say who it is.
+    c.team().cuboid(v(0.0, 1.5, 1.035), v(1.05, 1.24, 0.05));
+    let gold = rgb(0.86, 0.60, 0.16);
+    c.metal(gold).cuboid(v(0.0, 1.5, 1.07), v(0.62, 0.5, 0.05));
+    c.within(Affine3A::from_scale_rotation_translation(Vec3::splat(1.72), FLAT, v(0.0, 2.45, 0.0)), |c| {
+        c.cast = Some(gold);
+        c.bevel = 0.015;
+        let cloth = Legs { sides: 14, ..legs(gold) };
+        leg(c, 1.0, v(0.24, 0.0, 0.12), cloth);
+        leg(c, -1.0, v(-0.25, 0.0, -0.06), cloth);
+        pelvis(c, gold, 14);
+        // A belly over the belt.
+        c.within(Affine3A::from_scale(v(1.08, 1.0, 1.16)), |c| ribs(c, gold, 16, 0.0));
+        c.lump(v(0.0, 1.55, 0.09), FLAT, v(0.6, 0.5, 0.46), 14);
+        // The parka, open to the waist, and its hood with the fur on it.
+        c.sheet((30, 9), 0.045, |u, t| {
+            let gap = 0.9 + 0.35 * t;
+            let a = gap / 2.0 + u * (TAU - gap);
+            let y = 2.05 - 1.02 * t;
+            let (w, d) = jacket(y.max(1.3));
+            let r = 1.12 + 0.1 * t + 0.03 * t * (a * 6.0).sin();
+            v(a.sin() * w * r, y, a.cos() * d * r)
+        });
+        for k in 0..19 {
+            let a = 0.55 + k as f32 / 18.0 * (TAU - 1.1);
+            let low = a.cos().max(0.0) * 0.12;
+            c.lump(v(a.sin() * 0.3, 2.13 - low, a.cos() * 0.25 - 0.03), turn(a, 0.0, 0.0), v(0.16, 0.19, 0.17), 7);
+        }
+        // Two chains on his chest.
+        for (w, y) in [(0.15, 1.72), (0.11, 1.84)] {
+            let link = |k: i32| {
+                let t = k as f32 / 4.0;
+                v(t * w, y + (2.03 - y) * t * t, 0.33 - 0.1 * t * t)
+            };
+            c.wire(&(-4..=4).map(link).collect::<Vec<_>>(), 0.024, 6);
+        }
+        face(c, gold, gold, true, 14);
+        hair(c, gold, 14);
+        c.cuboid(v(0.0, 2.345, 0.2), v(0.27, 0.025, 0.03));
+        c.both(|c| c.lump(v(0.068, 2.315, 0.2), FLAT, v(0.115, 0.085, 0.045), 9));
+        // One hand on his hip, the other up with the key.
+        let hand = v(-0.5, 2.78, 0.16);
+        arm(c, -1.0, v(-0.4, 1.94, 0.0), hand, FLAT, Sleeve { sides: 12, ..sleeve(gold, gold) });
+        arm(
+            c,
+            1.0,
+            v(0.4, 1.92, 0.0),
+            v(0.36, 1.36, 0.16),
+            turn(0.6, 0.0, 0.6),
+            Sleeve { sides: 12, ..sleeve(gold, gold) },
+        );
+        c.speck = 0.2;
+        hoop(c, hand + v(0.0, -0.17, 0.0), Vec3::Z, 0.12, 0.05);
+        c.rod(hand - Vec3::Y * 0.06, hand + Vec3::Y * 0.72, 0.04, 9);
+        for y in [0.5, 0.64] {
+            c.cuboid(hand + v(-0.12, y, 0.0), v(0.2, 0.08, 0.05));
+        }
+        c.cast = None;
+    });
+    Finish { dust_height: 0.5, ..gla::finish() }
 }

@@ -9,7 +9,7 @@ The engine needs no game files. EA's GPL release of *Generals/Zero Hour* in `ven
 ## Status
 
 Playable now: a training match, skirmish for up to eight sides against three AI levels, Onslaught's
-waves, three campaigns with eighteen missions, and up to eight people online. The rules are Zero Hour's
+waves, four campaigns with twenty-three missions, and up to eight people online. The rules are Zero Hour's
 (1.04), with the figures of our own that [docs/ZERO_HOUR.md](docs/ZERO_HOUR.md) lists; the same page says
 what does another job than in Zero Hour, unit by unit.
 

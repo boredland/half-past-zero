@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{Ai, find_spot, find_spot_beside, find_spot_toward, near_base, other_starts, roles, stand_off, strength};
+use super::{
+    Ai, find_spot_beside, find_spot_off, find_spot_toward, near_base, other_starts, roles, stand_off, strength,
+};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
     AbilityKind, Act, Blast, BuildingRole, Cargo, Class, Def, DefId, Fitting, Origin, Power, PowerKind, Rules,
@@ -552,7 +554,7 @@ impl Ai {
                 let hand = builder(look.home, &busy).and_then(|b| world.entity(b));
                 hand.and_then(|b| self.harbour(look, def, b.pos))
             }
-            _ => find_spot(world, me, def, look.home),
+            _ => find_spot_off(world, me, def, look.home, &self.razed),
         };
         if let Some(pos) = pos
             && let Some(b) = builder(pos, &busy)

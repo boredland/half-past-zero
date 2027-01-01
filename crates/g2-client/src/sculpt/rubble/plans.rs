@@ -51,6 +51,7 @@ pub(super) const COLLAPSES: &[(&str, Planned)] = &[
     ("GLA Scud Storm", gla_scud_storm),
     ("GLA Demo Trap", gla_demo_trap),
     ("GLA Blast Trap", gla_blast_trap),
+    ("GLA Statue", gla_statue),
     ("AOC Dugout", aoc_dugout),
     ("AOC Generator", aoc_generator),
     ("AOC Post Office", aoc_post_office),
@@ -1139,6 +1140,16 @@ fn gla_demo_trap() -> Plan {
         cut(boxed([-FAR, FAR, -FAR, FAR], 0.25, FAR), Go::Crush { lag: 0.0, to: 0.3 }),
     ];
     Plan { pad: 0.08, ..plan(GLA, cuts, heap(18, 0.0, 1.5)) }
+}
+
+/// He breaks off at the ankles and goes down on his face; the plinth cracks under him.
+fn gla_statue() -> Plan {
+    let cuts = vec![
+        cut(boxed([-FAR, FAR, -FAR, FAR], 2.55, FAR), Go::Tip { lag: 0.1, toward: 0.1, joint: None }),
+        cut(boxed([-FAR, FAR, -FAR, FAR], 0.5, FAR), Go::Crush { lag: 0.5, to: 0.5 }),
+        rest(0.3),
+    ];
+    plan(MUD, cuts, heap(30, 0.0, 1.8))
 }
 
 fn gla_blast_trap() -> Plan {

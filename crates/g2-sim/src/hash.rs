@@ -587,6 +587,11 @@ impl World {
             if m.difficulty != crate::mission::Difficulty::Normal {
                 h.u64(0x6469_6600 | m.difficulty as u64);
             }
+            // Only in a mission that has one.
+            if let Some(o) = m.opinion {
+                h.u64(0x6f70_0000_0000 | (o.points as u64) << 16 | (o.fallen as u64) << 8 | o.tower as u64);
+                h.u64(o.since as u64);
+            }
             for s in &m.squads {
                 h.u64(0x7371_0000 | (s.owner.0 as u64) << 8 | s.tag.map_or(0xff, u64::from));
                 hash_script(&mut h, s.script);

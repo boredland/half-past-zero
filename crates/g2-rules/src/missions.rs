@@ -16,8 +16,10 @@ use g2_sim::mission::{
 };
 
 use crate::ids::*;
+use zero_hour_china::*;
 use zero_hour_usa::*;
 
+mod zero_hour_china;
 mod zero_hour_usa;
 
 const fn f(owner: u8, def: g2_sim::DefId, x: i64, y: i64) -> Force {
@@ -28,7 +30,7 @@ const fn area(x: i64, y: i64, radius: i64) -> Area {
     Area { at: (x, y), radius }
 }
 
-pub static MISSIONS: [Mission; 18] = [
+pub static MISSIONS: [Mission; 23] = [
     // 1. EU: a small GLA cell, an Easy opponent, help on the way.
     Mission {
         key: "first-light",
@@ -1487,4 +1489,9 @@ pub static MISSIONS: [Mission; 18] = [
     SNOW_BUSINESS,
     OILS_WELL,
     FRESH_AIR,
+    FINDERS_KEEPERS,
+    NIGHT_SHIFT,
+    BUST,
+    LEAVING_WITHOUT_PAYING,
+    HANDS_OFF,
 ];

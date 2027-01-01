@@ -99,7 +99,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 248] = [
+static MODELS: [Model; 250] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -276,6 +276,8 @@ static MODELS: [Model; 248] = [
     model("EU Rail Wagon", 15.0 / 6.0 * 2.0, eu_buildings::loading_dock),
     model("EU Battleship", 10.0, boats::battleship),
     model("EU Aid Lorry", 3.5, eu_vehicles::aid_lorry),
+    model("GLA Statue", 12.0 / 7.0, infantry::statue),
+    model("GLA Generator Lorry", 3.31, gla_vehicles::generator_lorry),
     model(WIRED_FPV, 1.79, aoc::fpv_wired),
     // What stands for no def but for a building of a map's own.
     house("Timbered House", [4.20, 2.70, 8.30], town::timbered),
@@ -802,6 +804,8 @@ struct Clay {
     group: usize,
     slot: Slot,
     tint: Vec3,
+    /// What everything is cast in, whatever it is meant to be made of.
+    cast: Option<Vec3>,
     /// How readily this paint wears off along edges, 0 to 1.
     wear: f32,
     bevel: f32,
@@ -821,6 +825,7 @@ impl Clay {
             group: 0,
             slot: Slot::Paint,
             tint: Vec3::ONE,
+            cast: None,
             wear: 0.6,
             bevel: 0.03,
             frame: Affine3A::IDENTITY,
@@ -937,6 +942,7 @@ impl Clay {
     }
 
     fn stuff(&mut self, slot: Slot, tint: Vec3, wear: f32) -> &mut Self {
+        let (slot, tint, wear) = self.cast.map_or((slot, tint, wear), |cast| (Slot::Metal, cast, 0.3));
         (self.slot, self.tint, self.wear) = (slot, tint, wear);
         self
     }

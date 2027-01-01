@@ -1,9 +1,10 @@
-# The briefing films of the last four missions, and the ending, after the way Red Alert 2 did it: an
+# The briefing films of the campaigns, and the ending of ours, after the way Red Alert 2 did it: an
 # officer at her desk, a general with an animal, a villain on the line. Read by scripts/make-films.py.
 # Everybody in them is made up and drawn by a model; no face or voice is meant to be anyone's.
 #
 # [cast.X]  `looks` goes into every picture of X; `voice` says how X
-#           sounds, in the same words for every shot, or X changes voice between them.
+#           sounds, in the same words for every shot, or X changes voice between them. With `side`, a
+#           strip with name and side introduces X in every film.
 # [set.X]   a room: `place` goes into every picture taken there.
 # [[film]]  `key` is the mission's (or "ending"). Each [[film.shot]]: who, on which set, `does` what, and
 #           `says` which lines, in other clothes than usual with `looks`; `after` is what X does when they are said; `lead` and `tail` are what to keep before and after them, in seconds; without `who` it is a cutaway: `show` names a picture or a clip; a map's
@@ -29,6 +30,7 @@ looks = "an athletic attractive woman mechanic aged 32, short messy bright coppe
 
 [cast.discount]
 name = "Abu Discount"
+side = "Global Liberation Army"
 person = "man"
 voice = "an oily, boastful, hoarse salesman's voice with a thick made-up accent"
 looks = "a smug overweight gangster warlord aged 50 with a dyed black goatee, gold-rimmed sunglasses, three thick gold chains, gold rings on every finger, open leopard-print silk bathrobe over a bare hairy chest"
@@ -53,6 +55,7 @@ looks = "a glamorous confident woman railway announcer aged 35, sleek glossy bla
 
 [cast.formular]
 name = "General von Formular"
+side = "European Union"
 person = "man"
 voice = "a clipped, precise, dry baritone voice with a strong German accent"
 looks = "a very tall skinny man aged 63 with a gigantic grey handlebar moustache, thin grey side-parted hair, small round reading glasses, a mustard yellow checked tweed suit, a turquoise bow tie, a row of ballpoint pens in his breast pocket"
@@ -98,6 +101,27 @@ name = "Rocco Kaboom"
 person = "man"
 voice = "a booming, greasy, over-excited radio host's voice with an exaggerated American accent"
 looks = "a vain chubby radio host aged 52 with a towering orange-tanned quiff, a thin moustache, gold rimmed tinted glasses, huge silver headphones round his neck, a shiny purple satin shirt open at the chest, too many gold rings"
+
+[cast.vivi]
+name = "Vivi"
+side = "Asia-Pacific Alliance"
+person = "woman"
+voice = "a bright, warm, quick voice with a light Australian accent"
+looks = "a glamorous, quick-witted East Asian woman aged 33, the host of a live video stream, long wavy dark brown hair with one apricot-coloured strand, apricot lipstick, small gold hoop earrings, a fitted emerald green satin blouse with a deep neckline and a tiny clip-on microphone at the collar"
+
+[cast.director]
+name = "Director Upgrade"
+side = "Asia-Pacific Alliance"
+person = "man"
+voice = "a soft, precise, worried tenor voice with a light Singaporean accent"
+looks = "a tidy, worried East Asian company director aged 57 with a round face, silver side-parted hair, thin square glasses, a slim lilac suit, a pale yellow shirt and a sky blue tie"
+
+[cast.rui]
+name = "Captain Rui"
+side = "Asia-Pacific Alliance"
+person = "woman"
+voice = "a low, sleepy, dry alto voice with a light New Zealand accent"
+looks = "an athletic, attractive, sleepy East Asian woman bomber pilot aged 36 with shoulder-length tousled black hair, light freckles and a dry half smile, a white and turquoise flight suit with its sleeves tied around her hips, a tight light grey vest"
 
 [set.platform]
 place = "at the white and pink counter of a cheerful ticket office on the platform of a sunny old European railway station, an iron and glass roof, flower boxes with tulips, a big station clock and a blue express train behind, warm daylight"
@@ -157,6 +181,37 @@ place = "at sunset on a rooftop terrace above a glittering seaside city, alone, 
 
 [set.under]
 place = "crouching alone on a marble floor in the space underneath a long white dining table, a white lace tablecloth hanging left and right, pale blue rococo wall far behind"
+
+[set.stream]
+place = "behind an empty white desk in a live stream studio in apricot and turquoise in the evening, a round ring light and a phone on a tripod at the side, potted plants, a shelf with colourful vases, a dark blue sky in the big window"
+[set.canteen]
+place = "behind the steel serving counter of a clean army canteen with yellow chairs in the evening, a bundle of shiny copper pipes on the counter, a parked light grey tank outside the window"
+[set.fax]
+place = "at a white desk with a grey fax machine on it in a tidy office in the evening, white shelves with grey ring binders, warm lamps, one potted lemon tree"
+[set.gate]
+place = "at night in front of the closed gate of a shut-down power station, two cold cooling towers without steam in the moonlight, a white hard hat on his head"
+[set.control]
+place = "at night in the dark control room of an old power station, a pale green console with round dials and one large red button"
+[set.hangar]
+place = "at night in a bright hangar in front of a modern light grey jet bomber"
+[set.square]
+place = "on the market square of an old German town with half-timbered houses, a bronze statue of a bearded man on a horse behind her"
+[set.sculptor]
+place = "in a bright sculptor's workshop next to a clay model of himself on a horse"
+[set.squarenight]
+place = "on the market square of an old German town with half-timbered houses in the evening"
+[set.cockpit]
+place = "in the pilot's seat of a jet bomber in flight by day, clouds in the side window"
+[set.yard]
+place = "on a yard beside a dark blue lorry with a yellow diesel generator on its flatbed"
+[set.roadside]
+place = "at the side of a country road, a parked lorry with a yellow generator behind her"
+[set.faxroom]
+place = "behind a wooden desk with a grey fax machine in a neat German office in the evening, filing cabinets, a harbour in the window"
+[set.quay]
+place = "on a harbour quay at dusk beside a stack of shipping containers"
+[set.harbour]
+place = "on a harbour promenade at dusk, cranes and warm lights across the water"
 
 [[film]]
 key = "youve-got-mail"
@@ -588,3 +643,162 @@ looks = "a glamorous confident woman railway announcer aged 35, sleek glossy bla
 close = true
 does = "gives a slow, knowing smile"
 says = "If all goes well, expect fresh air in half an hour. If not, please close the windows. Goodbye, Commander. And mind the gap."
+
+[[film]]
+key = "finders-keepers"
+title = "Finders Keepers"
+[[film.shot]]
+who = "vivi"
+set = "stream"
+does = "sits at the desk with both hands resting flat on it and looks into the camera, alert and amused"
+says = "Good evening, Commander. The Germans have sent us a fax. The EU base near Stuttgart is empty, and Abu Discount has moved in. Look what he's found."
+[[film.shot]]
+who = "discount"
+set = "canteen"
+does = "holds the small silver key up still in his right hand, his left hand stays flat on the counter, and beams at the camera"
+says = "The key to the big cannon in Hamburg! With this cannon, every town in Europe pays me. Every month!"
+[[film.shot]]
+who = "director"
+set = "fax"
+does = "sits upright with both hands folded on the desk the whole time and looks into the camera, worried and determined"
+says = "That cannon can hit any town from here to Lisbon. He must not get to it, Commander. Take the base, and take the key."
+[[film.shot]]
+show = "map"
+map = "zh:MD_CHI01"
+marks = [[90, 646], [250, 140]]
+labels = ["FORMER EU BASE, STUTTGART", "THE GATE IS OPEN"]
+says_by = "vivi"
+says = "Build up in the south-west, then attack the base in the north. There are bombs buried in the roads, so send a listening post ahead."
+[[film.shot]]
+who = "vivi"
+set = "stream"
+close = true
+does = "leans a little towards the camera with a small private smile, her hands out of the picture"
+says = "He needs that key. Without it, he's a man with a lot of copper pipe."
+
+[[film]]
+key = "night-shift"
+title = "Night Shift"
+[[film.shot]]
+who = "director"
+set = "gate"
+does = "stands still holding the sheet of paper in both hands at chest height and looks into the camera, worried"
+says = "We have the base, but he got away with the key. Luckily, the cannon ran on nuclear power, and Germany has switched that off. Now the power station has sent us a fax: he is at the gate, and he wants to switch it on again."
+[[film.shot]]
+who = "discount"
+set = "control"
+does = "keeps his right hand flat on the console and his left hand pointing at the red button without ever touching it, and complains to the camera, outraged"
+says = "They build it, it works, and then they turn it off and go home! In my family, we turn off the light. Not the whole power station!"
+[[film.shot]]
+who = "rui"
+set = "hangar"
+does = "stands still with the paper cup in her right hand, her left arm hanging at her side, and looks into the camera, calm and dry"
+says = "Finding him in the dark is no problem. But I'm not guessing with bombs next to a nuclear power station. Take his listening post, and we'll have the exact position of every one of his trucks."
+[[film.shot]]
+show = "map"
+map = "zh:MD_CHI02"
+marks = [[340, 320], [160, 508], [58, 85]]
+labels = ["POWER STATION, SHUT DOWN", "PLEASE DO NOT SWITCH ON"]
+says_by = "vivi"
+says = "Hold the reactor and both bunkers for ten minutes. Then help arrives, and you can drive him out."
+[[film.shot]]
+who = "vivi"
+set = "stream"
+close = true
+does = "looks into the camera with a dry half smile, her hands out of the picture"
+says = "Germany took over twenty years to switch that thing off, and he thought he'd have it back on by breakfast. Now he'll need generators, and those cost money."
+
+[[film]]
+key = "bust"
+title = "Bust"
+[[film.shot]]
+who = "vivi"
+set = "square"
+does = "stands with both hands in her coat pockets the whole time and looks into the camera, dry and serious"
+says = "This is Coburg. He's told them he already has the cannon, and that he'll fire it if they don't pay. So they pay."
+[[film.shot]]
+who = "discount"
+set = "sculptor"
+does = "keeps his left hand on his hip and points at the clay model with his right, and boasts to the camera, very pleased with himself"
+says = "They pay, and they build me statues! Two more weeks, and I can buy all the generators I need."
+[[film.shot]]
+who = "director"
+set = "fax"
+does = "holds the sheet of paper still in both hands just above the desk and looks over it into the camera, unhappy"
+says = "The town has sent us a fax. They are so afraid of him that they want us to leave. If they all think so, we have to go, and he keeps Coburg."
+[[film.shot]]
+show = "map"
+map = "zh:MD_CHI03"
+marks = [[51, 476], [294, 304], [470, 42]]
+labels = ["COBURG", "UNDER NEW MANAGEMENT"]
+says_by = "vivi"
+says = "Pull down his statues first, so people see he can't stop you. A Feed Tower helps to calm them. Then take his base, north of the river."
+[[film.shot]]
+who = "vivi"
+set = "squarenight"
+close = true
+does = "looks into the camera, serious, her hands out of the picture"
+says = "He's bought the generators already. They're being loaded behind the town hall."
+
+[[film]]
+key = "leaving-without-paying"
+title = "Leaving Without Paying"
+[[film.shot]]
+who = "rui"
+set = "cockpit"
+does = "keeps both hands on the controls the whole time and looks into the camera, calm and dry"
+says = "There he goes. Six convoys, all with generators, all for Hamburg. Five of them I can follow by their radios. The last one has switched them off, and from up here it's just lorries on a road."
+[[film.shot]]
+who = "discount"
+set = "yard"
+does = "keeps his right hand flat on the edge of the flatbed, points down the road with his left arm and shouts orders, then grins at the camera"
+says = "They close the power station, so I must burn diesel! Drive, drive! If only one generator gets there, I have my cannon!"
+[[film.shot]]
+who = "director"
+set = "fax"
+does = "keeps his left hand on top of the fax machine and his right hand flat on the desk and looks into the camera, determined"
+says = "He's right, Commander. One is enough. I have sent the German police a fax, but they read those in the morning. We have to stop all of them ourselves."
+[[film.shot]]
+show = "map"
+map = "zh:MD_CHI04"
+marks = [[69, 287], [350, 210], [560, 320]]
+labels = ["HALBERSTADT", "SIX CONVOYS"]
+says_by = "vivi"
+says = "They come from the south and west, and they leave in the north and the east. We'll mark each convoy for as long as we can see it. Don't let one out."
+[[film.shot]]
+who = "vivi"
+set = "roadside"
+does = "stands with both hands in her coat pockets the whole time and looks into the camera, thoughtful"
+says = "He isn't in any of the lorries we've stopped. He must have gone ahead, and he still has the key."
+
+[[film]]
+key = "hands-off"
+title = "Hands Off"
+[[film.shot]]
+who = "formular"
+set = "faxroom"
+does = "holds the sheet of paper upright and still in both hands, reads out loud from it and looks sternly over it into the camera"
+says = "To the Asia-Pacific Alliance, by fax. Everybody wants our cannon. So I have switched it on. Whoever comes near it, I shoot. Him, and also you. Kind regards."
+[[film.shot]]
+who = "discount"
+set = "quay"
+does = "holds the small silver key up still in his right hand, his left hand stays flat on the container, and beams at the camera"
+says = "He has switched it on! For me! Now I only have to get in, and I have the key!"
+[[film.shot]]
+who = "director"
+set = "fax"
+does = "leans on the desk with both hands flat on it the whole time and looks into the camera, very serious"
+says = "So it has power, and he has the key. I sent the EU a fax to switch it off again. They faxed back: no. Then it has to go, Commander."
+[[film.shot]]
+show = "map"
+map = "zh:MD_CHI05"
+marks = [[563, 146], [76, 82], [146, 547]]
+labels = ["HAMBURG", "CANNON: SWITCHED ON"]
+says_by = "vivi"
+says = "Destroy the EU's power plants first, and the cannon stops. Then the cannon, then his base. His snipers shoot drivers, so keep soldiers ready to take over your tanks."
+[[film.shot]]
+who = "vivi"
+set = "harbour"
+close = true
+does = "looks into the camera with a warm, confident smile, her hands out of the picture"
+says = "No cannon, and his key is worth nothing. Finish this, Commander, and then come home."

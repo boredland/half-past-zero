@@ -1097,3 +1097,16 @@ radius = 40
 body = [84, 80]
 sight = 100
 experience = 100
+
+# Abu Discount in gold, where he rules a town. src: GLAVictoryStatue_Topple
+[[building]]
+id = "gla_statue"
+name = "GLA Statue"
+faction = "gla"
+role = "lab"
+hp = 500
+resists = "structure"
+radius = 12
+body = [28, 28]
+sight = 100
+experience = 0

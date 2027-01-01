@@ -819,6 +819,58 @@ fn wood_() -> Vec3 {
     rgb(0.30, 0.19, 0.11)
 }
 
+/// The generator lorry: a yellow generator strapped on the bed of a blue lorry.
+pub(super) fn generator_lorry(c: &mut Clay) -> Finish {
+    for z in [2.0, -1.2, -2.2] {
+        axle(c, 1.2, z, 0.5, 0.38, rust());
+    }
+    let navy = rgb(0.08, 0.13, 0.27);
+    c.bevel = 0.05;
+    c.paint(navy * 0.6).cuboid(v(0.0, 0.78, -0.2), v(1.2, 0.3, 6.0));
+    cab(c, 2.1, 1.05, 3.05, 0.8, 2.25, 0.6, navy, navy * 0.7);
+    // The bed, its low board in the owner's colour.
+    c.matte(rgb(0.36, 0.27, 0.17)).cuboid(v(0.0, 1.02, -1.15), v(2.5, 0.16, 4.1));
+    c.team();
+    c.both(|c| c.cuboid(v(1.24, 1.16, -1.15), v(0.08, 0.3, 4.1)));
+    c.metal(rgb(0.16, 0.17, 0.19));
+    c.both(|c| c.rod(v(1.05, 1.1, 0.84), v(1.05, 2.45, 0.84), 0.06, 6));
+    c.rod(v(-1.05, 2.4, 0.84), v(1.05, 2.4, 0.84), 0.06, 6);
+    // The generator: a yellow box on a black skid, louvres, doors, a pipe to breathe by.
+    let yellow = rgb(0.90, 0.60, 0.05);
+    c.paint(rgb(0.07, 0.07, 0.08)).cuboid(v(0.0, 1.24, -1.25), v(1.95, 0.28, 3.3));
+    c.cuboid(v(0.0, 2.72, -1.25), v(1.9, 0.08, 3.24));
+    c.paint(yellow).cuboid(v(0.0, 2.02, -1.25), v(1.84, 1.34, 3.16));
+    c.paint(yellow * 0.45);
+    c.both(|c| {
+        for k in 0..6 {
+            c.cuboid(v(0.93, 1.56 + 0.17 * k as f32, -2.2), v(0.05, 0.08, 0.95));
+        }
+        c.cuboid(v(0.93, 2.02, -1.52), v(0.04, 1.2, 0.04));
+        c.cuboid(v(0.93, 2.02, -0.72), v(0.04, 1.2, 0.04));
+        c.cuboid(v(0.95, 2.05, -1.38), v(0.05, 0.16, 0.08));
+    });
+    for k in 0..6 {
+        c.cuboid(v(0.0, 1.56 + 0.17 * k as f32, -2.84), v(1.4, 0.08, 0.05));
+    }
+    c.metal(rgb(0.20, 0.19, 0.18));
+    c.wire(&[v(0.5, 2.7, -0.2), v(0.5, 3.1, -0.2), v(0.5, 3.2, -0.45)], 0.09, 8);
+    // Strapped down.
+    c.matte(rgb(0.50, 0.30, 0.08));
+    for z in [-0.35, -1.95] {
+        let over = [
+            v(-1.24, 1.14, z),
+            v(-0.97, 2.72, z),
+            v(-0.9, 2.79, z),
+            v(0.9, 2.79, z),
+            v(0.97, 2.72, z),
+            v(1.24, 1.14, z),
+        ];
+        c.wire(&over, 0.04, 5);
+    }
+    c.both(|c| headlight(c, v(0.78, 1.05, 3.08), 0.12, rust()));
+    finish()
+}
+
 /// The bomb truck: a box van sat on its axles under a load of drums, wired together.
 pub(super) fn bomb_truck(c: &mut Clay) -> Finish {
     for z in [2.0, -1.2, -2.2] {

@@ -4984,7 +4984,7 @@ impl World {
 
     /// `player`'s power in `slot` at `at`. A power aims only at ground the player has explored,
     /// so it can't be used to scout, unless it is `blind`.
-    fn use_power(&mut self, player: PlayerId, slot: u8, at: Vec2) -> Result<(), Reject> {
+    pub(crate) fn use_power(&mut self, player: PlayerId, slot: u8, at: Vec2) -> Result<(), Reject> {
         if self.map.contains(at) && self.redirect(player, slot, at) {
             return Ok(());
         }

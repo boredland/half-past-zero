@@ -78,6 +78,11 @@ fn a_rush_does_not_win_the_later_missions() {
         "snow-business",
         "oils-well",
         "fresh-air",
+        "finders-keepers",
+        "night-shift",
+        "bust",
+        "leaving-without-paying",
+        "hands-off",
     ]
     .into_iter()
     .flat_map(|key| {
