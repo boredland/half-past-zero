@@ -293,7 +293,7 @@ fn a_turret_gains_by_upgrades_and_spins_up() {
     let grid = [(0, "APA Gatling Turret", 200, 200), (0, "APA Power Plant", 60, 330), (0, "APA Tech Lab", 60, 290)];
     let mut w = scene(AE, &[&grid[..], &[(1, "EU Harvester", 380, 370), (1, "EU Harvester", 370, 370)]].concat());
     let turret = the(&w, P0, "APA Gatling Turret");
-    let mut meets = |w: &mut World| {
+    let meets = |w: &mut World| {
         let truck = the(w, P1, "EU Harvester");
         order(w, P1, CommandKind::Move { units: vec![truck], target: Vec2::from_int(235, 200) });
         let (mut first, mut hits, mut each) = (None, 0, 0);

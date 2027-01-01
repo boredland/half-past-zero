@@ -30,7 +30,8 @@ const GUARD: u32 = 5 * 60 * crate::TICKS_PER_SECOND;
 impl World {
     /// A computer in the player's seat gets its army onto a train that waits for it: it gathers
     /// the nearest `MUSTER` soldiers and vehicles there, fighting on the way, and the dearest go
-    /// aboard while the others keep watch.
+    /// aboard while the others keep watch. Who still isn't in when `PUSH` comes round leaves the
+    /// place to somebody else: two tanks jammed behind the train kept the last two for good.
     pub(super) fn board(&mut self, run: &mut Run) {
         for (i, o) in run.def.objectives.iter().enumerate() {
             let Goal::Board { tag } = o.goal else { continue };
@@ -65,6 +66,15 @@ impl World {
             }
             let mut here: Vec<EntityId> = army.iter().filter(|a| !far(a)).map(|a| a.1).collect();
             here.sort_by_key(|&u| std::cmp::Reverse(self.rules.def(self.entities.get(u).unwrap().def).cost.credits));
+            if self.tick.is_multiple_of(PUSH) {
+                let bound = |e: &Entity| matches!(e.order, Order::Garrison { container } if ramps.contains(&container));
+                let slow: Vec<EntityId> =
+                    here.iter().copied().filter(|&u| bound(self.entities.get(u).unwrap())).collect();
+                for &u in &slow {
+                    self.entities.get_mut(u).unwrap().order = Order::Idle;
+                }
+                here.retain(|u| !slow.contains(u));
+            }
             for ramp in ramps {
                 let bound = |e: &Entity| e.order == Order::Garrison { container: ramp };
                 let coming = self.entities.iter().filter(|e| bound(e)).count() as u32;
