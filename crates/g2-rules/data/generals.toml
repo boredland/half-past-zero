@@ -137,14 +137,15 @@ change.apa_heavy_tank_gatling = { build_time = 22, speed = 40, weapon = { damage
 change.apa_heavy_tank_speaker = { build_time = 22, speed = 40, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, outer = { damage = 20, radius = 10 }, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 2 }, cloud = { radius = 12, damage = 15, every = 0.75, duration = 2.5, kind = "radiation" } }, blast = { damage = 110, kind = "explosion", radius = 80, outer = { damage = 70, radius = 100 }, cloud = { radius = 15, damage = 5, every = 0.75, duration = 2.5, kind = "radiation" } }, drop = ["blast_by"] }
 change.apa_heavy_tank_bunker = { build_time = 22, speed = 40, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, outer = { damage = 20, radius = 10 }, range = 175, speed = 300, cooldown = 0.3, clip = { shots = 2, reload = 2 }, cloud = { radius = 12, damage = 15, every = 0.75, duration = 2.5, kind = "radiation" } }, blast = { damage = 110, kind = "explosion", radius = 80, outer = { damage = 70, radius = 100 }, cloud = { radius = 15, damage = 5, every = 0.75, duration = 2.5, kind = "radiation" } }, drop = ["blast_by"] }
 change.apa_sunstorm = { drop = ["science"] }
-change.apa_fighter = { cost = 1400, weapon = { damage = 100, kind = "jet_missile", splash = 5, spares = "kin", outer = { damage = 40, radius = 30 }, range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 8 }, missile = true, cloud = { radius = 15, damage = 5, every = 0.75, duration = 2.5, kind = "radiation" } } }
+# Their missiles and bombs have no napalm in them.
+change.apa_fighter = { cost = 1400, ignores = ["black_napalm"], weapon = { damage = 100, kind = "jet_missile", splash = 5, spares = "kin", outer = { damage = 40, radius = 30 }, range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 8 }, missile = true, cloud = { radius = 15, damage = 5, every = 0.75, duration = 2.5, kind = "radiation" } } }
 change.apa_red_guard = { cost = 350, build_time = 12 }
 change.apa_tank_hunter = { cost = 350, build_time = 7 }
 change.apa_commando = { cost = 1600 }
-change.apa_transport = { cost = 1750, abilities = ["transport_gatling", "transport_speaker", "transport_bunker", "nuke_bomb"] }
-change.apa_transport_gatling = { abilities = ["nuke_bomb"] }
-change.apa_transport_speaker = { abilities = ["nuke_bomb"] }
-change.apa_transport_bunker = { abilities = ["nuke_bomb"] }
+change.apa_transport = { cost = 1750, ignores = ["black_napalm"], abilities = ["transport_gatling", "transport_speaker", "transport_bunker", "nuke_bomb"] }
+change.apa_transport_gatling = { ignores = ["black_napalm"], abilities = ["nuke_bomb"] }
+change.apa_transport_speaker = { ignores = ["black_napalm"], abilities = ["nuke_bomb"] }
+change.apa_transport_bunker = { ignores = ["black_napalm"], abilities = ["nuke_bomb"] }
 change.apa_listening_post = { cost = 900 }
 
 # ---- GLA -------------------------------------------------------------------------------------
