@@ -163,7 +163,7 @@ id = "chemical_suits"
 name = "Chemical Suits"
 cost = 1000
 research_time = 60
-effects = [{ units = ["eu_ranger", "eu_rockets", "eu_sniper", "eu_commando"], effect = "resists", resists = "infantry_suited" }]
+effects = [{ units = ["eu_ranger", "eu_rockets", "eu_sniper", "eu_commando", "eu_pilot"], effect = "resists", resists = "infantry_suited" }]
 
 [[upgrade]]
 id = "supply_lines"

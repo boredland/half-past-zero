@@ -522,6 +522,11 @@ impl Entity {
         self.statuses.iter().any(|s| s.kind == StatusKind::Stun)
     }
 
+    /// Whether nothing can harm it for now.
+    pub fn unharmed(&self) -> bool {
+        self.statuses.iter().any(|s| s.kind == StatusKind::Unharmed)
+    }
+
     /// Whether it is at work: neither stunned, by whatever means, nor without power it needs. What doesn't work
     /// finds nothing that hides, and as a building neither fires, charges nor launches anything (Zero Hour skips
     /// every update of what is disabled, unless it is only being carried).

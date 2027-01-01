@@ -342,6 +342,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | EU Rocket Trooper | MissileDefender | 300 | 5 | 100 | 40 infantry missile at 175, 1000 ms | EU Barracks | eu_rocketsoldier |
 | EU Sniper | Pathfinder | 600 | 10 | 120 | 100 sniper at 300, 2000 ms | EU Barracks, a general's point | eu_elitesnipersoldier |
 | EU Commando | ColonelBurton | 1500 | 20 | 200 | 40 small arms at 125, 100 ms, 3 then 500 ms | EU Barracks, EU Tech Lab | eu_commando |
+| EU Pilot | InfantryPilot | 0 | 0 | 100 |  | a vehicle or plane with a rank, destroyed | - |
 | EU Fox LRV | Humvee | 700 | 10 | 240 | 10 comanche vulcan at 150, 200 ms | EU War Factory | eu_lightreconvehicle |
 | EU APC | Medic | 600 | 10 | 240 | 100 hazard cleanup at 100, 40 ms, 30 then 40 ms | EU War Factory | eu_apc |
 | EU Aegis Tank | Crusader | 900 | 10 | 480 | 60 armor piercing at 150, 2000 ms | EU War Factory | eu_mediumcannontank |

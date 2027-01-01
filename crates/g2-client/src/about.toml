@@ -38,6 +38,7 @@
 "Rocket Trooper" = "Your soldier against tanks and aircraft, with rockets from the shoulder. Keep riflemen beside them for everything smaller."
 "Sniper" = "Picks off enemy soldiers from far away and is hard to notice. Keep Snipers clear of vehicles, for they can do nothing about those."
 "Commando" = "Your best soldier, made to work alone behind the enemy's lines: against soldiers with a rifle or a knife, against buildings and vehicles with charges."
+"Pilot" = "Gets out when a vehicle or plane of some experience is destroyed. He has no gun, but sent to another of your vehicles he gives it his rank."
 
 # On the ground.
 "Bulldozer" = "Puts up all your buildings, repairs them and clears mines. Keep at least two, in case one is lost."
@@ -85,6 +86,7 @@
 "Clear Mines" = "Makes a mined spot safe to drive over again. Do it before the rest of your army follows."
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. The soldier must be left in peace until it is done."
 "Flash Bangs" = "Changes from the rifle to grenades, for soldiers in a building or close together. Press it again for the rifle."
+"Take the Wheel" = "Puts the pilot into one of your vehicles, which gains as many ranks as he has. Pick one you mean to keep."
 "Combat Drop" = "Lands Recon Troopers by rope, to clear a house of its defenders or to get behind the enemy."
 "Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
 "Remote Charge" = "A charge that waits for your word. Place several of them, then set them all off together."

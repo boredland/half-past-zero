@@ -610,6 +610,8 @@ pub enum StatusKind {
     Marked,
     /// How fast its weapons fire.
     Rate,
+    /// Nothing harms it; the percent is unused.
+    Unharmed,
 }
 
 /// A status a power or ability puts on an entity: `kind` at `percent` of normal for `ticks`.
@@ -729,6 +731,8 @@ pub enum Act {
     Bug { ticks: u32 },
     /// A vehicle with no crew is its player's from now on, and the unit stays what it is.
     Tow,
+    /// The unit gets into a vehicle of its player's own, which gains as many ranks as it has.
+    Crew,
 }
 
 impl Act {
@@ -753,13 +757,14 @@ impl Act {
             Act::Disguise | Act::Rig { .. } => {
                 vehicle && !def.is_constructor() && !(def.robot && *self != Act::Disguise)
             }
+            Act::Crew => vehicle && def.veterancy.is_some() && !def.is_constructor(),
             Act::Storm => def.is_building() || def.is_unit() && !def.flies(),
         }
     }
 
     /// Whether what it is done to need not be an enemy's.
     pub fn any_side(&self) -> bool {
-        matches!(self, Act::Disguise | Act::Rig { .. } | Act::Trap { .. } | Act::Tow)
+        matches!(self, Act::Disguise | Act::Rig { .. } | Act::Trap { .. } | Act::Tow | Act::Crew)
     }
 }
 
@@ -1052,6 +1057,12 @@ pub struct Def {
     pub armed_by: Option<UpgradeId>,
     /// What it leaves standing where it is destroyed, its occupants inside (the Battle Bus).
     pub wreck: Option<DefId>,
+    /// Who gets out of it once it is destroyed, if it had a rank, and keeps that rank (`crate::bail`).
+    pub pilot: Option<DefId>,
+    /// How many of whom run out of it where it is destroyed.
+    pub survivors: Option<(DefId, u32)>,
+    /// A soldier who rides along but goes into no building.
+    pub outdoors: bool,
     /// Destroyed, it leaves a hole and goes up again by itself (`crate::holes`).
     pub rebuilt: Option<Rebuilt>,
     /// What it makes of salvage crates, one after the other (`crate::salvage`).

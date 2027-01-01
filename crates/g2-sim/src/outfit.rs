@@ -18,7 +18,7 @@ pub const SUPPLIES: u8 = u8::MAX;
 /// The slot of a plane that brings vehicles to a pad (`Def::brings`), and of what hangs on the parachutes.
 pub const FLOWN_IN: u8 = SUPPLIES - 1;
 /// Ours: a parachute's time to the ground, as in powers.toml.
-const PARACHUTE: u32 = 4 * TICKS_PER_SECOND;
+pub(crate) const PARACHUTE: u32 = 4 * TICKS_PER_SECOND;
 /// How far apart several of one load come down.
 const APART: Fx = Fx::from_int(8);
 /// Ours: how long the crates take to come down.
@@ -190,7 +190,14 @@ impl World {
         for k in 0..load.count {
             let at = at.step_toward(exit, APART * Fx::from_int(k as i64));
             let lands = self.tick + PARACHUTE;
-            self.drops.push(PendingDrop { owner: player, slot: FLOWN_IN, at, lands, cargo: Cargo::Unit(load.unit) });
+            self.drops.push(PendingDrop {
+                owner: player,
+                slot: FLOWN_IN,
+                at,
+                lands,
+                cargo: Cargo::Unit(load.unit),
+                rank: 0,
+            });
         }
     }
 
@@ -630,7 +637,14 @@ impl World {
         let zone = self.supplied(player, at);
         let Some((credits, _)) = zone.and_then(|z| self.rules.def(self.entity(z)?.def).income) else { return };
         let lands = self.tick + CRATE_TICKS;
-        self.drops.push(PendingDrop { owner: player, slot: SUPPLIES, at, lands, cargo: Cargo::Supplies(credits) });
+        self.drops.push(PendingDrop {
+            owner: player,
+            slot: SUPPLIES,
+            at,
+            lands,
+            cargo: Cargo::Supplies(credits),
+            rank: 0,
+        });
     }
 
     /// `player`'s building at `at` that a plane supplies.

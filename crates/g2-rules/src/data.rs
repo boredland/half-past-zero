@@ -995,6 +995,7 @@ fn act(v: &Val) -> Res<Act> {
             ("trap", 12),
             ("bug", 13),
             ("tow", 14),
+            ("crew", 15),
         ])
     })?;
     let a = match what {
@@ -1014,6 +1015,7 @@ fn act(v: &Val) -> Res<Act> {
         11 => Act::Rig { blast: t.need("blast", blast)? },
         13 => Act::Bug { ticks: t.need("lasts", Val::time)? },
         14 => Act::Tow,
+        15 => Act::Crew,
         12 => Act::Trap { blast: t.need("blast", blast)? },
         _ => Act::Charge { fuse: t.get("fuse", Val::time)?, blast: t.need("blast", blast)? },
     };
@@ -1463,6 +1465,14 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         armed_by: t.get("armed_by", |v| v.upgrade(ids))?,
         wreck: t.get("wreck", |v| v.def(ids))?,
+        pilot: t.get("pilot", |v| v.def(ids))?,
+        survivors: t.get("survivors", |v| {
+            let mut s = v.table()?;
+            let survivors = (s.need("unit", |v| v.def(ids))?, s.need("count", Val::int)?);
+            s.done()?;
+            Ok(survivors)
+        })?,
+        outdoors: t.or("outdoors", false, Val::bool)?,
         salvage: t
             .or("salvage", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| gear(v, ids)).collect::<Res<_>>()?)))?,
         burns: t.or("burns", -1, Val::points)?,

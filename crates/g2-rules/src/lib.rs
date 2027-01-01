@@ -186,6 +186,7 @@ pub mod ids {
         EU_AID_LORRY = 159,
         ROCKET_SILO = 160,
         EU_COMBAT_HARVESTER = 161,
+        EU_PILOT = 162,
     });
 }
 

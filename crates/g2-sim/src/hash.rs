@@ -556,6 +556,9 @@ impl World {
             h.i64(d.at.x.0);
             h.i64(d.at.y.0);
             h.u64(d.lands as u64);
+            if d.rank > 0 {
+                h.u64(0x7261_6e6b_0000 | d.rank as u64);
+            }
             h.u64(match d.cargo {
                 crate::defs::Cargo::Unit(def) => def.0 as u64,
                 crate::defs::Cargo::Supplies(credits) => 2 << 32 | credits as u64,

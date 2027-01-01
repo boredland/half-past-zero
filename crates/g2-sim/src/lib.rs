@@ -13,6 +13,7 @@ mod aboard;
 mod acts;
 pub mod ai;
 mod avenge;
+pub mod bail;
 pub mod bridge;
 pub mod command;
 pub mod defs;

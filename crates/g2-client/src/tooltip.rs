@@ -212,6 +212,7 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                     format!("shows what the building sees for {}, unless a detector finds the bug", seconds(ticks))
                 }
                 Act::Tow => "brings home a vehicle whose crew is dead".to_owned(),
+                Act::Crew => "gets into a vehicle of yours, which gains as many ranks".to_owned(),
                 Act::Rig { blast } => format!("turns an empty vehicle into a bomb of {}", shown(blast.damage)),
             };
             let takes = if ticks > 0 { format!(", takes {}", seconds(ticks)) } else { String::new() };

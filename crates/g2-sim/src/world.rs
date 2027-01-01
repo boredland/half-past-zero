@@ -557,6 +557,8 @@ pub struct World {
     /// by `resolve_shots`. The owner travels with the shot because a shell's gun may be gone
     /// by the time it lands. Empty between ticks, so it needs no hash.
     pub(crate) shots: Vec<Shot>,
+    /// Who was run over this tick, for `cleanup`.
+    pub(crate) crushed: Vec<EntityId>,
     /// Interference and marks dealt this tick, applied with the shots. Empty between ticks.
     pub(crate) touches: Vec<(EntityId, Touch)>,
     /// What units have done with their hands this tick (`Act`): who, to what.
@@ -746,6 +748,7 @@ impl World {
             nav_key: u64::MAX,
             roads: Default::default(),
             shots: Vec::new(),
+            crushed: Vec::new(),
             touches: Vec::new(),
             acts: Vec::new(),
             shells: Vec::new(),
@@ -1785,7 +1788,8 @@ impl World {
         let vehicle = d.is_unit() && !d.flies() && d.armour != crate::defs::Armour::Infantry && !d.is_constructor();
         let fits = g.is_some_and(|g| g.vehicles == 1 || g.vehicles > 1 && d.radius <= LOADABLE);
         let rides = vehicle && container != unit && fits && self.occupants(unit).is_empty();
-        (d.can_garrison() || rides) && (only.is_empty() || self.rules.names(only, u.def))
+        let outside = d.outdoors && self.rules.def(c.def).is_building();
+        (d.can_garrison() && !outside || rides) && (only.is_empty() || self.rules.names(only, u.def))
     }
 
     pub(crate) fn enterable(&self, player: PlayerId, container: EntityId, unit: EntityId) -> bool {
@@ -5017,7 +5021,7 @@ impl World {
 
     /// Unit `id` gains `ranks` veterancy ranks, as far as rank 3: its experience rises to the
     /// new rank's threshold.
-    pub(crate) fn promote(&mut self, id: EntityId, ranks: u8) {
+    pub fn promote(&mut self, id: EntityId, ranks: u8) {
         let e = self.entities.get(id).unwrap();
         let Some(v) = self.rules.def(e.def).veterancy.filter(|_| ranks > 0) else { return };
         let before = self.rank(e);
@@ -5291,7 +5295,7 @@ impl World {
     fn resolve_shots(&mut self) {
         for shot in core::mem::take(&mut self.shots) {
             let Shot { shooter, by, target, damage, kind, splash, after, .. } = shot;
-            let Some(t) = self.entities.get(target) else { continue };
+            let Some(t) = self.entities.get(target).filter(|t| !t.unharmed()) else { continue };
             let held = t.owner.is_some_and(|o| self.plans(o)[1]) && crate::outfit::drilled(self.rules.def(t.def));
             let damage = if held && !after { (damage as i64 * crate::defs::PLAN_TAKEN / 100) as i32 } else { damage };
             let tick = self.tick;
@@ -5310,6 +5314,9 @@ impl World {
             }
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;
+            if killed && shot.kind == crate::defs::DamageKind::Crush {
+                self.crushed.push(target);
+            }
             // What a weapon has sent is no unit: nobody has built, lost or beaten one.
             // Nor is what goes up again in a hole a building, until it stands.
             let counts = t.sent.is_none() && t.hole.is_none();
@@ -6001,6 +6008,8 @@ impl World {
             }
         }
         self.wreck_parked();
+        let crushed = core::mem::take(&mut self.crushed);
+        let mut out = Vec::new();
         // Units inside a destroyed building or vehicle take their share of it (`Garrison::harm`), and who
         // lives gets out; in a tunnel network they move to another standing tunnel of it, and die with
         // the last (Zero Hour's `TunnelContain`).
@@ -6069,8 +6078,14 @@ impl World {
                         launch: None,
                     });
                 }
+                if !owner_out {
+                    out.extend(self.gets_out(id, crushed.contains(&id)));
+                }
                 self.entities.despawn(id);
             }
+        }
+        for o in out {
+            self.get_out(o);
         }
         // A house whose last man was killed in it is anybody's again.
         let held: std::collections::BTreeSet<EntityId> = self.entities.iter().filter_map(|e| e.inside).collect();

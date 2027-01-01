@@ -97,6 +97,13 @@ sweep = 60
 creeps = 25
 cooldown = 0
 
+[crew]
+name = "Take the Wheel"
+kind = "act"
+range = 2
+act = { do = "crew" }
+cooldown = 0
+
 # ---- GLA --------------------------------------------------------------------------------
 [hijack]
 name = "Hijack Vehicle"

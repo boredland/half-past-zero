@@ -1781,7 +1781,7 @@ impl Slot {
                     Act::Capture => Icon::Building,
                     Act::Disguise => Icon::Cloak,
                     Act::Steal { .. } => Icon::Supply,
-                    Act::Hijack | Act::Unman | Act::Rig { .. } | Act::Tow => Icon::Vehicle,
+                    Act::Hijack | Act::Unman | Act::Rig { .. } | Act::Tow | Act::Crew => Icon::Vehicle,
                     Act::Bug { .. } => Icon::Recon,
                     Act::Disable { vehicle: true, .. } => Icon::Shock,
                     Act::Disable { .. } => Icon::Power,
@@ -2004,6 +2004,7 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
     let at = match a.kind.aim() {
         AbilityAim::At(_) => "the ground",
         AbilityAim::Down => "the ground or a house",
+        AbilityAim::Do(_, g2_sim::defs::Act::Crew) => "a vehicle of yours",
         AbilityAim::Do(_, act) if act.any_side() => "a vehicle",
         AbilityAim::Do(_, g2_sim::defs::Act::Capture) => "an enemy building, or an oil derrick or the like",
         _ => "an enemy",

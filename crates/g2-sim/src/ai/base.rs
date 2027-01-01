@@ -1250,11 +1250,43 @@ impl Ai {
         }
     }
 
+    /// Idle pilots get into a vehicle near them that isn't badly damaged and would gain a rank by it, and
+    /// walk home with none about.
+    ///
+    /// src: Zero Hour's `PilotFindVehicleUpdate` (`ScanRange = 300`, `MinHealth = 0.5`), whatever its level.
+    fn pilots(&self, look: &Look, out: &mut Vec<CommandKind>) -> Vec<EntityId> {
+        let (world, me, rules) = (look.world, self.player, look.world.rules);
+        let crews = |a: &crate::defs::Ability| matches!(a.kind, AbilityKind::Act { act: Act::Crew, .. });
+        let mut taken: Vec<EntityId> = Vec::new();
+        let mut sent = Vec::new();
+        for u in look.mine.iter().filter(|e| e.hp > 0 && e.inside.is_none() && !e.stunned()) {
+            let Some(slot) = rules.def(u.def).abilities.iter().position(crews) else { continue };
+            sent.push(u.id);
+            if u.order != Order::Idle {
+                continue;
+            }
+            let near = look
+                .mine
+                .iter()
+                .filter(|t| t.inside.is_none() && world.can_do(Act::Crew, t.id) && world.open_to(Act::Crew, me, t.id))
+                .filter(|t| t.hp as i64 * 2 >= world.max_hp(t) as i64 && !taken.contains(&t.id))
+                .filter(|t| t.pos.distance(u.pos) <= Fx::from_int(75))
+                .min_by_key(|t| (t.pos.distance(u.pos), t.id));
+            if let Some(t) = near {
+                taken.push(t.id);
+                out.push(CommandKind::Ability { units: vec![u.id], slot: slot as u8, aim: Aim::Unit(t.id) });
+            } else if u.pos.distance(look.home) > Fx::from_int(75) {
+                out.push(CommandKind::Move { units: vec![u.id], target: look.home });
+            }
+        }
+        sent
+    }
+
     /// Units that do something with their hands (`Act`): money and vehicles stolen, buildings
     /// taken, stopped, bugged and blown up; and hackers, who earn at home. `builders` have other
     /// work.
     fn specialists(&self, look: &Look, builders: &[EntityId], out: &mut Vec<CommandKind>) -> Vec<EntityId> {
-        let mut sent = Vec::new();
+        let mut sent = self.pilots(look, out);
         if self.level == AiLevel::Easy {
             return sent;
         }
@@ -1278,7 +1310,10 @@ impl Ai {
         };
         for u in look.mine.iter().filter(|e| e.inside.is_none() && !e.stunned() && e.hp > 0) {
             let d = rules.def(u.def);
-            if d.abilities.is_empty() || !matches!(u.order, Order::Idle | Order::AttackMove { .. }) {
+            if d.abilities.is_empty()
+                || sent.contains(&u.id)
+                || !matches!(u.order, Order::Idle | Order::AttackMove { .. })
+            {
                 continue;
             }
             // A charge is about to go off beside it.

@@ -3010,6 +3010,7 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
             (StatusKind::Damage, false) => "damage down",
             (StatusKind::Stun, _) => "stunned",
             (StatusKind::Marked, _) => "marked",
+            (StatusKind::Unharmed, _) => "can't be harmed",
             (StatusKind::Rate, true) => "firing faster",
             (StatusKind::Rate, false) => "firing slower",
         };

@@ -204,6 +204,7 @@ weapon = { damage = 10, kind = "vulcan", range = 150, cooldown = 0.2 }
 # src: AmericaVehicleHumvee, TransportContain: five slots, PassengersAllowedToFire.
 garrison = { capacity = 5, fires = true }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_aegis"
@@ -225,6 +226,7 @@ experience = [100, 100, 200, 400]
 ranks = { at = [200, 300, 600] }
 weapon = "tank_gun"
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_howitzer"
@@ -250,6 +252,7 @@ ranks = { at = [200, 400, 800] }
 weapon = { damage = 150, kind = "explosion", outer = { damage = 50, radius = 25 }, range = 350, min_range = 100, cooldown = 7, aim = 0.25, scatter_infantry = 20, spares = "kin", shell = { radius = 10, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 }, missile = true }
 needs = ["eu_tech_lab"]
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_apc"
@@ -296,6 +299,7 @@ ranks = { at = [200, 300, 600] }
 weapon = { damage = 60, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, cooldown = 2, speed = 300 }
 guard = { range = 65, every = 1 }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_assault_apc"
@@ -321,6 +325,7 @@ weapon = { damage = 20, kind = "small_arms", range = 300, cooldown = 0.2, target
 second_weapon = { damage = 0, kind = "laser", range = 200, cooldown = 0.2, mark = { status = "marked", percent = 150, duration = 0.25 } }
 guard = { range = 100, every = 0.25 }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_railgun"
@@ -346,6 +351,7 @@ weapon = { damage = 50, kind = "subdual_building", range = 200, cooldown = 0.1, 
 aura = { radius = 100, damage = 32, kind = "microwave" }
 needs = ["eu_tech_lab"]
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_sentry"
@@ -1183,6 +1189,7 @@ second_weapon = { damage = 50, kind = "jet_missile", splash = 5, outer = { damag
 second_leads = true
 hides_after = 1.5
 abilities = ["rocket_pods"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_fighter"
@@ -1204,6 +1211,7 @@ jet = {}
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 200, 400] }
 weapon = { damage = 100, kind = "jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 100, targets = "both", cooldown = 0.15, clip = { shots = 4, reload = 8 }, missile = true }
+pilot = "eu_pilot"
 
 # Seen only while it fires.
 [[unit]]
@@ -1229,6 +1237,7 @@ hides_after = 1.5
 experience = [100, 100, 200, 300]
 ranks = { at = [200, 300, 600] }
 weapon = { damage = 100, kind = "stealth_jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 220, speed = { from = 75, to = 300, gain = 900 }, min_range = 60, cooldown = 0.2, clip = { shots = 2, reload = 8 }, missile = true }
+pilot = "eu_pilot"
 
 # One bomb, brought in faster than anything can follow; slow and frail on the way home.
 [[unit]]
@@ -1252,6 +1261,7 @@ experience = [200, 200, 400, 400]
 ranks = { at = [200, 400, 800] }
 weapon = { damage = 400, kind = "bomb", splash = 20, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } }
 needs = ["eu_tech_lab"]
+pilot = "eu_pilot"
 
 # Its missiles set fire to what is around them in Zero Hour; here the outer blast stands for it.
 [[unit]]
@@ -1339,6 +1349,26 @@ needs = ["eu_factory"]
 collector = { capacity = 600, load_time = 11.25, unload_time = 3, lines_up = 4.2 }
 garrison = { capacity = 8, vehicles = 3, fires = true }
 guard = { range = 65, every = 0.25 }
+
+# Whoever drove or flew something with a rank gets out of it, and brings his rank to another vehicle.
+# src: AmericaInfantryPilot, BasicHumanLocomotorPlus25; on the ground and in the air EjectPilotDie.
+[[unit]]
+id = "eu_pilot"
+name = "EU Pilot"
+faction = "eu"
+hp = 100
+armour = "infantry"
+resists = "infantry"
+radius = 7
+speed = 30
+damaged_speed = 20
+turns = 500
+sight = 300
+watch = 150
+experience = 10
+ranks = { at = [1, 2, 3] }
+abilities = ["crew"]
+outdoors = true
 
 # The bomb truck's two other bombs.
 [[unit]]

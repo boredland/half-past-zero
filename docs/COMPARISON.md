@@ -209,6 +209,8 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | EU Cannon Turret | Lobs its shells, slower the nearer the target (75 to 300 a second); they follow it, as a tank's do | **Done** (`near` in `speed`) |
 | Skyhammer's carpet bombing | Costs a point, from the first rank on | **Done** |
 | Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
+| Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
+| Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
 
 ### Different, and it shows

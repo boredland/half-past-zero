@@ -16,6 +16,11 @@ impl World {
         self.entities.get(target).is_some_and(|t| t.hp > 0 && t.is_complete() && act.takes(self.rules.def(t.def)))
     }
 
+    /// Whether one of `player`'s can do `act` to `target`, which is no enemy's.
+    pub fn would_do(&self, act: Act, player: PlayerId, target: EntityId) -> bool {
+        act.any_side() && self.can_do(act, target) && self.open_to(act, player, target)
+    }
+
     /// Whether `vehicle` stands about with its crew dead (`Act::Unman`), for any infantry to get
     /// into (`CommandKind::Garrison`).
     pub fn crewless(&self, vehicle: EntityId) -> bool {
@@ -31,6 +36,9 @@ impl World {
                 self.entities.get(target).is_some_and(|t| !self.hostile(player, t.owner) && t.trap.is_none())
             }
             Act::Capture => self.up_for_grabs(target),
+            Act::Crew => {
+                self.entities.get(target).is_some_and(|t| t.owner == Some(player) && t.hp > 0 && self.rank(t) < 3)
+            }
             _ => self.crewless(target),
         }
     }
@@ -137,6 +145,11 @@ impl World {
             }
             Act::Unman => self.hand_over(target, None),
             Act::Tow => self.hand_over(target, Some(player)),
+            Act::Crew => {
+                let ranks = self.rank(self.entities.get(unit).unwrap());
+                self.promote(target, ranks);
+                self.spend(unit);
+            }
             Act::Bug { ticks } => self.bug(player, target, ticks),
             Act::Rig { .. } if !self.crewless(target) => return,
             Act::Rig { .. } => {
