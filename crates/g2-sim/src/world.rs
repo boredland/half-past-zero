@@ -296,6 +296,11 @@ pub enum Event {
         at: Vec2,
         found: crate::salvage::Find,
     },
+    /// `unit` got out of something of its owner's that was destroyed (`Def::pilot`, `Def::survivors`), so nobody
+    /// trained it. Output only.
+    GotOut {
+        unit: EntityId,
+    },
     /// `player`'s unit of def `from` at `at` was destroyed and left an `into` standing (the
     /// Battle Bus its wreck). Output only.
     Transformed {

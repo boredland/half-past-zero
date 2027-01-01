@@ -50,6 +50,10 @@ fn stats_agree_with_the_match() {
             for e in w.events() {
                 match *e {
                     Event::Delivered { player, credits, .. } => earned[player.0 as usize] += credits,
+                    // Nobody trained who gets out of a wreck.
+                    Event::GotOut { unit } => {
+                        seen.insert(unit);
+                    }
                     Event::Sold { player, credits, .. } => sold[player.0 as usize] += credits,
                     Event::Hit { shooter, target, killed: true, target_def, by, victim, .. }
                         if !holes.contains(&target) =>
