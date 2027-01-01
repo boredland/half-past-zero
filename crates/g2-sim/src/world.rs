@@ -1046,11 +1046,11 @@ impl World {
         self.checkpoints.last().copied()
     }
 
-    /// For tests: the computer's players go on as in a skirmish, whoever placed what they have.
+    /// For tests: the computer's players go on as in a skirmish on `level`, whoever placed what they have.
     #[doc(hidden)]
-    pub fn as_in_a_skirmish(&mut self) {
+    pub fn as_in_a_skirmish(&mut self, level: AiLevel) {
         for ai in self.ai.iter_mut().flatten() {
-            *ai = Ai::new(ai.player(), ai.level(), false, 1);
+            *ai = Ai::new(ai.player(), level, false, 1);
         }
     }
 
