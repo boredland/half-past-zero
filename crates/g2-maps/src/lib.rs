@@ -407,18 +407,29 @@ impl MapFile {
 
     /// Height in world units of the water's surface at world `(x, z)`, if the ground there is under it.
     pub fn water_y(&self, x: f32, z: f32) -> Option<f32> {
+        self.water_over(x, z, self.ground_y(x, z))
+    }
+
+    /// The same if the ground there were at `ground`.
+    pub fn water_over(&self, x: f32, z: f32, ground: f32) -> Option<f32> {
         let (sx, sy) = self.to_sage(x, z);
         let over = self.water.iter().filter(|w| in_polygon(&w.outline, sx, sy)).map(|w| w.z).reduce(f32::max)?;
-        (over > self.height_at(sx, sy)).then_some((over - self.base_height) / SAGE_PER_WORLD as f32)
+        let y = (over - self.base_height) / SAGE_PER_WORLD as f32;
+        (y > ground).then_some(y)
     }
 
     /// Height in world units of what units stand on at world `(x, z)`: a bridge deck where one
     /// crosses, else the water (`water_y`) or the terrain (`ground_y`).
     pub fn surface_y(&self, x: f32, z: f32) -> f32 {
+        self.surface_over(x, z, self.ground_y(x, z))
+    }
+
+    /// The same if the ground there were at `ground`.
+    pub fn surface_over(&self, x: f32, z: f32, ground: f32) -> f32 {
         let (sx, sy) = self.to_sage(x, z);
         match self.bridge_deck_at(sx, sy) {
             Some(deck) => (deck - self.base_height) / SAGE_PER_WORLD as f32,
-            None => self.water_y(x, z).unwrap_or_else(|| self.ground_y(x, z)),
+            None => self.water_over(x, z, ground).unwrap_or(ground),
         }
     }
 
