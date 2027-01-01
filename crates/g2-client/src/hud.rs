@@ -1516,6 +1516,7 @@ fn grid_faces(
                 Slot::Def(d) => Icon::of_def(world.rules.def(d)),
                 Slot::Upgrade(_) => Icon::Upgrade,
                 Slot::Ability(..) => slot.ability_icon(world.rules).map_or(Icon::Upgrade, |i| i.0),
+                Slot::Unload => Icon::Infantry,
                 Slot::Out(_, d) => Icon::of_def(world.rules.def(d)),
                 Slot::Cancel | Slot::Sell => Icon::Building,
             })
@@ -1694,7 +1695,9 @@ pub(crate) enum Slot {
     Cancel,
     /// What the selected do on command, by the slot of `Def::abilities`.
     Ability(g2_sim::DefId, u8),
-    /// One of those inside what is selected: he gets out.
+    /// Everyone inside what is selected gets out.
+    Unload,
+    /// One of those inside what is selected gets out, and nobody else.
     Out(g2_sim::EntityId, g2_sim::DefId),
     /// Selling the building, always the last cell of the grid's rows in use; asks for a second click.
     Sell,
@@ -1706,6 +1709,7 @@ impl Slot {
             Slot::Def(d) | Slot::Out(_, d) => rules.def(d).name,
             Slot::Upgrade(u) => rules.upgrade(u).name,
             Slot::Ability(d, n) => rules.def(d).abilities[n as usize].name,
+            Slot::Unload => "Everyone out",
             Slot::Cancel => "Cancel construction",
             Slot::Sell => "Sell building",
         }
@@ -1717,7 +1721,7 @@ impl Slot {
             Slot::Def(d) | Slot::Out(_, d) => crate::alpha_hud::icon_for(rules.def(d).name).map(|(icon, _)| icon),
             Slot::Upgrade(u) => crate::alpha_hud::upgrade_icon(rules.upgrade(u).name),
             Slot::Ability(..) => Some("AbilitiesUpgrades/AdvancedOrdinance"),
-            Slot::Cancel | Slot::Sell => None,
+            Slot::Unload | Slot::Cancel | Slot::Sell => None,
         }
     }
 
@@ -1735,7 +1739,7 @@ impl Slot {
         match self {
             Slot::Def(d) => Some(Product::Unit(d)),
             Slot::Upgrade(u) => Some(Product::Upgrade(u)),
-            Slot::Ability(..) | Slot::Out(..) | Slot::Cancel | Slot::Sell => None,
+            Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => None,
         }
     }
 
@@ -1832,27 +1836,28 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     let mut menu: Vec<Option<Slot>> =
         world.offers_of(sim.local, e.def).into_iter().map(|d| Some(Slot::Def(d))).collect();
     let can = (0..d.abilities.len() as u8).map(|n| Some(Slot::Ability(e.def, n)));
-    // Whoever is inside has a cell each, as far as there are any left (src: `Command_TransportExit`).
-    let inside = || {
-        let men = if ours && d.garrison.is_some() { world.occupants(e.id) } else { Vec::new() };
-        let man = |id| world.entity(id).filter(|m| m.leaves.is_none()).map(|m| Some(Slot::Out(id, m.def)));
-        men.into_iter().filter_map(man).collect::<Vec<_>>()
+    // A way out for everyone, then one for each of those inside, as far as there are cells for them
+    // (src: `Command_Evacuate`, `Command_StructureExit`, `Command_TransportExit`).
+    let way_out = |free: usize| {
+        let mut men = if ours { world.occupants(e.id) } else { Vec::new() };
+        men.retain(|&m| world.entity(m).is_some_and(|m| m.leaves.is_none()));
+        let all = (!men.is_empty()).then_some(Some(Slot::Unload));
+        let each = men.into_iter().filter_map(|id| Some(Some(Slot::Out(id, world.entity(id)?.def))));
+        all.into_iter().chain(each).take(free).collect::<Vec<_>>()
     };
     if d.is_unit() {
         if ours {
             menu.extend(can);
-            let free = GRID_CELLS.saturating_sub(menu.len());
-            menu.extend(inside().into_iter().take(free));
         }
+        menu.extend(way_out(GRID_CELLS.saturating_sub(menu.len())));
         return menu;
     }
     let open = |u| queued_here(e, u) || !world.researched_or_queued(sim.local, u);
     menu.extend(d.researches.iter().filter(|&&u| open(u)).map(|&u| Some(Slot::Upgrade(u))));
     if ours {
         menu.extend(can);
-        let free = (GRID_CELLS - 1).saturating_sub(menu.len());
-        menu.extend(inside().into_iter().take(free));
     }
+    menu.extend(way_out((GRID_CELLS - 1).saturating_sub(menu.len())));
     if ours && world.sale_price(e.id).is_some() {
         // Always the last cell, so it is never where a thing to build was.
         menu.resize(menu.len().max(GRID_CELLS - 1), None);
@@ -1909,7 +1914,7 @@ fn slot_cost(sim: &Sim, slot: Slot) -> i64 {
         Slot::Def(d) => sim.world.price(sim.local, d),
         Slot::Upgrade(u) => sim.world.rules.upgrade(u).cost.credits,
         Slot::Ability(d, n) => sim.world.rules.def(d).abilities[n as usize].kind.price(),
-        Slot::Out(..) | Slot::Cancel | Slot::Sell => 0,
+        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => 0,
     }
 }
 
@@ -2190,7 +2195,7 @@ fn update_fields(
                     let name = slot.name(rules);
                     match slot {
                         Slot::Def(_) | Slot::Out(..) => name.split_once(' ').map_or(name, |(_, rest)| rest),
-                        Slot::Upgrade(_) | Slot::Ability(..) => name,
+                        Slot::Upgrade(_) | Slot::Ability(..) | Slot::Unload => name,
                         Slot::Cancel => "Cancel",
                         Slot::Sell if sim.selling == focus.map(|e| e.id) => "Sure?",
                         Slot::Sell => "Sell",
@@ -2200,7 +2205,10 @@ fn update_fields(
             }
             Field::GridCost(i) => {
                 let slot = menu.get(*i).copied().flatten();
-                if matches!(slot, Some(Slot::Out(..))) {
+                if slot == Some(Slot::Unload) {
+                    t.0 = settings.keys.shown(crate::keys::Action::Unload);
+                    color.set_if_neq(TextColor(MUTED));
+                } else if matches!(slot, Some(Slot::Out(..))) {
                     t.0 = "Out".into();
                     color.set_if_neq(TextColor(MUTED));
                 } else if matches!(slot, Some(Slot::Cancel | Slot::Sell)) {
