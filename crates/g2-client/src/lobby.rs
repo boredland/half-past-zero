@@ -18,6 +18,8 @@ use bevy::prelude::*;
 use g2_sim::net::{Chair, MAX_PLAYERS, Message, PROTOCOL, Seat, build_id};
 use g2_sim::{AiLevel, Faction, GeneralId, MapDef, MatchOptions, PlayerId, PlayerSetup, Replay};
 
+use bevy::clipboard::{Clipboard, ClipboardRead};
+
 use crate::menu::{Act, Quick, Screen, Ui};
 use crate::net::{COOP_TEAM, Heard, Link, Online};
 use crate::rejoin::Return;
@@ -29,7 +31,12 @@ use crate::wire::{self, Socket};
 pub enum Entry {
     Name,
     Code,
+    /// The skirmish page's: a random map's code.
+    Map,
 }
+
+/// The longest a random map's name can be, which may be pasted whole.
+const MAP_LENGTH: usize = 40;
 
 impl Entry {
     /// Whether `c` may be typed here.
@@ -37,6 +44,7 @@ impl Entry {
         match self {
             Entry::Name => !c.is_control(),
             Entry::Code => c.is_ascii_alphanumeric(),
+            Entry::Map => c.is_ascii_alphanumeric() || matches!(c, '-' | ':'),
         }
     }
 
@@ -45,6 +53,7 @@ impl Entry {
         match self {
             Entry::Name => NAME_LENGTH,
             Entry::Code => CODE_LENGTH,
+            Entry::Map => MAP_LENGTH,
         }
     }
 }
@@ -55,6 +64,10 @@ impl Entry {
 pub struct Form {
     pub name: String,
     pub code: String,
+    /// The random map's code while it is typed.
+    pub map_code: String,
+    /// The next key replaces the text of the field typed in, as if it were selected.
+    pub fresh: bool,
     pub typing: Option<Entry>,
     /// The game picked in the list, by its code.
     pub picked: Option<String>,
@@ -78,6 +91,8 @@ impl Default for Form {
         Form {
             name: default_name(),
             code: String::new(),
+            map_code: String::new(),
+            fresh: false,
             typing: None,
             picked: None,
             side: Pick::plain(Faction::Eu),
@@ -98,6 +113,7 @@ impl Form {
         match e {
             Entry::Name => &self.name,
             Entry::Code => &self.code,
+            Entry::Map => &self.map_code,
         }
     }
 
@@ -105,6 +121,7 @@ impl Form {
         match e {
             Entry::Name => &mut self.name,
             Entry::Code => &mut self.code,
+            Entry::Map => &mut self.map_code,
         }
     }
 
@@ -160,9 +177,13 @@ pub fn apply(world: &mut World, act: Act, maps: &[String]) {
             let question = match e {
                 Entry::Name => "Your name in the game:",
                 Entry::Code => "The code of the game to join:",
+                Entry::Map => "The code of the random map:",
             };
             if let Some(typed) = crate::platform::ask(question, form.text(e)) {
                 world.resource_mut::<Ui>().lobby.enter(e, &typed);
+                if e == Entry::Map {
+                    world.resource_mut::<crate::menu::Pending>().0.push(Act::UseMapCode);
+                }
             }
         }
         Act::Type(e) => world.resource_mut::<Ui>().lobby.typing = e,
@@ -325,14 +346,54 @@ pub fn follow_invitation(mut ui: ResMut<Ui>, mut pending: ResMut<crate::menu::Pe
     }
 }
 
-/// Typing into the lobby field being edited: characters it takes, Backspace, and Enter or Esc
-/// to finish (a click elsewhere finishes too, in `apply`).
-pub fn type_text(mut keys: MessageReader<KeyboardInput>, mut ui: ResMut<Ui>) {
+/// Typing into the lobby field being edited: characters it takes, Backspace, Ctrl+V, and Enter or Esc
+/// to finish (a click elsewhere finishes too, in `apply`). A map's code is used then, except after Esc.
+pub fn type_text(
+    mut keys: MessageReader<KeyboardInput>,
+    held: Option<Res<ButtonInput<KeyCode>>>,
+    mut ui: ResMut<Ui>,
+    mut pending: ResMut<crate::menu::Pending>,
+    mut clipboard: Option<ResMut<Clipboard>>,
+    mut pasting: Local<Option<ClipboardRead>>,
+) {
     let Some(entry) = ui.lobby.typing else {
         keys.clear();
+        *pasting = None;
         return;
     };
+    // A browser hands it over later.
+    if let Some(pasted) = pasting.as_mut().and_then(ClipboardRead::poll_result) {
+        *pasting = None;
+        match pasted {
+            Ok(text) => {
+                ui.lobby.enter(entry, &text);
+                ui.lobby.fresh = false;
+            }
+            Err(_) if entry == Entry::Map => {
+                ui.map_note = Some(Err("The clipboard can't be read here. Type the code instead.".to_owned()));
+            }
+            Err(_) => {}
+        }
+    }
+    // With AltGr, which Windows reports as Ctrl and Alt, one types characters.
+    let command = held.is_some_and(|k| {
+        k.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight])
+            && !k.pressed(KeyCode::AltRight)
+    });
     for k in keys.read().filter(|k| k.state == ButtonState::Pressed) {
+        if command {
+            if k.key_code == KeyCode::KeyV {
+                *pasting = clipboard.as_mut().map(|c| c.fetch_text());
+            }
+            continue;
+        }
+        if matches!(k.logical_key, Key::Backspace | Key::Character(_)) && std::mem::take(&mut ui.lobby.fresh) {
+            ui.lobby.text_mut(entry).clear();
+        }
+        if k.logical_key == Key::Enter && entry == Entry::Map {
+            pending.0.push(Act::UseMapCode);
+            continue;
+        }
         let text = ui.lobby.text_mut(entry);
         match &k.logical_key {
             Key::Backspace => {
@@ -726,7 +787,7 @@ fn seats_of(map: &MapDef, coop: bool) -> usize {
 impl Host {
     /// Opens a room for the game; its code comes with a later `poll`.
     pub fn open(name: String, offer: Offer) -> Result<Host, String> {
-        let (map, _) = crate::net::resolve_map(&offer.map)?;
+        let (map, _) = crate::net::online_map(&offer.map)?;
         let Offer { coop, credits, options, .. } = offer;
         let mut game = Game { map: offer.map, coop, credits, options, rows: Vec::new() };
         game.rows.push(Place::new(Who::Host, offer.own));
@@ -788,7 +849,7 @@ impl Host {
             return Ok(());
         }
         if next.map != self.game.map {
-            let (map, _) = crate::net::resolve_map(&next.map)?;
+            let (map, _) = crate::net::online_map(&next.map)?;
             if map.spawns.len() < 2 {
                 return Err(format!("{} has {} starts", next.map, map.spawns.len()));
             }
@@ -1348,6 +1409,23 @@ pub(crate) mod tests {
             }
             assert!(started.elapsed() < Duration::from_secs(5), "not refused");
         }
+    }
+
+    /// Nobody can host a random map, change to one, or be drawn into a match on one.
+    #[test]
+    fn random_maps_stay_out_of_online_games() {
+        let random = "random:2:7:400:2";
+        let own = Pick::plain(Faction::Eu);
+        let offer =
+            Offer { map: random.into(), coop: false, seed: 4, own, credits: 10_000, options: MatchOptions::default() };
+        assert!(Host::open("Hoster".into(), offer).err().is_some_and(|e| e.contains("Random maps")));
+        let mut host = host("Crater Ridge", false);
+        assert!(host.change(|g| g.map = random.into()).is_err_and(|e| e.contains("Random maps")));
+        assert_eq!(host.game.map, "Crater Ridge");
+        let (map, _) = crate::net::resolve_map(random).unwrap();
+        let sim = Sim::new(map, None, 7, Sim::players([Faction::Eu, Faction::Gla], false));
+        let why = crate::net::match_sim(&sim.world.replay(&sim.setup), PlayerId(1)).err();
+        assert!(why.is_some_and(|e| e.contains("Random maps")));
     }
 
     /// The list shows a hosted game with its map and mode, and how many are there of how many;

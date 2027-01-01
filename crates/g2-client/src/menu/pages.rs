@@ -157,6 +157,13 @@ impl Kit<'_> {
     }
 }
 
+/// How far the picture of a random map is.
+enum Making<'a> {
+    Busy,
+    Failed(&'a str),
+    Done,
+}
+
 /// The picture of the map a page shows, and where its starts are on it.
 pub(super) struct Preview {
     map: String,
@@ -177,7 +184,7 @@ pub(super) fn rebuild(
     server: Option<Res<AssetServer>>,
     mut images: Option<ResMut<Assets<Image>>>,
     mut preview: Local<Option<Preview>>,
-    net: Res<crate::lobby::Net>,
+    (net, sketches): (Res<crate::lobby::Net>, Res<crate::sketch::Sketches>),
     touch: Option<Res<crate::touch::Touch>>,
     (window, headless, mut last): (Query<&Window>, Option<Res<crate::hud::HeadlessScreen>>, Local<Fit>),
     old: Query<Entity, With<MenuUi>>,
@@ -210,7 +217,11 @@ pub(super) fn rebuild(
         Screen::NetGame => net.offered_map(),
         _ => None,
     };
+    // A random map has to be made first, which happens elsewhere (`sketch.rs`).
+    let drawn = shown.as_ref().filter(|m| ui.screen == Screen::Setup && crate::sketch::is_random(m));
+    let drawn = drawn.map(|m| (sketches.of(m).cloned(), sketches.trouble(m).map(str::to_owned)));
     if let Some(map) = shown
+        && drawn.is_none()
         && preview.as_ref().is_none_or(|p| p.map != map)
     {
         let image = crate::front::map_preview(&map).and_then(|img| images.as_mut().map(|i| i.add(img)));
@@ -218,8 +229,15 @@ pub(super) fn rebuild(
         let starts = if picks { crate::front::map_starts(&map) } else { Vec::new() };
         *preview = Some(Preview { map, image, starts });
     }
-    let map_image = preview.as_ref().and_then(|p| p.image.clone());
-    let spots = preview.as_ref().map_or(&[][..], |p| &p.starts);
+    let (map_image, spots) = match &drawn {
+        Some((done, _)) => done.as_ref().map_or((None, &[][..]), |(image, starts)| (Some(image.clone()), starts)),
+        None => (preview.as_ref().and_then(|p| p.image.clone()), preview.as_ref().map_or(&[][..], |p| &p.starts)),
+    };
+    let making = match &drawn {
+        Some((None, None)) => Making::Busy,
+        Some((_, Some(why))) => Making::Failed(why),
+        _ => Making::Done,
+    };
     let maps = maps.as_ref().map(|m| m.0.as_slice());
     let kit = Kit {
         fonts: fonts.as_deref(),
@@ -264,7 +282,7 @@ pub(super) fn rebuild(
             |c| match ui.screen {
                 Screen::Main => main_menu(c, &kit, &ui),
                 Screen::Controls => controls(c, &kit, &settings.keys),
-                Screen::Setup => setup(c, &kit, &ui, maps, map_image, spots),
+                Screen::Setup => setup(c, &kit, &ui, maps, (map_image, &making), spots),
                 Screen::Match => pause(c, &kit, &sim, &ui),
                 Screen::Files => files(c, &kit, &ui.files),
                 Screen::Loading => match &*net {
@@ -873,14 +891,23 @@ fn picture(c: &mut ChildSpawnerCommands, kit: &Kit, image: Option<Handle<Image>>
 
 /// A text field: its text, and while typing a caret; a click starts typing into it.
 fn entry(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, e: crate::lobby::Entry, r: Node) {
+    field(c, kit, ui, e, ui.lobby.text(e), r);
+}
+
+/// An `entry` that shows `text`. What the next key replaces is marked.
+fn field(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, e: crate::lobby::Entry, text: &str, r: Node) {
     let typing = ui.lobby.typing == Some(e);
-    let node = Node { padding: UiRect::horizontal(kit.u(12.0)), column_gap: kit.u(1.0), ..r };
+    let node =
+        Node { padding: UiRect::horizontal(kit.u(12.0)), column_gap: kit.u(1.0), overflow: Overflow::clip(), ..r };
     let mut cell = c.spawn(clickable(kit, Act::Type(Some(e)), Look::Cell, node));
     if typing {
         cell.insert(Focused);
     }
     cell.with_children(|t| {
-        t.spawn(kit.text(ui.lobby.text(e), 15.0, TEXT, false));
+        let mut shown = t.spawn((kit.text(text, 15.0, TEXT, false), TextLayout::default().with_no_wrap()));
+        if typing && ui.lobby.fresh {
+            shown.insert(BackgroundColor(ACCENT.with_alpha(0.35)));
+        }
         if typing {
             t.spawn((Node { width: kit.u(2.0), height: kit.u(18.0), ..default() }, BackgroundColor(ACCENT)));
         }
@@ -1179,18 +1206,20 @@ fn starting(c: &mut ChildSpawnerCommands, kit: &Kit, what: &str) {
     label(c, kit, what, rect(140.0, 288.0, 1140.0, 344.0), 36.0, TEXT, true);
     label(c, kit, "Preparing the battlefield", rect(340.0, 346.0, 940.0, 376.0), 16.0, MUTED, true);
     let track = Node { border_radius: kit.round(3.0), overflow: Overflow::clip(), ..rect(480.0, 398.0, 800.0, 404.0) };
-    c.spawn((track, BackgroundColor(TRACK))).with_child((
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(-crate::curtain::RUNNER),
-            width: percent(crate::curtain::RUNNER),
-            height: percent(100),
-            border_radius: kit.round(3.0),
-            ..default()
-        },
-        BackgroundColor(ACCENT),
-        crate::curtain::Runner,
-    ));
+    c.spawn((track, BackgroundColor(TRACK))).with_child(runner(kit));
+}
+
+/// What runs along a bar when nobody can say how far along it is.
+fn runner(kit: &Kit) -> impl Bundle {
+    let node = Node {
+        position_type: PositionType::Absolute,
+        left: percent(-crate::curtain::RUNNER),
+        width: percent(crate::curtain::RUNNER),
+        height: percent(100),
+        border_radius: kit.round(3.0),
+        ..default()
+    };
+    (node, BackgroundColor(ACCENT), crate::curtain::Runner)
 }
 
 /// The settings, each a field with its choices, and beside them what the mouse (or a finger) does
@@ -1280,16 +1309,16 @@ fn setup(
     kit: &Kit,
     ui: &Ui,
     maps: Option<&[g2_maps::SkirmishMap]>,
-    preview: Option<Handle<Image>>,
+    (preview, making): (Option<Handle<Image>>, &Making),
     spots: &[Vec2],
 ) {
     if ui.map_select.is_some() {
-        map_select(c, kit, ui, maps, preview, &ui.config.map, Act::MapPick);
+        map_select(c, kit, ui, maps, (preview, making), &ui.config.map, Act::MapPick);
         return;
     }
     let slots = &ui.config.slots;
     let onslaught = ui.config.onslaught();
-    let starts = maps.and_then(|m| m.iter().find(|m| m.name == ui.config.map)).map_or(2, |m| m.starts);
+    let starts = starts_on(maps.unwrap_or_default(), &ui.config.map).unwrap_or(2);
     let seats = MAX_PLAYERS.min(starts.max(slots.len()));
     header(c, kit, if onslaught { "Onslaught" } else { "Skirmish" }, Act::BackToMain);
     quick_setup(c, kit, ui, slots.len() < seats, slots.len(), false, Act::Quick, Act::ResetSetup);
@@ -1368,9 +1397,20 @@ fn setup(
     }
     // The map: preview with its starts, name, and the button to the map selection.
     start_map(c, kit, preview, spots, &picks, &colours, 0, Act::SetStart);
-    strong(c, kit, &map_title(&ui.config.map), rect(876.0, 344.0, 1090.0, 392.0), 18.0, TEXT);
-    label(c, kit, &format!("{starts} starts"), rect(1100.0, 344.0, 1192.0, 392.0), 15.0, MUTED, false);
-    button(c, kit, "Change map", Act::ToggleMapList, Look::Button, rect(876.0, 398.0, 1192.0, 442.0), 16.0);
+    progress(c, kit, making, rect(924.0, 116.0, 1144.0, 336.0));
+    let random = g2_maps::random::Recipe::named(&ui.config.map).ok();
+    let (title, aside) = match random {
+        Some(r) => (r.scene().title().to_owned(), r.code()),
+        None => (map_title(&ui.config.map), format!("{starts} starts")),
+    };
+    strong(c, kit, &title, rect(876.0, 344.0, 1090.0, 392.0), 18.0, TEXT);
+    label(c, kit, &aside, rect(1100.0, 344.0, 1192.0, 392.0), 15.0, MUTED, false);
+    let mut left = 876.0;
+    if random.is_some() {
+        button(c, kit, "New map", Act::NewMap, Look::Button, rect(left, 398.0, 1029.0, 442.0), 16.0);
+        left = 1039.0;
+    }
+    button(c, kit, "Change map", Act::ToggleMapList, Look::Button, rect(left, 398.0, 1192.0, 442.0), 16.0);
     // What this match is.
     let mode = if onslaught {
         "The enemy has no base. Ten waves of its army come at you, the first at 2:30, then one every 75 seconds. \
@@ -1390,13 +1430,14 @@ fn setup(
 }
 
 /// The map list with the picked map's preview beside it. `current` is lit; a row does `pick` (the
-/// skirmish page keeps the list open on a pick, the network host's closes it).
+/// skirmish page keeps the list open on a pick, the network host's closes it). Only the skirmish page has
+/// random maps, on a row before all others.
 fn map_select(
     c: &mut ChildSpawnerCommands,
     kit: &Kit,
     ui: &Ui,
     maps: Option<&[g2_maps::SkirmishMap]>,
-    preview: Option<Handle<Image>>,
+    (preview, making): (Option<Handle<Image>>, &Making),
     current: &str,
     pick: fn(usize) -> Act,
 ) {
@@ -1407,9 +1448,13 @@ fn map_select(
         label(c, kit, "Loading the maps…", rect(88.0, 330.0, 812.0, 390.0), 18.0, MUTED, true);
         return;
     };
-    let pages = maps.len().div_ceil(MAPS_PER_PAGE).max(1);
+    let random = (ui.screen == Screen::Setup).then_some(g2_maps::random::Recipe::named(current).ok());
+    let first = random.map(|now| ("Random map".to_owned(), 2, Act::RandomMap, now.is_some()));
+    let rows = maps.iter().enumerate().map(|(i, m)| (map_title(&m.name), m.starts, pick(i), m.name == current));
+    let pages = (maps.len() + usize::from(first.is_some())).div_ceil(MAPS_PER_PAGE).max(1);
     let page = ui.map_page.min(pages - 1);
-    for (line, (i, m)) in maps.iter().enumerate().skip(page * MAPS_PER_PAGE).take(MAPS_PER_PAGE).enumerate() {
+    let shown = first.into_iter().chain(rows).skip(page * MAPS_PER_PAGE).take(MAPS_PER_PAGE);
+    for (line, (title, starts, act, on)) in shown.enumerate() {
         let (column, row) = (line / (MAPS_PER_PAGE / 2), line % (MAPS_PER_PAGE / 2));
         let (x, y) = (76.0 + 376.0 * column as f32, 112.0 + 42.0 * row as f32);
         let node = Node {
@@ -1418,20 +1463,80 @@ fn map_select(
             overflow: Overflow::clip(),
             ..rect(x, y, x + 372.0, y + 39.0)
         };
-        c.spawn(clickable(kit, pick(i), Look::Row { on: m.name == current }, node)).with_children(|r| {
-            r.spawn((kit.text(&map_title(&m.name), 16.0, TEXT, false), TextLayout::default().with_no_wrap()));
-            r.spawn((kit.text(&m.starts.to_string(), 15.0, MUTED, false), TextLayout::default().with_no_wrap()));
+        c.spawn(clickable(kit, act, Look::Row { on }, node)).with_children(|r| {
+            r.spawn((kit.text(&title, 16.0, TEXT, false), TextLayout::default().with_no_wrap()));
+            r.spawn((kit.text(&starts.to_string(), 15.0, MUTED, false), TextLayout::default().with_no_wrap()));
         });
     }
     picture(c, kit, preview, rect(876.0, 124.0, 1192.0, 440.0));
-    strong(c, kit, &map_title(current), rect(876.0, 452.0, 1192.0, 500.0), 22.0, TEXT);
-    let starts = maps.iter().find(|m| m.name == current).map_or(2, |m| m.starts);
-    label(c, kit, &format!("For up to {starts} players"), rect(876.0, 500.0, 1192.0, 526.0), 15.0, MUTED, false);
+    progress(c, kit, making, rect(876.0, 124.0, 1192.0, 440.0));
+    let starts = starts_on(maps, current).unwrap_or(2);
+    match random.flatten() {
+        Some(recipe) => random_map(c, kit, ui, recipe),
+        None => {
+            strong(c, kit, &map_title(current), rect(876.0, 452.0, 1192.0, 500.0), 22.0, TEXT);
+            let players = format!("For up to {starts} players");
+            label(c, kit, &players, rect(876.0, 500.0, 1192.0, 526.0), 15.0, MUTED, false);
+        }
+    }
     icon_button(c, kit, Icon::Left, Act::MapPage(-1), rect(64.0, 648.0, 110.0, 694.0));
     icon_button(c, kit, Icon::Right, Act::MapPage(1), rect(118.0, 648.0, 164.0, 694.0));
     let count = format!("Page {} of {pages}, {} maps", page + 1, maps.len());
     label(c, kit, &count, rect(182.0, 648.0, 700.0, 694.0), 15.0, MUTED, false);
+    // Here, as the card is full.
+    if let Some(note) = &ui.map_note {
+        let (text, colour) = match note {
+            Ok(done) => (done, TEXT),
+            Err(why) => (why, WARN),
+        };
+        label(c, kit, text, rect(400.0, 644.0, 1004.0, 698.0), 15.0, colour, false);
+    }
     button(c, kit, "Use this map", Act::ToggleMapList, Look::Primary, action(0), 18.0);
+}
+
+/// Under the picture of a random map: its scene, the code that leads to it again, here or on a friend's
+/// machine, and the button to another one.
+fn random_map(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, recipe: g2_maps::random::Recipe) {
+    use crate::lobby::Entry;
+    strong(c, kit, recipe.scene().title(), rect(876.0, 446.0, 1192.0, 484.0), 22.0, TEXT);
+    label(c, kit, "For 2 players", rect(1094.0, 446.0, 1192.0, 484.0), 15.0, MUTED, false);
+    label(c, kit, "Map code", rect(876.0, 490.0, 964.0, 530.0), 15.0, MUTED, false);
+    let code = if ui.lobby.typing == Some(Entry::Map) { ui.lobby.map_code.clone() } else { recipe.code() };
+    field(c, kit, ui, Entry::Map, &code, rect(966.0, 490.0, 1106.0, 530.0));
+    button(c, kit, "Copy", Act::CopyMapCode, Look::Button, rect(1114.0, 490.0, 1192.0, 530.0), 15.0);
+    button(c, kit, "New map", Act::NewMap, Look::Button, rect(876.0, 538.0, 1192.0, 580.0), 16.0);
+    let what = "The same code gives everyone the same map.";
+    label(c, kit, what, rect(876.0, 586.0, 1192.0, 620.0), 13.5, MUTED, false);
+}
+
+/// Over the place of a random map's picture while there is none: that it is being made, or why it can't be.
+fn progress(c: &mut ChildSpawnerCommands, kit: &Kit, making: &Making, r: Node) {
+    let what = match making {
+        Making::Busy => "Making the map…",
+        Making::Failed(why) => why,
+        Making::Done => return,
+    };
+    let node = Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        row_gap: kit.u(12.0),
+        padding: UiRect::all(kit.u(12.0)),
+        ..r
+    };
+    c.spawn(node).with_children(|c| {
+        c.spawn((kit.text(what, 15.0, MUTED, false), TextLayout::default().with_justify(Justify::Center)));
+        if matches!(making, Making::Busy) {
+            let track = Node {
+                width: kit.u(150.0),
+                height: kit.u(6.0),
+                border_radius: kit.round(3.0),
+                overflow: Overflow::clip(),
+                ..default()
+            };
+            c.spawn((track, BackgroundColor(TRACK))).with_child(runner(kit));
+        }
+    });
 }
 
 /// The lobby: the open games, the picked one's details, who the player is, and a code to join by.
@@ -1546,7 +1651,7 @@ fn net_game(
     if ui.map_select.is_some()
         && let Some(g) = game.as_ref().filter(|g| g.host)
     {
-        map_select(c, kit, ui, maps, preview, &g.map, Act::NetMap);
+        map_select(c, kit, ui, maps, (preview, &Making::Done), &g.map, Act::NetMap);
         return;
     }
     header(c, kit, "Game lobby", Act::LeaveGame);

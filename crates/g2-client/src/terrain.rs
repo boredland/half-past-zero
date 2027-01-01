@@ -36,6 +36,11 @@ type GroundMaterial = ExtendedMaterial<StandardMaterial, marks::GroundMarks>;
 type FoggedMaterial = ExtendedMaterial<StandardMaterial, fog::Fogged>;
 type WaterMaterial = ExtendedMaterial<StandardMaterial, water::Ripples>;
 
+/// The colour (sRGB) the ground of terrain type `class` has, for pictures of a map.
+pub fn ground_tone(class: &str) -> Vec3 {
+    tones::tone(class).0
+}
+
 /// Vertex spacing in world units. Imported maps are larger, so they use a coarser grid; the
 /// source height map has one sample per 10/6 world units anyway.
 fn cell_size(layout: &Layout) -> f32 {

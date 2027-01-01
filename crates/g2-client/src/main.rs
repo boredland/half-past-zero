@@ -82,6 +82,7 @@ mod select;
 mod settings;
 mod sim;
 mod site;
+mod sketch;
 mod sky;
 mod skyfall;
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,6 +122,8 @@ struct Args {
     menu: Option<menu::Screen>,
     /// Headless only: freeze on the pause menu.
     paused: bool,
+    /// The setup page's map list is open.
+    map_list: bool,
     /// Headless only: select the local player's first entity of this def.
     select: Option<String>,
     /// Headless only: show the tooltip of this build-grid button, as if hovered.
@@ -187,6 +190,7 @@ fn parse_args() -> Result<Args, String> {
         reveal: false,
         menu: None,
         paused: false,
+        map_list: false,
         select: None,
         hover_slot: None,
         hover_power: None,
@@ -263,6 +267,10 @@ fn parse_args() -> Result<Args, String> {
                     Some("main") => menu::Screen::Main,
                     Some("controls") => menu::Screen::Controls,
                     Some("setup") => menu::Screen::Setup,
+                    Some("maps") => {
+                        a.map_list = true;
+                        menu::Screen::Setup
+                    }
                     Some("starting") => menu::Screen::Starting,
                     Some("pause") => {
                         a.paused = true;
@@ -279,7 +287,7 @@ fn parse_args() -> Result<Args, String> {
                     Some("files") => menu::Screen::Files,
                     other => {
                         return Err(format!(
-                            "--menu expects main|controls|setup|pause|end|generals|alpha|options|keys|missions|challenge|lobby|netgame|files, got {other:?}"
+                            "--menu expects main|controls|setup|maps|pause|end|generals|alpha|options|keys|missions|challenge|lobby|netgame|files, got {other:?}"
                         ));
                     }
                 })
@@ -469,6 +477,7 @@ fn main() -> AppExit {
             if args.mission.is_none() {
                 ui.config = menu::SkirmishConfig::of(&sim);
                 ui.config.slots[0].ai = None;
+                ui.map_select = args.map_list.then(|| (ui.config.map.clone(), ui.config.slots.clone()));
                 ui.starting = menu::starting_title(&ui, menu::Act::Start);
             }
             // The lobby pages show a live session: the lobby looking for games, the game

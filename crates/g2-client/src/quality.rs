@@ -10,6 +10,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
+use bevy::render::renderer::RenderDevice;
 use bevy::ui::{IsDefaultUiCamera, UiTargetCamera};
 
 use crate::look::Battlefield;
@@ -46,9 +47,17 @@ impl Level {
         [1.0, 1.0, 0.5][self as usize]
     }
 
-    /// The sun's shadow map is this many times smaller.
-    pub fn shadows(self) -> usize {
-        [1, 2, 2][self as usize]
+    /// How wide and high the sun's shadow map is. `fine`: twice the engine's own at High. The sun is
+    /// the only light that throws shadows, so the memory (64 MB for each cascade, a quarter of that at
+    /// half the size) buys clean ones across the whole map. Less than that in a browser where that is
+    /// too much to ask, and at the lower levels.
+    pub fn shadow_map(self, fine: bool) -> usize {
+        match self {
+            Level::High if fine => FINE,
+            Level::High => 2048,
+            _ if crate::platform::WEB => 1024,
+            _ => 2048,
+        }
     }
 
     /// How large the battlefield is drawn on a screen of `size` pixels, `scale` of them to a
@@ -62,6 +71,9 @@ impl Level {
         if share >= 1.0 { size } else { (size.as_vec2() * share).round().as_uvec2().max(UVec2::ONE) }
     }
 }
+
+/// The fine shadow map. In a browser a desktop's graphics card has it, and nothing else.
+const FINE: usize = 4096;
 
 /// Frames are judged this many seconds at a time, and at least this many of them.
 const WINDOW: (f32, usize) = (2.0, 8);
@@ -283,12 +295,27 @@ fn choose(
     }
 }
 
-/// Every scene brings the sun's shadow map in full size (`look::spawn_lights`).
-fn fit_shadows(level: Res<Level>, map: Option<ResMut<bevy::light::DirectionalLightShadowMap>>) {
-    let size = crate::look::SHADOW_MAP / level.shadows();
-    if let Some(mut map) = map
-        && map.size != size
-    {
+/// Whether a browser gets the fine shadow map: not on a phone or a tablet, and not on a card whose
+/// textures end below it (`most` pixels wide), which would cut it short.
+fn fine_in_a_browser(most: u32, handheld: bool) -> bool {
+    most as usize >= FINE && !handheld
+}
+
+/// The sun's shadow map as fine as the level has it. Nothing else sets its size, so a phone never
+/// makes room for the fine one, not even for a frame.
+fn fit_shadows(
+    level: Res<Level>,
+    device: Option<Res<RenderDevice>>,
+    map: Option<ResMut<bevy::light::DirectionalLightShadowMap>>,
+    mut fine: Local<Option<bool>>,
+) {
+    let Some(mut map) = map else { return };
+    let fine = *fine.get_or_insert_with(|| {
+        let most = device.map_or(0, |d| d.limits().max_texture_dimension_2d);
+        !crate::platform::WEB || fine_in_a_browser(most, crate::platform::handheld())
+    });
+    let size = level.shadow_map(fine);
+    if map.size != size {
         map.size = size;
     }
 }
@@ -390,6 +417,34 @@ mod tests {
             }
         }
         changes
+    }
+
+    /// The fine shadow map is for High, and in a browser for a desktop whose card has room for it.
+    #[test]
+    fn the_fine_shadow_map_is_for_high_on_a_desktop() {
+        assert_eq!(
+            [(8192, false), (4096, false), (4095, false), (2048, false), (16384, true)]
+                .map(|(m, h)| fine_in_a_browser(m, h)),
+            [true, true, false, false, false]
+        );
+        assert_eq!([true, false].map(|f| Level::High.shadow_map(f)), [4096, 2048]);
+        for level in [Level::Medium, Level::Low] {
+            assert_eq!(level.shadow_map(true), level.shadow_map(false));
+        }
+    }
+
+    /// The map follows the level down and back up, and is left alone while the level stays.
+    #[test]
+    fn the_shadow_map_follows_the_level() {
+        let mut app = App::new();
+        app.init_resource::<Level>()
+            .init_resource::<bevy::light::DirectionalLightShadowMap>()
+            .add_systems(Update, fit_shadows);
+        for (level, size) in [(Level::High, 4096), (Level::Medium, 2048), (Level::Low, 2048), (Level::High, 4096)] {
+            app.insert_resource(level);
+            app.update();
+            assert_eq!(app.world().resource::<bevy::light::DirectionalLightShadowMap>().size, size, "{level:?}");
+        }
     }
 
     const MS: f32 = 1e-3;

@@ -47,6 +47,8 @@ mod imp {
 
     pub fn invite(_code: &str) {}
 
+    pub fn copy(_text: &str) {}
+
     pub fn curtain(_what: &str) {}
 
     pub fn page_music(_side: &str, _volume: f32) -> bool {
@@ -148,6 +150,11 @@ mod imp {
     /// the way the device does.
     pub fn invite(code: &str) {
         page("invite", code);
+    }
+
+    /// Has the page put `text` on the clipboard, and say so.
+    pub fn copy(text: &str) {
+        page("copyText", text);
     }
 
     /// Has the page show its loading page for `what`, or take it away for "": the page can move
