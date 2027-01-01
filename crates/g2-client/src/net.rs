@@ -49,6 +49,15 @@ const LOOK: Duration = Duration::from_secs(1);
 /// slow spell doesn't lower it.
 const RTT_WINDOW: Duration = Duration::from_secs(10);
 
+/// The time everything about links goes by. A test may run it by hand (`tests::CLOCK`).
+pub(crate) fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(at) = tests::CLOCK.get() {
+        return at;
+    }
+    Instant::now()
+}
+
 /// What came over a link.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -98,7 +107,7 @@ pub struct Link {
 
 impl Link {
     pub fn new(socket: Socket) -> Link {
-        let now = Instant::now();
+        let now = now();
         Link {
             socket,
             here: BTreeMap::new(),
@@ -124,7 +133,7 @@ impl Link {
 
     /// The connection is broken: tries again at once, then ever more slowly.
     fn lose(&mut self) -> Result<Option<Heard>, String> {
-        let now = Instant::now();
+        let now = now();
         self.here.clear();
         self.socket = Socket::closed();
         let first = self.off.is_none();
@@ -165,7 +174,7 @@ impl Link {
     /// answered and pongs timed here, on the frame loop, so a round trip includes the frames
     /// each side takes to look at a message, as every `Turn` does.
     pub fn poll(&mut self) -> Result<Option<Heard>, String> {
-        let now = Instant::now();
+        let now = now();
         let look = (now - self.looked).min(LOOK);
         (self.deaf, self.looked) = (self.deaf + look, now);
         self.here.values_mut().for_each(|silent| *silent += look);
@@ -357,14 +366,18 @@ fn turn_time(setup: &MatchSetup) -> Duration {
 }
 /// Added to half the round trip when choosing a delay. A round trip as timed already holds the
 /// frame each side takes to look at a message and the jitter of the last ten seconds; this is
-/// one more fixed step (a thirtieth of a second) and a little for jitter not seen yet.
-const MARGIN: Duration = Duration::from_millis(40);
+/// one more fixed step (a thirtieth of a second).
+const MARGIN: Duration = Duration::from_millis(33);
 /// First steps looked back over for stalls: two seconds.
 const STALL_WINDOW: usize = 60;
-/// Stalls in that window that ask for another turn of delay: a tenth.
-const STALLS_TOO_MANY: usize = STALL_WINDOW / 10;
+/// Stalls in that window that ask for another turn of delay. A line that loses a packet now and
+/// then shows it here long before a ping happens to be the one that is late.
+const STALLS_TOO_MANY: usize = 3;
+/// A wait longer than this no longer tells of the line: someone's game stood still (it was
+/// loading, say), and no delay cures that.
+const STANDSTILL: Duration = Duration::from_millis(350);
 /// How long a delay raised for stalls is asked for after the last raise.
-const STALL_HOLD: Duration = Duration::from_secs(15);
+const STALL_HOLD: Duration = Duration::from_secs(20);
 /// The most turns stalls may add to what the round trip asks for: stalls from a slow machine
 /// rather than a slow link aren't cured by any delay.
 const STALL_EXTRA: u32 = 2;
@@ -456,6 +469,9 @@ impl Online {
         match self.exchange(world, setup, first) {
             Ok(go) => {
                 if first {
+                    if go && crate::sim::tick_time(setup.options.speed) * self.stalls > STANDSTILL {
+                        self.recent.clear();
+                    }
                     self.stalls = if go { 0 } else { self.stalls + 1 };
                     if self.recent.len() == STALL_WINDOW {
                         self.recent.pop_front();
@@ -489,7 +505,7 @@ impl Online {
         hashes: &[(u32, u64)],
         slice: Duration,
     ) -> Result<bool, String> {
-        let started = Instant::now();
+        let started = now();
         // The others play on meanwhile, as far as they can without us.
         self.pump(world, setup)?;
         while world.tick() < until && self.lockstep.before_step(world).map_err(describe)? {
@@ -514,7 +530,7 @@ impl Online {
             crate::rejoin::forget();
         }
         if self.playing && !self.beaten && self.kept.is_none_or(|t| t.elapsed() > crate::rejoin::KEEP_EVERY) {
-            self.kept = Some(Instant::now());
+            self.kept = Some(now());
             if world.winner().is_some() {
                 crate::rejoin::forget();
             } else if let Some(seat) = &self.link.seat {
@@ -539,7 +555,7 @@ impl Online {
     pub(crate) fn hear(&mut self, world: &mut World, setup: &MatchSetup, word: Word) -> Result<(), String> {
         match &word {
             Word::Away(p) => {
-                self.away.entry(*p).or_insert_with(Instant::now);
+                self.away.entry(*p).or_insert_with(now);
                 self.returning.remove(p);
             }
             Word::Back(p, _) => {
@@ -549,7 +565,7 @@ impl Online {
             }
             Word::Left(p) => {
                 if self.lockstep.others().any(|q| q == *p) {
-                    self.news = Some((Instant::now(), format!("{} left the match", self.name(*p))));
+                    self.news = Some((now(), format!("{} left the match", self.name(*p))));
                 }
                 self.away.remove(p);
                 self.returning.remove(p);
@@ -604,14 +620,19 @@ impl Online {
             let need = rtt / 2 + MARGIN;
             need.as_micros().div_ceil(turn.as_micros()) as u32
         });
-        let now = Instant::now();
-        let stalled = self.recent.iter().filter(|&&s| s).count() >= STALLS_TOO_MANY;
+        let now = now();
+        if current < from_rtt {
+            // They end by themselves once the delay asked for is agreed.
+            self.recent.clear();
+        }
+        // How long a wait is shows once it is over.
+        let stalled = self.stalls == 0 && self.recent.iter().filter(|&&s| s).count() >= STALLS_TOO_MANY;
         if stalled && self.raised.is_none_or(|(at, _)| now - at > STALL_WINDOW as u32 * turn / TURN_TICKS) {
-            self.raised = Some((now, (current + 1).min(from_rtt + STALL_EXTRA)));
+            self.raised = Some((now, current + 1));
             self.recent.clear();
         }
         let raised = self.raised.filter(|&(at, _)| now - at < STALL_HOLD).map_or(0, |(_, d)| d);
-        from_rtt.max(raised).clamp(DELAY_TURNS, MAX_DELAY_TURNS)
+        from_rtt.max(raised.min(from_rtt + STALL_EXTRA)).clamp(DELAY_TURNS, MAX_DELAY_TURNS)
     }
 
     /// What the HUD should say about the link, if anything.
@@ -664,7 +685,14 @@ pub(crate) fn describe(e: NetError) -> String {
 pub(crate) mod tests {
     use super::*;
     use crate::sim::Sim;
+    use crate::wire::Line;
+    use g2_sim::net::START_DELAY_TURNS;
     use g2_sim::{Faction, PlayerSetup};
+
+    thread_local! {
+        /// This thread's `now`, where a test runs it by hand.
+        pub(crate) static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    }
 
     /// Host and joiner linked through a room, both past the greeting: the host's link first.
     /// The room delays every message by `one_way` and up to `jitter` more.
@@ -1128,7 +1156,7 @@ pub(crate) mod tests {
 
     /// Over a 150 ms and a 300 ms round trip with jitter, through a room that delays messages, two machines stay in step with the delay adapting (the same state at the end,
     /// every hash check passed, every delay change on the same turn on both), and stall no more
-    /// than with the fixed two turns orders waited before. A turn waits for half the round trip,
+    /// than with the delay a match starts with. A turn waits for half the round trip,
     /// not all of it, so the fixed delay held up to about 400 ms; at 600 ms it stalls often and
     /// the adapted one hardly at all.
     #[test]
@@ -1148,10 +1176,10 @@ pub(crate) mod tests {
             let [sa, sb] = &adapted.schedules;
             let common = sa.len().min(sb.len());
             assert_eq!(sa[..common], sb[..common], "{rtt} ms: delay changes on the same turns");
-            assert_eq!(fixed.schedules[0], vec![(0, DELAY_TURNS)], "not adaptive: no change");
+            assert_eq!(fixed.schedules[0], vec![(0, START_DELAY_TURNS)], "not adaptive: no change");
             let settled = adapted.delays.last().copied().unwrap();
             println!(
-                "{rtt} ms round trip, jitter up to {jitter} ms each way: stalled {:.1}% of steps at 2 turns, \
+                "{rtt} ms round trip, jitter up to {jitter} ms each way: stalled {:.1}% of steps at 3 turns, \
                  {:.1}% adapting (delay settled at {settled} turns; changes {sa:?})",
                 100.0 * fixed.stalled,
                 100.0 * adapted.stalled,
@@ -1161,5 +1189,351 @@ pub(crate) mod tests {
             assert!(settled <= MAX_DELAY_TURNS);
         }
         assert!(played[4].stalled > 0.2, "600 ms with the fixed delay stalls often: {:.3}", played[4].stalled);
+    }
+
+    /// A match over lines of each player's own, on a clock run by hand, so that what it comes to
+    /// doesn't hang on how busy this machine is.
+    #[derive(Clone)]
+    struct Trial {
+        /// Game speed in percent.
+        speed: u8,
+        lines: Vec<Line>,
+        /// How long it is played, and how much of that at the start isn't counted, in seconds.
+        secs: f64,
+        settle: f64,
+        seed: u64,
+        /// How long the machines take for a frame, in milliseconds, a little uneven and now and then
+        /// a good deal longer: a step runs with the frame after it is due. 0: right when it is due.
+        frame: f64,
+    }
+
+    /// What it came to for a player.
+    struct Seat {
+        /// From the click until the order runs in the player's own game, in milliseconds.
+        lags: Vec<f64>,
+        /// The share of steps that had to wait, and the longest wait in milliseconds.
+        waited: f64,
+        longest: f64,
+        /// The same share of the first five seconds.
+        early: f64,
+        /// The delay in force, in ticks: the average over the steps.
+        delay: f64,
+        /// Messages sent in an hour like this.
+        sent: f64,
+    }
+
+    impl Trial {
+        fn play(&self) -> Vec<Seat> {
+            let n = self.lines.len();
+            let epoch = Instant::now();
+            let clock = |s: f64| CLOCK.set(Some(epoch + Duration::from_secs_f64(s)));
+            clock(0.0);
+            // Everyone meets in the lobby, where the round trips are timed for two seconds.
+            let mut links = vec![Link::new(Socket::host())];
+            links[0].socket.line(self.lines[0]);
+            let Ok(Some(Heard::Code(code))) = ({
+                clock(5.0);
+                links[0].poll()
+            }) else {
+                panic!("no code")
+            };
+            for &line in &self.lines[1..] {
+                let link = Link::new(Socket::join(&code));
+                link.socket.line(line);
+                links.push(link);
+            }
+            for k in 0..100 {
+                clock(5.0 + 0.033 * k as f64);
+                links.iter_mut().for_each(|l| while !matches!(l.poll(), Ok(None)) {});
+            }
+            let seats: Vec<String> = (0..n).map(|i| format!("{i}:{i}")).collect();
+            links[0].tell(&format!("started\t{}", seats.join(",")));
+            // Each begins when it hears so.
+            let mut starts = vec![None; n];
+            for ms in 0..3_000 {
+                let at = 8.5 + ms as f64 / 1e3;
+                clock(at);
+                for (l, start) in links.iter_mut().zip(&mut starts).filter(|(_, s)| s.is_none()) {
+                    *start = matches!(l.poll(), Ok(Some(Heard::Start))).then_some(at);
+                }
+            }
+            let mut map = g2_rules::crater_ridge();
+            let (a, b) = (map.spawns[0], map.spawns[1]);
+            let third = |k: i64| g2_sim::Fx::from_int(k) / g2_sim::Fx::from_int(3);
+            for k in 1..4 {
+                map.spawns.push(g2_sim::Vec2::new(a.x + (b.x - a.x) * third(k), a.y));
+                map.spawns.push(g2_sim::Vec2::new(b.x + (a.x - b.x) * third(k), b.y));
+            }
+            map.spawns.truncate(n.max(2));
+            let players: Vec<PlayerSetup> = (0..n)
+                .map(|i| PlayerSetup {
+                    faction: Faction::ALL[i % 3],
+                    starting_credits: 5_000,
+                    ai: None,
+                    general: None,
+                    team: 0,
+                    start: Some(i as u8),
+                    colour: None,
+                })
+                .collect();
+            let options = g2_sim::MatchOptions { speed: self.speed, ..Default::default() };
+            let setup = g2_sim::MatchSetup { map, seed: self.seed, players, options };
+            let mut sims: Vec<Sim> = links
+                .into_iter()
+                .enumerate()
+                .map(|(i, link)| {
+                    let mut sim = Sim::start(setup.clone(), None, None);
+                    sim.local = PlayerId(i as u8);
+                    sim.online = Some(Online::new(link, sim.local, &setup.players, vec![]));
+                    sim
+                })
+                .collect();
+
+            let tick = crate::sim::tick_time(self.speed).as_secs_f64();
+            let begin: Vec<f64> = starts.iter().map(|s| s.expect("began")).collect();
+            let mut rng = 0x9e37_79b9_7f4a_7c15 ^ self.seed;
+            let mut roll = || {
+                for shift in [13i32, -7, 17] {
+                    rng ^= if shift > 0 { rng << shift } else { rng >> -shift };
+                }
+                (rng >> 20) as f64 / (1u64 << 44) as f64
+            };
+            #[derive(Default, Clone)]
+            struct Log {
+                steps: u32,
+                /// When the next step runs.
+                at: f64,
+                next_click: f64,
+                /// When each order was given, and each tick stepped.
+                given: Vec<f64>,
+                ran: Vec<f64>,
+                /// Whether each step waited.
+                waits: Vec<bool>,
+                delay: Vec<u32>,
+                sent: u32,
+            }
+            let mut logs: Vec<Log> = begin.iter().map(|&at| Log { at, ..Log::default() }).collect();
+            // The steps of all, in the order of time.
+            loop {
+                let i = (0..n).min_by(|&a, &b| logs[a].at.total_cmp(&logs[b].at)).unwrap();
+                let (sim, log) = (&mut sims[i], &mut logs[i]);
+                let (now, played) = (log.at, log.steps as f64 * tick);
+                if played >= self.secs {
+                    break;
+                }
+                if log.next_click <= now {
+                    if log.next_click > 0.0 {
+                        let me = sim.local;
+                        let unit = sim
+                            .world
+                            .entities()
+                            .find(|e| e.owner == Some(me) && sim.world.rules.def(e.def).is_unit())
+                            .map(|e| (e.id, e.pos));
+                        let (unit, from) = unit.expect("a unit");
+                        let target = from + g2_sim::Vec2::from_int((log.given.len() % 3) as i64 - 1, 0);
+                        sim.order(CommandKind::Move { units: vec![unit], target });
+                        log.given.push(log.next_click);
+                    }
+                    log.next_click = now + tick * (0.001 + 20.0 * roll());
+                }
+                clock(now);
+                for first in [true, false] {
+                    let go = sim.may_step(first);
+                    if first {
+                        log.waits.push(!go);
+                    }
+                    if !go {
+                        break;
+                    }
+                    log.ran.push(now);
+                    sim.world.step();
+                }
+                let online = sim.online.as_ref().unwrap();
+                assert_eq!(online.failed, None);
+                log.delay.push(online.lockstep.delay_at(sim.world.tick() / TURN_TICKS) * TURN_TICKS);
+                log.steps += 1;
+                let due = begin[i] + log.steps as f64 * tick;
+                if self.frame == 0.0 {
+                    log.at = due;
+                }
+                while log.at < due {
+                    let hitch = if roll() < 0.005 { 100.0 * roll() } else { 0.0 };
+                    log.at += (self.frame * (0.9 + 0.2 * roll()) + hitch) / 1e3;
+                }
+                if played < self.settle {
+                    log.sent = online.link.socket.sent();
+                }
+            }
+            // The same match for all, as far as all have it.
+            let same = sims.iter().map(|s| s.world.tick()).min().unwrap();
+            let record = |s: &Sim| {
+                let mut r = s.world.replay(&s.setup);
+                r.commands.retain(|c| c.tick < same);
+                r.hashes.retain(|h| h.0 < same);
+                (r.commands, r.hashes)
+            };
+            let first = record(&sims[0]);
+            assert!(sims.iter().all(|s| record(s) == first), "the same orders and hashes everywhere");
+            let seen = |(sim, log): (&Sim, &Log)| {
+                let orders = sim.world.replay(&sim.setup).commands;
+                let ticks = orders.iter().filter(|c| c.player == sim.local).map(|c| c.tick as usize);
+                let lags = log
+                    .given
+                    .iter()
+                    .zip(ticks)
+                    .filter(|&(&given, t)| given >= begin[sim.local.0 as usize] + self.settle && t < log.ran.len());
+                let lags = lags.map(|(given, t)| (log.ran[t] - given) * 1e3).collect();
+                let settled = (self.settle / tick) as usize;
+                let share = |w: &[bool]| w.iter().filter(|&&w| w).count() as f64 / w.len() as f64;
+                let longest = log.waits[settled..].split(|w| !w).map(<[bool]>::len).max().unwrap();
+                let delay = &log.delay[settled..];
+                let sent = sim.online.as_ref().unwrap().link.socket.sent() - log.sent;
+                Seat {
+                    lags,
+                    waited: share(&log.waits[settled..]),
+                    longest: longest as f64 * tick * 1e3,
+                    early: share(&log.waits[..(5.0 / tick) as usize]),
+                    delay: delay.iter().sum::<u32>() as f64 / delay.len() as f64,
+                    sent: sent as f64 / (self.secs - self.settle) * 3600.0,
+                }
+            };
+            let seats = sims.iter().zip(&logs).map(seen).collect();
+            drop(sims);
+            CLOCK.set(None);
+            seats
+        }
+    }
+
+    /// A line half of whose round trip is `rtt` milliseconds, as two players with the same
+    /// line are as far apart, with `jitter` on each way of a message.
+    fn line(rtt: f64, jitter: f64) -> Line {
+        let ms = |ms: f64| Duration::from_secs_f64(ms / 1e3);
+        Line { takes: ms(rtt / 4.0), jitter: ms(jitter / 2.0), hangs: (0, Duration::ZERO) }
+    }
+
+    fn mean(v: impl IntoIterator<Item = f64>) -> f64 {
+        let (n, sum) = v.into_iter().fold((0.0, 0.0), |(n, sum), v| (n + 1.0, sum + v));
+        sum / n
+    }
+
+    /// Plays all `trials`, a few at a time.
+    fn play_all(trials: &[Trial]) -> Vec<Vec<Seat>> {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let done = std::sync::Mutex::new(BTreeMap::new());
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(t) = trials.get(i) else { break };
+                        let seats = t.play();
+                        done.lock().unwrap().insert(i, seats);
+                    }
+                });
+            }
+        });
+        done.into_inner().unwrap().into_values().collect()
+    }
+
+    /// On ordinary lines an order runs a sixth of a second after the click, and nobody waits; nor
+    /// does anyone among eight whose lines differ, or with one far slower than the rest, at the
+    /// slowest speed and the fastest. The delay is what the slowest pair needs.
+    #[test]
+    fn orders_run_soon_and_nobody_waits_for_a_slow_line() {
+        let uneven = || [20.0, 40.0, 60.0, 80.0, 120.0, 180.0, 250.0, 400.0].map(|r| line(r, 25.0)).to_vec();
+        let one_slow = || [&[line(50.0, 25.0); 7][..], &[line(600.0, 60.0)]].concat();
+        let cases = [
+            (100, vec![line(10.0, 25.0); 2], 175.0),
+            (100, vec![line(75.0, 25.0); 2], 175.0),
+            (100, vec![line(300.0, 25.0); 2], 350.0),
+            (100, vec![line(600.0, 25.0); 2], 480.0),
+            (50, uneven(), 350.0),
+            (100, uneven(), 350.0),
+            (200, uneven(), 290.0),
+            (100, one_slow(), 350.0),
+        ];
+        let trials = cases.clone().map(|(speed, lines, _)| Trial {
+            speed,
+            lines,
+            secs: 45.0,
+            settle: 10.0,
+            seed: 4,
+            frame: 0.0,
+        });
+        for ((speed, lines, most), seats) in cases.iter().zip(play_all(&trials)) {
+            let lag = mean(seats.iter().flat_map(|s| s.lags.iter().copied()));
+            let what = format!("{} players at {speed} %: {lag:.0} ms", lines.len());
+            assert!(lag < *most, "{what}, not {most}");
+            assert!(seats.iter().all(|s| s.waited == 0.0), "{what}, and someone waited");
+        }
+    }
+
+    /// Prints what the delay comes to, from the click to the order: by round trip and game speed,
+    /// then over uneven and bad lines.
+    #[test]
+    #[ignore = "a table to look at"]
+    fn table_of_delays() {
+        let print = |what: &str, runs: &[&Vec<Seat>]| {
+            let seats = || runs.iter().copied().flatten();
+            let mut lags: Vec<f64> = seats().flat_map(|s| s.lags.iter().copied()).collect();
+            lags.sort_by(f64::total_cmp);
+            println!(
+                "ROW {what} click {:.0} p95 {:.0} delay_ticks {:.2} waited {:.2}% longest {:.0} early {:.1}% sent {:.0}",
+                mean(lags.iter().copied()),
+                lags[lags.len() * 95 / 100],
+                mean(seats().map(|s| s.delay)),
+                100.0 * mean(seats().map(|s| s.waited)),
+                seats().map(|s| s.longest).fold(0.0, f64::max),
+                100.0 * mean(seats().map(|s| s.early)),
+                mean(seats().map(|s| s.sent)),
+            );
+        };
+        let mut names = Vec::new();
+        let mut trials = Vec::new();
+        let mut add = |what: String, speed: u8, lines: Vec<Line>, secs: f64, frame: f64| {
+            // What hangs hangs by chance: more of those.
+            for seed in 1..=if frame > 0.0 || lines.iter().any(|l| l.hangs.0 > 0) { 10 } else { 3 } {
+                names.push(what.clone());
+                trials.push(Trial { speed, lines: lines.clone(), secs, settle: 15.0, seed, frame });
+            }
+        };
+        for speed in g2_sim::map::SPEEDS {
+            for rtt in [10, 50, 75, 115, 150, 185, 205, 250, 300, 350, 400, 450, 500, 550, 600] {
+                add(format!("speed {speed} rtt {rtt}"), speed, vec![line(rtt as f64, 25.0); 2], 75.0, 0.0);
+            }
+        }
+        let hang = |rtt: f64, jitter: f64, one_in: u64, ms: u64| Line {
+            hangs: (one_in, Duration::from_millis(ms)),
+            ..line(rtt, jitter)
+        };
+        for speed in [50, 100, 200] {
+            let mut row = |what: &str, lines: Vec<Line>| add(format!("speed {speed} {what}"), speed, lines, 135.0, 0.0);
+            let near = line(50.0, 25.0);
+            row("8 near", vec![near; 8]);
+            row("8 at 300", vec![line(300.0, 25.0); 8]);
+            let uneven = [20.0, 40.0, 60.0, 80.0, 120.0, 180.0, 250.0, 400.0].map(|r| line(r, 25.0));
+            row("8 uneven", uneven.to_vec());
+            let mut one_slow = vec![near; 8];
+            one_slow[5] = line(600.0, 60.0);
+            row("8 one at 600", one_slow);
+            row("2 rough 50", vec![hang(50.0, 25.0, 100, 150); 2]);
+            row("2 rough 115", vec![hang(115.0, 40.0, 100, 200); 2]);
+            row("2 rough 300", vec![hang(300.0, 60.0, 100, 300); 2]);
+            row("8 rough 50", vec![hang(50.0, 25.0, 100, 150); 8]);
+            let mut one_bad = vec![near; 8];
+            one_bad[3] = hang(115.0, 40.0, 30, 300);
+            row("8 one bad", one_bad);
+        }
+        for (speed, frame) in [(100, 1000.0 / 60.0), (100, 1000.0 / 30.0), (200, 1000.0 / 60.0)] {
+            for rtt in [10, 50, 115, 185, 250, 400] {
+                let what = format!("speed {speed} frames of {frame:.0} ms, {rtt}");
+                add(what, speed, vec![line(rtt as f64, 5.0); 2], 75.0, frame);
+            }
+        }
+        let played = play_all(&trials);
+        let rows: Vec<(String, Vec<Seat>)> = names.into_iter().zip(played).collect();
+        for row in rows.chunk_by(|a, b| a.0 == b.0) {
+            print(&row[0].0, &row.iter().map(|r| &r.1).collect::<Vec<_>>());
+        }
     }
 }
