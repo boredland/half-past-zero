@@ -7,14 +7,17 @@
 //! imported Generals / Zero Hour map, the original's relief, painted ground types, roads,
 //! water areas and tree positions drive it, in the colours of that map (`tones.rs`,
 //! `roads.rs`): green in the Alps, white in winter, sand in the desert. Terrain is visual only: the
-//! sim stays flat and models are lifted onto the ground (`Sim::to_world`).
+//! sim stays flat and models are lifted onto the ground (`Sim::to_world`), which is levelled where they
+//! stand (`land.rs`).
 
 mod clutter;
 mod fog;
 mod grain;
+mod land;
 mod marks;
 mod plants;
 mod roads;
+mod settle;
 mod shapes;
 mod sway;
 mod tones;
@@ -28,8 +31,10 @@ use g2_maps::MapFile;
 
 use crate::sim::{Sim, to_world};
 use g2_sim::defs::Tech;
+pub use land::{Change, Foot, Land};
 use plants::{Kind, Prop};
 use roads::Road;
+pub use settle::Lying;
 use shapes::{Clutter, Prims};
 
 type GroundMaterial = ExtendedMaterial<StandardMaterial, marks::GroundMarks>;
@@ -41,11 +46,6 @@ pub fn ground_tone(class: &str) -> Vec3 {
     tones::tone(class).0
 }
 
-/// Vertex spacing in world units. Imported maps are larger, so they use a coarser grid; the
-/// source height map has one sample per 10/6 world units anyway.
-fn cell_size(layout: &Layout) -> f32 {
-    if layout.source.is_some() { 3.0 } else { 2.0 }
-}
 /// The tone of the rock an imported map has most of (sRGB), or a plain grey-brown one's.
 fn commonest_rock(file: &MapFile) -> Vec3 {
     let mut count: std::collections::BTreeMap<&str, usize> = Default::default();
@@ -92,11 +92,16 @@ impl Plugin for TerrainPlugin {
         crate::rehearse::material::<GroundMaterial>(app);
         crate::rehearse::material::<WaterMaterial>(app);
         crate::rehearse::material::<FoggedMaterial>(app);
-        app.add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
-            .add_systems(
-                Update,
-                (clear_under_buildings, hide_clutter, fog::update, sway::blow, show_bridges).after(spawn_terrain),
-            );
+        // Before anything is put on the ground as it is now.
+        app.add_systems(
+            RunFixedMainLoop,
+            settle::settle.in_set(bevy::app::RunFixedMainLoopSystems::AfterFixedMainLoop),
+        )
+        .add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
+        .add_systems(
+            Update,
+            (clear_under_buildings, hide_clutter, fog::update, sway::blow, show_bridges).after(spawn_terrain),
+        );
     }
 }
 
@@ -277,6 +282,8 @@ struct Layout<'a> {
     cliff: Vec3,
     /// The original map when one is imported: heights, painted ground and water come from it.
     source: Option<&'a MapFile>,
+    /// The ground as it is drawn.
+    land: &'a Land,
 }
 
 /// What a retail terrain texture class reads as, for our own palette.
@@ -387,6 +394,7 @@ impl<'a> Layout<'a> {
             unpainted: sim.source.as_ref().and_then(unpainted),
             cliff: sim.source.as_ref().map_or(Vec3::ZERO, commonest_rock),
             source: sim.source.as_ref(),
+            land: &sim.land,
         }
     }
 
@@ -395,11 +403,9 @@ impl<'a> Layout<'a> {
         self.roads.iter().map(|r| r.distance(p)).fold(f32::MAX, f32::min)
     }
 
-    /// How far the ground goes on past the playable area: whole cells, so that water and darkness
-    /// lie on the ground's own points.
+    /// How far the ground goes on past the playable area.
     fn margin(&self) -> f32 {
-        let cell = cell_size(self);
-        (if self.source.is_some() { SURROUNDINGS } else { APRON } / cell).ceil() * cell
+        self.land.margin
     }
 
     /// How dark it is at `p`: 0 on the map, rising to 1 before the ground ends.
@@ -421,39 +427,18 @@ impl<'a> Layout<'a> {
         if self.source.is_some() {
             return if self.dusk(p) < 0.35 { 0.0 } else { 1.0 };
         }
-        let out = (-p.x).max(-p.y).max(p.x - self.width).max(p.y - self.height);
-        let wobble = (fbm(p.x * 0.03, p.y * 0.03, 7, 3) - 0.5) * 30.0;
-        ((out + 18.0 + wobble) / 40.0).clamp(0.0, 1.0)
+        land::ridge(Vec2::new(self.width, self.height), p)
     }
 
+    /// The height of the map's own ground. Where things grow and lie goes by this, so that it is the same
+    /// whatever is built there.
     fn height(&self, p: Vec2) -> f32 {
-        if let Some(file) = self.source {
-            // The original's relief, which models are placed on; past the playable area it is what
-            // the map's author made round it. Where even that ends, the relief around the nearest
-            // edge point, averaged over a window that widens with distance (5×5 samples), so that
-            // it softens instead of streaking outward.
-            let more = file.border as f32 * g2_maps::SAGE_PER_CELL as f32 / g2_maps::SAGE_PER_WORLD as f32;
-            let (lo, hi) = (Vec2::splat(-more), Vec2::new(self.width, self.height) + more);
-            let edge = p.clamp(lo, hi);
-            let out = p.distance(edge);
-            if out == 0.0 {
-                return file.ground_y(p.x, p.y);
-            }
-            let spread = out * 0.5;
-            let mut sum = 0.0;
-            for j in -2..=2 {
-                for i in -2..=2 {
-                    let q = (edge + Vec2::new(i as f32, j as f32) * spread).clamp(lo, hi);
-                    sum += file.ground_y(q.x, q.y);
-                }
-            }
-            return sum / 25.0;
-        }
-        let b = self.border(p);
-        let ridge = b * b * (14.0 + fbm(p.x * 0.05, p.y * 0.05, 4, 11) * 22.0);
-        // Gentle undulation only; the sim ground is flat, so keep it within ±0.3.
-        let undulate = (fbm(p.x * 0.02, p.y * 0.02, 3, 5) - 0.5) * 0.6 * (1.0 - b);
-        ridge + undulate
+        land::natural(self.source, Vec2::new(self.width, self.height), p)
+    }
+
+    /// The same where it is levelled under a building: what stands on the ground stands at this.
+    fn lies(&self, p: Vec2) -> f32 {
+        self.land.levelled(p).unwrap_or_else(|| self.height(p))
     }
 
     /// Where to look up the painted ground for `p`: moved by noise and averaged over four samples
@@ -664,42 +649,62 @@ fn inside(poly: &[(f32, f32)], x: f32, y: f32) -> bool {
 
 // ---- meshes ---------------------------------------------------------------------------------
 
-fn ground_mesh(layout: &Layout) -> Mesh {
-    let cell = cell_size(layout);
-    let margin = layout.margin();
-    let nx = ((layout.width + 2.0 * margin) / cell) as usize + 1;
-    let nz = ((layout.height + 2.0 * margin) / cell) as usize + 1;
-    let mut positions = Vec::with_capacity(nx * nz);
-    let mut colors = Vec::with_capacity(nx * nz);
-    let mut uvs = Vec::with_capacity(nx * nz);
-    let mut uvs_b = Vec::with_capacity(nx * nz);
-    for j in 0..nz {
-        for i in 0..nx {
-            let p = Vec2::new(i as f32, j as f32) * cell - margin;
-            positions.push([p.x, layout.height(p), p.y]);
-            let (color, kinds) = layout.ground(p);
-            colors.push(color);
-            // The shader finds its textures by position, so these carry something else to it.
-            uvs.push([kinds.x, kinds.y]);
-            uvs_b.push([kinds.z, kinds.w]);
-        }
+/// How many cells a side of a `Tile` has.
+const TILE: usize = 32;
+
+/// A square of the ground, a mesh of its own: levelling the ground under a building draws anew only
+/// the few it is on. The points at its edges are its neighbours' too.
+#[derive(Component, Clone, Copy)]
+struct Tile(land::Patch);
+
+impl Tile {
+    /// Those that cover a grid of `across` by `down` points.
+    fn all(across: usize, down: usize) -> Vec<Tile> {
+        let steps = |n: usize| (0..n - 1).step_by(TILE).map(move |from| (from, (from + TILE + 1).min(n)));
+        let row = |(j, to_j)| steps(across).map(move |(i, to_i)| Tile(land::Patch { from: [i, j], to: [to_i, to_j] }));
+        steps(down).flat_map(row).collect()
     }
-    let mut indices = Vec::with_capacity((nx - 1) * (nz - 1) * 6);
-    for j in 0..nz - 1 {
-        for i in 0..nx - 1 {
-            let a = (j * nx + i) as u32;
-            let (b, c, d) = (a + 1, a + nx as u32, a + nx as u32 + 1);
-            indices.extend_from_slice(&[a, c, b, b, c, d]);
+
+    fn faces(self) -> Indices {
+        let [nx, nz] = [0, 1].map(|k| self.0.to[k] - self.0.from[k]);
+        let mut out = Vec::with_capacity((nx - 1) * (nz - 1) * 6);
+        for j in 0..nz - 1 {
+            for i in 0..nx - 1 {
+                let a = (j * nx + i) as u32;
+                let (b, c, d) = (a + 1, a + nx as u32, a + nx as u32 + 1);
+                out.extend_from_slice(&[a, c, b, b, c, d]);
+            }
         }
+        Indices::U32(out)
+    }
+}
+
+fn ground_mesh(layout: &Layout, tile: Tile) -> Mesh {
+    let land = layout.land;
+    let n = tile.0.points().count();
+    let (mut colors, mut uvs, mut uvs_b) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+    for (i, j) in tile.0.points() {
+        let (color, kinds) = layout.ground(land.at(i, j));
+        colors.push(color);
+        // The shader finds its textures by position, so these carry something else to it.
+        uvs.push([kinds.x, kinds.y]);
+        uvs_b.push([kinds.z, kinds.w]);
     }
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    shape(&mut mesh, land, tile);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, uvs_b);
-    mesh.insert_indices(Indices::U32(indices));
-    mesh.compute_smooth_normals();
+    mesh.insert_indices(tile.faces());
     mesh
+}
+
+/// Gives the ground's `mesh` of `tile` the heights of `land`.
+fn shape(mesh: &mut Mesh, land: &Land, tile: Tile) {
+    let points: Vec<[f32; 3]> = tile.0.points().map(|(i, j)| land.point(i, j).to_array()).collect();
+    let normals: Vec<[f32; 3]> = tile.0.points().map(|(i, j)| land.normal(i, j).to_array()).collect();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, points);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
 }
 
 /// Appends a box-filtered mip chain to a level-0 image (wgpu wants the levels concatenated).
@@ -825,8 +830,11 @@ fn spawn_terrain(
     mut meshes: ResMut<Assets<Mesh>>,
     (mut ground_materials, mut water_materials, mut fogged_materials): LandMaterials,
     mut images: ResMut<Assets<Image>>,
-    sim: Res<Sim>,
+    mut sim: ResMut<Sim>,
 ) {
+    // What is there from the start, and what a match taken up again has come to. All of it is drawn here.
+    sim.level();
+    sim.land.take_changes();
     let layout = Layout::from_sim(&sim);
     let props = scatter(&layout);
     let trees: Vec<_> = props.iter().map(|&(prop, p, scale, _)| (p, prop.kind.clearance() * scale)).collect();
@@ -849,24 +857,32 @@ fn spawn_terrain(
         },
         extension: marks::GroundMarks::new(&layout, marks, paint, painted),
     });
-    let land = ground_mesh(&layout);
-    commands.insert_resource(crate::contact::Ground::of(&land, cell_size(&layout), layout.margin(), layout.width));
-    commands.spawn((crate::menu::MatchEntity, Mesh3d(meshes.add(land)), MeshMaterial3d(ground)));
-    let water: Vec<Mesh> =
+    for tile in Tile::all(layout.land.across, layout.land.down) {
+        let mesh = meshes.add(ground_mesh(&layout, tile));
+        commands.spawn((crate::menu::MatchEntity, tile, Mesh3d(mesh), MeshMaterial3d(ground.clone())));
+    }
+    let water: Vec<(water::Surface, Mesh)> =
         layout.source.iter().flat_map(|f| &f.water).filter_map(|w| water::mesh(&layout, w)).collect();
     let wind = sway::Wind::new(&mut images);
     let (fog, [over, under]) = fog::Fog::new(&layout, &sim, &wind.image, &mut images);
-    commands.spawn((
-        crate::menu::MatchEntity,
-        Mesh3d(meshes.add(fog::sheet(&layout, &water))),
-        MeshMaterial3d(fogged_materials.add(FoggedMaterial {
-            base: StandardMaterial { unlit: true, alpha_mode: AlphaMode::Blend, ..default() },
-            extension: over,
-        })),
-        bevy::light::NotShadowCaster,
-        fog,
-        wind,
-    ));
+    let sheet = fog::Sheet::over(layout.land, water.iter().map(|w| &w.1));
+    let dark = fogged_materials.add(FoggedMaterial {
+        base: StandardMaterial { unlit: true, alpha_mode: AlphaMode::Blend, ..default() },
+        extension: over,
+    });
+    for tile in sheet.tiles(layout.land) {
+        let (mesh, bounds) = sheet.mesh(layout.land, tile);
+        commands.spawn((
+            crate::menu::MatchEntity,
+            fog::SheetTile(tile),
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(dark.clone()),
+            bounds,
+            bevy::camera::visibility::NoAutoAabb,
+            bevy::light::NotShadowCaster,
+        ));
+    }
+    commands.spawn((crate::menu::MatchEntity, sheet, fog, wind));
     if let Some(file) = layout.source {
         spawn_bridges(&mut commands, &mut meshes, &mut fogged_materials, &under, file);
         // Opaque: blended water would be sorted against the blended fog sheet per mesh, and
@@ -875,9 +891,10 @@ fn spawn_terrain(
             base: StandardMaterial { perceptual_roughness: 0.13, reflectance: 0.4, ..default() },
             extension: water::Ripples::new(&mut images),
         });
-        for mesh in water {
+        for (level, mesh) in water {
             commands.spawn((
                 crate::menu::MatchEntity,
+                level,
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(surface.clone()),
                 bevy::light::NotShadowCaster,
@@ -916,7 +933,7 @@ fn spawn_terrain(
             Scenery { at: p, radius: prop.kind.reach() * scale },
             Mesh3d(mesh),
             MeshMaterial3d(foliage.clone()),
-            Transform::from_xyz(p.x, layout.height(p), p.y)
+            Transform::from_xyz(p.x, layout.lies(p), p.y)
                 .with_rotation(Quat::from_rotation_y(yaw))
                 .with_scale(Vec3::new(1.0, prop.stretch, 1.0) * scale),
         ));
@@ -1517,14 +1534,16 @@ mod tests {
             let layout = Layout::from_sim(&sim);
             let key = |p: Vec3| ((p.x * 10.0).round() as i32, (p.z * 10.0).round() as i32);
             let water = sim.source.as_ref().map_or(&[][..], |f| &f.water);
-            let water: Vec<Mesh> = water.iter().filter_map(|w| water::mesh(&layout, w)).collect();
+            let water: Vec<Mesh> = water.iter().filter_map(|w| water::mesh(&layout, w)).map(|w| w.1).collect();
             let mut sheet = std::collections::BTreeMap::new();
-            for p in points(&fog::sheet(&layout, &water)) {
+            let over = fog::Sheet::over(&sim.land, water.iter());
+            for p in over.tiles(&sim.land).iter().flat_map(|&t| points(&over.mesh(&sim.land, t).0)) {
                 // The hem hangs from the same places, give or take.
                 let top: &mut f32 = sheet.entry(key(p)).or_insert(p.y);
                 *top = top.max(p.y);
             }
-            for p in std::iter::once(ground_mesh(&layout)).chain(water).flat_map(|m| points(&m)) {
+            let tiles = Tile::all(sim.land.across, sim.land.down);
+            for p in tiles.iter().map(|&t| ground_mesh(&layout, t)).chain(water).flat_map(|m| points(&m)) {
                 assert!(sheet.get(&key(p)).is_some_and(|&top| top > p.y + 0.1), "{p} shows");
             }
         }
@@ -1538,7 +1557,7 @@ mod tests {
         assert!(!file.water.is_empty());
         let ((w, h), m) = (file.world_size(), layout.margin() + 0.01);
         for water in &file.water {
-            let Some(mesh) = water::mesh(&layout, water) else { continue };
+            let Some((_, mesh)) = water::mesh(&layout, water) else { continue };
             let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
             else {
                 panic!("no positions")
@@ -1562,7 +1581,7 @@ mod tests {
         assert!(dry > 20, "{dry} trees on dry land over a water area");
         assert!(props.iter().all(|(_, p, _, _)| layout.water_depth(*p).is_none()));
         for w in &sim.source.as_ref().unwrap().water {
-            let Some(mesh) = water::mesh(&layout, w) else { continue };
+            let Some((_, mesh)) = water::mesh(&layout, w) else { continue };
             let Some(bevy::mesh::VertexAttributeValues::Float32x4(depth)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
             else {
                 panic!("no depths")
