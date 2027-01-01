@@ -169,6 +169,8 @@ radius = 7
 crushable = 2
 speed = 30
 damaged_speed = 20
+# src: ColonelBurtonCliffLocomotor.
+climbs = { speed = 20, damaged = 15, by_hand = true }
 sight = 500
 strikes_back = "never"
 turns = 360
@@ -843,6 +845,8 @@ build_time = 15
 radius = 7
 speed = 30
 damaged_speed = 20
+# src: SaboteurCliffLocomotor.
+climbs = { speed = 20, damaged = 15, by_hand = true }
 sight = 300
 experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
@@ -1040,6 +1044,8 @@ crusher = 0
 body = [6, 19]
 speed = 120
 damaged_speed = 90
+# src: CombatBikeCliffLocomotor.
+climbs = { speed = 120, damaged = 90 }
 momentum = { gain = 90, damaged = 80, brakes = 60 }
 sight = 300
 watch = 180

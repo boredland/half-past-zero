@@ -88,6 +88,7 @@ impl crate::map::MapDef {
                 h.i64(p.y.0);
             }
         }
+        // Neither the water nor the cliffs: both follow from what the heights and the closed cells came from.
         for p in &self.zone {
             h.i64(p.x.0);
             h.i64(p.y.0);

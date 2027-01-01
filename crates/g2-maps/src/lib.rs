@@ -499,7 +499,7 @@ impl MapFile {
             }
         }
         starts.sort_by_key(|&(n, _)| n);
-        let raw = self.impassable_nav_cells(width, height);
+        let (raw, cliffs) = self.impassable_nav_cells(width, height);
         let decks = self.deck_nav_cells(width, height);
         let bridges = self.bridge_defs(width, height, &raw);
         MapDef {
@@ -510,6 +510,7 @@ impl MapFile {
             supply_piles,
             tech,
             terrain: raw.iter().enumerate().map(|(i, &r)| r && !decks.get(i).copied().unwrap_or(false)).collect(),
+            cliffs,
             water: self.water_nav_cells(width, height),
             decks,
             civilians: self.buildings().iter().map(|b| b.house).collect(),
@@ -865,7 +866,9 @@ impl MapFile {
     /// Bridge decks are ignored here; `to_map_def` opens the cells under them (the engine paths
     /// bridges on their own layer above the water, and the sim has one layer, so the deck
     /// replaces what is below while it stands).
-    fn impassable_nav_cells(&self, width: Fx, height: Fx) -> Vec<bool> {
+    ///
+    /// The second list are those of them that are nothing but cliff (`MapDef::cliffs`).
+    fn impassable_nav_cells(&self, width: Fx, height: Fx) -> (Vec<bool>, Vec<bool>) {
         let (nw, nh) = g2_sim::nav::Grid::dims(width, height);
         let per = SAGE_PER_WORLD as f32;
         let (cell, half) = (SAGE_PER_CELL as f32, g2_sim::nav::CELL as f32 / 2.0);
@@ -895,11 +898,11 @@ impl MapFile {
                 let (x0, x1) = (cx - half * per, cx + half * per);
                 let (y0, y1) = (cy - half * per, cy + half * per);
                 let cliff = self.cliffs[hcell(cy, self.grid_h) * w + hcell(cx, self.grid_w)];
-                cliff
-                    || taken(cx, cy)
-                    || [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().any(|&(x, y)| underwater(x, y))
+                let other =
+                    taken(cx, cy) || [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().any(|&(x, y)| underwater(x, y));
+                (cliff || other, cliff && !other)
             })
-            .collect()
+            .unzip()
     }
 
     /// Nav cells under enough water for a boat (`MapDef::water`), at the centre and the corners. Empty on a dry

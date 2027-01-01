@@ -71,7 +71,7 @@ impl Heights {
     }
 
     /// Ground height at `p` between the samples around it.
-    fn between(&self, p: Vec2) -> Fx {
+    pub(crate) fn between(&self, p: Vec2) -> Fx {
         let split = |v: Fx, n: u32| {
             let i = (v.0 / self.step.0).clamp(0, (n as i64 - 2).max(0));
             (i, ((v - Fx(i * self.step.0)) / self.step).max(Fx::ZERO).min(Fx::ONE))

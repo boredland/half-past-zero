@@ -36,6 +36,15 @@ pub struct Cost {
     pub credits: i64,
 }
 
+/// How a unit gets over cliffs (Zero Hour's locomotors with `Surfaces = CLIFF`, `crate::climb`).
+#[derive(Clone, Copy, Debug)]
+pub struct Climb {
+    /// How far it goes in a tick there, whole and badly damaged.
+    pub speed: [Fx; 2],
+    /// Whether it climbs by hand, slower the steeper it is (`Appearance = CLIMBER`).
+    pub by_hand: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Momentum {
     /// How much faster it gets in a tick, whole and badly damaged, and how much slower.
@@ -1011,6 +1020,8 @@ pub struct Def {
     pub door: Option<Door>,
     /// How far it goes in a tick once it is badly damaged (`World::battered`, `SpeedDamaged`).
     pub damaged_speed: Fx,
+    /// How it gets over cliffs; they are closed to all without it.
+    pub climbs: Option<Climb>,
     /// Whether it fires at what comes near without being told.
     pub unasked: Unasked,
     /// How far it takes notice of enemies when it strikes back (Zero Hour's `VisionRange`, less than
