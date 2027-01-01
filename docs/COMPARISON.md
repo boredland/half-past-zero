@@ -231,6 +231,10 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
 | Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
 | The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| Helicopters in flight | Nose down with speed, banking with a slide; the Helix sways | **Done**, with Zero Hour's springs: 9 degrees for the Longbow, 23 for the EU Harvester |
+| Jets in flight | Nose along climb and descent, trails off the wingtips, flame at take-off | **Done** |
+| Aircraft shot down | A helicopter comes down in a ring, turning ever faster, loses its blades and trails soot; a jet rolls and blows up twice | **Done** |
+| A man on a parachute | A soldier hanging in the straps | **Done**; two cylinders before |
 | A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy

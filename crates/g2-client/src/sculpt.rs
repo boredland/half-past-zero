@@ -427,10 +427,11 @@ pub fn model_of(name: &str) -> Option<u8> {
     MODELS.iter().position(|m| m.name == name).map(|k| k as u8)
 }
 
-/// What a vehicle moves on, as its model shows it.
+/// What a vehicle moves on or an aircraft is carried by, as its model shows it.
 #[derive(Clone, Copy, Default)]
 struct Runs {
     tracked: bool,
+    rotored: bool,
     /// How far apart the wheels it steers with are, middle to middle, where it has a pair of them.
     gauge: Option<f32>,
 }
@@ -445,6 +446,7 @@ fn runs(def: &g2_sim::Def) -> Runs {
         let out = parts.iter().filter(steers).map(|p| p.at.x.abs()).reduce(f32::max);
         Runs {
             tracked: parts.iter().any(|p| p.motion == Motion::Tread),
+            rotored: parts.iter().any(|p| matches!(p.motion, Motion::Spin { .. })),
             // A bike has one, in its middle.
             gauge: out.filter(|&x| x > 0.1).map(|x| x * 2.0 * def.radius.to_f32() / radius(model)),
         }
@@ -556,6 +558,45 @@ pub fn exhausts(name: &str, r: f32) -> Vec<Vec3> {
         "APA Crane" => &[[-0.3, 2.4, -1.9]],
         "GLA Combat Cycle" => &[[0.25, 0.68, -1.4], [-0.25, 0.68, -1.4]],
         _ if name.starts_with("APA Air Transport") => &[[3.55, 3.55, -1.75], [-3.55, 3.55, -1.75]],
+        _ => return Vec::new(),
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
+}
+
+/// Whether `def` is carried by rotors.
+pub fn rotored(def: &g2_sim::Def) -> bool {
+    runs(def).rotored
+}
+
+/// The tips of the wings of the plane called `name` with radius `r`, if it leaves trails, and the
+/// seconds those hang in the air.
+///
+/// src: Zero Hour's `JetContrail` and `JetContrailThin`.
+pub fn wingtips(name: &str, r: f32) -> Option<([Vec3; 2], f32)> {
+    let ([x, y, z], secs) = match name {
+        "EU Fighter" => ([2.05, 0.97, -1.75], 1.0),
+        "EU Storm Fighter" => ([2.55, 0.98, -1.6], 1.0),
+        "EU Bomber" => ([2.05, 0.93, -2.45], 1.0),
+        "APA Fighter" => ([2.07, 0.9, -1.9], 1.0),
+        "EU Cargo Plane" => ([7.75, 3.95, -2.2], 2.5),
+        "EU Gunship" => ([7.1, 3.2, -0.86], 2.5),
+        "EU Strike Jet" => ([4.0, 1.13, -2.3], 2.5),
+        "APA Cargo Plane" => ([7.4, 3.3, -1.78], 2.5),
+        "GLA Cargo Plane" => ([7.4, 1.95, -0.5], 2.5),
+        _ => return None,
+    };
+    let s = r / radius(model_of(name)?);
+    Some(([Vec3::new(x, y, z) * s, Vec3::new(-x, y, z) * s], secs))
+}
+
+/// The nozzles of the jet called `name` with radius `r` that take off with their afterburners lit.
+pub fn nozzles(name: &str, r: f32) -> Vec<Vec3> {
+    let at: &[[f32; 3]] = match name {
+        "EU Fighter" => &[[0.33, 0.98, -3.0], [-0.33, 0.98, -3.0]],
+        "EU Storm Fighter" => &[[0.46, 0.98, -3.1], [-0.46, 0.98, -3.1]],
+        "EU Bomber" => &[[0.76, 1.1, -2.9], [-0.76, 1.1, -2.9]],
+        "APA Fighter" => &[[0.0, 1.02, -3.05]],
         _ => return Vec::new(),
     };
     let Some(model) = model_of(name) else { return Vec::new() };

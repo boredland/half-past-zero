@@ -2559,6 +2559,67 @@ fn in_flight(
     living.sent.retain(|_, f| f.frame == frame);
 }
 
+/// The metres between two lengths of a plane's trail.
+const VAPOUR_STEP: f32 = 3.0;
+
+/// The two thin trails behind the wings of every plane in the air, and the fire out of a jet's nozzles
+/// as it climbs from its airfield. `still`: all of a trail at once.
+fn vapour(
+    s: &mut Spawner,
+    sim: &Sim,
+    living: &mut Living,
+    roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
+    still: bool,
+) {
+    let (world, frame) = (&sim.world, living.frame);
+    for e in world.entities() {
+        let def = world.rules.def(e.def);
+        let flies = e.flight.is_some_and(|f| f.aloft()) || def.is_support_jet();
+        if !flies || e.hp <= 0 || !sim.sees(e) {
+            continue;
+        }
+        let r = def.radius.to_f32();
+        let Some((tips, secs)) = crate::sculpt::wingtips(def.name, r) else { continue };
+        let Some((at, rot)) = roots(e.id) else { continue };
+        let tips = tips.map(|p| at + rot * p);
+        let back = rot * Vec3::NEG_Z;
+        let climbs = matches!(e.flight, Some(f) if matches!(f.phase, g2_sim::entity::FlightPhase::Aloft { .. }))
+            && at.y - sim.ground_y(at.x, at.z) < crate::view::FLIGHT_HEIGHT - 1.0;
+        if climbs {
+            for p in crate::sculpt::nozzles(def.name, r) {
+                let from = at + rot * p;
+                s.streak(from, from + back * r * 0.9, r * 0.09, 0.06, Fade::Flame);
+                s.puff(from, Vec3::ZERO, 0.05, (r * 0.34, r * 0.2), Fade::Flame, 0.0);
+            }
+        }
+        let line = |s: &mut Spawner, a: Vec3, b: Vec3, left: f32| s.streak(a, b, 0.07, left, Fade::Contrail);
+        if still {
+            let long = def.speed().to_f32() * g2_sim::TICKS_PER_SECOND as f32 * secs;
+            for k in 0..(long / VAPOUR_STEP) as usize {
+                let (a, b) = (k as f32 * VAPOUR_STEP, (k + 1) as f32 * VAPOUR_STEP);
+                for tip in tips {
+                    line(s, tip + back * b, tip + back * a, secs * (1.0 - a / long));
+                }
+            }
+            continue;
+        }
+        let was = living.vapour.entry(e.id).or_insert((at, tips, frame));
+        was.2 = frame;
+        let far = was.0.distance(at);
+        if far < VAPOUR_STEP {
+            continue;
+        }
+        // One that jumped leaves no line across the map.
+        if far < 25.0 {
+            for (a, b) in was.1.into_iter().zip(tips) {
+                line(s, a, b, secs);
+            }
+        }
+        (was.0, was.1) = (at, tips);
+    }
+    living.vapour.retain(|_, v| v.2 == frame);
+}
+
 /// What the ambient effects remember between frames; reset with each new scene (`setup`).
 #[derive(Resource, Default)]
 pub struct Living {
@@ -2576,6 +2637,10 @@ pub struct Living {
     pub finished: Vec<(Vec3, f32)>,
     /// Blasts still to come: in how many seconds, where and how big.
     pub later: Vec<(f32, Vec3, f32)>,
+    /// The fire and soot behind what falls out of the sky, this frame: where, and how big it is.
+    pub soot: Vec<(Vec3, f32)>,
+    /// Where the trails behind the planes' wingtips were drawn to.
+    vapour: std::collections::BTreeMap<g2_sim::EntityId, (Vec3, [Vec3; 2], u32)>,
     /// What burns and is yet to go up: the same.
     fires: Vec<(f32, Vec3, f32)>,
     /// What shakes the view (`camera::shake`): where and how hard.
@@ -3162,6 +3227,9 @@ pub fn live(
     for (_, at, r) in living.later.extract_if(.., |l| l.0 <= 0.0) {
         s.explosion(at, r, &mut Rng(tick ^ at.x.to_bits()), Blast::Fire);
     }
+    for (at, r) in living.soot.drain(..) {
+        Tail::Smoke(Fade::Soot).lay(&mut s, at, at, r, 0.0);
+    }
     let mut out = Vec::new();
     for (k, (left, at, r)) in living.fires.iter_mut().enumerate() {
         let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame ^ k as u32);
@@ -3252,6 +3320,7 @@ pub fn live(
     }
     living.trails.retain(|_, t| t.frame == frame);
     in_flight(&mut s, sim, living, roots, false);
+    vapour(&mut s, sim, living, roots, false);
     status_cues(&mut s, sim, roots, dt, false, &mut budget);
     ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
     beam_feet(&mut s, living, sim, frame, dt, false, &mut budget);
@@ -3510,6 +3579,7 @@ fn prime(
         }
     }
     in_flight(s, sim, living, roots, true);
+    vapour(s, sim, living, roots, true);
     status_cues(s, sim, roots, 0.0, true, &mut budget);
     ground_clouds(s, sim, 0, 0.0, true, &mut budget);
     beam_feet(s, living, sim, 0, 0.0, true, &mut budget);
