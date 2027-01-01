@@ -1230,12 +1230,14 @@ fn apply_one(world: &mut World, act: Act) {
                 (ui.screen, ui.listening) = (Screen::Options, None);
             }
             // Opens on the first mission not yet won of the campaign played last, also from the end
-            // of a mission, so a win leads on to the next one.
+            // of a mission, so a win leads on to the next one; once that campaign is won, of the next
+            // that isn't.
             Act::OpenMissions => {
                 world.resource_mut::<Sim>().speed = 0;
                 let rules = g2_rules::rules();
                 let profile = world.resource::<Profile>();
-                let next = profile.next(rules, rules.mission(world.resource::<Ui>().mission).campaign);
+                let last = rules.mission(world.resource::<Ui>().mission).campaign;
+                let next = profile.next(rules, profile.unfinished(rules, last));
                 let mut ui = world.resource_mut::<Ui>();
                 ui.screen = Screen::Missions;
                 ui.paused = false;
@@ -1695,7 +1697,8 @@ fn faction_name(f: Faction) -> &'static str {
 /// A campaign, on the page to pick it from.
 fn campaign_name(c: Campaign) -> String {
     match c {
-        Campaign::HalfPastZero => "Half Past Zero".to_owned(),
+        Campaign::HalfPastZero => "Half Past Zero: Three Sides".to_owned(),
+        Campaign::AntiOrcCoalition => "Half Past Zero: AntiOrcCoalition".to_owned(),
         Campaign::Generals(f) => format!("Generals: {}", faction_tag(f)),
         Campaign::ZeroHour(f) => format!("Zero Hour: {}", faction_tag(f)),
     }

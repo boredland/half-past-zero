@@ -12,7 +12,7 @@
 //!             facing DEGREES counterclockwise from down the map; `--quality high|medium|low`
 //!             draws at that picture quality (High by default)
 //!
-//! `--mission N|KEY` plays a mission of the campaign (1-13, or its key, e.g. `first-light`) on
+//! `--mission N|KEY` plays a mission of the campaigns (1-18, or its key, e.g. `first-light`) on
 //! its own map and forces instead of a skirmish, at `--difficulty easy|normal|hard` (Normal by
 //! default); with `--spectate` (or `--screenshot`) the Normal AI plays your side.
 //! `--ai easy|normal|hard|onslaught` sets the AI level; `onslaught` makes the enemy the Onslaught
