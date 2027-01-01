@@ -24,6 +24,7 @@ use crate::models::{Gear, Jack, Leaf, Limb, Motion, Rig, SOLDIER_HIP};
 use crate::sim::{Sim, to_world};
 use crate::surface::{TREAD_PHASES, TREAD_PITCH};
 use crate::view::SimRef;
+use crate::work::{Tool, Work};
 
 /// A moving part: the root of the sim entity it belongs to, its place in the model at rest and
 /// how it moves.
@@ -196,6 +197,8 @@ pub struct Pose {
     pub prone: bool,
     /// How a soldier holds himself besides all that.
     pub joints: Joints,
+    /// What a soldier does with his hands besides fighting.
+    pub work: Option<Work>,
     /// What it carries, or what is left of a pile.
     pub haul: Haul,
     /// How far open the doors of its bays are, 0 to 1.
@@ -212,6 +215,12 @@ pub struct Joints {
     pub splay: f32,
     /// His arms raised.
     pub arms: f32,
+    /// Arms and what they hold tipped down to the left.
+    pub dip: f32,
+    /// Turned to the left from the hips up.
+    pub twist: f32,
+    /// How much lower all of him is, metres.
+    pub down: f32,
 }
 
 /// How many doors a building has at most: one a stand of an airfield.
@@ -271,6 +280,8 @@ const ELEVATE_SPEED: f32 = 0.9;
 /// The steepest a gun lays: about 70 degrees, a howitzer's limit; also the cap on a long
 /// shell's arc.
 pub const MAX_ELEVATION: f32 = 1.2;
+/// How far before him a soldier plants a flag.
+pub const POLE: f32 = 0.68;
 /// Metres a soldier covers per stride cycle (a step with each foot).
 const STRIDE: f32 = 1.6;
 /// Radians a second the crank of a derrick's pump turns.
@@ -427,6 +438,7 @@ pub fn drive(
         }
         d.seen = Some(now);
         d.def = Some(e.def);
+        let mut busy = false;
         let (pace, aiming) = if def.is_unit() {
             let moved = prev.as_ref().and_then(|p| p.0.get(&r.0)).map(|&b| (to_world(e.pos) - to_world(b)).length());
             match crate::rig::action(&sim, r.0, moved) {
@@ -437,13 +449,19 @@ pub fn drive(
                     };
                     (per_tick * g2_sim::TICKS_PER_SECOND as f32, false)
                 }
-                Action::Attacking => (0.0, aim.is_some()),
+                Action::Attacking => {
+                    busy = true;
+                    (0.0, aim.is_some())
+                }
                 // Whoever fires from inside has no order to.
                 _ => (0.0, e.inside.is_some() && aim.is_some()),
             }
         } else {
             (0.0, false)
         };
+        // On his way he only walks.
+        let shots = aiming.then(|| (fired, shot.map_or(0, |s| s.2)));
+        let work = (pace == 0.0).then(|| crate::work::of(&sim, e, alpha, busy, shots)).flatten();
         let working = e.owner.is_some() && e.is_complete() && e.powered;
         let wind = tf.rotation.inverse() * crate::fx::WIND;
         d.berth = tf.rotation.inverse() * crate::haul::berth(&sim, e, alpha);
@@ -468,7 +486,8 @@ pub fn drive(
             fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
             // The sniper goes unseen on his belly.
             prone: pace > 0.0 && def.name == "EU Sniper",
-            joints: Joints::default(),
+            joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
+            work,
         };
     }
 }
@@ -753,13 +772,17 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         return Transform { scale: Vec3::ZERO, ..*rest };
     }
     let shown = match limb {
-        Limb::Arms(_) => !p.haul.hands,
+        Limb::Arms(_) => !p.haul.hands && p.work.is_none_or(|w| w.tools().is_empty()),
+        Limb::Tool(tool, _) => p.work.is_some_and(|w| w.tools().contains(&tool)),
         Limb::Hold(_) => p.haul.hands,
         Limb::Parcel(_) => p.haul.boxed,
         _ => true,
     };
     if !shown {
         return Transform { scale: Vec3::ZERO, ..*rest };
+    }
+    if let (Limb::Tool(tool @ (Tool::Pole | Tool::Cloth), _), Some(work)) = (limb, p.work) {
+        return work.flag(tool, rest, feet + Vec3::Z * POLE, p.wind, t);
     }
     let leg = match limb {
         Limb::LeftLeg => Some((1.0, p.joints.legs[0])),
@@ -780,12 +803,20 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         } else {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(LOWERED));
         }
-        if p.joints.arms != 0.0 {
-            tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(-p.joints.arms));
+        let down = p.work.map_or(0.0, |w| w.pelts(k)) - p.joints.arms;
+        if down != 0.0 {
+            tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(down));
         }
     }
-    if leg.is_none() && bow != 0.0 {
-        tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_x(bow));
+    if let (Limb::Arms(shoulder), true) = (limb, p.joints.dip != 0.0) {
+        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_z(-p.joints.dip));
+    }
+    if let (Limb::Tool(tool, shoulder), Some(work)) = (limb, p.work) {
+        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(work.arms(tool)));
+    }
+    if leg.is_none() && (bow, p.joints.twist) != (0.0, 0.0) {
+        let bent = Quat::from_rotation_y(p.joints.twist) * Quat::from_rotation_x(bow);
+        tf = turn(&tf, feet + Vec3::Y * hip, bent);
     }
     if let Some((side, swing)) = leg
         && (swing, p.joints.splay) != (0.0, 0.0)
@@ -835,6 +866,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
             tf.translation += up - Vec3::Z * 0.4 * KICK * kick(p.fired);
         }
     }
+    tf.translation.y -= p.joints.down;
     tf
 }
 
@@ -881,7 +913,7 @@ mod tests {
                     assert!(off < 0.09 && aimed.rotation.angle_between(rest.rotation) < 0.06, "{p:?}: {aimed:?}");
                 }
                 // It has nothing with it, but would show it in its place.
-                Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Haul(Gear::Load { .. } | Gear::Slung { .. } | Gear::Held(_)) => {
                     assert_eq!(at.scale, Vec3::ZERO, "{p:?} shows")
                 }

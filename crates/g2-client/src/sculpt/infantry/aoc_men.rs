@@ -224,6 +224,7 @@ pub(in crate::sculpt) fn volunteer(c: &mut Clay) -> Finish {
         old_rifle(c);
         c.matte(tape()).turned(v(0.0, 0.012, 1.14), Vec3::Z, &[(0.0, 0.034), (0.1, 0.034)], 7);
     });
+    flag(c, chest(), sleeve(coat, loam() * 0.8));
     done(finish())
 }
 
@@ -540,5 +541,6 @@ pub(in crate::sculpt) fn beekeeper(c: &mut Clay) -> Finish {
         c.matte(rgb(0.62, 0.12, 0.07)).turned(v(0.0, 0.0, 0.95), Vec3::Z, &[(0.0, 0.094), (0.05, 0.094)], 12);
         c.matte(black()).cuboid(v(0.0, 0.1, 0.6), v(0.05, 0.07, 0.16));
     });
+    charge(c, chest(), sleeve(white, rgb(0.50, 0.36, 0.20)));
     done(finish())
 }

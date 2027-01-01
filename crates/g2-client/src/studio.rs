@@ -52,6 +52,8 @@ pub struct Sheet {
     pub doors: Vec<f32>,
     /// Show soldiers dying, once for each of these deaths so many seconds after the kill.
     pub dying: Vec<(crate::death::Death, f32)>,
+    /// Show soldiers at work, once for each of these jobs so many seconds into it.
+    pub working: Vec<(crate::work::Job, f32)>,
 }
 
 impl Sheet {
@@ -62,7 +64,7 @@ impl Sheet {
 
     /// How many of each model stand there.
     fn copies(&self) -> usize {
-        match self.stages().len().max(self.dying.len()) {
+        match self.stages().len().max(self.dying.len()).max(self.working.len()) {
             0 if self.sides => 4,
             0 => 2,
             n => n,
@@ -77,7 +79,7 @@ impl Sheet {
         } else if !self.doors.is_empty() {
             let door = |p: &Part| matches!(p.motion, crate::models::Motion::Door { .. });
             def.is_some_and(|d| crate::models::parts_for(d).iter().any(door))
-        } else if !self.dying.is_empty() {
+        } else if !self.dying.is_empty() || !self.working.is_empty() {
             def.is_some_and(crate::death::falls)
         } else {
             !self.snow || crate::sculpt::model_of(name).is_some_and(crate::sculpt::holds_snow)
@@ -326,7 +328,7 @@ fn side(sheet: &Sheet, copy: usize) -> Option<f32> {
         .get(copy)
         .copied()
         .flatten()
-        .filter(|_| sheet.stages().is_empty() && sheet.dying.is_empty())
+        .filter(|_| sheet.stages().is_empty() && sheet.dying.is_empty() && sheet.working.is_empty())
 }
 
 fn lay_ground(
@@ -413,9 +415,20 @@ fn stand(
                 }
             }
         }
+        let working = sheet.working.get(copy).copied();
+        if let Some((job, t)) = working {
+            // With what he only has in his hands for this.
+            let parts = crate::models::parts_for(def);
+            model = parts.iter().map(|p| crate::view::part_bundle(&assets, faction, team, false, p)).collect();
+            let pose = crate::work::posed(job, t);
+            for (part, (.., tf)) in parts.iter().zip(&mut model) {
+                *tf = crate::procanim::place(part.motion, tf, &pose);
+            }
+            model.retain(|(.., tf)| tf.scale != Vec3::ZERO);
+        }
         model.extend(crate::view::still_parts(&assets, snow.as_slice(), faction, team, false));
         let done = sheet.built.get(copy).copied();
-        let back = sheet.stages().is_empty() && dying.is_none() && copy == 1;
+        let back = sheet.stages().is_empty() && dying.is_none() && working.is_none() && copy == 1;
         let yaw = if back { PI + 0.65 } else { 0.6 };
         let yaw = if def.is_building() { yaw * 0.6 + if back { 1.9 } else { 0.0 } } else { yaw };
         let yaw = side(&sheet, copy).unwrap_or(yaw);

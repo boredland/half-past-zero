@@ -207,7 +207,7 @@ impl Fall {
         let sunk = ((age - down - rest).max(0.0) * SINK_RATE).min(1.2);
         let over = |far: f32| Quat::from_axis_angle(Vec3::Y.cross(self.away()), far);
         // He no longer fires, nor walks unless he runs; otherwise he falls as he was.
-        let still = Pose { fired: 1e3, joints: Joints::default(), ..self.pose };
+        let still = Pose { fired: 1e3, joints: Joints::default(), work: None, ..self.pose };
         let haul = |gone: f32| crate::haul::Haul { stoop: self.pose.haul.stoop * (1.0 - gone), ..self.pose.haul };
         let m = Moment { off: Vec3::ZERO, turned: Quat::IDENTITY, about: 0.0, pose: still, thick: 1.0, flames: 0.0 };
         let mut m = match self.how {
@@ -243,6 +243,7 @@ impl Fall {
                     legs: [0.9 * beat.sin() * (1.0 - limp) + 0.2 * limp, -0.9 * beat.cos() * (1.0 - limp)],
                     splay: 0.25,
                     arms: (LOWERED + 1.0 + 0.7 * (beat * 0.8).sin()) * (1.0 - limp) + 0.4 * limp,
+                    ..default()
                 };
                 let pose = Pose { pace: 0.0, aiming: false, prone: false, haul: haul(1.0), joints, ..still };
                 let off = self.away() * (along * t + slide) + Vec3::Y * high;
@@ -261,6 +262,7 @@ impl Fall {
                     arms: (LOWERED + 0.9 + 0.5 * (beat * 1.3).sin()) * (1.0 - drops) + 0.6 * drops,
                     splay: 0.15 * drops,
                     legs: [0.3 * (rolls * 7.0).sin() * (1.0 - rolls / 2.5).max(0.0); 2],
+                    ..default()
                 };
                 let pace = if drops > 0.0 { 0.0 } else { PANIC };
                 let pose = Pose {
@@ -289,6 +291,7 @@ impl Fall {
                     legs: [0.25 * beat.sin() * sways, -0.25 * beat.sin() * sways],
                     splay: 0.12 * bent,
                     arms: 0.45 * bent,
+                    ..default()
                 };
                 let aside = Quat::from_axis_angle(self.ahead, 0.14 * beat.cos() * sways);
                 let pose = Pose { pace: 0.0, aiming: false, prone: false, haul: haul(bent), joints, ..still };
@@ -553,7 +556,8 @@ mod tests {
     /// Nobody jumps: from one frame to the next each part goes no further than a man thrown does.
     #[test]
     fn nobody_jumps_as_he_falls() {
-        let parts = parts_for(def("EU Recon Trooper"));
+        let mut parts = parts_for(def("EU Recon Trooper"));
+        parts.retain(|p| !p.motion.out_of_sight());
         for how in ALL {
             let f = fall(how, 0.3);
             let mut before: Option<Vec<Vec3>> = None;

@@ -69,7 +69,7 @@ impl Exit {
         if local.z < hi.z {
             return None;
         }
-        let nose = span(crate::models::parts_for(def).iter())?.1.z;
+        let nose = span(crate::models::parts_for(def).iter().filter(|p| !p.motion.out_of_sight()))?.1.z;
         let inside = hi.z - nose - BEHIND;
         let run = local.z - inside;
         let edge = made_by.body.map_or(made_by.radius, |b| b[1].max(made_by.radius)).to_f32();
@@ -240,7 +240,8 @@ mod tests {
                     let Some(unit) = make(&mut sim, from, def) else { continue };
                     made += 1;
                     let home = to_world(sim.world.entity(from).unwrap().pos);
-                    let nose = span(crate::models::parts_for(d).iter()).unwrap().1.z;
+                    let nose =
+                        span(crate::models::parts_for(d).iter().filter(|p| !p.motion.out_of_sight())).unwrap().1.z;
                     let at = |sim: &Sim, alpha: f32| {
                         let e = sim.world.entity(unit).unwrap();
                         on_the_way(sim, e, alpha, facing(e)).map(|(at, way)| (at - home, way))

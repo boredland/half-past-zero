@@ -813,7 +813,7 @@ fn choose_detail(
 
 /// One part of a model in `faction`'s materials, team-coloured in palette entry `team`; a
 /// `vehicle`'s metal in its own finer finish.
-fn part_bundle(
+pub(crate) fn part_bundle(
     assets: &Assets3d,
     faction: Option<Faction>,
     team: usize,
