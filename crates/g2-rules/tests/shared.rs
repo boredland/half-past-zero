@@ -175,7 +175,7 @@ fn a_carriers_men_get_out_one_by_one() {
         let w = &mut s.w;
         let (container, men) = (first(w, P0, hold), all(w, P0, EU_RANGER));
         assert_eq!(order(w, P0, CommandKind::Garrison { units: men, container }), vec![]);
-        until(w, 60 * S, &rules().def(hold).name, |w| w.occupants(container).len() == 4);
+        until(w, 60 * S, rules().def(hold).name, |w| w.occupants(container).len() == 4);
         w.submit(P0, CommandKind::Evacuate { container });
         let mut out = Vec::new();
         for t in 0..3 * S {
