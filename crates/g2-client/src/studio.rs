@@ -444,6 +444,7 @@ fn stand(
             // With what he only has in his hands for this.
             let parts = crate::models::parts_for(def);
             model = parts.iter().map(|p| crate::view::part_bundle(&assets, faction, team, false, p)).collect();
+            let pose = crate::procanim::Pose { crowd: def.crowd > 0, ..pose };
             for (part, (.., tf)) in parts.iter().zip(&mut model) {
                 *tf = crate::procanim::place(part.motion, tf, &pose);
             }

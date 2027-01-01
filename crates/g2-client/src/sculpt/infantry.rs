@@ -154,11 +154,15 @@ fn leg(c: &mut Clay, s: f32, foot: Vec3, Legs { cloth, boot, shin, sides }: Legs
         (thigh(1.19), 0.05, 0.055),
     ];
     let turns = c.frame.transform_point3(knee);
-    let (above, below) = if s > 0.0 {
+    let (above, mut below) = if s > 0.0 {
         (on(Limb::LeftLeg), on(Limb::LeftShin(turns)))
     } else {
         (on(Limb::RightLeg), on(Limb::RightShin(turns)))
     };
+    // A crowd has too many legs for two pieces each.
+    if sides < 10 {
+        below = above;
+    }
     let back = Vec3::Z * 0.02;
     let lower = match shin {
         Shin::Pads(_) => [(calf(0.3) - back, 0.122, 0.142), (calf(0.72), 0.124, 0.136), (calf(0.84), 0.085, 0.095)],

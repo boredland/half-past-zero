@@ -156,6 +156,9 @@ pub fn joints(p: &Pose, k: u8, t: f32, stride: f32, hip: f32) -> Joints {
     } else if p.work.is_none_or(|w| w.job == Job::Hack) {
         return j;
     }
+    if p.crowd {
+        j.knees = [0.0; 2];
+    }
     j.down += sinks * sunk(&j, hip);
     j
 }
@@ -185,9 +188,10 @@ mod tests {
         Pose { fired: 1e3, unit: true, ..default() }
     }
 
-    fn men() -> Vec<(&'static str, &'static [Part])> {
+    /// All but the crowd, whose many legs are in one piece.
+    fn men() -> Vec<(&'static str, Vec<Part>)> {
         let rules = g2_rules::rules();
-        rules.defs.iter().filter(|d| crate::death::falls(d)).map(|d| (d.name, parts_for(d))).collect()
+        rules.defs.iter().filter(|d| crate::death::falls(d) && d.crowd == 0).map(|d| (d.name, parts_for(d))).collect()
     }
 
     /// Where his shin `limb` and the sole under it are: the knee and the lowest point below it.
@@ -219,7 +223,7 @@ mod tests {
             let (mut lifts, mut bends) = (0.0f32, 0.0f32);
             for k in 0..40 {
                 let pose = Pose { t: k as f32 * 0.05, pace: 4.0, ..standing() };
-                let sides = [true, false].map(|left| shin(parts, left, &pose));
+                let sides = [true, false].map(|left| shin(&parts, left, &pose));
                 let soles = sides.map(|(_, sole)| sole.y / hip);
                 let low = soles[0].min(soles[1]);
                 assert!((-0.08..0.12).contains(&low), "{name} {k}: {soles:?}");
@@ -275,7 +279,7 @@ mod tests {
         let sides = [g2_sim::Faction::Eu, g2_sim::Faction::Gla];
         let mut sim = crate::scene::set("Crater Ridge", sides, 1, forces).unwrap();
         (sim.fog, sim.speed) = (false, 0);
-        let ids: Vec<_> = sim.world.entities().map(|e| (e.id, e.owner.unwrap().0)).collect();
+        let ids: Vec<_> = sim.world.entities().filter_map(|e| Some((e.id, e.owner?.0))).collect();
         let mut app = App::new();
         app.insert_resource(sim)
             .init_resource::<Time<Fixed>>()

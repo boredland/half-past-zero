@@ -205,6 +205,8 @@ pub struct Pose {
     pub gust: f32,
     /// How much wind has blown so far (`fx::blown`).
     pub blown: f32,
+    /// A crowd, whose people's knees don't bend.
+    pub crowd: bool,
     /// How many of a crowd have fallen, of those its model shows.
     pub fallen: u8,
     /// On his belly.
@@ -609,6 +611,7 @@ pub fn drive(
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
             blown: crate::fx::blown(now),
+            crowd: def.crowd > 0,
             fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
             // The sniper goes unseen on his belly.
             prone: pace > 0.0 && def.name == "EU Sniper",
