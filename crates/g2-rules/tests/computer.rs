@@ -427,6 +427,9 @@ fn guards_go_out_to_artillery() {
             Force::new(1, EU_CC, 320, 320),
             // Without an income it would throw in all it has.
             Force::new(1, EU_DROP_ZONE, 350, 340),
+            // It begins no squad it can't train.
+            Force::new(1, EU_AIRFIELD, 280, 340),
+            Force::new(1, EU_POWER, 360, 300).times(2),
             Force::new(1, EU_LONGBOW, 320, 280).times(2),
         ];
         let mut w = by(only(Faction::Eu, guards), [Faction::Gla, Faction::Eu], forces);
