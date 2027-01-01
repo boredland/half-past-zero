@@ -106,7 +106,7 @@ fn rising(world: &World, e: &Entity) -> Option<f32> {
     const EXTEND: u32 = 18;
     let (_, done) = e.fitting.filter(|f| f.0 == e.def)?;
     let left = done.saturating_sub(world.tick());
-    (left <= EXTEND).then(|| 1.0 - left as f32 / EXTEND as f32)
+    (left <= EXTEND).then_some(1.0 - left as f32 / EXTEND as f32)
 }
 
 /// How far what moves on what `e` has on is out.
