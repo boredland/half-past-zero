@@ -294,6 +294,7 @@ pub(in crate::sculpt) fn passer_by(c: &mut Clay) -> Finish {
             c.rod(p, p + v(0.0, 0.0, l), 0.008, 4);
         }
     });
+    flag(c, chest(), sleeve(coat, skin(0)));
     done(finish())
 }
 
