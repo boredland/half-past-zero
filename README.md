@@ -67,7 +67,7 @@ what does another job than in Zero Hour, unit by unit.
 - **Rules as data** (`crates/g2-rules/data`, [docs/RULES.md](docs/RULES.md)): every figure in TOML files
   that can be changed without building.
 - **Network** (`crates/g2-sim/src/net.rs`, `server/`): both machines run the same match and exchange only
-  orders, in turns whose delay follows the link; they compare hashes every second. A Cloudflare Worker
+  orders, fifteen turns a second whose delay follows the link; they compare hashes every second. A Cloudflare Worker
   passes the messages on, a Durable Object a game. Nothing is authenticated: whoever has a game's code can take
   its free seat. In a running match a seat is its player's, by a random token, and kept for five minutes; the
   other player's game sends whoever comes back the turns they missed, or the whole match to play through.

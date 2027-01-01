@@ -9,8 +9,8 @@
 //! same tick. Every `HASH_INTERVAL` ticks the next `Turn` sent also carries the sender's state
 //! hash, and a mismatch is a desync.
 //!
-//! The delay starts at `DELAY_TURNS`, room for a round trip on a LAN. Over the internet a round
-//! trip can take longer than that, and every turn would wait for the others' orders, so the
+//! The delay starts at `START_DELAY_TURNS`. On a slow link the others' orders take longer than
+//! that, and every turn would wait for them; on a quick one they are there sooner. So the
 //! delay follows the links: each machine says in its `Turn`s how many turns it would like
 //! (`Lockstep::set_wish`), and one of them, the lowest-numbered player still in (`leader`),
 //! announces the change in one of its own `Turn`s, for a turn no machine has reached. All switch
@@ -53,7 +53,7 @@ use crate::replay::{DecodeError, HASH_INTERVAL, Reader, Replay, Writer};
 use crate::world::World;
 
 /// Bumped on any change to `Message` or to how turns are scheduled.
-pub const PROTOCOL: u16 = 13;
+pub const PROTOCOL: u16 = 14;
 /// Bumped on any change to simulation logic that the rules tables don't show (AI, combat,
 /// movement): two machines must run the same sim, or they drift apart within a second.
 pub const SIM_VERSION: u32 = 79;
@@ -70,14 +70,17 @@ pub fn build_id(rules: &crate::defs::Rules) -> u64 {
     // FNV-1a, as `state_hash`.
     text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
-/// Ticks per turn: a tenth of a second.
-pub const TURN_TICKS: u32 = 3;
-/// The delay a match starts with, and the least it goes down to: 0.2-0.3 s at `TURN_TICKS`,
-/// room for one round trip on a LAN before a machine has to wait.
+/// Ticks per turn: a fifteenth of a second at normal speed. Shorter ones have orders run sooner
+/// but send more messages: a player sends one a turn, whether there are orders or not.
+pub const TURN_TICKS: u32 = 2;
+/// The least the delay goes down to: 0.13-0.2 s at `TURN_TICKS` and normal speed.
 pub const DELAY_TURNS: u32 = 2;
+/// The delay a match starts with, before any machine has heard how long the others' links are: a
+/// turn more, so that a slow link isn't waited for right at the start.
+pub const START_DELAY_TURNS: u32 = 3;
 /// The most turns orders wait: a second, enough for a round trip of about 1.8 s. A link slower
 /// than that is not one a match can be played over.
-pub const MAX_DELAY_TURNS: u32 = 10;
+pub const MAX_DELAY_TURNS: u32 = 15;
 
 // Hash checks sit on turn boundaries, where all machines are at the same point.
 const _: () = assert!(HASH_INTERVAL.is_multiple_of(TURN_TICKS));
@@ -610,11 +613,11 @@ struct Peer {
 impl Peer {
     fn new() -> Peer {
         Peer {
-            next: DELAY_TURNS,
+            next: START_DELAY_TURNS,
             check: 0,
             theirs: BTreeMap::new(),
             doubt: 0,
-            wish: DELAY_TURNS,
+            wish: START_DELAY_TURNS,
             kept: VecDeque::new(),
             synced: true,
             epoch: 0,
@@ -670,12 +673,12 @@ impl Lockstep {
             me,
             peers: peers.into_iter().map(|p| (p, Peer::new())).collect(),
             queued: Vec::new(),
-            next_send: DELAY_TURNS,
+            next_send: START_DELAY_TURNS,
             next_boundary: 0,
             next_check: 0,
             mine: BTreeMap::new(),
-            schedule: vec![(0, DELAY_TURNS)],
-            wish: DELAY_TURNS,
+            schedule: vec![(0, START_DELAY_TURNS)],
+            wish: START_DELAY_TURNS,
             sent: VecDeque::new(),
             unsure: None,
             doubt: 0,
@@ -687,13 +690,13 @@ impl Lockstep {
     /// first tick as any match, with `before_step`; then `back` for everyone who is connected.
     pub fn restore(me: PlayerId, h: &Handover) -> Result<Lockstep, NetError> {
         let bad = || NetError::Protocol("the match handed over makes no sense".into());
-        let ordered = h.schedule.first() == Some(&(0, DELAY_TURNS))
+        let ordered = h.schedule.first() == Some(&(0, START_DELAY_TURNS))
             && h.schedule.windows(2).all(|w| w[0].0 < w[1].0)
             && h.schedule.iter().all(|s| (DELAY_TURNS..=MAX_DELAY_TURNS).contains(&s.1))
             && h.players.windows(2).all(|w| w[0].player < w[1].player)
             && h.players.iter().all(|p| {
                 let human = h.replay.players.get(p.player.0 as usize).is_some_and(|s| s.ai.is_none());
-                human && p.next >= DELAY_TURNS + p.kept.len() as u32 && p.check.is_multiple_of(HASH_INTERVAL)
+                human && p.next >= START_DELAY_TURNS + p.kept.len() as u32 && p.check.is_multiple_of(HASH_INTERVAL)
             });
         let own = h.players.iter().find(|p| p.player == me && p.out.is_none()).ok_or_else(bad)?;
         if !ordered {
@@ -778,17 +781,17 @@ impl Lockstep {
 
     /// The delay this machine would like, from what it measures of its links; kept within
     /// `DELAY_TURNS..=MAX_DELAY_TURNS`. It goes out with every `Turn`, and the leader takes the
-    /// largest of all wishes: up at once, down a turn at a time.
+    /// largest of all wishes: up at once, down by half of what is left each time.
     pub fn set_wish(&mut self, turns: u32) {
         self.wish = turns.clamp(DELAY_TURNS, MAX_DELAY_TURNS);
     }
 
     /// The delay in force on `turn`'s boundary, as far as it is agreed yet.
     pub fn delay_at(&self, turn: u32) -> u32 {
-        self.schedule.iter().rev().find(|&&(from, _)| from <= turn).map_or(DELAY_TURNS, |&(_, d)| d)
+        self.schedule.iter().rev().find(|&&(from, _)| from <= turn).map_or(START_DELAY_TURNS, |&(_, d)| d)
     }
 
-    /// Every agreed delay with the turn it starts on, the first `(0, DELAY_TURNS)`. All machines
+    /// Every agreed delay with the turn it starts on, the first `(0, START_DELAY_TURNS)`. All machines
     /// hold the same list, up to the changes one of them hasn't heard of yet.
     pub fn schedule(&self) -> &[(u32, u32)] {
         &self.schedule
@@ -868,7 +871,7 @@ impl Lockstep {
         let (current, target) = (self.delay_at(now), wishes.max().unwrap_or(DELAY_TURNS).max(self.wish));
         let next = match target.cmp(&current) {
             std::cmp::Ordering::Greater => target,
-            std::cmp::Ordering::Less => current - 1,
+            std::cmp::Ordering::Less => current - (current - target).div_ceil(2),
             std::cmp::Ordering::Equal => return None,
         };
         self.schedule.push((n + 1, next));

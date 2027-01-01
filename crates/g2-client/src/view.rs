@@ -1459,15 +1459,18 @@ fn spawn_effects(
     if let Some(mut aftermath) = aftermath {
         let past = std::mem::take(&mut aftermath.0);
         for (at, def, stood, age) in crate::fx::replay_aftermath(&mut commands, &palette, &sim, &mut living, past) {
-            spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, (at, def, stood), age, true);
+            spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, (at, def, stood), age, (true, true));
         }
     }
     let mut falling = collapses.iter().filter(|c| c.falls()).count();
+    let whole = collapses.iter().filter(|c| c.falls()).map(|c| (c.at.x, c.at.y));
+    let mut buildings = whole.collect::<std::collections::BTreeSet<_>>().len();
     for killed in crate::fx::spawn_shots(&mut commands, &palette, &sim, &mut living, hits.0.drain(..), frozen.is_some())
     {
-        let fine = falling < crate::fx::collapse::CROWD;
-        spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, killed, 0.0, fine);
+        let few = (falling < crate::fx::collapse::CROWD, buildings < crate::fx::collapse::CROWD);
+        spawn_wreck(&mut commands, &assets, &palette, &sim, &mut living, killed, 0.0, few);
         falling += killed.2.is_some() as usize;
+        buildings += killed.2.is_some() as usize;
     }
     let dt = time.delta_secs() * sim.speed as f32;
     let root =
@@ -1491,7 +1494,8 @@ fn spawn_effects(
 /// of a building that falls apart (`fx/collapse.rs`), its own pieces, and sets it smouldering
 /// (`fx::Living::wreck`). Wrecks are decoration only: they are
 /// not sim entities, never block anything and are not hashed. Their shapes come from the spot,
-/// so a replay or a second viewer draws the same ones.
+/// so a replay or a second viewer draws the same ones. `few`: whether so few come down that it is drawn
+/// in full, and with shadows to the end (`collapse`).
 #[allow(clippy::too_many_arguments)]
 fn spawn_wreck(
     commands: &mut Commands,
@@ -1501,7 +1505,7 @@ fn spawn_wreck(
     living: &mut crate::fx::Living,
     (at, def, stood): (g2_sim::Vec2, g2_sim::DefId, Option<crate::sim::Stood>),
     age: f32,
-    fine: bool,
+    few: (bool, bool),
 ) {
     let d = sim.world.rules.def(def);
     let building = d.is_building();
@@ -1540,7 +1544,7 @@ fn spawn_wreck(
         wreck(0.3),
     ));
     if let Some(stood) = stood
-        && collapse(commands, assets, sim, (at, d, stood), wreck(COLLAPSE_DEPTH), fine)
+        && collapse(commands, assets, sim, (at, d, stood), wreck(COLLAPSE_DEPTH), few)
     {
         return;
     }
@@ -1572,14 +1576,14 @@ fn spawn_wreck(
 const COLLAPSE_DEPTH: f32 = 2.6;
 
 /// Has the building `d` that stood at `at` come down in its own pieces, if it is one that does; unless
-/// `fine`, in their plainer shapes.
+/// `fine`, in their plainer shapes, and unless `shaded` without shadows once they lie.
 fn collapse(
     commands: &mut Commands,
     assets: &Assets3d,
     sim: &Sim,
     (at, d, stood): (g2_sim::Vec2, &g2_sim::Def, crate::sim::Stood),
     wreck: Wreck,
-    fine: bool,
+    (fine, shaded): (bool, bool),
 ) -> bool {
     let house = sim.town.house(at).filter(|_| d.role() == Some(BuildingRole::Civilian));
     let found = house.map(|h| h.model()).or_else(|| crate::sculpt::model_of(d.name));
@@ -1610,18 +1614,27 @@ fn collapse(
     let faction = crate::sculpt::faction(model);
     let worn = [Slot::Paint, Slot::Team].map(|slot| assets.material(faction, team, slot));
     for (n, (root, late)) in roots.into_iter().enumerate() {
+        let of = at;
         let at = if house.is_some() { crate::sim::to_sim(root.translation) } else { at };
         let wreck = Wreck { age: wreck.age - late, ..wreck };
         let fine = fine && n < crate::fx::collapse::CROWD;
-        crate::fx::collapse::spawn(commands, sim, fall, (root, stood.aim), (at, r), wreck, |c, k, chunk, tf| {
-            c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
-                for (team, [near, far]) in &meshes[k] {
-                    let near = if fine { near } else { far };
-                    let look = MeshMaterial3d(worn[*team as usize].clone());
-                    c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
-                }
-            });
-        });
+        crate::fx::collapse::spawn(
+            commands,
+            sim,
+            fall,
+            (root, stood.aim),
+            (of, at, r, shaded),
+            wreck,
+            |c, k, chunk, tf| {
+                c.spawn((chunk, tf, Visibility::default())).with_children(|c| {
+                    for (team, [near, far]) in &meshes[k] {
+                        let near = if fine { near } else { far };
+                        let look = MeshMaterial3d(worn[*team as usize].clone());
+                        c.spawn((Mesh3d(near.clone()), look, Detail { near: near.clone(), far: far.clone() }));
+                    }
+                });
+            },
+        );
     }
     true
 }
@@ -1974,7 +1987,7 @@ mod tests {
         let hash = sim.world.state_hash();
         let def = sim.world.rules.find("GLA Barracks").unwrap();
         let at = sim.world.entities().find(|e| e.owner == Some(sim.local)).unwrap().pos + Vec2::from_int(25, 0);
-        let kill = |stood| crate::sim::Shot::Hit {
+        let kill_at = |at, stood| crate::sim::Shot::Hit {
             from: at,
             at,
             killed: true,
@@ -1989,6 +2002,7 @@ mod tests {
             crushed: false,
             stood,
         };
+        let kill = |stood| kill_at(at, stood);
         let stood = Some(crate::sim::Stood { owner: Some(PlayerId(1)), facing: 0.5, aim: 0.0 });
         let start = |sim: Sim| {
             let mut app = App::new();
@@ -2031,6 +2045,27 @@ mod tests {
         let down = lie(&mut app);
         age(&mut app, BUILDING_WRECK_SECS);
         assert_eq!(count(&mut app).0, 0, "gone");
+        // Of five at once the last two cast no shadows any more once they lie.
+        let spots: Vec<Vec2> = (0..5).map(|k| at + Vec2::from_int(k * 20, 0)).collect();
+        for &spot in &spots {
+            app.world_mut().resource_mut::<crate::sim::Hits>().0.push(kill_at(spot, stood));
+        }
+        app.update();
+        let shaded = |app: &mut App| -> Vec<bool> {
+            let w = app.world_mut();
+            let mut roots: Vec<(Vec2, Vec<Entity>)> =
+                w.query::<(&Collapse, &Children)>().iter(w).map(|(c, p)| (c.at, p.to_vec())).collect();
+            roots.sort_by_key(|r| r.0.x);
+            let casts = |piece: &Entity| {
+                let drawn = w.get::<Children>(*piece).unwrap();
+                drawn.iter().map(|d| w.get::<bevy::light::NotShadowCaster>(d).is_none()).collect::<Vec<_>>()
+            };
+            let all = roots.iter().map(|(_, pieces)| pieces.iter().flat_map(casts).collect::<Vec<_>>());
+            all.map(|casts| casts.windows(2).all(|c| c[0] == c[1]).then_some(casts[0]).expect("all alike")).collect()
+        };
+        assert_eq!(shaded(&mut app), [true; 5], "falling");
+        age(&mut app, 8.0);
+        assert_eq!(shaded(&mut app), [true, true, true, false, false], "lying");
         let sim = app.world_mut().remove_resource::<Sim>().unwrap();
         assert_eq!(sim.world.state_hash(), hash, "decoration never touches the sim");
         // The same one, found eight seconds after.
