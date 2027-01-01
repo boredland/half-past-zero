@@ -81,6 +81,7 @@ impl World {
             let Some(mut h) = e.hole.filter(|_| e.hp > 0) else { continue };
             let (owner, pos, hull, d) = (e.owner.unwrap(), e.pos, e.hull, self.rules.def(e.def));
             let mut hp = e.hp;
+            let mut begins = false;
             let own = if h.bare { &mut hp } else { &mut h.hp };
             *own = (*own + mends).min(HOLE_HP);
             if h.worker.is_some_and(|w| self.entities.get(w).is_none()) {
@@ -99,6 +100,7 @@ impl World {
                 if h.bare {
                     // The building begins with next to nothing, as every one does.
                     (h.bare, h.hp, hp) = (false, hp, HP_SCALE);
+                    begins = true;
                 }
             }
             if let Some(w) = h.worker.and_then(|w| self.entities.get_mut(w))
@@ -108,6 +110,9 @@ impl World {
             }
             let e = self.entities.get_mut(id).unwrap();
             (e.hole, e.hp) = (Some(h), hp);
+            if begins {
+                self.level_ground(id);
+            }
         }
     }
 }

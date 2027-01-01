@@ -1,11 +1,9 @@
 //! The heights the ground is drawn with, and the floors that are levelled in it under buildings.
 //!
-//! The sim only asks that the ground under a building is no more uneven than Zero Hour allows, and
-//! leaves it as it is. Zero Hour levels it as the work begins (`TerrainLogic::flattenTerrain`): down
-//! to its mean height, never up. Here it is cut on the high side and filled on the low one, so that
-//! nothing comes up through a floor and no side hangs in the air, and a bank leads from the floor to
-//! the land around (`bank`). This is in the picture alone: the sim, its hashes and every other
-//! player know nothing of it.
+//! Zero Hour levels it as the work begins (`TerrainLogic::flattenTerrain`): down to its mean height, never
+//! up. The sim does the same for its rules (`World::level_ground`). The ground that is seen is cut on the
+//! high side and filled on the low one, so that nothing comes up through a floor and no side hangs in the
+//! air, and a bank leads from the floor to the land around (`bank`). This is in the picture alone.
 //!
 //! A floor is laid in the step the local player first sees its building, so it gives nothing away,
 //! and it is the same again wherever those steps are played again: after loading, in a replay and on

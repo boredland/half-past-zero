@@ -569,6 +569,11 @@ impl World {
         }
         // Only once a bridge has been hurt, so matches without that hash as before.
         self.bridges.hash_into(|x| h.u64(x));
+        // Only once there is any, so matches on flat maps hash as before.
+        if self.levelled != 0 {
+            h.u64(0x6c65_7665_6c00);
+            h.u64(self.levelled);
+        }
         // Only in a mission, so other matches hash as before. What was said is output only.
         if let Some(m) = &self.mission {
             h.u64(0x6d69_7373_0000 | m.id.0 as u64);
