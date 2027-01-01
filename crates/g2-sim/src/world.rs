@@ -172,6 +172,8 @@ pub enum Event {
         target: EntityId,
         at: Vec2,
         damage: i32,
+        /// Of what kind, which tells a gun on top (`Def::guns`) from the main one.
+        kind: crate::defs::DamageKind,
         killed: bool,
         splash: bool,
         /// What `target` was, for drawing what it leaves behind once it is swept away.
@@ -1106,9 +1108,11 @@ impl World {
                 .any(|e| e.owner == Some(player) && e.queue.iter().any(|p| p.item == Product::Upgrade(upgrade)))
     }
 
-    /// Effects on `player`'s `def`: their finished upgrades'.
+    /// Effects on `player`'s `def`: their finished upgrades', but for those it gets nothing from.
     pub fn effects(&self, player: PlayerId, def: DefId) -> impl Iterator<Item = Effect> + '_ {
-        let upgrades = self.player(player).upgrades.iter().flat_map(|&u| self.rules.upgrade(u).effects.iter());
+        let moved = move |u: &&UpgradeId| !self.rules.def(def).ignores.contains(u);
+        let upgrades =
+            self.player(player).upgrades.iter().filter(moved).flat_map(|&u| self.rules.upgrade(u).effects.iter());
         upgrades.filter(move |&&(d, _)| self.rules.counts_as(def, d)).map(|&(_, e)| e)
     }
 
@@ -1263,7 +1267,7 @@ impl World {
         self.bettered(e, w, false)
     }
 
-    /// Unit `e`'s first weapon with all its bonuses, its reach from its own edge or, inside
+    /// `e`'s first weapon with all its bonuses, its reach from its own edge or, inside
     /// something, from that one's.
     pub fn weapon_of(&self, e: &Entity) -> Option<crate::defs::Weapon> {
         self.first_weapon(e).map(|w| self.unit_weapon(e, w))
@@ -4342,7 +4346,8 @@ impl World {
         if standing == 0 {
             return;
         }
-        for mut w in gun.into_iter().chain(d.second) {
+        for w in gun.into_iter().chain(d.second) {
+            let mut w = self.unit_weapon(e, w);
             w.range += d.radius;
             w.air_range = w.air_range.map(|r| r + d.radius);
             (w.damage, w.air_damage) = (w.damage * standing / men, w.air_damage.map(|a| a * standing / men));
@@ -4358,7 +4363,8 @@ impl World {
                 return;
             }
         }
-        if let Some(mut w) = d.assist {
+        if let Some(w) = d.assist {
+            let mut w = self.unit_weapon(e, w);
             w.range += d.radius;
             if let Some(t) = self.call_for_help(id, w) {
                 self.engage(id, t, w, Fx::ZERO);
@@ -4676,6 +4682,7 @@ impl World {
                 target,
                 at,
                 damage: 0,
+                kind: w.kind,
                 killed: false,
                 splash: false,
                 target_def,
@@ -4709,6 +4716,7 @@ impl World {
                 target,
                 at: spot,
                 damage: 0,
+                kind: w.kind,
                 killed: false,
                 splash: false,
                 target_def,
@@ -5314,9 +5322,12 @@ impl World {
         self.blasts = later;
         for p in due {
             let b = p.blast;
-            self.events.push(Event::Landed { at: p.at, radius: b.radius, source: p.source });
-            // Whoever set a charge had better be gone.
-            self.burst(p.shooter, p.owner, p.source.def(), p.at, b.burst(), [None, None]);
+            // Some only leak something.
+            if b.damage > 0 {
+                self.events.push(Event::Landed { at: p.at, radius: b.radius, source: p.source });
+                // Whoever set a charge had better be gone.
+                self.burst(p.shooter, p.owner, p.source.def(), p.at, b.burst(), [None, None]);
+            }
             self.leave(p.owner, p.at, b.cloud, None);
         }
     }
@@ -5505,7 +5516,7 @@ impl World {
     /// land their hit. `killed` is reported once, by the shot that took the target to zero.
     fn resolve_shots(&mut self) {
         for shot in core::mem::take(&mut self.shots) {
-            let Shot { shooter, by, target, damage, splash, after, .. } = shot;
+            let Shot { shooter, by, target, damage, kind, splash, after, .. } = shot;
             let Some(t) = self.entities.get(target) else { continue };
             let held = t.owner.is_some_and(|o| self.plans(o)[1]) && crate::outfit::drilled(self.rules.def(t.def));
             let damage = if held && !after { (damage as i64 * crate::defs::PLAN_TAKEN / 100) as i32 } else { damage };
@@ -5539,7 +5550,8 @@ impl World {
             {
                 self.players[v.0 as usize].hit_by_stealth = true;
             }
-            self.events.push(Event::Hit { shooter, target, at, damage, killed, splash, target_def: def, by, victim });
+            let target_def = def;
+            self.events.push(Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, by, victim });
             if killed && counts {
                 // What it does to its own side earns nothing.
                 self.stats[by.0 as usize].kills += hostile as u32;
