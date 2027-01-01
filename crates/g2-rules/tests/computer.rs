@@ -356,7 +356,7 @@ fn a_hero_goes_alone() {
     let one: &'static [(DefId, u32, u32)] = &[(EU_COMMANDO, 1, 1)];
     let forces = vec![
         Force::new(0, GLA_CC, 80, 80),
-        Force::new(0, GLA_SUPPLY, 110, 60),
+        Force::new(0, GLA_STASH, 110, 60),
         Force::new(0, GLA_BARRACKS, 60, 110),
         Force::new(1, EU_CC, 320, 320),
         Force::new(1, EU_BARRACKS, 320, 270),
