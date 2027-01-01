@@ -239,11 +239,12 @@ impl World {
                     }
                     None => self.drive_on(&[sapper], to),
                 }
-            } else if let Some(front) = (army.iter().copied())
-                .min_by_key(|&u| (self.entities.get(u).unwrap().pos.distance(to), u))
-                .map(|u| self.entities.get(u).unwrap().pos)
-            {
-                // Behind the first of them, not before.
+            } else if !army.is_empty() {
+                // Behind a third of them: who goes with the first is alone when that one falls.
+                let mut ahead: Vec<(Fx, EntityId)> =
+                    (army.iter().copied()).map(|u| (self.entities.get(u).unwrap().pos.distance(to), u)).collect();
+                ahead.sort();
+                let front = self.entities.get(ahead[ahead.len() / 3].1).unwrap().pos;
                 let gap = mine - front;
                 let back = front + gap.scale(CLOSE / gap.length().max(CLOSE));
                 if back.distance(mine) > Fx::from_int(6) {
