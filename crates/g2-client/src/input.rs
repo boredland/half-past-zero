@@ -1242,7 +1242,9 @@ mod tests {
     fn a_click_tells_a_deck_from_the_ground_under_it() {
         let name = "zh:MD_USA02";
         let file = g2_maps::load_file_named(&g2_maps::vendored_root(), name).unwrap();
-        let map = file.to_map_def(name);
+        let mut map = file.to_map_def(name);
+        // A mission's map has no starts for two.
+        map.spawns = vec![g2_sim::Vec2::from_int(20, 20), g2_sim::Vec2::from_int(60, 20)];
         let mut tried = 0;
         for b in map.bridges.clone() {
             let half = b.width.to_f32() / 2.0;

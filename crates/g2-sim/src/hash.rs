@@ -370,8 +370,11 @@ impl World {
             h.u64(r.partial as u64 | below(r.target.is_some_and(|t| t.under)));
             h.u64(r.waypoints.len() as u64);
             for p in &r.waypoints {
-                h.i64(p.x.0);
-                h.i64(p.y.0);
+                h.i64(p.at.x.0);
+                h.i64(p.at.y.0);
+                if p.under {
+                    h.u64(0x756e_6465_7200);
+                }
             }
             // Only while the unit walked last tick: steering reads it next tick.
             if e.vel != crate::fixed::Vec2::ZERO {

@@ -3551,12 +3551,12 @@ fn heading(sim: &Sim, id: g2_sim::EntityId) -> Option<(Vec3, f32)> {
     let e = sim.world.entity(id)?;
     let def = sim.world.rules.def(e.def);
     let (goal, pace) = match e.order {
-        Order::Move { target, pace, .. } => (e.route.waypoints.last().copied().unwrap_or(target), pace),
+        Order::Move { target, pace, .. } => (e.route.waypoints.last().map_or(target, |w| w.at), pace),
         Order::AttackMove { dest, pace, engaged: None, .. } => {
-            (e.route.waypoints.last().copied().unwrap_or(dest), pace)
+            (e.route.waypoints.last().map_or(dest, |w| w.at), pace)
         }
         Order::Idle => return None,
-        _ => (*e.route.waypoints.last()?, def.speed()),
+        _ => (e.route.waypoints.last()?.at, def.speed()),
     };
     let to = crate::sim::to_world(goal) - crate::sim::to_world(e.pos);
     let dist = to.length();

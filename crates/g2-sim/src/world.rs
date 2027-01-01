@@ -3258,7 +3258,7 @@ impl World {
         let obstructed = |to: Vec2| drives && self.in_the_way(id, here, to, LOOKS_AHEAD, Some(stop)).next().is_some();
         let again = self.stuck_for(e) > 0 && self.stuck_for(e).is_multiple_of(30);
         if planned && (again || e.route.round != self.parked_key && (self.tick + id.index).is_multiple_of(15)) {
-            planned = !obstructed(e.route.waypoints.last().copied().unwrap_or(stop));
+            planned = !obstructed(e.route.waypoints.last().map_or(stop, |w| w.at));
         }
         // Off its line for long enough, it looks for another way altogether.
         if self.stuck_for(e) > 0 && self.stuck_for(e).is_multiple_of(120) {
@@ -3289,19 +3289,18 @@ impl World {
             };
             // Where the way leads through some all the same, they are asked to drive aside.
             if drives && route.target.is_some() {
-                let mut legs = vec![pos];
+                let mut legs = vec![here];
                 legs.extend(route.waypoints.iter().rev());
-                let (mut ask, mut from) = (Vec::new(), here);
+                let mut ask = Vec::new();
                 for l in legs.windows(2) {
-                    let leg = from;
-                    from = self.grid_of(self.rules.def(def)).0.along(leg, l[1]);
-                    for p in self.in_the_way(id, leg, l[1], l[0].distance(l[1]), Some(stop)) {
+                    for p in self.in_the_way(id, l[0], l[1].at, l[0].at.distance(l[1].at), Some(stop)) {
                         if p.idle && p.owner.is_some_and(|o| !self.hostile(o, e.owner)) {
                             ask.push(p.hull.id);
                         }
                     }
                 }
                 let wide = footprint(self.rules.def(e.def))[0];
+                let legs: Vec<Vec2> = legs.into_iter().map(|l| l.at).collect();
                 self.asked.extend(ask.into_iter().map(|p| (p, legs.clone(), wide)));
             }
             self.entities.get_mut(id).unwrap().route = route;
@@ -3313,30 +3312,31 @@ impl World {
         // The last one before `stop` counts as well, as a building beside it may keep a wide unit
         // off it.
         let route = &self.entities.get(id).unwrap().route;
-        let close = |w: Vec2| pos.distance(w) <= radius + SLACK;
+        let close = |w: Spot| pos.distance(w.at) <= radius + SLACK;
         let skip = match route.waypoints[..] {
             [.., next, turn] => {
                 close(turn)
-                    && {
-                        let grid = self.grid_of(self.rules.def(def)).0;
-                        grid.straight(here, grid.along(here, next))
-                    }
-                    && !(drives && self.in_the_way(id, here, next, LOOKS_AHEAD, Some(stop)).next().is_some())
+                    && self.grid_of(self.rules.def(def)).0.straight(here, next)
+                    && !(drives && self.in_the_way(id, here, next.at, LOOKS_AHEAD, Some(stop)).next().is_some())
             }
-            [last] => !route.partial && close(last),
+            [last] => {
+                let grid = self.grid_of(self.rules.def(def)).0;
+                !route.partial && close(last) && !grid.fenced(here, grid.level(stop, side))
+            }
             [] => false,
         };
         if skip {
             self.entities.get_mut(id).unwrap().route.waypoints.pop();
         }
         let (mut far, mut from) = (Fx::ZERO, pos);
-        for &w in self.entities.get(id).unwrap().route.waypoints.iter().rev().chain([&stop]) {
+        let turns = self.entities.get(id).unwrap().route.waypoints.iter().rev().map(|w| w.at);
+        for w in turns.chain([stop]) {
             (far, from) = (far + from.distance(w), w);
         }
         let mut left = self.ease(id, far, speed);
         let u = self.entities.get_mut(id).unwrap();
         let mut p = pos;
-        while let Some(&wp) = u.route.waypoints.last() {
+        while let Some(&Spot { at: wp, .. }) = u.route.waypoints.last() {
             let d = p.distance(wp);
             if d > left {
                 p = p.step_toward(wp, left);
@@ -3669,7 +3669,7 @@ impl World {
     fn no_nearer(&self, id: EntityId) -> bool {
         let e = self.entities.get(id).unwrap();
         // What was built there may keep a wide one off the last of its way.
-        let close = |w: Vec2| e.pos.distance(w) <= self.rules.def(e.def).radius + SLACK;
+        let close = |w: Spot| e.pos.distance(w.at) <= self.rules.def(e.def).radius + SLACK;
         e.route.partial
             && match e.route.waypoints[..] {
                 [] => true,

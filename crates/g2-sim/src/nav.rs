@@ -423,6 +423,11 @@ impl Grid {
         })
     }
 
+    /// Whether a bridge lies between `a` and `b` and there is no straight way over it, under it or past it.
+    pub(crate) fn fenced(&self, a: Spot, b: Spot) -> bool {
+        self.any_bridge_in(self.cell(a.at), self.cell(b.at)) && !self.straight(a, b)
+    }
+
     /// Where one at `from` comes out that goes straight to `to`, or about there if something is between.
     pub(crate) fn along(&self, from: Spot, to: Vec2) -> Spot {
         if self.bridges.is_empty() {
@@ -481,7 +486,7 @@ impl Grid {
     /// reachable, the route ends at the reachable cell closest to `end`. `None` only when the
     /// unit stands deep inside blocked cells.
     pub fn find(&self, from: impl Into<Spot>, end: impl Into<Spot>, goal: impl Fn(Spot) -> bool) -> Option<Vec<Vec2>> {
-        self.search(from, end, goal, |_| 1).map(|(way, _)| way)
+        self.search(from, end, goal, |_| 1).map(|(way, _)| way.into_iter().map(|p| p.at).collect())
     }
 
     /// The way from `from` to `to` for a road that takes up `half` on either side: round about
@@ -500,7 +505,7 @@ impl Grid {
             if near(c, a) || near(c, b) || !tight { 1 } else { 5 }
         };
         let (way, there) = self.search(from, to, |c| c.at.distance(to) <= Fx::from_int(CELL), toll)?;
-        there.then_some(way)
+        there.then(|| way.into_iter().map(|p| p.at).collect())
     }
 
     /// Whether a railing runs between node `i` and a cell of the box from `low` to `high`.
@@ -516,7 +521,7 @@ impl Grid {
         end: impl Into<Spot>,
         goal: impl Fn(Spot) -> bool,
         toll: impl Fn(usize) -> i32,
-    ) -> Option<(Vec<Vec2>, bool)> {
+    ) -> Option<(Vec<Spot>, bool)> {
         let (start, end) = (self.nearest_free(from.into())?, end.into());
         let target = self.cell(end.at);
         let h = |(x, y): (i32, i32)| {
@@ -661,7 +666,7 @@ impl Grid {
         parent: &[u32],
         end: Option<Spot>,
         toll: &impl Fn(usize) -> i32,
-    ) -> Vec<Vec2> {
+    ) -> Vec<Spot> {
         let mut cells = vec![goal];
         let mut i = goal;
         while parent[i] != u32::MAX {
@@ -688,15 +693,15 @@ impl Grid {
         while k < cells.len() {
             if !self.line_free(cells[anchor], cells[k]) || !worth(anchor, k) {
                 anchor = k - 1;
-                out.push(self.spot(cells[anchor]).at);
+                out.push(self.spot(cells[anchor]));
             }
             k += 1;
         }
         // Steer to `end` only if it's in sight of the last turning point; else stop at the goal cell.
         let last = cells[anchor];
         match end {
-            Some(end) if self.line_free(last, self.node(end)) => out.push(end.at),
-            _ => out.push(self.spot(goal).at),
+            Some(end) if self.line_free(last, self.node(end)) => out.push(end),
+            _ => out.push(self.spot(goal)),
         }
         out
     }

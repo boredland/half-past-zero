@@ -267,13 +267,27 @@ impl World {
         if up == Fx::ZERO { flat } else { Vec2::new(flat, up).length() }
     }
 
-    /// Ground unit `id` moves to `to`, a step away, unless a railing is in between.
+    /// Ground unit `id` moves to `to`, a step away. With a railing in between it goes along that, as far as it
+    /// gets on either axis.
     pub(crate) fn shift(&mut self, id: EntityId, to: Vec2) {
         let e = self.entities.get_mut(id).unwrap();
         if !self.nav.bridged() || self.rules.def(e.def).floats || self.rules.def(e.def).flies() {
             e.pos = to;
-        } else if !self.nav.railed(e.place(), to) {
-            let on = self.nav.onward(e.place(), to);
+            return;
+        }
+        let (here, step) = (e.place(), to - e.pos);
+        let mut ways = [to, Vec2::new(to.x, here.at.y), Vec2::new(here.at.x, to.y)];
+        if step.y.abs() > step.x.abs() {
+            ways.swap(1, 2);
+        }
+        let free = ways.into_iter().find(|&p| !self.nav.railed(here, p));
+        // Pushed to the other side of it, it has to look for another way.
+        if free != Some(to) && (self.tick() + id.index).is_multiple_of(15) {
+            self.entities.get_mut(id).unwrap().route = Route::default();
+        }
+        if let Some(to) = free {
+            let on = self.nav.onward(here, to);
+            let e = self.entities.get_mut(id).unwrap();
             (e.pos, e.under) = (on.at, on.under);
         }
     }

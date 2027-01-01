@@ -468,7 +468,7 @@ pub struct Route {
     /// the unit waits until the grid or its target changes.
     pub partial: bool,
     /// Remaining waypoints, stored goal-first so the next one is `last()`.
-    pub waypoints: Vec<Vec2>,
+    pub waypoints: Vec<Spot>,
     /// A vehicle's: what stood about parked when the plan was made (`World::parked`).
     pub round: u64,
 }
