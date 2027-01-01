@@ -1709,6 +1709,16 @@ mod tests {
         assert!(playable >= 80, "{playable} maps with two or more starts");
     }
 
+    /// The ground between the bases is the trigger the computer's scripts call `CombatZone`.
+    #[test]
+    fn the_zone_between_the_bases_is_read() {
+        let map = load_file_named(&vendored_root(), "zh:Bear Town Beatdown").unwrap().to_map_def("");
+        assert_eq!(map.zone.len(), 4);
+        let middle = Vec2::new(map.width, map.height).scale(Fx::from_ratio(1, 2));
+        assert!(map.contested(middle));
+        assert!(map.spawns.iter().all(|&s| !map.contested(s)));
+    }
+
     /// Cliffs and water must leave a skirmish map playable: every start is on free ground,
     /// can walk to a supply source and to every other start, round the houses. On `BRIDGE_ONLY` maps the starts
     /// are joined only through the bridge decks: the same map with its bridges removed is split.
