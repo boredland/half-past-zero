@@ -62,7 +62,8 @@ writing the same thing and need a check, not a fix:
 - Howitzer and Rocket Artillery: the wait between shots is written as a cooldown, in the original as a reload
 - Terrorist, Bomb Truck: our own blast figures instead of the original's "kill itself" weapon
 - Angry Mob: one body with 500 hit points, against a nexus with separate people
-- **EU Spy Drone: 200 hit points against 100**. This one was a real difference. **Fixed**
+- **EU Spy Drone: 200 hit points against 100.** It is the Spy Drone of the power that has 200 and sees 250; for a while
+  ours had another drone's 100 and 500. **Fixed**
 
 ### Sight was wrong for most units
 
@@ -82,7 +83,7 @@ added unit radius:
 | EU Commando | 185 | 500 | | GLA Rocket Artillery | 410 | 300 |
 | EU Harvester | 300 | 600 | | APA Bunker | 300 | 200 |
 | EU Tech Lab | 120 | 400 | | APA Fighter | 380 | 300 |
-| EU Spy Drone | 250 | 500 | | APA Thunderfist, GLA Rocket Buggy, EU Assault APC | 360 | 300 |
+| EU Scout Drone | 250 | 500 | | APA Thunderfist, GLA Rocket Buggy, EU Assault APC | 360 | 300 |
 | EU Recon Trooper | 160 | 400 | | APA Sunstorm | 410 | 350 |
 | APA Crane and Harvester | 100 | 300 | | APA Heavy Tank | 235 | 200 |
 | Command centers | 120 | 300 | | | | |
@@ -204,6 +205,10 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | EU Fox | Five men ride in it and fire out; they die with it | **Done** (`garrison` in `units.toml`) |
 | Skyhammer's two Harvesters | A plain one for $950, and one for $1,200 with more armour, once there is a War Factory, whose eight passengers fire out | **Done** (`eu_combat_harvester`) |
 | Men ride to the attack | The USA's and the Superweapon General's computer loads its men before each attack on a base, and lets them out of what is nearly destroyed | **Done** (`loads` in `opponent.toml`), Normal and Hard |
+| EU Battle Drone | Comes down to its vehicle, welds at once below 60% and up to the full while that neither fights nor drives | **Done** (`World::welds`), and the drones fly at Zero Hour's 40 and 60 |
+| EU Cannon Turret | Lobs its shells, slower the nearer the target (75 to 300 a second); they follow it, as a tank's do | **Done** (`near` in `speed`) |
+| Skyhammer's carpet bombing | Costs a point, from the first rank on | **Done** |
+| Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
 
 ### Different, and it shows

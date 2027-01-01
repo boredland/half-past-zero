@@ -59,10 +59,11 @@ without_sciences = ["eu_laser", "eu_stealth", "eu_gunship"]
 ranks = { repair_1 = 1 }
 change.eu_tech_lab = { researches = ["moab", "drone_armour", "advanced_training", "chemical_suits", "supply_lines"] }
 change.eu_airfield = { cost = 800, hp = 2500, researches = ["longbow_pods", "stealth_longbow", "laser_missiles", "countermeasures", "bunker_busters"] }
-change.eu_fighter = { name = "EU Storm Fighter", body = [29, 40], cost = 1100, hp = 240, guard = { range = 65, every = 0.25 }, weapon = { damage = 125, kind = "jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 350, speed = { from = 75, to = 300, gain = 900 }, min_range = 100, targets = "both", cooldown = 0.075, clip = { shots = 6, reload = 2 }, missile = true } }
+# It finds who hides as far as it sees: StealthDetectorUpdate without a range of its own.
+change.eu_fighter = { name = "EU Storm Fighter", body = [29, 40], cost = 1100, hp = 240, detection = 200, guard = { range = 65, every = 0.25 }, weapon = { damage = 125, kind = "jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 350, speed = { from = 75, to = 300, gain = 900 }, min_range = 100, targets = "both", cooldown = 0.075, clip = { shots = 6, reload = 2 }, missile = true } }
 change.eu_stealth = { cost = 1250, hp = 180, guard = { range = 65, every = 0.25 }, drop = ["science"] }
 change.eu_bomber = { cost = 2000, hp = 120, guard = { range = 65, every = 0.25 }, weapon = { damage = 1000, kind = "explosion", splash = 100, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
-change.eu_longbow = { cost = 1200, guard = { range = 65, every = 0.25 }, stealth_by = "stealth_longbow" }
+change.eu_longbow = { cost = 1200, resists = "helicopter_tough", resists_bettered = "helicopter_tough_flares", guard = { range = 65, every = 0.25 }, stealth_by = "stealth_longbow" }
 # AFG_AmericaVehicleChinook; the one whose passengers fire is the `eu_combat_harvester`.
 change.eu_harvester = { cost = 950, guard = { range = 65, every = 0.25 } }
 change.eu_supply = { produces = ["eu_harvester", "eu_combat_harvester"] }

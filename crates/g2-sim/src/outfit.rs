@@ -31,6 +31,10 @@ const ASSIST: Fx = Fx::from_int(50);
 const AT_WORK: u32 = TICKS_PER_SECOND;
 /// How far from its vehicle a drone keeps (Zero Hour: anywhere within 35 of its units).
 const DRONE_KEEPS: Fx = Fx::from_int(6);
+/// How fast a drone goes to its vehicle to mend it (src: `BattleDronePanicLocomotor`, 140 a second), and from how
+/// near it does (src: `SlavedUpdate::doRepairLogic`, 12).
+const WELDS_AT: Fx = Fx::from_ratio(140, 4 * TICKS_PER_SECOND as i64);
+const WELDS_FROM: Fx = Fx::from_int(3);
 /// A bomb in a car goes off this near to what it is sent at, from its centre.
 const CAR_REACH: Fx = Fx::from_ratio(9, 2);
 
@@ -55,6 +59,7 @@ impl Weapon {
             cooldown_ticks: TICKS_PER_SECOND,
             shell: None,
             speed: None,
+            near: None,
             targets: Targets::Ground,
             air_range: None,
             suicidal: true,
@@ -92,7 +97,7 @@ pub fn drilled(d: &Def) -> bool {
 }
 
 impl World {
-    /// Percent of its hit points below which a drone mends its vehicle.
+    /// Percent of its hit points at which a drone mends its vehicle whatever that does.
     pub const DRONE_MENDS: i64 = 60;
 
     /// Spots being looked at from above.
@@ -319,6 +324,24 @@ impl World {
         }
     }
 
+    /// Takes `hp` from `id`, whoever it is, for tests.
+    #[doc(hidden)]
+    pub fn hurt(&mut self, id: EntityId, hp: i32) {
+        self.entities.get_mut(id).unwrap().hp -= hp;
+    }
+
+    /// Whether the drone `e` is at its vehicle to mend it, or on its way down to it: at once when that has 60%
+    /// of its hit points or less, and all the way up while it neither fights nor drives.
+    ///
+    /// src: Zero Hour's `SlavedUpdate` (`RepairWhenBelowHealth%`, then attack, scout and repair in that order).
+    pub fn welds(&self, e: &Entity) -> bool {
+        let Order::Escort { leader } = e.order else { return false };
+        let Some(l) = self.entity(leader).filter(|l| l.hp > 0) else { return false };
+        let (hp, most) = (l.hp as i64, self.max_hp(l) as i64);
+        let free = l.order.target().is_none() && l.vel == Vec2::ZERO;
+        self.rules.def(e.def).mends > 0 && (hp * 100 <= most * Self::DRONE_MENDS || (free && hp < most))
+    }
+
     /// A drone's tick: beside its vehicle, a little ahead of it when that attacks something. It
     /// shoots at what is in reach, mends the vehicle, and goes with it.
     pub(crate) fn escort(&mut self, id: EntityId, leader: EntityId) {
@@ -333,12 +356,15 @@ impl World {
         let centre = front.map_or(l.pos, |t| l.pos.step_toward(t.pos, DRONE_KEEPS));
         let round = (tick / (3 * TICKS_PER_SECOND)).wrapping_add(id.index);
         let post = self.map.clamp(centre + around(round % 6, DRONE_KEEPS));
-        let hurt = (l.hp as i64) * 100 < self.max_hp(l) as i64 * Self::DRONE_MENDS;
-        if d.mends > 0 && hurt && tick.is_multiple_of(TICKS_PER_SECOND) {
-            self.entities.get_mut(leader).unwrap().hp += d.mends;
+        let (most, welds) = (self.max_hp(l), self.welds(e));
+        let there = pos.distance(l.pos) - self.rules.def(l.def).radius <= WELDS_FROM;
+        let (post, speed) = if welds { (l.pos, WELDS_AT) } else { (post, self.speed_of(e)) };
+        if welds && there && tick.is_multiple_of(TICKS_PER_SECOND) {
+            let l = self.entities.get_mut(leader).unwrap();
+            l.hp = (l.hp + d.mends).min(most);
         }
         let e = self.entities.get_mut(id).unwrap();
-        e.pos = pos.step_toward(post, d.speed());
+        e.pos = pos.step_toward(post, speed);
         e.cooldown = e.cooldown.saturating_sub(1);
         if let Some(w) = d.weapon()
             && let Some(t) = self.enemy_in_band(id, owner, pos, w, Fx::ZERO)

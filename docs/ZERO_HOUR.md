@@ -350,7 +350,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | EU Railgun Tank | Microwave | 800 | 10 | 480 | 50 subdual building at 200, 100 ms | EU War Factory, EU Tech Lab | eu_heavyrailguntank |
 | EU Howitzer | Tomahawk | 1200 | 20 | 180 | 150 explosion at 350, 1 ms, 1 then 7000 ms | EU War Factory, EU Tech Lab | eu_mediumrocketvehicle |
 | EU Sentry Drone | SentryDrone | 800 | 10 | 300 |  | EU War Factory | - |
-| EU Spy Drone | ScoutDrone | 100 | 5 | 100 |  |  | eu_spydrone |
+| EU Spy Drone | SpyDrone | 0 | 0 | 200 |  |  | eu_spydrone |
 | EU Longbow | Comanche | 1500 | 20 | 220 | 6 comanche vulcan at 200, 100 ms | EU Airfield | eu_lightrockethelo |
 | EU Fighter | Raptor | 1400 | 20 | 160 | 100 jet missiles at 320, 150 ms, 4 then 8000 ms | EU Airfield | - |
 | EU Stealth Helicopter | StealthFighter | 1600 | 25 | 120 | 100 stealthjet missiles at 220, 200 ms, 2 then 8000 ms | EU Airfield, a general's point | eu_lightstealthhelo |

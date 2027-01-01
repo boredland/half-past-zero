@@ -9,7 +9,7 @@ use g2_rules::generals::*;
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
 use g2_sim::command::{Aim, Reject};
-use g2_sim::defs::GeneralId;
+use g2_sim::defs::{DamageKind, GeneralId, ScienceId, resisted};
 use g2_sim::mission::{Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
 use g2_sim::world::Event;
 use g2_sim::{Angle, CommandKind, DefId, EntityId, Faction, PlayerId, Rules, Vec2, World};
@@ -150,6 +150,33 @@ fn skyhammer_has_two_harvesters() {
         shots[1] += men[2..].iter().map(|&m| hits(&w, m)).sum::<usize>();
     }
     assert!(shots[0] == 0 && shots[1] > 0, "{shots:?}");
+}
+
+/// Skyhammer's fighter finds who hides, and his helicopter takes less than the side's, with countermeasures too.
+#[test]
+fn skyhammers_planes_are_better() {
+    let hidden = |general| {
+        let forces = vec![Force::new(0, EU_FIGHTER, 200, 200), Force::new(1, GLA_HIJACKER, 225, 200)];
+        let mut w = scene(general, Faction::Gla, forces);
+        // Without an airfield it soon flies off.
+        run(&mut w, 5);
+        w.sees(P0, w.entity(the(&w, P1, GLA_HIJACKER)).unwrap())
+    };
+    assert_eq!((hidden(SKYHAMMER), hidden(ZENITH)), (true, false));
+    let share = |general, researched| {
+        let mut w = scene(
+            general,
+            Faction::Gla,
+            vec![Force::new(0, EU_LONGBOW, 200, 200), Force::new(0, EU_AIRFIELD, 100, 300)],
+        );
+        if researched {
+            research(&mut w, EU_AIRFIELD, "Countermeasures");
+        }
+        let resists = w.resists_of(w.entity(the(&w, P0, EU_LONGBOW)).unwrap());
+        [DamageKind::SmallArms, DamageKind::Explosion, DamageKind::InfantryMissile].map(|k| resisted(100, k, resists))
+    };
+    assert_eq!((share(ZENITH, false), share(ZENITH, true)), ([120, 130, 120], [75, 110, 100]));
+    assert_eq!((share(SKYHAMMER, false), share(SKYHAMMER, true)), ([100, 100, 100], [62, 90, 90]));
 }
 
 /// What comes with something, rides in it or falls from a plane is the general's own too, and a
@@ -317,8 +344,8 @@ fn demolitions_make_everyone_a_bomb() {
     assert!(w.entity(vans[0]).is_none() && w.entity(apc).is_none());
 }
 
-/// Sciences at another rank, powers of their own in the side's slots, and one that takes no
-/// point: the general's sheet and keys.
+/// Sciences at another rank and of their own, powers of their own in the side's slots: the general's sheet and
+/// keys.
 #[test]
 fn powers_and_sciences_are_the_generals() {
     let r = rules();
@@ -336,7 +363,16 @@ fn powers_and_sciences_are_the_generals() {
     let forces = vec![Force::new(0, EU_TECH_LAB, 60, 330), Force::new(1, GLA_SCUD, 200, 200)];
     let mut w = scene(SKYHAMMER, Faction::Gla, forces);
     let carpet = slot(&w, "Carpet Bombing");
-    assert_eq!(w.power_wait(P0, carpet), Some(240 * S), "for no point, once the lab stands");
+    assert_eq!(w.power_wait(P0, carpet), None, "not without a point");
+    let sheet = |general| {
+        let all = (0..r.sciences.len() as u16).map(ScienceId);
+        all.filter(|&s| r.science_open(s, Faction::Eu, general)).find(|&s| r.science(s).name == "Carpet Bombing")
+    };
+    assert_eq!(sheet(Some(ZENITH)), None);
+    let science = sheet(Some(SKYHAMMER)).unwrap();
+    assert_eq!(r.science(science).rank, 1);
+    assert_eq!(order(&mut w, P0, CommandKind::BuyScience { science }), vec![]);
+    assert_eq!(w.power_wait(P0, carpet), Some(0));
     let refused = |w: &World, name| w.can_buy(P0, w.rules.find_science(name).unwrap());
     assert_eq!(refused(&w, "Gunship"), Err(Reject::Locked), "Skyhammer's comes in three levels");
     assert_eq!(buy(&mut w, "Gunship 1"), vec![]);

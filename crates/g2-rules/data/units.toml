@@ -1366,12 +1366,13 @@ armour = "light"
 resists = "tank_drone"
 radius = 5
 body = [13, 12]
-speed = 90
+speed = 40
+damaged_speed = 20
 sight = 150
 strikes_back = "drone"
 turret = 360
 flies = true
-experience = 5
+experience = 10
 weapon = { damage = 1, kind = "small_arms", range = 110, cooldown = 0.1 }
 mends = 10
 
@@ -1384,7 +1385,8 @@ armour = "light"
 resists = "tank_drone"
 radius = 5
 body = [10, 10]
-speed = 90
+speed = 60
+damaged_speed = 30
 flies = true
 experience = 5
 sight = 500
@@ -1400,7 +1402,8 @@ armour = "light"
 resists = "tank_drone"
 radius = 5
 body = [16, 13]
-speed = 90
+speed = 60
+damaged_speed = 30
 sight = 500
 strikes_back = "drone"
 turret = 360
@@ -1410,12 +1413,12 @@ weapon = { damage = 40, kind = "explosion", splash = 5, scatter_infantry = 10, r
 
 # What powers send (powers.toml): never built, and beyond anyone's orders.
 
-# It hovers where it was sent.
+# It hovers where it was sent. src: AmericaVehicleSpyDrone, MaxHealth 200, FinalVision 250.
 [[unit]]
 id = "eu_spy_drone"
 name = "EU Spy Drone"
 faction = "eu"
-hp = 100
+hp = 200
 armour = "light"
 resists = "plane"
 radius = 5
@@ -1424,7 +1427,7 @@ speed = 0
 flies = true
 stealth = true
 detection = 250
-sight = 500
+sight = 250
 strikes_back = "drone"
 experience = 0
 

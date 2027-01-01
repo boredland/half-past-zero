@@ -699,6 +699,7 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
         })?,
         speed: flown.map(|f| f.0),
         thrust: flown.and_then(|f| f.1),
+        near: flown.and_then(|f| f.2),
         targets: t.or("targets", Targets::Ground, |v| {
             v.pick(&[("ground", Targets::Ground), ("air", Targets::Air), ("both", Targets::Both)])
         })?,
@@ -740,17 +741,22 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
     Ok(w)
 }
 
-/// A shot's speed: one figure, or a rocket's `{ from, to, gain }`.
+/// A shot's speed: one figure, a rocket's `{ from, to, gain }`, or a lobbed shell's `{ near, far }`.
 #[allow(clippy::type_complexity)]
-fn flown(v: &Val) -> Res<(Fx, Option<(Fx, Fx)>)> {
-    let Ok(mut t) = v.table() else { return Ok((v.speed()?, None)) };
+fn flown(v: &Val) -> Res<(Fx, Option<(Fx, Fx)>, Option<Fx>)> {
+    let Ok(mut t) = v.table() else { return Ok((v.speed()?, None, None)) };
+    if let Some(near) = t.get("near", Val::speed)? {
+        let far = t.need("far", Val::speed)?;
+        t.done()?;
+        return Ok((far, None, Some(near)));
+    }
     let (from, to) = (t.need("from", Val::speed)?, t.need("to", Val::speed)?);
     let gain = t.need("gain", Val::speed)? / Fx::from_int(TICKS_PER_SECOND as i64);
     if from >= to || gain <= Fx::ZERO {
         return Err(t.err("a rocket gets faster"));
     }
     t.done()?;
-    Ok((to, Some((from, gain))))
+    Ok((to, Some((from, gain)), None))
 }
 
 /// The curve a shell flies.
@@ -1350,6 +1356,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         faction,
         class,
         resists: t.need("resists", |v| v.lookup(&ids.resists, "armour table"))?,
+        resists_bettered: t.get("resists_bettered", |v| v.lookup(&ids.resists, "armour table"))?,
         hp: t.need("hp", Val::points)?,
         armour,
         cost: Cost { credits: t.or("cost", 0, Val::int)? },

@@ -1414,6 +1414,9 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
         + Vec3::Y * (flight_height(sim, e) + hovers)
 }
 
+/// How high a drone hovers as it mends its vehicle.
+const WELD_HEIGHT: f32 = 4.5;
+
 /// How high `e` is above the ground: `FLIGHT_HEIGHT` for aircraft, 0 for ground units, and for a
 /// plane in between as it comes in to land. The collector's model hovers of itself; this is how
 /// much higher it goes.
@@ -1424,6 +1427,8 @@ pub fn flight_height(sim: &Sim, e: &g2_sim::Entity) -> f32 {
         _ if !def.flies() => 0.0,
         _ if def.collector().is_some() => lift(sim, e),
         _ if let Some(height) = way_height(sim, e, to_world(e.pos)) => height,
+        // A drone comes down to its vehicle to mend it. src: RepairMinAltitude 18, RepairMaxAltitude 24.
+        _ if sim.world.welds(e) => cruise(def, e.id).min(WELD_HEIGHT),
         _ if def.is_support_jet() => cruise(def, e.id),
         Some(f) if !f.aloft() => STAND_HEIGHT,
         Some(g2_sim::entity::Flight { field: Some(field), phase: FlightPhase::Landing, .. }) => {

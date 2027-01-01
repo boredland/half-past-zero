@@ -1123,12 +1123,21 @@ length = 200
 sway = 50
 speed = 20
 
-# From the Tech Lab, for no point.
+# src: SCIENCE_AirF_CarpetBomb, a point from rank 1 on; AirF_Command_CarpetBomb is on the Strategy Center.
+[[science]]
+id = "eu_carpet"
+name = "Carpet Bombing"
+text = "A line of bombs across the target"
+faction = "eu"
+generals = ["skyhammer"]
+rank = 1
+
 [[support]]
 faction = "eu"
 generals = ["skyhammer"]
 name = "Carpet Bombing"
 circle = 180
+science = "eu_carpet"
 requires = "eu_tech_lab"
 recharge = 240
 reveals = 40

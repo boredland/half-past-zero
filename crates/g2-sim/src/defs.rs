@@ -266,6 +266,9 @@ pub struct Weapon {
     /// For a rocket: the speed it starts at, and how much faster it gets every tick until it has
     /// `speed`.
     pub thrust: Option<(Fx, Fx)>,
+    /// For a lobbed shell: its speed at the weapon's shortest range, from where it grows to `speed` at the longest
+    /// (Zero Hour's `ScaleWeaponSpeed`).
+    pub near: Option<Fx>,
     pub targets: Targets,
     /// The range against aircraft, where that is another.
     pub air_range: Option<Fx>,
@@ -474,6 +477,7 @@ impl Arc {
 impl Weapon {
     /// How many ticks a shot that flies at `speed`, straight, takes to a point `run` away.
     pub fn bolt_ticks(&self, speed: Fx, run: Fx) -> u32 {
+        let speed = self.scaled(self.near, speed, run);
         let ticks = match self.thrust {
             Some((start, gain)) => {
                 let spent = (speed - start) / gain;
@@ -489,15 +493,20 @@ impl Weapon {
         ticks.floor_int().max(1) as u32
     }
 
-    /// How many ticks its shell `s` flies to a point `run` away.
-    pub fn shell_ticks(&self, s: Shell, run: Fx) -> u32 {
-        let speed = match s.slow {
+    /// The speed of a shot to a point `run` away: `slow` at the shortest range, `speed` at the longest.
+    fn scaled(&self, slow: Option<Fx>, speed: Fx, run: Fx) -> Fx {
+        match slow {
             Some(slow) if self.range > self.min_range => {
                 let share = ((run - self.min_range) / (self.range - self.min_range)).max(Fx::ZERO).min(Fx::from_int(1));
-                slow + (s.speed - slow) * share
+                slow + (speed - slow) * share
             }
-            _ => s.speed,
-        };
+            _ => speed,
+        }
+    }
+
+    /// How many ticks its shell `s` flies to a point `run` away.
+    pub fn shell_ticks(&self, s: Shell, run: Fx) -> u32 {
+        let speed = self.scaled(s.slow, s.speed, run);
         (s.arc.map_or(run, |a| a.length(run)) / speed).floor_int().max(1) as u32
     }
 }
@@ -922,6 +931,8 @@ pub struct Def {
     pub armour: Armour,
     /// What share of each kind of damage it takes.
     pub resists: &'static Resists,
+    /// What research that gives its kind other armour (`Effect::Resists`) gives this one instead.
+    pub resists_bettered: Option<&'static Resists>,
     pub cost: Cost,
     pub build_ticks: u32,
     /// Collision/placement radius in world units.
@@ -1108,8 +1119,7 @@ pub struct Def {
     pub supplied_by: Option<DefId>,
     /// What it lets its player see of their enemies, by what they have researched.
     pub taps: Option<Taps>,
-    /// A drone that follows a vehicle: hit points it gives the vehicle back a second while that has
-    /// less than `World::DRONE_MENDS` percent of its own.
+    /// A drone that follows a vehicle: hit points it gives the vehicle back a second (`World::welds`).
     pub mends: i32,
     /// Guns on top of a vehicle that fire by themselves at whoever comes within reach, whatever
     /// it does: one for the ground, one for the air (an Overlord's Gattling Cannon).
