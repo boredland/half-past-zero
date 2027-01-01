@@ -200,7 +200,7 @@ pub(super) fn hand(d: &Def) -> Option<usize> {
 /// the way. Nobody is, while an army that attacks as one (not in `waves`) is too small to spare them.
 pub(super) fn posts<'a>(world: &World, mine: &[&'a Entity], waves: bool) -> Vec<(&'a Entity, [usize; 2])> {
     let field = mine.iter().filter(|e| e.inside.is_none()).map(|e| world.rules.def(e.def));
-    let field = field.filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d));
+    let field = field.filter(|d| d.is_unit() && d.is_armed() && !roles::apart(d));
     let army = field.map(|d| d.cost.credits / d.batch.max(1) as i64).sum::<i64>() / FIGHTER;
     let missing = |t: &'a Entity, men: [usize; 2]| {
         let mut left = if !waves && army < POSTS_FROM as i64 { [0; 2] } else { men };
@@ -373,7 +373,7 @@ impl Ai {
             .map(|e| e.def)
             .chain(trained)
             .map(|d| world.rules.def(d))
-            .filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d))
+            .filter(|d| d.is_unit() && d.is_armed() && !roles::apart(d))
             .collect();
         let price: i64 = fighters.iter().map(|d| d.cost.credits / d.batch.max(1) as i64).sum();
         let look = Look { world, mine, home, heads: fighters.len(), army: (price / FIGHTER) as usize };
@@ -1009,7 +1009,7 @@ impl Ai {
                 add(b, 1);
                 for u in rules.offers_for(p.1.general, b) {
                     let ud = rules.def(u);
-                    if ud.needs.is_empty() && ud.science.is_none() && ud.weapon().is_some() {
+                    if ud.needs.is_empty() && ud.science.is_none() && ud.is_armed() {
                         add(u, 1);
                     }
                 }
@@ -1227,7 +1227,7 @@ impl Ai {
             let crew = special.is_none().then(crew).flatten();
             let pick = special.or(crew).or_else(|| {
                 let extra = || {
-                    let coming = chosen.iter().filter(|&&c| rules.def(c).weapon().is_some()).count();
+                    let coming = chosen.iter().filter(|&&c| rules.def(c).is_armed()).count();
                     self.loose(look) + coming < self.extra(world)
                 };
                 let room = (!waves || extra()) && (!airfield(rules, f.def) || planes * 3 <= army);
@@ -1243,7 +1243,7 @@ impl Ai {
                 credits -= price;
                 chosen.push(unit);
                 let apart = roles::apart(rules.def(unit));
-                army += (rules.def(unit).weapon().is_some() && !apart) as usize;
+                army += (rules.def(unit).is_armed() && !apart) as usize;
                 planes += rules.def(unit).flies() as usize;
                 out.push(CommandKind::Train { producer: f.id, def: unit });
             }
@@ -1305,7 +1305,7 @@ impl Ai {
         let guarded = |p: Vec2| {
             known.iter().any(|e| {
                 let d = rules.def(e.def);
-                d.weapon().is_some() && e.is_complete() && world.sees(me, e) && e.pos.distance(p) < Fx::from_int(45)
+                d.is_armed() && e.is_complete() && world.sees(me, e) && e.pos.distance(p) < Fx::from_int(45)
             })
         };
         for u in look.mine.iter().filter(|e| e.inside.is_none() && !e.stunned() && e.hp > 0) {
@@ -1390,7 +1390,7 @@ impl Ai {
                             .filter(|t| act != Act::Storm || self.storms(look, u, t))
                             .filter(|t| match act {
                                 Act::Capture => !guarded(t.pos),
-                                Act::Disguise => world.sees(me, t) && rules.def(t.def).weapon().is_some(),
+                                Act::Disguise => world.sees(me, t) && rules.def(t.def).is_armed(),
                                 Act::Bug { .. } => {
                                     let works = [BuildingRole::Lab, BuildingRole::Factory, BuildingRole::CommandCenter];
                                     !guarded(t.pos)

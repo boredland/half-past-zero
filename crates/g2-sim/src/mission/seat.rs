@@ -43,7 +43,7 @@ impl World {
             }
             let mut army: Vec<(Fx, EntityId)> = (self.entities.iter())
                 .filter(|e| e.owner == Some(PLAYER) && e.hp > 0 && e.inside.is_none())
-                .filter(|e| self.rules.def(e.def).weapon().is_some() && self.admits(ramps[0], e.id))
+                .filter(|e| self.rules.def(e.def).is_armed() && self.admits(ramps[0], e.id))
                 .map(|e| (e.pos.distance(at), e.id))
                 .collect();
             army.sort();
@@ -223,7 +223,7 @@ impl World {
         let threat = |w: &World, p: Vec2, r: Fx| {
             w.entities.iter().any(|e| {
                 let hostile = e.owner.is_some_and(|o| !w.allied(PLAYER, o)) && e.hp > 0 && Some(e.id) != target;
-                hostile && w.rules.def(e.def).weapon().is_some() && e.pos.distance(p) <= r && w.sees(PLAYER, e)
+                hostile && w.rules.def(e.def).is_armed() && e.pos.distance(p) <= r && w.sees(PLAYER, e)
             })
         };
         // All by the sapper's own way: the army ahead on it, the sapper behind. By each one's own, or as the
@@ -260,7 +260,7 @@ impl World {
             || self.entities.iter().any(|e| {
                 let d = self.rules.def(e.def);
                 let hostile = e.owner.is_some_and(|o| !self.allied(PLAYER, o)) && e.hp > 0 && d.is_unit();
-                hostile && d.weapon().is_some() && e.pos.distance(to) <= NEARBY + BOUND && self.sees(PLAYER, e)
+                hostile && d.is_armed() && e.pos.distance(to) <= NEARBY + BOUND && self.sees(PLAYER, e)
             });
         let there = army.iter().filter(|&&u| near(self, u, STAND)).count();
         let since = if danger || there * 2 < army.len() { self.tick } else { quiet };
@@ -271,7 +271,9 @@ impl World {
                         // Whoever can hurt a building goes for one that shoots; the charge is for the rest.
                         let shoots = self.rules.def(self.entities.get(t).unwrap().def).weapon().is_some();
                         let hurts = |u: &EntityId| {
-                            let w = self.weapon_of(self.entities.get(*u).unwrap());
+                            let e = self.entities.get(*u).unwrap();
+                            // A sentry has its gun once it is set up.
+                            let w = self.weapon_of(e).or(self.rules.def(e.def).deploy.map(|d| d.weapon));
                             w.is_some_and(|w| w.kind != DamageKind::Sniper)
                         };
                         let gunners: Vec<EntityId> = army.iter().copied().filter(|u| shoots && hurts(u)).collect();
@@ -312,7 +314,7 @@ impl World {
                 let (at, aim) = (e.pos, Aim::Unit(id));
                 let guarded = self.entities.iter().any(|e| {
                     let hostile = e.owner.is_some_and(|o| !self.allied(PLAYER, o)) && e.hp > 0;
-                    let armed = self.rules.def(e.def).weapon().is_some();
+                    let armed = self.rules.def(e.def).is_armed();
                     hostile && armed && e.pos.distance(at) <= STAND && self.sees(PLAYER, e)
                 });
                 let bound = |e: &Entity| matches!(e.order, Order::Cast { aim: a, .. } if a == aim);
@@ -343,7 +345,7 @@ impl World {
             .filter(|e| e.owner == Some(PLAYER) && e.hp > 0 && e.inside.is_none())
             .filter(|e| {
                 let d = self.rules.def(e.def);
-                d.is_unit() && d.weapon().is_some() && d.jet.is_none() && d.speed() > Fx::ZERO
+                d.is_unit() && d.is_armed() && d.jet.is_none() && d.speed() > Fx::ZERO
             })
             .map(|e| e.id)
             .collect()

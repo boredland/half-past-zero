@@ -1320,6 +1320,12 @@ impl Def {
         }
     }
 
+    /// Whether it goes with an army and is one to be wary of: it has a weapon, if only once it is set up. Not
+    /// artillery that sets up, which an enemy close by has nothing to fear from.
+    pub fn is_armed(&self) -> bool {
+        self.weapon().is_some() || self.deploy.is_some_and(|d| d.weapon.min_range == Fx::ZERO)
+    }
+
     /// Whether it can be sent to fight: it has a weapon, if only once it is set up.
     pub fn fights(&self) -> bool {
         self.weapon().is_some() || self.deploy.is_some()

@@ -519,7 +519,7 @@ impl World {
         if let (Some(tag), Some(&first)) = (f.tag, out.first()) {
             run.tags.push((tag, first));
         }
-        let led = d.is_unit() && (d.weapon().is_some() || matches!(f.script, Script::Convoy(_)));
+        let led = d.is_unit() && (d.is_armed() || matches!(f.script, Script::Convoy(_)));
         let squad = (led && f.script != Script::Hold).then(|| {
             run.squads.push(Squad {
                 tag: f.tag,
@@ -891,7 +891,7 @@ impl World {
                         }
                         None => wave.extend(ids.into_iter().filter(|&id| {
                             let d = self.rules.def(self.entities.get(id).unwrap().def);
-                            d.is_unit() && d.weapon().is_some()
+                            d.is_unit() && d.is_armed()
                         })),
                     }
                 }
@@ -1085,7 +1085,7 @@ pub fn validate(rules: &Rules, m: &Mission, map: &MapDef) -> Result<(), String> 
         }
         if f.script != Script::Hold {
             let convoy = matches!(f.script, Script::Convoy(_));
-            let able = d.is_unit() && (convoy || d.weapon().is_some() && f.owner != PLAYER.0);
+            let able = d.is_unit() && (convoy || d.is_armed() && f.owner != PLAYER.0);
             if !able || !script_ok(f.script, d.floats) {
                 return Err(format!("{}: the script of {} at {:?}: {:?}", m.name, d.name, f.at, f.script));
             }
