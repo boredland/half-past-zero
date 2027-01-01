@@ -593,6 +593,13 @@ impl Assets3d {
         self.sites.get(def.name).map(|s| &s.relief)
     }
 
+    /// A spot on the roofs of `def`'s model, from two numbers between 0 and 1.
+    fn roof(&self, def: &g2_sim::Def, a: f32, b: f32) -> Option<Vec3> {
+        let model = crate::sculpt::model_of(def.name).filter(|_| !self.alpha.contains_key(def.name))?;
+        let spot = self.sculpts.reliefs.get(&model)?.work(a, b);
+        Some(spot * def.radius.to_f32() / crate::sculpt::radius(model))
+    }
+
     /// The outline of `e` as it is drawn, a building that looks like `def`.
     pub(crate) fn outline(&self, sim: &Sim, e: &g2_sim::Entity, def: &g2_sim::Def) -> Option<(Vec2, f32)> {
         let model = match house(sim, e) {
@@ -1647,6 +1654,7 @@ fn spawn_effects(
         frozen.is_some(),
         &|name| assets.alpha.contains_key(name),
         &root,
+        &|def, a, b| assets.roof(def, a, b),
         ambient.iter().count() + spared,
         camera.iter().next().map(|c| c.pivot),
     );

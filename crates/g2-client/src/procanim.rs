@@ -337,6 +337,9 @@ pub struct Pose {
     pub spent: bool,
     /// A unit, whose rotors and fans always turn.
     pub unit: bool,
+    /// Seconds it has been at work on something: what it builds, what is unloaded at it. Its cranes
+    /// move by that.
+    pub busy: f32,
     /// A building at work: complete and powered; a derrick, once somebody holds it.
     pub working: bool,
     /// Bearing the wind blows toward, from the model's +X toward its -Z (`fx::WIND`).
@@ -503,6 +506,12 @@ pub fn drive(
 ) {
     let world = &sim.world;
     let now = crate::rig::sim_seconds(&sim, &fixed);
+    // The supply centers something is being unloaded at.
+    let unloads = |e: &g2_sim::Entity| match e.order {
+        g2_sim::Order::Gather { phase: g2_sim::entity::GatherPhase::Unloading { depot, .. }, .. } => Some(depot),
+        _ => None,
+    };
+    let unloading: Vec<EntityId> = sim.world.entities().filter_map(unloads).collect();
     let tick_secs = 1.0 / g2_sim::TICKS_PER_SECOND as f32;
     for (r, tf, mut d) in &mut roots {
         let Some(e) = world.entity(r.0).filter(|e| sim.sees(e) || e.disguise.is_some()) else {
@@ -722,6 +731,8 @@ pub fn drive(
             (0.0, false)
         };
         let working = e.owner.is_some() && e.is_complete() && e.powered;
+        let busy = !e.is_complete() || !e.queue.is_empty() || unloading.contains(&e.id);
+        let secs = d.seen.map_or(0.0, |then| (now - then).max(0.0));
         let wind = tf.rotation.inverse() * crate::fx::WIND;
         d.berth = tf.rotation.inverse() * crate::haul::berth(&sim, e, alpha);
         d.pose = Pose {
@@ -742,6 +753,7 @@ pub fn drive(
             doors,
             plans,
             worked,
+            busy: d.pose.busy + if busy { secs } else { 0.0 },
             working,
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
@@ -827,7 +839,7 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         }
         Motion::Spin { .. } => *rest,
         Motion::Prop { pivot, rate } => turn(rest, pivot, Quat::from_rotation_z((p.t * rate).rem_euclid(TAU))),
-        Motion::Slew { pivot, swing, rate } => turn(rest, pivot, Quat::from_rotation_y(swing * (p.t * rate).sin())),
+        Motion::Slew { pivot, swing, rate } => turn(rest, pivot, Quat::from_rotation_y(swing * (p.busy * rate).sin())),
         Motion::Pump { .. } if !p.working => *rest,
         Motion::Pump { beam, axle, tail, throw, limb } => {
             let at = (p.t * PUMP_SPEED).rem_euclid(TAU);
@@ -1519,6 +1531,17 @@ mod tests {
         let p = parts.iter().find(arms).unwrap();
         assert!(hanging(p).unwrap().translation.y > p.at.y + 0.1, "{:?}", hanging(p));
         assert!(parts.iter().filter_map(hanging).count() >= 4);
+    }
+
+    /// A crane swings with the work its building has done, and stands while there is none.
+    #[test]
+    fn cranes_stand_without_work() {
+        let crane = |p: &Part| matches!(p.motion, Motion::Slew { .. });
+        let p = all_parts().into_iter().find(crane).unwrap();
+        let rest = p.transform();
+        let at = |t: f32, busy: f32| place(p.motion, &rest, &Pose { t, busy, ..Pose::default() });
+        assert_eq!(at(3.0, 2.0), at(9.0, 2.0), "nothing goes on");
+        assert_ne!(at(3.0, 2.0), at(3.0, 2.5));
     }
 
     /// A laid barrel pitches up about its breech, its muzzle rising by its length times the

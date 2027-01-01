@@ -549,6 +549,38 @@ pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
     at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
 }
 
+/// What comes out of a building that is lived in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Vent {
+    Steam,
+    Smoke,
+    /// An open fire.
+    Fire,
+    /// The coloured smoke that marks where to drop something.
+    Flare,
+}
+
+/// Where the building called `name` with radius `r` smokes and steams while nothing is wrong with it,
+/// beside the `stacks` of industry.
+///
+/// src: Zero Hour's GLA buildings, the barracks of China and the supply drop zone.
+pub fn hearths(name: &str, r: f32) -> Vec<(Vent, Vec3)> {
+    use Vent::*;
+    let at: &[(Vent, [f32; 3])] = match name {
+        "GLA Command Center" => &[(Steam, [1.2, 6.0, -2.6]), (Smoke, [-5.2, 5.8, -0.6])],
+        "GLA Supply Stash" => &[(Steam, [-3.4, 3.9, -4.6])],
+        "GLA Barracks" => &[(Fire, [-0.6, 0.45, 0.9]), (Smoke, [-0.6, 1.6, 0.9])],
+        "GLA Tech Lab" => &[(Smoke, [-5.5, 4.4, -5.6])],
+        "GLA Black Market" => &[(Smoke, [-0.6, 3.8, -4.2])],
+        "GLA Scud Storm" => &[(Steam, [0.3, 1.0, 2.0]), (Steam, [-2.7, 1.0, -6.6])],
+        "APA Barracks" => &[(Smoke, [-4.1, 6.8, -4.4])],
+        "EU Supply Drop Zone" => &[(Flare, [0.0, 0.8, 0.75])],
+        _ => &[],
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&(vent, p)| (vent, Vec3::from(p) * r / radius(model))).collect()
+}
+
 /// Where the def called `name` with radius `r` lets its exhaust out, if that is to be seen.
 ///
 /// src: Zero Hour's bulldozers (`DozerSmokeLight`, `DozerSmokeHeavy`), Helix and Combat Bike.
