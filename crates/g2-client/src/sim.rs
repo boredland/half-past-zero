@@ -46,6 +46,8 @@ pub struct Sim {
     pub exits: crate::leave::Exits,
     /// Who is held by a phone and not by a discharge.
     pub feeds: crate::fx::Feeds,
+    /// The ground as it is drawn: the map's, levelled under buildings.
+    pub land: crate::terrain::Land,
 }
 
 /// The replay behind a match being watched.
@@ -86,12 +88,15 @@ impl Sim {
         mission: Option<(g2_sim::MissionId, g2_sim::mission::Difficulty)>,
     ) -> Sim {
         let teams = crate::models::team_slots(setup.players.iter().map(|p| (p.faction, p.colour)));
+        let size = Vec2::new(setup.map.width.to_f32(), setup.map.height.to_f32());
+        let town = crate::town::Town::of(source.as_ref());
         Sim {
+            land: crate::terrain::Land::new(size, source.as_ref(), &town),
             fog: setup.options.fog != g2_sim::Fog::Off,
             world: World::begin(&setup, rules(), mission),
             setup,
             speed: 1,
-            town: crate::town::Town::of(source.as_ref()),
+            town,
             source,
             teams,
             unheard_orders: 0,
@@ -113,6 +118,12 @@ impl Sim {
         self.world.step();
         self.exits.observe(&self.world);
         self.feeds.observe(&self.world);
+        self.level();
+    }
+
+    /// Levels the ground under what the local player has come to see since the last time.
+    pub fn level(&mut self) {
+        self.land.follow(&self.world, self.source.as_ref(), self.local, self.fog);
     }
 
     /// Whether the replay being watched has been shown to its end (or has gone astray).
@@ -288,13 +299,33 @@ impl Sim {
     /// bridge deck, or 0 on the built-in map. The sim itself is flat; this only places models
     /// and the cursor.
     pub fn ground_y(&self, x: f32, z: f32) -> f32 {
-        self.source.as_ref().map_or(0.0, |m| m.surface_y(x, z))
+        self.surface(x, z, self.land.levelled(Vec2::new(x, z)))
+    }
+
+    /// How high a `d` would stand at `p`, facing `facing`.
+    pub fn floor(&self, d: &g2_sim::Def, p: g2_sim::Vec2, facing: g2_sim::Angle) -> f32 {
+        let Some(source) = self.source.as_ref().filter(|_| !d.shore) else { return self.to_world(p).y };
+        self.land.floor(source, &crate::terrain::Foot::of(d, None, p, facing))
+    }
+
+    /// The same before the latest `changes` to the ground.
+    pub fn ground_before(&self, changes: &[crate::terrain::Change], x: f32, z: f32) -> f32 {
+        self.surface(x, z, self.land.before(changes, Vec2::new(x, z)))
+    }
+
+    fn surface(&self, x: f32, z: f32, levelled: Option<f32>) -> f32 {
+        let Some(map) = &self.source else { return 0.0 };
+        levelled.map_or_else(|| map.surface_y(x, z), |ground| map.surface_over(x, z, ground))
     }
 
     /// Height of the water at world `(x, z)`, where there is some: what boats are drawn on, a bridge above
     /// them or not.
     pub fn water_y(&self, x: f32, z: f32) -> Option<f32> {
-        self.source.as_ref().and_then(|m| m.water_y(x, z))
+        let map = self.source.as_ref()?;
+        match self.land.levelled(Vec2::new(x, z)) {
+            Some(ground) => map.water_over(x, z, ground),
+            None => map.water_y(x, z),
+        }
     }
 
     /// Whether what stands at `p` stands on open water: no crater, no scorch, no wreck stays there.

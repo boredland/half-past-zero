@@ -2565,6 +2565,13 @@ impl Living {
         self.jolts.push((at, crate::camera::SHAKE[k]));
     }
 
+    /// Everything on the ground goes up with it, by `risen` at each place.
+    pub fn settle(&mut self, risen: impl Fn(Vec2) -> f32) {
+        for w in &mut self.wrecks {
+            w.0.y += risen(w.0.xz());
+        }
+    }
+
     /// A kill's wreck at `at`, radius `r`, `age` seconds old, starts smouldering for `life`
     /// seconds (as long as `view.rs` keeps the wreck itself).
     pub fn wreck(&mut self, at: Vec3, r: f32, building: bool, age: f32, life: f32) {

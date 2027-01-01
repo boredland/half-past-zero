@@ -176,6 +176,11 @@ struct Args {
     /// Bridges to bring down before the match starts (`--fell-bridge N`), for screenshots of a
     /// fallen deck.
     fell_bridges: Vec<u16>,
+    /// Headless only: buildings and units that stand there from the start, instead of two bases
+    /// (`--stand NAME@X,Z`, any number of times): the local player's, those after the first `--stand -`
+    /// the enemy's.
+    stand: [Vec<(String, i64, i64)>; 2],
+    enemy_stands: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -221,6 +226,8 @@ fn parse_args() -> Result<Args, String> {
         difficulty: g2_sim::mission::Difficulty::Normal,
         teams: None,
         fell_bridges: Vec::new(),
+        stand: [Vec::new(), Vec::new()],
+        enemy_stands: false,
     };
     let mut it = std::env::args().skip(1);
     let faction = |v: Option<String>| match v.as_deref() {
@@ -355,6 +362,17 @@ fn parse_args() -> Result<Args, String> {
             "--fell-bridge" => {
                 a.fell_bridges.push(it.next().and_then(|v| v.parse().ok()).ok_or("--fell-bridge needs a bridge index")?)
             }
+            "--stand" => match it.next().ok_or("--stand needs NAME@X,Z")?.as_str() {
+                "-" => a.enemy_stands = true,
+                v => {
+                    let spot = v.split_once('@').and_then(|(name, at)| {
+                        let (x, z) = at.split_once(',')?;
+                        Some((name.to_owned(), x.parse().ok()?, z.parse().ok()?))
+                    });
+                    let spot = spot.ok_or_else(|| format!("--stand NAME@X,Z, whole numbers, got {v:?}"))?;
+                    a.stand[usize::from(a.enemy_stands)].push(spot);
+                }
+            },
             "--camera" => {
                 a.battlefield = match it.next().as_deref() {
                     Some("close") => settings::Battlefield::Close,
@@ -593,8 +611,46 @@ fn load_sim(args: &Args) -> Result<Sim, String> {
     for &b in &args.fell_bridges {
         sim.world.damage_bridge(b, i32::MAX, PlayerId(0));
     }
+    if args.stand.iter().any(|s| !s.is_empty()) {
+        sim.world = staged(&sim, &args.stand)?;
+    }
     sim.fog = !args.reveal;
     Ok(sim)
+}
+
+/// The match `sim` is set up for, but only with what is to `stand` there, and nobody who plays.
+fn staged(sim: &Sim, stand: &[Vec<(String, i64, i64)>; 2]) -> Result<g2_sim::World, String> {
+    use g2_sim::mission::{Campaign, Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
+    let rules = g2_rules::rules();
+    let mut forces = Vec::new();
+    for (owner, all) in (0..).zip(stand) {
+        for (name, x, z) in all {
+            let def = rules.find(name).ok_or_else(|| format!("--stand: there is no {name}"))?;
+            forces.push(Force::new(owner, def, *x, *z));
+        }
+    }
+    let side = |i: usize| Side {
+        faction: sim.setup.players[i].faction,
+        credits: 100_000,
+        ai: None,
+        general: None,
+        builds: None,
+    };
+    let mission = Mission {
+        campaign: Campaign::HalfPastZero,
+        key: "staged",
+        name: "",
+        map: "",
+        briefing: "",
+        sides: Box::leak(Box::new([side(0), side(1)])),
+        forces: forces.leak(),
+        objectives: Box::leak(Box::new([Objective { text: "", goal: Goal::Survive { ticks: u32::MAX } }])),
+        triggers: &[],
+    };
+    let rules = g2_sim::Rules { missions: Box::leak(Box::new([mission])), ..*rules };
+    let rules: &'static g2_sim::Rules = Box::leak(Box::new(rules));
+    let setup = rules.missions[0].setup(sim.world.map.clone(), sim.setup.seed, None);
+    Ok(g2_sim::World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal))
 }
 
 fn windowed(

@@ -69,7 +69,7 @@ pub(crate) struct Wreck {
     pub age: f32,
     pub life: f32,
     depth: f32,
-    ground: f32,
+    pub ground: f32,
 }
 
 impl Wreck {
@@ -1197,7 +1197,7 @@ fn leave_planks(
         parts.retain(|p| p.motion == models::Motion::Still);
         let spot = Transform::from_translation(sim.to_world(at));
         commands
-            .spawn((crate::menu::MatchEntity, BarePlanks(k), spot, seen(at)))
+            .spawn((crate::menu::MatchEntity, crate::terrain::Lying, BarePlanks(k), spot, seen(at)))
             .with_children(|c| spawn_parts(c, &assets, None, None, 0, false, &parts));
     }
 }
@@ -1673,6 +1673,7 @@ fn sync_clouds(
         let radiation = c.kind == g2_sim::defs::DamageKind::Radiation;
         commands.spawn((
             crate::menu::MatchEntity,
+            crate::terrain::Lying,
             CloudHaze(c.at),
             Mesh3d(palette.decal.clone()),
             MeshMaterial3d(if radiation { palette.fallout.clone() } else { palette.poison.clone() }),
@@ -1717,6 +1718,7 @@ fn sync_mines(mut commands: Commands, sim: Res<Sim>, assets: Option<Res<Assets3d
         for (material, size, y) in parts {
             commands.spawn((
                 crate::menu::MatchEntity,
+                crate::terrain::Lying,
                 MineMark(at),
                 Mesh3d(assets.cylinder.clone()),
                 MeshMaterial3d(material.clone()),
@@ -1752,6 +1754,7 @@ fn sync_crates(
         commands
             .spawn((
                 crate::menu::MatchEntity,
+                crate::terrain::Lying,
                 CrateMark(at),
                 Transform::from_translation(sim.to_world(at)).with_rotation(turn),
                 Visibility::default(),
