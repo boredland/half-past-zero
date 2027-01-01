@@ -136,43 +136,58 @@ pub(super) fn tracks(c: &mut Clay, t: &Tracks) {
     }
 }
 
-/// An axle at `z` with a tyre of radius `r` either side, their outer faces at `x`: chunky lugs,
-/// a dished rim, a hub.
+/// An axle at `z` with a tyre of radius `r` either side, their outer faces at `x`. Those in front
+/// steer.
 pub(super) fn axle(c: &mut Clay, x: f32, z: f32, r: f32, width: f32, rim: Vec3) {
-    let y = r + 0.01;
-    c.axle(r, |c| {
-        c.both(|c| {
-            c.stuff(Slot::Paint, rgb(0.095, 0.092, 0.088), 0.0);
-            let tyre = [
-                (0.0, r * 0.62),
-                (0.0, r * 0.9),
-                (width * 0.18, r),
-                (width * 0.82, r),
-                (width, r * 0.9),
-                (width, r * 0.62),
-                (0.0, r * 0.62),
-            ];
-            c.turned(v(x - width, y, z), Vec3::X, &tyre, 16);
-            // Lugs across the tread, so the roll shows.
-            for k in 0..8 {
-                let a = k as f32 * TAU / 8.0;
-                c.set(v(x - width / 2.0, y, z), Quat::from_rotation_x(a), |c| {
-                    c.cuboid(v(0.0, r * 0.99, 0.0), v(width * 0.92, r * 0.1, r * 0.2));
-                });
-            }
-            c.paint(rim);
-            c.turned(
-                v(x - 0.02, y, z),
-                Vec3::X,
-                &[(0.0, r * 0.64), (0.02, r * 0.58), (-width * 0.22, r * 0.45), (0.0, r * 0.24), (0.05, r * 0.2)],
-                12,
-            );
-            for k in 0..4 {
-                let a = (k as f32 + 0.5) * TAU / 4.0;
-                c.cuboid(v(x - 0.03, y + a.sin() * r * 0.44, z + a.cos() * r * 0.44), v(0.05, r * 0.14, r * 0.14));
-            }
+    if z > 0.0 { steering(c, x, z, r, width, rim, 1.0) } else { fixed(c, x, z, r, width, rim) }
+}
+
+/// An axle that doesn't steer.
+pub(super) fn fixed(c: &mut Clay, x: f32, z: f32, r: f32, width: f32, rim: Vec3) {
+    c.axle(r, |c| c.both(|c| tyre(c, x, z, r, width, rim)));
+}
+
+/// Two wheels that each steer about their own middle, against the turn if `way` is -1: behind.
+pub(super) fn steering(c: &mut Clay, x: f32, z: f32, r: f32, width: f32, rim: Vec3, way: f32) {
+    for side in [1.0, -1.0] {
+        c.rolling(Motion::Steered { radius: r, way }, |c| {
+            c.within(Affine3A::from_scale(v(side, 1.0, 1.0)), |c| tyre(c, x, z, r, width, rim));
         });
-    });
+    }
+}
+
+/// The wheel on the right: chunky lugs, a dished rim, a hub.
+fn tyre(c: &mut Clay, x: f32, z: f32, r: f32, width: f32, rim: Vec3) {
+    let y = r + 0.01;
+    c.stuff(Slot::Paint, rgb(0.095, 0.092, 0.088), 0.0);
+    let tyre = [
+        (0.0, r * 0.62),
+        (0.0, r * 0.9),
+        (width * 0.18, r),
+        (width * 0.82, r),
+        (width, r * 0.9),
+        (width, r * 0.62),
+        (0.0, r * 0.62),
+    ];
+    c.turned(v(x - width, y, z), Vec3::X, &tyre, 16);
+    // Lugs across the tread, so the roll shows.
+    for k in 0..8 {
+        let a = k as f32 * TAU / 8.0;
+        c.set(v(x - width / 2.0, y, z), Quat::from_rotation_x(a), |c| {
+            c.cuboid(v(0.0, r * 0.99, 0.0), v(width * 0.92, r * 0.1, r * 0.2));
+        });
+    }
+    c.paint(rim);
+    c.turned(
+        v(x - 0.02, y, z),
+        Vec3::X,
+        &[(0.0, r * 0.64), (0.02, r * 0.58), (-width * 0.22, r * 0.45), (0.0, r * 0.24), (0.05, r * 0.2)],
+        12,
+    );
+    for k in 0..4 {
+        let a = (k as f32 + 0.5) * TAU / 4.0;
+        c.cuboid(v(x - 0.03, y + a.sin() * r * 0.44, z + a.cos() * r * 0.44), v(0.05, r * 0.14, r * 0.14));
+    }
 }
 
 /// A truck's cab: `w` wide from `z0` to `z1`, `y0` up to `y1`, its screen raked back, windows

@@ -162,6 +162,7 @@ pub(in crate::sculpt) fn rebel(c: &mut Clay) -> Finish {
     face(c, tone(), dark_hair(), true, 14);
     head_cloth(c, false);
     gun(c, rolled(tan), old_rifle);
+    flag(c, chest(), rolled(tan));
     done(gla::finish())
 }
 
@@ -803,6 +804,7 @@ pub(in crate::sculpt) fn gla_agent(c: &mut Clay) -> Finish {
             0.7,
         );
     });
+    charge(c, chest(), Sleeve { sides: 11, ..sleeve(sand, tone()) });
     done(gla::finish())
 }
 
@@ -824,10 +826,8 @@ pub(in crate::sculpt) fn mob(c: &mut Clay) -> Finish {
         c.speck = 0.3;
         c.set(feet, turn(yaw, 0.0, 0.0), |c| {
             let step = if k % 2 == 0 { 0.17 } else { -0.12 };
-            c.moving(on(Limb::LeftLeg));
-            leg(c, 1.0, v(0.24, 0.0, step), wear);
-            c.moving(on(Limb::RightLeg));
-            leg(c, -1.0, v(-0.24, 0.0, -step), wear);
+            leg(c, 1.0, v(0.24, 0.0, step), wear, on);
+            leg(c, -1.0, v(-0.24, 0.0, -step), wear, on);
             c.moving(on(Limb::Body));
             townsman(c, k, cloth, facing);
             // The banner stays up whatever its bearer does.
@@ -1030,6 +1030,7 @@ pub(in crate::sculpt) fn toxin_rebel(c: &mut Clay) -> Finish {
         c.matte(rgb(0.08, 0.08, 0.075));
         c.wire(&[v(0.0, -0.06, 0.42), v(-0.05, -0.34, 0.3), v(0.0, -0.52, -0.02), v(0.12, -0.42, -0.34)], 0.03, 7);
     });
+    flag(c, chest(), Sleeve { hand: rubber, ..sleeve(olive, rubber) });
     done(gla::finish())
 }
 
@@ -1097,5 +1098,6 @@ pub(in crate::sculpt) fn phantom(c: &mut Clay) -> Finish {
             c.turned(v(0.0, 0.01, z), Vec3::Z, &[(0.0, 0.03), (0.01, 0.052), (l, 0.05), (l + 0.01, 0.03)], 8);
         }
     });
+    flag(c, chest(), sleeve(dusk * 1.15, dusk * 0.6));
     done(gla::finish())
 }
