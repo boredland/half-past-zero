@@ -298,7 +298,7 @@ What is ours:
 - The computer's GLA, and on Hard its AntiOrcCoalition, is paid only part of its money (`income`, above).
 - A new supply center goes where three collectors can be on their way at once.
   Nothing else is built beside a pile that has no center yet.
-- Where a building of its was destroyed half done, it begins nothing within 160 for five minutes: who did it may be out of sight.
+- In missions only: where a building of its was destroyed half done, it begins nothing within 160 for five minutes: who did it may be out of sight.
 - Without a supply center or the money for one, it sells what it can do without to build another. The original sells all it
   has and attacks.
 - It looks for the enemy at the starts first, not at every supply pile round its own base.

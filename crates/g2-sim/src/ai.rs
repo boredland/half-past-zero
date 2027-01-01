@@ -75,7 +75,7 @@ pub struct Ai {
     begun: Vec<Vec2>,
     /// Where such a thing was destroyed before it was done, and when: the next goes up elsewhere. Who
     /// does it may be out of sight (ours: in Coburg it lost thirteen airfields on one spot to a
-    /// rocket site under a net).
+    /// rocket site under a net). Only in missions: Zero Hour's computer has no such pause in its skirmish.
     razed: Vec<(Vec2, u32)>,
 }
 
@@ -225,10 +225,12 @@ impl Ai {
         self.remember(world);
         let given = out.len();
         let busy = self.manage(world, &mine, home, &fleeing, out);
-        self.begun.extend(out[given..].iter().filter_map(|c| match *c {
-            CommandKind::Build { pos, .. } => Some(pos),
-            _ => None,
-        }));
+        if world.mission().is_some() {
+            self.begun.extend(out[given..].iter().filter_map(|c| match *c {
+                CommandKind::Build { pos, .. } => Some(pos),
+                _ => None,
+            }));
+        }
         self.fight(world, &mine, home, &busy, out);
     }
 
