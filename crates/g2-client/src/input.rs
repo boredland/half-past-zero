@@ -402,11 +402,7 @@ pub(crate) fn keyboard(
     }
     // U: everyone gets out of the selected buildings and vehicles that hold units.
     if keys.just(Action::Unload) {
-        for &id in &sel.0 {
-            if sim.world.entity(id).is_some_and(|e| e.owner == Some(sim.local)) && !sim.world.occupants(id).is_empty() {
-                sim.order(CommandKind::Evacuate { container: id });
-            }
-        }
+        everyone_out(&mut sim, &sel);
     }
     if selected_constructor(&sim, &sel).is_none()
         && let Some(producer) = selected_building(&sim, &sel)
@@ -586,6 +582,16 @@ fn go_there(
     }
 }
 
+/// Everyone gets out of the selected buildings and vehicles of ours that hold units.
+fn everyone_out(sim: &mut Sim, sel: &Selection) {
+    for &container in &sel.0 {
+        let ours = sim.world.entity(container).is_some_and(|e| e.owner == Some(sim.local));
+        if ours && !sim.world.occupants(container).is_empty() {
+            sim.order(CommandKind::Evacuate { container });
+        }
+    }
+}
+
 /// What a build-grid slot does for the selection: a constructor's slot starts placing that
 /// building, a building's trains that unit or researches that upgrade (nothing while it is
 /// already researching it: the button only shows its progress), a foundation's cancels it.
@@ -595,6 +601,14 @@ fn press_slot(sim: &mut Sim, sel: &Selection, placing: &mut Placement, aim: &mut
     let Some(&slot) = crate::hud::build_menu(sim, sel).get(i).and_then(Option::as_ref) else { return };
     // Its button says what is missing.
     if matches!(slot, Slot::Def(d) if crate::hud::locked(&sim.world, sim.local, d).is_some()) {
+        return;
+    }
+    if slot == Slot::Unload {
+        everyone_out(sim, sel);
+        return;
+    }
+    if let (Slot::Out(man, _), Some(&container)) = (slot, sel.0.first()) {
+        sim.order(CommandKind::LetOut { units: vec![man], container });
         return;
     }
     if let Slot::Ability(_, n) = slot {
@@ -924,7 +938,8 @@ pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
 }
 
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help
-/// build our foundation, capture a derrick nobody holds, get into a building with room, else move.
+/// build our foundation, capture a derrick nobody holds, get into a vehicle without a crew or a building
+/// with room, else move.
 /// Constructors repair a damaged bridge. With `Way::Force` they fire at what is there, be it ours or the
 /// ground (Zero Hour's force-attack). Selected production buildings set their rally point at a click on
 /// open ground, as OpenRA's rally targets terrain only. With `queue` the units do it after what
@@ -1021,6 +1036,17 @@ fn give_orders(
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| sim.world.takes_on(*u, t.id));
             [
                 (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
+                (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
+            ]
+        }
+        // A vehicle without a crew is the first soldier's who gets in, whether or not it carries anyone.
+        Some(t) if sim.world.crewless(t.id) => {
+            let drives = |&u: &EntityId| {
+                sim.world.admits(t.id, u) && sim.world.entity(u).is_some_and(|e| rules.def(e.def).can_garrison())
+            };
+            let (drivers, others): (Vec<_>, Vec<_>) = units.into_iter().partition(drives);
+            [
+                (!drivers.is_empty()).then_some(CommandKind::Garrison { units: drivers, container: t.id }),
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
@@ -1743,6 +1769,54 @@ mod tests {
             (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
             assert!(squads.iter().all(|&s| sim.world.entity(s).unwrap().order == want), "{want:?}");
         }
+        // Once they are in, the house's grid has a button that lets them out again.
+        let held = Selection(vec![house]);
+        let button =
+            |sim: &Sim| crate::hud::build_menu(sim, &held).iter().position(|s| *s == Some(crate::hud::Slot::Unload));
+        assert_eq!(button(&sim), None, "nobody is in yet");
+        while sim.world.occupants(house).len() < squads.len() {
+            assert!(sim.world.tick() < 120 * g2_sim::TICKS_PER_SECOND);
+            sim.world.step();
+        }
+        // And one for each man, which lets out only him.
+        let man = squads[0];
+        let his = crate::hud::build_menu(&sim, &held)
+            .iter()
+            .position(|s| matches!(s, Some(crate::hud::Slot::Out(id, _)) if *id == man));
+        press_slot(&mut sim, &held, &mut default(), &mut default(), his.expect("a button of his own"));
+        (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+        assert_eq!(sim.world.occupants(house), squads[1..]);
+        let n = button(&sim).expect("a way out");
+        press_slot(&mut sim, &held, &mut default(), &mut default(), n);
+        (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+        assert!(sim.world.occupants(house).is_empty() && button(&sim).is_none());
+    }
+
+    /// A right click on a tank without a crew sends soldiers to get in, and it is the player's with the first
+    /// of them; who else came along stays a soldier. A tank among them only drives there.
+    #[test]
+    fn a_click_claims_a_tank_without_a_crew() {
+        use g2_rules::ids::*;
+        use g2_sim::mission::{Force, NOBODY};
+        let mut sim = staged(vec![
+            Force::new(0, EU_BARRACKS, 60, 300),
+            Force::new(0, EU_RANGER, 60, 210).times(2),
+            Force::new(0, EU_AEGIS, 80, 210),
+            Force::new(NOBODY, APA_WARLORD, 60, 180),
+        ]);
+        let all = |sim: &Sim, def| sim.world.entities().filter(|e| e.def == def).map(|e| e.id).collect::<Vec<_>>();
+        let (men, aegis, tank) = (all(&sim, EU_RANGER), all(&sim, EU_AEGIS)[0], all(&sim, APA_WARLORD)[0]);
+        assert!(men.len() == 2 && sim.world.crewless(tank));
+        let at = sim.world.entity(tank).unwrap().pos;
+        let sel = Selection([&men[..], &[aegis]].concat());
+        give_orders(&mut sim, &sel, at, false, false, &mut default());
+        (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+        let order = |id| sim.world.entity(id).unwrap().order;
+        assert!(men.iter().all(|&m| order(m) == g2_sim::Order::Garrison { container: tank }));
+        assert!(matches!(order(aegis), g2_sim::Order::Move { .. }), "{:?}", order(aegis));
+        (0..20 * g2_sim::TICKS_PER_SECOND).for_each(|_| sim.world.step());
+        assert_eq!(sim.world.entity(tank).unwrap().owner, Some(sim.local));
+        assert_eq!(all(&sim, EU_RANGER).len(), 1, "one of them drives it");
     }
 
     /// A right click on a derrick nobody holds has whoever can capture it do so, and is a walk there
