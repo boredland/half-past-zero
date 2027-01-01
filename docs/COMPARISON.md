@@ -211,6 +211,11 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
 | Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
 | Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
+| EU Rocket Trooper | Guided missiles: within 200 of a vehicle or aircraft and after a second's aim, 40 twice a second until it is destroyed or 250 away; the computer's use them | **Done** (`lock` in `abilities.toml`) |
+| EU Sentry Drone | Sets up for a second before it fires, packs up for one before it drives, and gains no rank | **Done** (`deploy`) |
+| EU Heavy Assault Laser | While no missile comes its point laser burns soldiers within 65, 100 a second | **Done** (`burns` in `guard`) |
+| EU Commando's charges | 8 remote and 10 timed at most, one of a kind on a target; he walks 100 away from each | **Done** (`most`, `flees`) |
+| EU APC | Can be sent to clean an area, 300 around a spot | **Done** (`wash`) |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
 
 ### Different, and it shows

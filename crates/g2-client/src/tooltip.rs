@@ -197,7 +197,7 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                 Act::Sabotage { ticks, credits } => {
                     format!("goes into a building: ${credits} from a supply center, others stop for {}", seconds(ticks))
                 }
-                Act::Charge { fuse: Some(f), blast } => {
+                Act::Charge { fuse: Some(f), blast, .. } => {
                     format!("charge of {} on a {} fuse", shown(blast.damage), seconds(f))
                 }
                 Act::Charge { blast, .. } => format!("charge of {}, set off by hand", shown(blast.damage)),
@@ -212,6 +212,11 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                     format!("shows what the building sees for {}, unless a detector finds the bug", seconds(ticks))
                 }
                 Act::Tow => "brings home a vehicle whose crew is dead".to_owned(),
+                Act::Lock { weapon, .. } => format!(
+                    "{} every {} at a vehicle or aircraft, for as long as the laser is on it",
+                    shown(weapon.damage),
+                    seconds(weapon.cooldown_ticks)
+                ),
                 Act::Crew => "gets into a vehicle of yours, which gains as many ranks".to_owned(),
                 Act::Rig { blast } => format!("turns an empty vehicle into a bomb of {}", shown(blast.damage)),
             };
@@ -249,6 +254,9 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
         }
         AbilityKind::Spy { ticks } => format!("shows all that any enemy sees for {}", seconds(ticks)),
         AbilityKind::Clear { ticks, .. } => format!("digs up the mines around a spot, {} each", seconds(ticks)),
+        AbilityKind::Wash { radius } => {
+            format!("drives about within {} of a spot and washes poison and radiation away", r(radius))
+        }
         AbilityKind::Plan(plan) => {
             use g2_sim::defs::{PLAN_DAMAGE, PLAN_RANGE, PLAN_TAKEN, Plan};
             match plan {

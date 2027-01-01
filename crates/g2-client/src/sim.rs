@@ -731,6 +731,15 @@ fn step_sim(
     }
 }
 
+/// Where and how high up is what `e` has a laser on for its missiles (`Act::Lock`).
+fn locks_on(world: &g2_sim::World, e: &g2_sim::Entity) -> Option<(g2_sim::Vec2, f32)> {
+    use g2_sim::defs::{AbilityKind, Act};
+    let g2_sim::Order::Cast { slot, aim: g2_sim::command::Aim::Unit(t) } = e.order else { return None };
+    let a = world.rules.def(e.def).abilities.get(slot as usize)?;
+    let AbilityKind::Act { act: Act::Lock { .. }, .. } = a.kind else { return None };
+    world.entity(t).map(|t| (t.pos, height_of(world, t)))
+}
+
 /// Turns the last step's combat events into `Shot`s for the view. A shell's blast is drawn at
 /// its landing, so its hits get no tracer of their own. A bus that ends as a wreck throws up dust
 /// where it comes to rest. `fire` has seen the step already.
@@ -738,6 +747,16 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
     let tick = world.tick();
     let nth = |id| fire.nth(id).unwrap_or(0);
     hits.0.extend(world.bolts().iter().filter(|b| b.fired + 1 == tick).map(|b| Shot::bolt(world, b, nth(b.shooter))));
+    // Who guides missiles holds a laser on the target all the while.
+    for e in world.entities().filter(|e| e.busy_until > 0 && tick.is_multiple_of(3)) {
+        if let Some((target, air)) = locks_on(world, e) {
+            let mut line = Shot::line(e.pos, target, crate::fx::Look::Ray { jam: false }, Some(e.def));
+            if let Shot::Hit { hull, air: heights, .. } = &mut line {
+                (*hull, *heights) = (facing(e), (0.0, air));
+            }
+            hits.0.push(line);
+        }
+    }
     for e in world.events() {
         match *e {
             g2_sim::world::Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, .. } => {

@@ -1616,6 +1616,7 @@ impl World {
         self.spring_mines();
         self.step_minefields();
         self.radiate();
+        self.scorch();
         self.hurt_crews();
         self.run_over();
         self.resolve_shots();
@@ -3645,7 +3646,8 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let d = self.rules.def(e.def);
         let (pos, speed, radius, owner, order) = (e.pos, self.speed_of(e), d.radius, e.owner.unwrap(), e.order);
-        let deploy = d.deploy.map(|mut dep| {
+        let armed = d.armed_by.is_none_or(|u| self.player(owner).upgrades.contains(&u)) && (d.drain == 0 || e.powered);
+        let deploy = d.deploy.filter(|_| armed).map(|mut dep| {
             // Switched over, it sets up its other gun.
             dep.weapon = d.other.filter(|_| e.switched).unwrap_or(dep.weapon);
             dep.weapon = self.unit_weapon(e, dep.weapon);
@@ -3717,7 +3719,6 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let attacks = matches!(order, Order::Attack { .. } | Order::AttackMove { engaged: Some(_), .. });
         let speed = self.jet_speeds(e).filter(|_| attacks).map_or(speed, |s| s[0]);
-        let armed = d.armed_by.is_none_or(|u| self.player(owner).upgrades.contains(&u)) && (d.drain == 0 || e.powered);
         let weapon =
             self.first_weapon(e).filter(|_| armed && !self.spent(e)).map(|w| from_edge(self.unit_weapon(e, w)));
         // One that only fires set up: on the move it has the gun, with no reach at all.
@@ -4878,6 +4879,34 @@ impl World {
         self.entities.get_mut(by).unwrap().guard_at = tick + ticks;
         self.events.push(Event::Intercepted { by, from, at });
         true
+    }
+
+    /// Point defences whose laser has nothing else to do turn it on the nearest enemy soldier in reach.
+    ///
+    /// src: Zero Hour's `PointDefenseLaserUpdate`, its `SecondaryTargetTypes`.
+    fn scorch(&mut self) {
+        let tick = self.tick;
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            let Some(g) = self.rules.def(e.def).guard.filter(|g| g.burns > 0 && e.guard_at <= tick) else { continue };
+            let Some(owner) = e.owner.filter(|_| e.hp > 0 && e.inside.is_none() && !e.stunned()) else { continue };
+            let near = self
+                .entities
+                .iter()
+                .filter(|t| {
+                    self.rules.def(t.def).is_unit() && self.rules.def(t.def).armour == crate::defs::Armour::Infantry
+                })
+                .filter(|t| t.hp > 0 && t.inside.is_none() && self.hostile(owner, t.owner))
+                .filter(|t| t.pos.distance(e.pos) <= g.range && self.sees(owner, t))
+                .min_by_key(|t| (t.pos.distance(e.pos), t.id));
+            let Some(t) = near else { continue };
+            let (from, at, target) = (e.pos, t.pos, t.id);
+            let kind = crate::defs::DamageKind::Laser;
+            let damage = crate::defs::resisted(g.burns, kind, self.resists_of(t));
+            self.entities.get_mut(id).unwrap().guard_at = tick + g.ticks;
+            self.shots.push(Shot::spread(kind, id, owner, target, damage));
+            self.events.push(Event::Intercepted { by: id, from, at });
+        }
     }
 
     /// Every second, units that burn what is near them (`Def::aura`) do.

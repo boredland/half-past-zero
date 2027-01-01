@@ -1760,6 +1760,7 @@ impl Slot {
             AbilityKind::Wall { .. } => (Icon::Fire, None),
             AbilityKind::Drop => (Icon::Rope, None),
             AbilityKind::Clear { .. } => (Icon::Dozer, None),
+            AbilityKind::Wash { .. } => (Icon::Wash, None),
             AbilityKind::Fit { what, .. } => (
                 match what {
                     g2_sim::defs::Fitting::Rods { .. } => Icon::Power,
@@ -1781,8 +1782,10 @@ impl Slot {
                     Act::Capture => Icon::Building,
                     Act::Disguise => Icon::Cloak,
                     Act::Steal { .. } => Icon::Supply,
-                    Act::Hijack | Act::Unman | Act::Rig { .. } | Act::Tow | Act::Crew => Icon::Vehicle,
+                    Act::Hijack | Act::Unman | Act::Rig { .. } | Act::Tow => Icon::Vehicle,
+                    Act::Crew => Icon::Wheel,
                     Act::Bug { .. } => Icon::Recon,
+                    Act::Lock { .. } => Icon::Guided,
                     Act::Disable { vehicle: true, .. } => Icon::Shock,
                     Act::Disable { .. } => Icon::Power,
                     Act::Charge { fuse: Some(_), .. } => Icon::Timer,

@@ -533,7 +533,6 @@ impl World {
             }
             if washes {
                 let end = tick + TICKS_PER_SECOND;
-                let foul = |k: DamageKind| matches!(k, DamageKind::Poison | DamageKind::Radiation);
                 for c in self.clouds.iter_mut().filter(|c| c.from <= tick && c.until > end && foul(c.kind)) {
                     if c.at.distance(pos) - c.radius <= d.cleans {
                         c.until = end;
@@ -684,6 +683,29 @@ impl World {
         (p, false)
     }
 
+    /// A tick of washing what is foul around `at`, within `radius` and its own reach of it: it drives up to the
+    /// nearest and stands until that is gone (`outfit_ticks`), then goes to the next, in the end back to `at`.
+    ///
+    /// src: Zero Hour's `CleanupAreaPower` and `CleanupHazardUpdate`; done within 25 of the point.
+    pub(crate) fn wash_step(&mut self, id: EntityId, at: Vec2, radius: Fx, speed: Fx) -> (Vec2, bool) {
+        let e = self.entities.get(id).unwrap();
+        let (pos, reach) = (e.pos, self.rules.def(e.def).cleans);
+        let left = self.clouds.iter().filter(|c| c.from <= self.tick && c.until > self.tick && foul(c.kind));
+        let next = left
+            .filter(|c| c.at.distance(at) - c.radius <= radius + reach)
+            .min_by_key(|c| (c.at.distance(pos), c.at.x, c.at.y))
+            .map(|c| (c.at, c.radius));
+        let Some((spot, r)) = next else {
+            let (p, _) = self.approach(id, at, Fx::ZERO, speed);
+            return (p, p.distance(at) < Fx::from_ratio(25, 4));
+        };
+        if spot.distance(pos) - r <= reach {
+            self.entities.get_mut(id).unwrap().route = Route::default();
+            return (pos, false);
+        }
+        (self.approach(id, spot, (r + reach - SLACK).max(Fx::ZERO), speed).0, false)
+    }
+
     /// What `e` looks like to `viewer`: one in disguise, to an enemy who hasn't seen through it,
     /// is what it pretends to be. `None`: not to be seen at all.
     pub fn seen_as(&self, viewer: PlayerId, e: &Entity) -> Option<DefId> {
@@ -692,4 +714,9 @@ impl World {
         }
         e.disguise.filter(|_| e.hp > 0 && e.inside.is_none() && self.vision(viewer).is_visible(e.pos))
     }
+}
+
+/// What is washed away (`Def::cleans`).
+fn foul(k: DamageKind) -> bool {
+    matches!(k, DamageKind::Poison | DamageKind::Radiation)
 }

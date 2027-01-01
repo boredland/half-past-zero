@@ -156,7 +156,7 @@ id = "advanced_training"
 name = "Advanced Training"
 cost = 1500
 research_time = 60
-effects = [{ units = ["eu_ranger", "eu_rockets", "eu_sniper", "eu_commando", "eu_fox", "eu_apc", "eu_aegis", "eu_laser", "eu_howitzer", "eu_sentry", "eu_assault_apc", "eu_railgun", "eu_longbow", "eu_fighter", "eu_stealth", "eu_bomber"], effect = "experience", percent = 200 }]
+effects = [{ units = ["eu_ranger", "eu_rockets", "eu_sniper", "eu_commando", "eu_fox", "eu_apc", "eu_aegis", "eu_laser", "eu_howitzer", "eu_assault_apc", "eu_railgun", "eu_longbow", "eu_fighter", "eu_stealth", "eu_bomber"], effect = "experience", percent = 200 }]
 
 [[upgrade]]
 id = "chemical_suits"

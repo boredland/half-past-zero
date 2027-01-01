@@ -5,6 +5,7 @@
 
 use crate::defs::{Act, BuildingRole, StatusEffect, StatusKind};
 use crate::entity::{EntityId, Order, PlayerId, Route};
+use crate::fixed::{Fx, Vec2};
 use crate::world::{Event, PendingBlast, ShellSource, World};
 
 /// src: Zero Hour's `AwardXPForTriggering` for a building captured and for money stolen.
@@ -193,7 +194,9 @@ impl World {
                 }
                 self.spend(unit);
             }
-            Act::Charge { fuse, blast } => {
+            Act::Lock { .. } => unreachable!("done step by step"),
+            Act::Charge { .. } if !self.may_lay(unit, act, target) => return,
+            Act::Charge { fuse, blast, flees, .. } => {
                 let lands = fuse.map_or(u32::MAX, |f| tick + f);
                 let source = ShellSource::Blast { def: self.entities.get(unit).unwrap().def };
                 self.blasts.push(PendingBlast {
@@ -206,9 +209,45 @@ impl World {
                     on: Some(target),
                     launch: None,
                 });
+                self.flee(unit, at, flees);
             }
         }
         self.events.push(Event::Done { player, unit, target, at, act });
+    }
+
+    /// Whether `unit` has a charge left to set on `target`.
+    ///
+    /// src: Zero Hour's `MaxSpecialObjects` and `UniqueSpecialObjectTargets`.
+    pub(crate) fn may_lay(&self, unit: EntityId, act: Act, target: EntityId) -> bool {
+        let Act::Charge { fuse, most, .. } = act else { return true };
+        let out = self.blasts.iter().filter(|b| b.shooter == unit && b.on.is_some());
+        let like: Vec<_> = out.filter(|b| (b.lands == u32::MAX) == fuse.is_none()).map(|b| b.on).collect();
+        most == 0 || (like.len() as u32) < most && !like.contains(&Some(target))
+    }
+
+    /// Who has set a charge at `at` gets `far` away from it, and from any other of his side's near there.
+    ///
+    /// src: Zero Hour's `FleeRangeAfterCompletion` (`SpecialAbilityUpdate::finishAbility`).
+    fn flee(&mut self, unit: EntityId, at: Vec2, far: Fx) {
+        let e = self.entities.get(unit).unwrap();
+        if far <= Fx::ZERO || !e.steps.is_empty() || e.order != Order::Idle {
+            return;
+        }
+        let (pos, owner, pace) = (e.pos, e.owner, self.speed_of(e));
+        let off = |from: Vec2, p: Vec2| {
+            let way = p - from;
+            let way = if way == Vec2::ZERO { Vec2::new(Fx::ONE, Fx::ZERO) } else { way };
+            way.scale(far / way.length())
+        };
+        let mut to = pos + off(at, pos);
+        let others = self.blasts.iter().filter(|b| b.on.is_some() && Some(b.owner) == owner).map(|b| b.at);
+        let near = others.map(|o| (o.distance(to), o.x, o.y)).min().filter(|n| n.0 < far);
+        if let Some((_, x, y)) = near {
+            let o = Vec2::new(x, y);
+            to = o + off(o, to);
+        }
+        let target = self.nav.free_point(self.map.clamp(to));
+        self.give(unit, Order::Move { target, pace });
     }
 
     fn stun(&mut self, id: EntityId, ticks: u32) {

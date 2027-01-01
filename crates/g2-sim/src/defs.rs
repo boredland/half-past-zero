@@ -342,6 +342,8 @@ pub struct Guard {
     pub ticks: u32,
     /// It jams rather than shoots: nothing to what is steered over a fibre (`Effect::Wired`).
     pub jams: bool,
+    /// What it does with its laser to an enemy soldier within its range while no missile comes.
+    pub burns: i32,
 }
 
 /// What a unit does to those near it every second: hit points its own side's infantry and
@@ -664,6 +666,9 @@ pub enum AbilityKind {
     Spy { ticks: u32 },
     /// A constructor digs up the enemy's mines within `radius` of a point, `ticks` for each.
     Clear { radius: Fx, ticks: u32 },
+    /// It drives about within `radius` of a point until no poison or radiation is left there
+    /// (`Def::cleans`), and back to it.
+    Wash { radius: Fx },
     /// The lab's plan from now on; the one it has, put away.
     Plan(Plan),
     /// A building is given `what` for `credits`, there after `ticks` and for good.
@@ -713,7 +718,12 @@ pub enum Act {
     Sabotage { ticks: u32, credits: i64 },
     /// A charge on a building or vehicle that goes off after `fuse` ticks, or without one at
     /// the unit's `TouchOff`.
-    Charge { fuse: Option<u32>, blast: Blast },
+    /// Of its kind the unit may have `most` out (0: any number), and with that no two on one target.
+    /// Once it is set he walks `flees` away.
+    Charge { fuse: Option<u32>, blast: Blast, most: u32, flees: Fx },
+    /// The unit keeps a laser on the vehicle and fires `weapon` along it, until that is destroyed or
+    /// more than `lost` away.
+    Lock { weapon: &'static Weapon, lost: Fx },
     /// Kills an infantryman, and the unit stays hidden at it.
     Knife { damage: i32 },
     /// The unit looks like that vehicle, whosever it is, until it is about to strike.
@@ -752,6 +762,7 @@ impl Act {
             Act::Steal { .. } => matches!(role, Some(BuildingRole::SupplyCenter)),
             Act::Sabotage { .. } | Act::Bug { .. } => def.is_building() && !fixed,
             Act::Charge { .. } => def.is_building() || vehicle,
+            Act::Lock { .. } => def.is_unit() && def.armour != Armour::Infantry,
             Act::Trap { .. } => def.is_building(),
             Act::Knife { .. } => def.is_unit() && def.armour == Armour::Infantry && def.crowd == 0,
             Act::Disguise | Act::Rig { .. } => {
@@ -793,7 +804,7 @@ impl AbilityKind {
             | AbilityKind::Spy { .. }
             | AbilityKind::Fit { .. }
             | AbilityKind::Plan(_) => AbilityAim::Here,
-            AbilityKind::Scan { .. } | AbilityKind::Clear { .. } => AbilityAim::At(None),
+            AbilityKind::Scan { .. } | AbilityKind::Clear { .. } | AbilityKind::Wash { .. } => AbilityAim::At(None),
             AbilityKind::Salvo { range, .. } | AbilityKind::Lay { range, .. } => AbilityAim::At(Some(range)),
             AbilityKind::Wall { weapon, .. } => AbilityAim::At(Some(weapon.range)),
             AbilityKind::Act { range, act, .. } => AbilityAim::Do(range, act),

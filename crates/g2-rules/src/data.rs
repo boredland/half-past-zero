@@ -901,6 +901,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             ("lay", 13),
             ("wall", 14),
             ("drop", 15),
+            ("wash", 16),
         ])
     })?;
     let kind = match kind {
@@ -909,7 +910,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
         2 => AbilityKind::Act {
             range: t.need("range", Val::dist)?,
             ticks: t.or("takes", 0, Val::time)?,
-            act: t.need("act", act)?,
+            act: t.need("act", |v| act(v, ids))?,
         },
         3 => AbilityKind::Earn {
             ticks: t.need("takes", Val::time)?,
@@ -951,6 +952,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             creeps: t.or("creeps", Fx::ZERO, Val::speed)?,
         },
         15 => AbilityKind::Drop,
+        16 => AbilityKind::Wash { radius: t.need("radius", Val::dist)? },
         11 => AbilityKind::Spy { ticks: t.need("lasts", Val::time)? },
         12 => AbilityKind::Fit {
             what: match t.need("fitting", |v| v.pick(&[("rods", 0), ("netting", 1), ("mines", 2)]))? {
@@ -976,7 +978,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
 }
 
 /// What an "act" ability does to its target.
-fn act(v: &Val) -> Res<Act> {
+fn act(v: &Val, ids: &Ids) -> Res<Act> {
     let mut t = v.table()?;
     let what = t.need("do", |v| {
         v.pick(&[
@@ -996,6 +998,7 @@ fn act(v: &Val) -> Res<Act> {
             ("bug", 13),
             ("tow", 14),
             ("crew", 15),
+            ("lock", 16),
         ])
     })?;
     let a = match what {
@@ -1017,7 +1020,16 @@ fn act(v: &Val) -> Res<Act> {
         14 => Act::Tow,
         15 => Act::Crew,
         12 => Act::Trap { blast: t.need("blast", blast)? },
-        _ => Act::Charge { fuse: t.get("fuse", Val::time)?, blast: t.need("blast", blast)? },
+        16 => Act::Lock {
+            weapon: Box::leak(Box::new(t.need("weapon", |v| weapon(v, ids))?)),
+            lost: t.need("lost", Val::dist)?,
+        },
+        _ => Act::Charge {
+            fuse: t.get("fuse", Val::time)?,
+            blast: t.need("blast", blast)?,
+            most: t.or("most", 0, Val::int)?,
+            flees: t.or("flees", Fx::ZERO, Val::dist)?,
+        },
     };
     t.done()?;
     Ok(a)
@@ -1453,6 +1465,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 range: g.need("range", Val::dist)?,
                 ticks: g.need("every", Val::time)?,
                 jams: g.or("jams", false, Val::bool)?,
+                burns: g.or("burns", 0, Val::points)?,
             };
             g.done()?;
             Ok(guard)

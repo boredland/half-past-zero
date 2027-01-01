@@ -12,13 +12,33 @@ act = { do = "capture" }
 cooldown = 15
 needs = "capture"
 
+# ---- EU Rocket Trooper (the Missile Defender) --------------------------------------------
+# src: SpecialAbilityMissileDefenderLaserGuidedMissiles: StartAbilityRange 200, AbilityAbortRange 250,
+# PreparationTime 1000; MissileDefenderLaserGuidedMissileWeapon.
+[guided_missiles]
+name = "Guided Missiles"
+kind = "act"
+range = 200
+takes = 1
+act = { do = "lock", lost = 250, weapon = { damage = 40, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 300, cooldown = 0.5, speed = 600, targets = "both", missile = true } }
+cooldown = 0
+
+# ---- EU APC (the Ambulance) --------------------------------------------------------------
+# src: CleanupAreaPower, MaxMoveDistanceFromLocation = 300.
+[clean_area]
+name = "Clean Up Area"
+kind = "wash"
+radius = 300
+cooldown = 0
+
 # ---- EU Commando (Colonel Burton) -------------------------------------------------------
+# src: MaxSpecialObjects 10 and 8, UniqueSpecialObjectTargets, FleeRangeAfterCompletion 100.
 [timed_charge]
 name = "Timed Charge"
 kind = "act"
 range = 5
 takes = 5.5
-act = { do = "charge", fuse = 20, blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
+act = { do = "charge", fuse = 20, most = 10, flees = 100, blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
 cooldown = 0
 
 [remote_charge]
@@ -26,7 +46,7 @@ name = "Remote Charge"
 kind = "act"
 range = 5
 takes = 5.5
-act = { do = "charge", blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
+act = { do = "charge", most = 8, flees = 100, blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
 cooldown = 0
 
 [touch_off]

@@ -130,6 +130,7 @@ sight = 400
 experience = [20, 20, 40, 60]
 ranks = { at = [100, 200, 400] }
 weapon = "infantry_rocket"
+abilities = ["guided_missiles"]
 
 [[unit]]
 id = "eu_sniper"
@@ -275,7 +276,7 @@ cleans = 100
 aura = { radius = 100, infantry = 4, vehicles = 5 }
 garrison = { capacity = 3, heal_time = 4, harm = 10, exit = 0.25 }
 sight = 400
-abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+abilities = ["battle_drone", "scout_drone", "hellfire_drone", "clean_area"]
 
 [[unit]]
 id = "eu_laser"
@@ -297,7 +298,8 @@ turret = 180
 experience = [100, 100, 200, 400]
 ranks = { at = [200, 300, 600] }
 weapon = { damage = 60, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, cooldown = 2, speed = 300 }
-guard = { range = 65, every = 1 }
+# src: PaladinPointDefenseLaser; SecondaryTargetTypes = INFANTRY.
+guard = { range = 65, every = 1, burns = 100 }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
 pilot = "eu_pilot"
 
@@ -371,8 +373,8 @@ damaged_speed = 50
 momentum = { gain = 60, brakes = 60 }
 turret = { rate = 180, rests = 1 }
 experience = [50, 50, 100, 150]
-ranks = { at = [100, 150, 300] }
-weapon = { damage = 8, kind = "vulcan", range = 150, cooldown = 0.2 }
+# src: AmericaVehicleSentryDrone: DeployStyleAIUpdate with PackTime and UnpackTime 1000, IsTrainable = No.
+deploy = { time = 1, weapon = { damage = 8, kind = "vulcan", range = 150, cooldown = 0.2 } }
 armed_by = "sentry_gun"
 stealth = true
 still = true

@@ -1371,11 +1371,22 @@ impl Ai {
                         // How far it goes for it: those with a gun take what they pass.
                         // A disguise is put on from anywhere.
                         let stays = guns(d).next().is_some() && act != Act::Disguise;
-                        let far = if stays { Fx::from_int(40) } else { Fx::from_int(1_000) };
+                        let lock = matches!(act, Act::Lock { .. });
+                        // src: "USA Hunt" is what the teams of a wave do once it goes out; those who guard the base don't.
+                        let out = if self.waves { self.campaign.away(u.id) } else { u.order != Order::Idle };
+                        if lock && !out {
+                            continue;
+                        }
+                        let far = match stays {
+                            // src: `TEAM_HUNT_WITH_COMMAND_BUTTON`; those in the reach of it.
+                            true if lock => Fx::from_int(50),
+                            true => Fx::from_int(40),
+                            false => Fx::from_int(1_000),
+                        };
                         let target = known
                             .iter()
-                            .filter(|t| world.can_do(act, t.id) && !taken.contains(&t.id))
-                            .filter(|t| t.pos.distance(u.pos) <= far)
+                            .filter(|t| world.can_do(act, t.id) && (lock || !taken.contains(&t.id)))
+                            .filter(|t| t.pos.distance(u.pos) <= far && world.may_lay(u.id, act, t.id))
                             .filter(|t| act != Act::Storm || self.storms(look, u, t))
                             .filter(|t| match act {
                                 Act::Capture => !guarded(t.pos),
@@ -1389,6 +1400,7 @@ impl Ai {
                                 // She sees more than she breaks.
                                 Act::Sabotage { .. } if roles::points(d) => false,
                                 Act::Charge { .. } => rules.def(t.def).is_building(),
+                                Act::Lock { .. } => world.sees(me, t),
                                 Act::Disable { vehicle: true, .. } | Act::Hijack | Act::Unman => {
                                     rules.def(t.def).cost.credits >= 800
                                 }
