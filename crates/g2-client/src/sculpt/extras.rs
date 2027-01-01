@@ -135,9 +135,9 @@ pub(super) fn control_rods(c: &mut Clay) -> Finish {
     c.bevel = 0.02;
     let rise = Readied { by: Vec3::NEG_Y * 2.9, ..Readied::ALL };
     for x in [-1.95, 1.95] {
-        // Two collars round the tower hold them.
+        // Two collars round the tower hold them, both below the dark floor in its mouth.
         c.moving(Motion::Still);
-        for y in [3.7, 4.8] {
+        for y in [3.5, 4.3] {
             let ring = [(0.0, 1.0), (0.0, 1.7), (0.14, 1.7), (0.14, 1.0)];
             c.paint(dark()).turned(v(x, y, -1.95), Vec3::Y, &ring, 24);
         }
