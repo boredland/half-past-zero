@@ -165,8 +165,8 @@ pub enum Event {
     /// `shooter` hit `target` (standing at `at`) for `damage`; `killed` when that destroyed
     /// it; `splash` when the damage came from a blast or from what was fired earlier (`Loosed`)
     /// rather than from a shot that hits at once. `by` is
-    /// the shooter's player (a power's too), `victim` the target's owner. Output only, like
-    /// `Delivered`.
+    /// the shooter's player (a power's too), `victim` the target's owner; `kind` what did the
+    /// harm, poison and fire at work included. Output only, like `Delivered`.
     Hit {
         shooter: EntityId,
         target: EntityId,
@@ -529,6 +529,10 @@ pub struct Lift {
 pub struct World {
     pub rules: &'static Rules,
     pub map: MapDef,
+    /// The map's heights, but for the ground that has been levelled under buildings (`level_ground`).
+    pub(crate) ground: crate::map::Heights,
+    /// What all of that comes to, for the state hash; zero while there is none.
+    pub(crate) levelled: u64,
     pub(crate) tick: u32,
     pub(crate) rng: Pcg32,
     pub(crate) players: Vec<Player>,
@@ -733,6 +737,8 @@ impl World {
         let mut world = World {
             rules,
             map: setup.map.clone(),
+            ground: setup.map.heights.clone(),
+            levelled: 0,
             tick: 0,
             rng: Pcg32::new(setup.seed, 0),
             players: Vec::new(),
@@ -1430,7 +1436,31 @@ impl World {
     /// Whether the ground under a building of `def` at `pos` is level enough. A shore never is.
     pub(crate) fn level(&self, def: DefId, pos: Vec2, facing: Angle) -> bool {
         let d = self.rules.def(def);
-        d.shore || self.map.heights.level(pos, d.body.unwrap_or([d.radius; 2]), d.faces(facing), UNEVEN)
+        d.shore || self.ground.level(pos, d.body.unwrap_or([d.radius; 2]), d.faces(facing), UNEVEN)
+    }
+
+    /// The heights of the ground as it is now.
+    pub fn ground(&self) -> &crate::map::Heights {
+        &self.ground
+    }
+
+    /// Levels the ground under building `id`, as work on it begins. It stays so when the building is gone,
+    /// and goes for what is built beside it and for lines of fire. What the map begins with stands on the
+    /// ground as it is, and so do a trap, which is small, and a shore's buildings, which stand in the water.
+    pub(crate) fn level_ground(&mut self, id: EntityId) {
+        let Some(e) = self.entities.get(id) else { return };
+        let d = self.rules.def(e.def);
+        if !d.is_building() || d.trip > Fx::ZERO || d.shore {
+            return;
+        }
+        let (body, round) = match e.body.or(d.body) {
+            Some(b) => (b, None),
+            None => ([d.radius; 2], Some(d.radius)),
+        };
+        let sum = &mut self.levelled;
+        self.ground.flatten(e.pos, body, e.hull, round, |i, z| {
+            *sum = (*sum ^ (i as u64) << 40 ^ z.0 as u64).wrapping_mul(0x0000_0100_0000_01b3).rotate_left(7) | 1;
+        });
     }
 
     /// `check_placement`, but for how level the ground is.
@@ -2000,6 +2030,7 @@ impl World {
                 let s = self.entities.get_mut(site).unwrap();
                 (s.construction, s.hull) = (Some(0), facing);
                 s.hp = s.hp.min(crate::defs::HP_SCALE);
+                self.level_ground(site);
                 self.give(*builder, Order::Construct { site });
                 Ok(())
             }
@@ -5389,6 +5420,7 @@ impl World {
                 for pos in spots {
                     let pos = if !flies { self.nav.free_point(pos) } else { pos };
                     let id = self.spawn_owned(def, player, pos);
+                    self.level_ground(id);
                     let def = self.entities.get(id).unwrap().def;
                     self.stats[player.0 as usize].units_built += 1;
                     self.events.push(Event::Produced { player, def, at: pos });

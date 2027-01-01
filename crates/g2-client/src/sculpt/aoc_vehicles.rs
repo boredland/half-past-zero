@@ -85,8 +85,8 @@ pub(super) fn tractor(c: &mut Clay) -> Finish {
 
 /// The Combine: it harvests supplies.
 pub(super) fn combine(c: &mut Clay) -> Finish {
-    axle(c, 1.4, 1.05, 0.78, 0.55, sunflower());
-    axle(c, 1.15, -1.9, 0.5, 0.36, sunflower());
+    fixed(c, 1.4, 1.05, 0.78, 0.55, sunflower());
+    steering(c, 1.15, -1.9, 0.5, 0.36, sunflower(), -1.0);
     c.bevel = 0.06;
     c.paint(sage());
     c.slab(-1.02, 1.02, &[(-2.7, 1.05), (1.4, 0.75), (1.7, 1.1), (1.6, 1.75), (-2.5, 1.95), (-2.95, 1.6)]);

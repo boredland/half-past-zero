@@ -30,7 +30,8 @@ const GUARD: u32 = 5 * 60 * crate::TICKS_PER_SECOND;
 impl World {
     /// A computer in the player's seat gets its army onto a train that waits for it: it gathers
     /// the nearest `MUSTER` soldiers and vehicles there, fighting on the way, and the dearest go
-    /// aboard while the others keep watch.
+    /// aboard while the others keep watch. When nobody has got in for a while, whoever is on the way is
+    /// wedged, and the nearest others go instead.
     pub(super) fn board(&mut self, run: &mut Run) {
         for (i, o) in run.def.objectives.iter().enumerate() {
             let Goal::Board { tag } = o.goal else { continue };
@@ -47,6 +48,19 @@ impl World {
                 .collect();
             army.sort();
             army.truncate(MUSTER);
+            // Since when there has been as much room as now: the squad keeps it, its leg being the room.
+            let room = ramps.iter().filter_map(|&r| self.garrison_room(PLAYER, r)).sum::<u32>() as u16;
+            let same = run.squads.iter().find(|s| s.tag == Some(tag) && s.leg == room).map(|s| s.since);
+            let since = same.unwrap_or(self.tick);
+            let boards = |w: &World, u: EntityId| matches!(w.entities.get(u).unwrap().order, Order::Garrison { container } if ramps.contains(&container));
+            let wedged: Vec<EntityId> = if self.tick >= since + 3 * PATIENCE {
+                army.iter().map(|a| a.1).filter(|&u| boards(self, u)).collect()
+            } else {
+                Vec::new()
+            };
+            for &u in &wedged {
+                self.entities.get_mut(u).unwrap().order = Order::Idle;
+            }
             // The muster is a squad, so that the seat's AI leaves it alone.
             run.squads.retain(|s| s.tag != Some(tag));
             run.squads.push(Squad {
@@ -54,8 +68,8 @@ impl World {
                 owner: PLAYER,
                 script: Script::Route(&[]),
                 units: army.iter().map(|a| a.1).collect(),
-                leg: 0,
-                since: self.tick,
+                leg: room,
+                since: if wedged.is_empty() { since } else { self.tick },
             });
             let far = |a: &&(Fx, EntityId)| a.0 > NEARBY;
             let idle = |w: &World, u: EntityId| w.entities.get(u).unwrap().order == Order::Idle;
@@ -64,7 +78,12 @@ impl World {
                 self.attack_move(&late, at);
             }
             let mut here: Vec<EntityId> = army.iter().filter(|a| !far(a)).map(|a| a.1).collect();
-            here.sort_by_key(|&u| std::cmp::Reverse(self.rules.def(self.entities.get(u).unwrap().def).cost.credits));
+            if wedged.is_empty() {
+                let cost = |u: EntityId| self.rules.def(self.entities.get(u).unwrap().def).cost.credits;
+                here.sort_by_key(|&u| std::cmp::Reverse(cost(u)));
+            } else {
+                here.retain(|u| !wedged.contains(u));
+            }
             for ramp in ramps {
                 let bound = |e: &Entity| e.order == Order::Garrison { container: ramp };
                 let coming = self.entities.iter().filter(|e| bound(e)).count() as u32;
