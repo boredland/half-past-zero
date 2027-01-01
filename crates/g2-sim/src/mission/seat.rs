@@ -31,7 +31,8 @@ impl World {
     /// A computer in the player's seat gets its army onto a train that waits for it: it gathers
     /// the nearest `MUSTER` soldiers and vehicles there, fighting on the way, and the dearest go
     /// aboard while the others keep watch. Who still isn't in when `PUSH` comes round leaves the
-    /// place to somebody else: two tanks jammed behind the train kept the last two for good.
+    /// place to somebody else, a soldier first, who gets through: two tanks jammed behind the train
+    /// kept the last two for good.
     pub(super) fn board(&mut self, run: &mut Run) {
         for (i, o) in run.def.objectives.iter().enumerate() {
             let Goal::Board { tag } = o.goal else { continue };
@@ -74,6 +75,9 @@ impl World {
                     self.entities.get_mut(u).unwrap().order = Order::Idle;
                 }
                 here.retain(|u| !slow.contains(u));
+                if !slow.is_empty() {
+                    here.sort_by_key(|&u| !self.rules.def(self.entities.get(u).unwrap().def).can_garrison());
+                }
             }
             for ramp in ramps {
                 let bound = |e: &Entity| e.order == Order::Garrison { container: ramp };
