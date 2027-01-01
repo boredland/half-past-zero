@@ -1245,6 +1245,7 @@ fn options(c: &mut ChildSpawnerCommands, kit: &Kit, ui: &Ui, s: &Settings) {
         ("Zoom speed", Opt::ZoomSpeed),
         ("Zoom key", Opt::ZoomModifier),
         ("Glide when zooming and jumping", Opt::Glide),
+        ("Idle units strike back together", Opt::Retaliate),
     ];
     let rows = |c: &mut ChildSpawnerCommands, name: &str, rows: &[(&str, Opt)], x: f32| {
         strong(c, kit, name, rect(x, 112.0, x + 460.0, 146.0), 20.0, TEXT);

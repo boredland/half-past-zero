@@ -405,6 +405,7 @@ impl World {
                 Cargo::Unit(def) if self.rules.def(def).is_building() => {
                     if self.check_placement(def, d.at, crate::fixed::Angle(0)).is_ok() {
                         let id = self.spawn_owned(def, d.owner, d.at);
+                        self.level_ground(id);
                         let def = self.entities.get(id).unwrap().def;
                         self.stats[d.owner.0 as usize].buildings_built += 1;
                         self.events.push(Event::Completed { player: d.owner, def, at: d.at });
@@ -589,6 +590,15 @@ impl World {
             let stun = crate::defs::StatusEffect { kind: StatusKind::Stun, percent: 0, ticks };
             self.entities.get_mut(id).unwrap().add_status(stun, tick);
         }
+    }
+
+    /// What `id` does, or what is done to it, gives it away for a while, if it is a stealth unit.
+    ///
+    /// src: Zero Hour's `StealthUpdate::update`, which starts `StealthDelay` over as long as it may not hide.
+    pub(crate) fn reveal(&mut self, id: EntityId) {
+        let Some(e) = self.entities.get(id).filter(|e| self.stealthy(e)) else { return };
+        let until = self.tick + self.rules.def(e.def).hides_after;
+        self.entities.get_mut(id).unwrap().revealed_until = Some(until);
     }
 
     /// Whether `e` is a stealth unit, by nature or for good by a power (`PowerKind::Scramble`).

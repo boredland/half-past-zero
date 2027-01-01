@@ -9,7 +9,7 @@ use g2_sim::mission::{
     Trigger, What, When,
 };
 use g2_sim::world::Event;
-use g2_sim::{AiLevel, CommandKind, Faction, MatchSetup, PlayerId, Rules, World};
+use g2_sim::{AiLevel, CommandKind, Faction, Fx, MatchSetup, PlayerId, Rules, World};
 
 const ME: PlayerId = PlayerId(0);
 const S: u32 = g2_sim::TICKS_PER_SECOND;
@@ -337,6 +337,44 @@ fn a_guard_returns_to_its_area() {
         assert!(off < g2_sim::Fx::from_int(POST.radius + 4), "every guard in the area: {:?}", e.pos);
         assert_eq!(e.order, g2_sim::Order::Idle);
     }
+}
+
+/// An enemy waits at the edge of what guards go after: they drive up to him and fight, or stay at home, but
+/// don't turn back and set off again for ever.
+#[test]
+fn guards_do_not_turn_in_circles() {
+    const POST: Area = Area { at: (200, 200), radius: 25 };
+    static OBJ: [Objective; 1] = [Objective { text: "", goal: Goal::Survive { ticks: 1_000 * S } }];
+    let mut fought = 0;
+    for apart in [40, 50, 60, 70, 80] {
+        let forces = vec![
+            Force::new(0, EU_AEGIS, POST.at.0 + apart, 200).tagged(1),
+            Force::new(1, GLA_TECHNICAL, 200, 200).times(2).tagged(5).guard(POST),
+            Force::new(1, GLA_RPG, 205, 195).tagged(5).guard(POST),
+            Force::new(1, GLA_CC, 340, 60),
+        ];
+        let base = with(vec![mission(Vec::leak(forces), &OBJ, &[])]);
+        // Nobody falls.
+        let mut defs = base.defs.to_vec();
+        defs.iter_mut().for_each(|d| d.hp = d.hp.min(1_000_000) * 1_000);
+        let r: &'static Rules = Box::leak(Box::new(Rules { defs: Vec::leak(defs), ..*base }));
+        let (mut w, _) = start(r);
+        let enemy = w.mission().unwrap().tagged(1).unwrap();
+        let whole = w.entity(enemy).unwrap().hp;
+        let guards = squad(&w, 5);
+        run_until(&mut w, 20 * S);
+        let mut driven = vec![Fx::ZERO; guards.len()];
+        while w.tick() < 80 * S {
+            let before: Vec<_> = guards.iter().map(|&g| w.entity(g).unwrap().pos).collect();
+            w.step();
+            for ((d, &g), p) in driven.iter_mut().zip(&guards).zip(before) {
+                *d += w.entity(g).unwrap().pos.distance(p);
+            }
+        }
+        assert!(driven.iter().all(|&d| d < Fx::from_int(40)), "{apart} away: {driven:?}");
+        fought += (w.entity(enemy).unwrap().hp < whole) as u32;
+    }
+    assert!((1..5).contains(&fought), "fought {fought} of them: some are near enough, some are not");
 }
 
 /// A wave with a route walks it point by point, and its squad is done once the last is

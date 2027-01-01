@@ -237,10 +237,16 @@ pub(super) fn flag(c: &mut Clay, foot: Vec3, h: f32) {
 
 /// A radar dish on a pedestal that turns, its bowl tipped up and toward the front.
 pub(super) fn dish(c: &mut Clay, at: Vec3, r: f32, tint: Vec3, rate: f32) {
+    dish_on(c, at, r, tint, |c, hub| c.spinning(hub, rate));
+    c.moving(Motion::Still);
+}
+
+/// The same, its bowl moving as `turns` says, which is told its hub.
+pub(super) fn dish_on(c: &mut Clay, at: Vec3, r: f32, tint: Vec3, turns: impl FnOnce(&mut Clay, Vec3)) {
     c.paint(tint * 0.6);
     c.turned(at, Vec3::Y, &[(0.0, r * 0.45), (0.2, r * 0.4), (0.24, r * 0.2), (r * 0.9, r * 0.16)], 12);
     let hub = at + Vec3::Y * r * 0.95;
-    c.spinning(hub, rate);
+    turns(c, hub);
     c.set(hub, turn(0.0, -0.75, 0.0), |c| {
         c.paint(tint);
         let bowl = [
@@ -259,7 +265,6 @@ pub(super) fn dish(c: &mut Clay, at: Vec3, r: f32, tint: Vec3, rate: f32) {
         }
         c.turned(v(0.0, 0.0, r * 0.85), Vec3::Z, &[(0.0, r * 0.12), (r * 0.2, r * 0.08)], 8);
     });
-    c.moving(Motion::Still);
 }
 
 /// A band round something of radius `r` along `dir`, `w` wide, open through the middle.

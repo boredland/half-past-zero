@@ -158,12 +158,9 @@ impl World {
             return (pos, order);
         }
         let tick = self.tick;
-        let stealthy = self.stealthy(self.entities.get(id).unwrap());
         let e = self.entities.get_mut(id).unwrap();
         e.cooldown = e.shot(w, tick);
-        if stealthy {
-            e.revealed_until = Some(tick + crate::world::STEALTH_REVEAL_TICKS);
-        }
+        self.reveal(id);
         let damage = w.damage.max(1);
         match w.shell {
             None => {

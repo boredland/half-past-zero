@@ -505,7 +505,8 @@ impl Online {
     }
 
     /// Plays a match being brought back up to tick `until`, or as far as it goes, for `slice` at
-    /// most, against the `hashes` another game took. Whether it is there, and may go on.
+    /// most, against the `hashes` another game took; `step` takes the steps. Whether it is there, and may
+    /// go on.
     pub(crate) fn catch_up(
         &mut self,
         world: &mut World,
@@ -513,6 +514,7 @@ impl Online {
         until: u32,
         hashes: &[(u32, u64)],
         slice: Duration,
+        step: &mut dyn FnMut(&mut World),
     ) -> Result<bool, String> {
         let started = now();
         // The others play on meanwhile, as far as they can without us.
@@ -521,7 +523,7 @@ impl Online {
             if started.elapsed() > slice {
                 return Ok(false);
             }
-            world.step();
+            step(world);
             if crate::saves::strayed(world, hashes) {
                 return Err("the match plays differently here: it can't go on".into());
             }

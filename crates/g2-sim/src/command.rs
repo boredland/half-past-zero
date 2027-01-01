@@ -59,8 +59,8 @@ pub enum CommandKind {
         building: EntityId,
     },
     /// Sends `units` to repair at `target`, a finished building of the player's: constructors
-    /// mend a damaged one, and any other damaged unit has itself mended there if it is a
-    /// building that trains its kind.
+    /// mend a damaged one, and any other damaged unit has itself mended there if that is a place
+    /// for it (`World::mends_at`). A building of an ally's does as well.
     Repair {
         units: Vec<EntityId>,
         target: EntityId,
@@ -112,14 +112,27 @@ pub enum CommandKind {
     BuyScience {
         science: ScienceId,
     },
-    /// Infantry walk to `container` (a building or vehicle of theirs, or an empty neutral one)
+    /// Infantry walk to `container` (a building or vehicle of theirs, an empty neutral one, or an
+    /// ally's empty vehicle)
     /// and get in, as many as fit.
     Garrison {
         units: Vec<EntityId>,
         container: EntityId,
     },
-    /// Everyone inside `container` gets out.
+    /// Everyone inside `container` gets out, one after the other where its door is narrow
+    /// (`Garrison::exit_ticks`).
     Evacuate {
+        container: EntityId,
+    },
+    /// Whether the player's units go after who hits one of them (`crate::avenge`); they do until told
+    /// otherwise.
+    Retaliate {
+        on: bool,
+    },
+    /// Each of `units` inside `container` gets out there, and nobody else: its own player's wish, or the
+    /// container's player's.
+    LetOut {
+        units: Vec<EntityId>,
         container: EntityId,
     },
     /// From now on, units that `producer` (a building that trains units) finishes walk to

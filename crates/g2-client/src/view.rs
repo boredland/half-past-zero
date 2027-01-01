@@ -56,7 +56,7 @@ struct Scaffold;
 /// A deployable unit's stabiliser legs: they slide out while it sets up (scaled across by the
 /// deploy progress) and are hidden while it is packed.
 #[derive(Component)]
-struct Outriggers;
+pub(crate) struct Outriggers;
 
 /// A dark ring under an own stealth unit, shown while it is hidden from the enemy.
 #[derive(Component)]
@@ -69,7 +69,7 @@ pub(crate) struct Wreck {
     pub age: f32,
     pub life: f32,
     depth: f32,
-    ground: f32,
+    pub ground: f32,
 }
 
 impl Wreck {
@@ -143,21 +143,50 @@ fn leave_hulks(
             commands.entity(body).insert(Burning(secs, spot));
             continue;
         }
-        for part in inside.iter() {
+        let motion = |p: Entity| parts.get(p).ok().map(|m| m.0.motion);
+        for part in inside.iter().filter(|&p| motion(p) != Some(Motion::Rider)) {
             commands.entity(part).insert(MeshMaterial3d(assets.rubble.clone()));
         }
         if crushed {
             continue;
         }
+        // `loose` comes off and flies by itself, `up` at first and `thick` where it lies with `side` up.
+        let mut shed = |loose: &[Entity], side: Vec3, thick: f32, out: Vec3, up: f32| {
+            let places = || loose.iter().filter_map(|&p| parts.get(p).ok()).map(|p| *p.1);
+            let middle = places().map(|t| t.translation).sum::<Vec3>() / loose.len().max(1) as f32;
+            let laid = Quat::from_rotation_arc(Vec3::Y, side);
+            for (&part, tf) in loose.iter().zip(places()) {
+                let off = Transform { translation: tf.translation - middle, ..tf };
+                commands.entity(part).insert(Transform::from_rotation(laid.inverse()) * off);
+            }
+            let from = Transform::from_translation(at.transform_point(middle)).with_rotation(at.rotation * laid);
+            let wreck = Wreck { age: 0.0, life: UNIT_WRECK_SECS, depth: thick * 2.0 + 0.5, ground };
+            let hop = Flung { ground: ground + thick, ..fling(out + Vec3::Y * up, out.cross(Vec3::Y) * -0.9, false) };
+            commands
+                .spawn((crate::menu::MatchEntity, from.with_scale(at.scale), Visibility::default(), wreck, hop))
+                .add_children(loose);
+        };
         let gait = crate::fx::Gait::of(def);
         if gait == crate::fx::Gait::Airborne {
             let ahead = root.rotation * Vec3::Z * 9.0;
             commands.entity(body).insert(fling(ahead, Vec3::new(0.7, 2.6, 0.0), true));
         } else if gait == crate::fx::Gait::Wheeled {
+            // Its front wheels come off it, and whoever rode on it.
+            let wheels = inside.iter().filter(|&p| matches!(motion(p), Some(Motion::Steered { .. })));
+            for (k, wheel) in wheels.take(2).enumerate() {
+                let way = root.rotation * Vec3::new(if k == 0 { 5.0 } else { -6.5 }, 0.0, 4.0 - 3.0 * k as f32);
+                shed(&[wheel], Vec3::X, 0.3, way, 11.0 + 3.0 * k as f32);
+            }
+            let rider: Vec<Entity> = inside.iter().filter(|&p| motion(p) == Some(Motion::Rider)).collect();
+            if !rider.is_empty() {
+                shed(&rider, Vec3::Z, 0.35, root.rotation * Vec3::Z * 9.0, 12.0);
+            }
             commands.entity(body).insert(fling(side * 2.5 + Vec3::Y * 13.0, side.cross(Vec3::Y) * -4.2, true));
         } else {
             let hub = |p: Entity| match parts.get(p).ok()?.0.motion {
-                Motion::Turret(hub) | Motion::Barrel { pivot: hub, .. } => Some(hub),
+                Motion::Turret(hub) | Motion::Barrel { pivot: hub, .. } | Motion::Missile { pivot: hub, .. } => {
+                    Some(hub)
+                }
                 Motion::Rotary { mount: Some((hub, _)), .. } => Some(hub),
                 _ => None,
             };
@@ -219,7 +248,7 @@ const FLAT: f32 = 0.35;
 /// How high the middle of a turret that lies on the ground is.
 const LYING: f32 = 0.7;
 /// How fast what is flung falls, metres a second each second.
-const FALL: f32 = 32.0;
+pub(crate) const FALL: f32 = 32.0;
 
 /// Moves what was `Flung` until it comes down.
 fn fling(
@@ -374,7 +403,9 @@ pub(crate) struct Assets3d {
     /// What runs on the screens, once there is a model with one.
     film: Option<Handle<Image>>,
     /// Rubble left where something died (its scorch mark is `fx::Palette::scorch`).
-    rubble: Handle<StandardMaterial>,
+    pub(crate) rubble: Handle<StandardMaterial>,
+    /// What a poisoned man has turned into.
+    pub(crate) sickly: Handle<StandardMaterial>,
     /// Imported alpha models by def name: scene and the offset that puts its footprint's
     /// centre on the entity.
     alpha: BTreeMap<&'static str, (Handle<WorldAsset>, Vec3)>,
@@ -594,7 +625,7 @@ impl Plugin for ViewPlugin {
                 (setup_scene, spawn_landmarks, crate::trains::spawn).chain().run_if(crate::menu::scene_start),
                 crate::look::reflect,
                 // Before the mirror despawns a dead squad's root, so its soldiers can stay.
-                (crate::procanim::leave_bodies, leave_hulks).chain(),
+                (crate::death::leave_bodies, leave_hulks).chain(),
                 stock,
                 (sync_entities, leave_planks).chain(),
                 // Before a site puts its own materials on, or a screen would be lit while it goes up.
@@ -603,7 +634,7 @@ impl Plugin for ViewPlugin {
                 choose_detail,
                 crate::procanim::drive,
                 crate::procanim::pose_parts,
-                (crate::procanim::rock_hulls, burn, fling, crate::procanim::lay_bodies).chain(),
+                (crate::procanim::rock_hulls, burn, fling, crate::death::lay_bodies).chain(),
                 crate::fx::setup.run_if(crate::menu::scene_start),
                 crate::birds::setup.run_if(crate::menu::scene_start),
                 // Before the shots are drained, so the bangs scatter the birds.
@@ -727,6 +758,11 @@ pub(crate) fn setup_scene(
             perceptual_roughness: 0.95,
             ..default()
         }),
+        sickly: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.50, 0.68, 0.33),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
         alpha: cache.map_or_else(BTreeMap::new, |c| alpha_models(&c, &server)),
         ring: meshes.add(Torus::new(0.94, 1.0)),
     };
@@ -806,7 +842,7 @@ fn choose_detail(
 
 /// One part of a model in `faction`'s materials, team-coloured in palette entry `team`; a
 /// `vehicle`'s metal in its own finer finish.
-fn part_bundle(
+pub(crate) fn part_bundle(
     assets: &Assets3d,
     faction: Option<Faction>,
     team: usize,
@@ -1197,7 +1233,7 @@ fn leave_planks(
         parts.retain(|p| p.motion == models::Motion::Still);
         let spot = Transform::from_translation(sim.to_world(at));
         commands
-            .spawn((crate::menu::MatchEntity, BarePlanks(k), spot, seen(at)))
+            .spawn((crate::menu::MatchEntity, crate::terrain::Lying, BarePlanks(k), spot, seen(at)))
             .with_children(|c| spawn_parts(c, &assets, None, None, 0, false, &parts));
     }
 }
@@ -1510,8 +1546,8 @@ fn spawn_wreck(
     let d = sim.world.rules.def(def);
     let building = d.is_building();
     let r = d.radius.to_f32().max(1.5);
-    // The water closes over it.
-    if sim.over_water(at) {
+    // The water closes over it; and of a soldier his body is all that is left (`death.rs`).
+    if sim.over_water(at) || crate::death::falls(d) {
         return;
     }
     let ground = sim.ground_y(at.x.to_f32(), at.y.to_f32());
@@ -1622,7 +1658,7 @@ fn collapse(
             commands,
             sim,
             fall,
-            (root, stood.aim),
+            (root, stood.aim, stood.plans),
             (of, at, r, shaded),
             wreck,
             |c, k, chunk, tf| {
@@ -1673,6 +1709,7 @@ fn sync_clouds(
         let radiation = c.kind == g2_sim::defs::DamageKind::Radiation;
         commands.spawn((
             crate::menu::MatchEntity,
+            crate::terrain::Lying,
             CloudHaze(c.at),
             Mesh3d(palette.decal.clone()),
             MeshMaterial3d(if radiation { palette.fallout.clone() } else { palette.poison.clone() }),
@@ -1717,6 +1754,7 @@ fn sync_mines(mut commands: Commands, sim: Res<Sim>, assets: Option<Res<Assets3d
         for (material, size, y) in parts {
             commands.spawn((
                 crate::menu::MatchEntity,
+                crate::terrain::Lying,
                 MineMark(at),
                 Mesh3d(assets.cylinder.clone()),
                 MeshMaterial3d(material.clone()),
@@ -1752,6 +1790,7 @@ fn sync_crates(
         commands
             .spawn((
                 crate::menu::MatchEntity,
+                crate::terrain::Lying,
                 CrateMark(at),
                 Transform::from_translation(sim.to_world(at)).with_rotation(turn),
                 Visibility::default(),
@@ -1905,19 +1944,17 @@ mod tests {
         assert!(!app.world().resource::<Mirror>().0.contains_key(&cc), "the ghost is gone");
     }
 
-    /// A kill leaves a scorch mark and rubble where it happened, a plain hit leaves nothing; the
+    /// A kill leaves a scorch mark and rubble where it happened, a soldier's and a plain hit nothing; the
     /// wreckage sits on the ground, then sinks out of sight and goes, and never touches the sim.
     #[test]
     fn a_kill_leaves_wreckage_that_sinks_and_goes() {
         let players = Sim::players([Faction::Eu, Faction::Gla], false).map(|p| PlayerSetup { ai: None, ..p });
         let mut sim = Sim::new(g2_rules::crater_ridge(), None, 1, players);
         sim.fog = false;
-        let target = sim
-            .world
-            .entities()
-            .find(|e| e.owner == Some(PlayerId(1)) && sim.world.rules.def(e.def).is_unit())
-            .unwrap();
-        let (at, def) = (target.pos, target.def);
+        let target =
+            sim.world.entities().find(|e| e.owner == Some(PlayerId(1)) && sim.world.rules.def(e.def).is_unit());
+        let at = target.unwrap().pos;
+        let [tank, man] = ["GLA Scorpion Tank", "GLA Rebel"].map(|n| sim.world.rules.find(n).unwrap());
         let hash = sim.world.state_hash();
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -1930,7 +1967,7 @@ mod tests {
             .add_plugins(ViewPlugin);
         app.update();
         let wrecks = |app: &mut App| app.world_mut().query::<&Wreck>().iter(app.world()).count();
-        let hit = |killed| crate::sim::Shot::Hit {
+        let hit = |killed, def| crate::sim::Shot::Hit {
             from: at,
             at,
             killed,
@@ -1944,16 +1981,20 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            death: None,
             stood: None,
         };
-        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true));
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true, tank));
         app.update();
         let n = wrecks(&mut app);
         assert!(n >= 3, "a scorch and rubble: {n}");
         // Not a kill: nothing is left behind.
-        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(false));
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(false, tank));
         app.update();
         assert_eq!(wrecks(&mut app), n, "a plain hit leaves no wreck");
+        app.world_mut().resource_mut::<crate::sim::Hits>().0.push(hit(true, man));
+        app.update();
+        assert_eq!(wrecks(&mut app), n, "a man leaves his body and nothing else");
         // Time passes: the wreck sinks before it goes.
         let top = |app: &mut App| {
             app.world_mut()
@@ -2002,10 +2043,16 @@ mod tests {
             nth: 0,
             hull: 0.0,
             crushed: false,
+            death: None,
             stood,
         };
         let kill = |stood| kill_at(at, stood);
-        let stood = Some(crate::sim::Stood { owner: Some(PlayerId(1)), facing: 0.5, aim: 0.0 });
+        let stood = Some(crate::sim::Stood {
+            owner: Some(PlayerId(1)),
+            facing: 0.5,
+            aim: 0.0,
+            plans: crate::sculpt::rubble::NO_PLAN,
+        });
         let start = |sim: Sim| {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, AssetPlugin::default()))

@@ -107,6 +107,9 @@ g2-client --screenshot shot.png --select "EU War Factory"  # select the first en
 g2-client --screenshot shot.png --quality low              # high|medium|low, as in the options
 g2-client --screenshot shot.png --models "APA Colossus Tank,GLA Phantom"  # a sheet of models; --sides: from all four sides
 g2-client --frames 900 --screenshot "clip/{}.png"          # a clip, one tick a frame, the camera drifting after the fighting
+g2-client --screenshot shot.png --ticks 400 --stand "0:EU Tech Lab@90,90" --stand "1:GLA Technical@160,90" \
+  --order "0:EU Tech Lab:Bombardment"                      # a scene of one's own: what stands where (PLAYER:NAME@X,Z) and
+                                                           # who uses which ability when (TICK:NAME[#N]:ABILITY, or Sell)
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json WGPU_BACKEND=vulkan g2-client --screenshot shot.png   # on the CPU
 ```
 
@@ -117,6 +120,9 @@ The discrete GPU of the build host hangs whatever opens it: every GPU command th
 after a change, lists those that differ and makes before/after pictures of them. It wraps `run.sh` itself; `--software` draws on
 the CPU, `--help` tells the rest. It keeps the base commit's checkout, build and pictures in `~/.cache/half-past-zero/models`,
 which can be deleted at any time.
+
+**Flicker in the browser.** `scripts/flicker.mjs` plays a saved match in a browser build with the page's clock held, moves the
+camera by less than a pixel a frame and counts the pixels that jump and jump back. Two builds see the same frames. Its head says how.
 
 ## Layout
 
@@ -234,7 +240,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | Input | Action |
 |---|---|
 | Left click / drag | Select own units (click selects buildings too); Shift adds. A drag shows the area as a green band, as Generals draws it, and takes only the units that fight, and transports, if there are any in it (OpenRA's selection priorities); with Ctrl (Meta on macOS) held it takes builders, collectors and other unarmed units too. Double click: add every own unit or building of that kind on screen |
-| Right click | Enemy → attack (unarmed units in the selection walk there; turrets and bunkers fire if it is in their reach, and the men in a vehicle fire along); supply pile → gather; an oil derrick, a hospital or the like → capture it (infantry that has learnt how); own foundation → help build; a damaged building of your side → repair (constructors); a building that trains the damaged unit's kind → get mended there; ground → move, and with your production buildings selected, sets their rally point. Given on release: a right-button drag that panned the camera orders nothing |
+| Right click | Enemy → attack (unarmed units in the selection walk there; turrets and bunkers fire if it is in their reach, and the men in a vehicle fire along); supply pile → gather; an oil derrick, a hospital or the like → capture it (infantry that has learnt how); own foundation → help build; a damaged building of your side → repair (constructors); a war factory (any damaged ground vehicle), barracks (infantry) or airfield (helicopters) → get mended there, at a friend's war factory and airfield too; a friend's empty vehicle → get in; ground → move, and with your production buildings selected, sets their rally point. Given on release: a right-button drag that panned the camera orders nothing |
 | Ctrl + right click | Attack-move: armed units fight what comes into their reach on the way, but leave buildings that can't fight alone; those are attacked on an order. On an empty house, a vehicle without a crew or a bridge: fire at it |
 | Shift, or L held, + an order | The units do it after the orders they have already (up to 32 in line); without Shift an order replaces them all. Works for moves, attacks, attack-moves, gathering, building, repairs, getting in, holding and guarding. A selected unit's line shows on the ground. L is there for Firefox, which opens its own menu on Shift and a right click |
 | Click the build grid | Constructor selected: choose a building, left click places: press on the spot, drag to turn the building toward the cursor, as in Zero Hour, and let go (a turned building's units come out of its front, where the arrow points; with Shift held one after another, and the constructor builds them in that order), Esc / right click cancels. Building selected: queue production; right click a cell cancels one of that item (the last queued, full refund), Backspace the last item queued. A cell fills along its bottom edge as its item trains or researches; an upgrade being researched keeps its cell (paid for, so it stays lit) until it is done. A foundation selected: its Cancel cell removes it and pays its price back in full, as Zero Hour's (it is replay command v20's `CancelConstruction`, the right-click cancel its `CancelItem`). A building's last cell is Sell: click it, then click again on "Sure?". Hover for the tooltip, which says what the thing is for (`about.toml`, so far for the AntiOrcCoalition), its figures and when a right click cancels; a power's tile and the selection's card have one too. On a touch screen it stays up while a finger is held there |
@@ -285,6 +291,7 @@ The main menu and the pause menu open **Options**, OpenRA's camera and input set
 | Zoom Modifier | None, Alt, Ctrl, Meta, Shift: a key to hold for the wheel to zoom |
 | Fullscreen | Off, On (borderless) |
 | Glide when Zooming and Jumping | On, Off (as OpenRA: in one step). A zoom takes about 0.1 s and a jump of up to one and a half screens' widths about 0.2 s; further ones cut. With a touchpad or on a touch screen they take half as long. Panning, dragging and pinching are always direct |
+| Idle Units Strike Back Together | On, Off: whether your idle units go after who fires at a friend beside them (`avenge.rs`) |
 | Sound Volume / Music Volume | 100% / 60%, down to off |
 
 ### Touch

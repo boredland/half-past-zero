@@ -10,6 +10,7 @@
 //! damage, rate, what it can hit) and, for the few weapons the numbers can't tell apart
 //! (flames, toxins, lasers, railguns), from the def's name as the archived cards describe it.
 
+use crate::death::{Death, Throe};
 use crate::sculpt::{Arm, Mount, Muzzle};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
@@ -177,13 +178,11 @@ pub fn gun_of(source: ShellSource) -> Option<g2_sim::DefId> {
 
 /// How far ahead of a model's middle and how high the end of its gun is with the gun laid `angle`
 /// above level; `None` for one without a barrel.
-fn laid_muzzle(def: g2_sim::DefId, angle: f32) -> Option<(f32, f32)> {
-    let trunnion = crate::models::parts_for(g2_rules::rules().def(def)).into_iter().find_map(|p| match p.motion {
-        crate::models::Motion::Barrel { trunnion, .. } => Some(trunnion),
-        _ => None,
-    })?;
+fn laid_muzzle(def: g2_sim::DefId, angle: f32) -> Option<(f32, f32, Vec3)> {
+    let parts = crate::models::parts_for(g2_rules::rules().def(def));
+    let (pivot, trunnion) = parts.into_iter().find_map(|p| p.motion.barrel())?;
     let long = muzzle_of(def).0 - trunnion.z;
-    Some((trunnion.z + long * angle.cos(), trunnion.y + long * angle.sin()))
+    Some((trunnion.z - pivot.z + long * angle.cos(), trunnion.y + long * angle.sin(), pivot.with_y(0.0)))
 }
 
 /// Where shot `nth` of a fight leaves a model that has several barrels or tubes, in its frame with
@@ -237,10 +236,8 @@ fn muzzle_of(def: g2_sim::DefId) -> (f32, f32) {
     static ALL: std::sync::OnceLock<Vec<(f32, f32)>> = std::sync::OnceLock::new();
     let find = |d: &g2_sim::Def| {
         let r = d.radius.to_f32();
-        let guns = crate::models::parts_for(d).into_iter().filter_map(|p| match p.motion {
-            crate::models::Motion::Barrel { .. } => Some((p.at.z + p.size.z / 2.0, p.at.y)),
-            _ => None,
-        });
+        let barrels = crate::models::parts_for(d).into_iter().filter(|p| p.motion.barrel().is_some());
+        let guns = barrels.map(|p| (p.at.z + p.size.z / 2.0, p.at.y));
         let front = guns.max_by(|a, b| a.0.total_cmp(&b.0));
         front.unwrap_or(match d.armour {
             g2_sim::Armour::Infantry => (0.7, 1.4),
@@ -388,6 +385,8 @@ pub enum Fade {
     Earth,
     /// Ground decal: a tracked vehicle's tread marks, fading out.
     Tread,
+    /// Ground decal: the two lines of a wheeled vehicle's tyres.
+    Tyre,
     /// Ground decal: a blast's charred crater, fading out.
     Scar,
 }
@@ -520,7 +519,7 @@ pub struct Palette {
     /// The pool of a poison cloud, and of radiation, on the same square.
     pub poison: Handle<StandardMaterial>,
     pub fallout: Handle<StandardMaterial>,
-    tracks: [(Fade, Vec<Handle<StandardMaterial>>); 19],
+    tracks: [(Fade, Vec<Handle<StandardMaterial>>); 20],
 }
 
 impl Palette {
@@ -569,8 +568,8 @@ fn puff_sprite() -> Image {
 /// A tread-mark sprite, laid across a vehicle's width (u) and along its run (v): two belts
 /// near the edges, where the models' tracks run (at 0.44 of the hull width
 /// from the centre), with a dark grouser bar every quarter, so marks laid end to end read as
-/// one track.
-fn tread_sprite() -> Image {
+/// one track. `half` a belt is that share of the width, with `bars` grousers a mark.
+fn tread_sprite(half: f32, bars: f32) -> Image {
     use bevy::asset::RenderAssetUsages;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
     const W: u32 = 32;
@@ -580,9 +579,8 @@ fn tread_sprite() -> Image {
         for x in 0..W {
             let u = (x as f32 + 0.5) / W as f32;
             let v = (y as f32 + 0.5) / H as f32;
-            // Each belt about a seventh of the width, as the models' track bands are.
-            let belt = ((0.07 - (u - 0.08).abs().min((u - 0.92).abs())) / 0.02).clamp(0.0, 1.0);
-            let grouser = if (v * 4.0).fract() < 0.35 { 1.0 } else { 0.6 };
+            let belt = ((half - (u - 0.08).abs().min((u - 0.92).abs())) / 0.02).clamp(0.0, 1.0);
+            let grouser = if (v * bars).fract() < 0.35 { 1.0 } else { 0.6 };
             data.extend_from_slice(&[255, 255, 255, (belt * grouser * 255.0) as u8]);
         }
     }
@@ -829,7 +827,9 @@ pub fn setup(
         &haze,
     );
     // Ground decals are lit like the ground they lie on, and fade by alpha alone.
-    let treads = images.add(tread_sprite());
+    // Each belt about a seventh of the width, as the models' track bands are; tyres are narrower.
+    let treads = images.add(tread_sprite(0.07, 4.0));
+    let tyres = images.add(tread_sprite(0.055, 7.0));
     let mark = |c: Color, sprite: &Handle<Image>| StandardMaterial {
         base_color: c,
         base_color_texture: Some(sprite.clone()),
@@ -845,6 +845,7 @@ pub fn setup(
     };
     // Treads: dark churned earth, as the footage's tracks cut through its pale dry grass.
     let tread = track(Fade::Tread, fading((0.12, 0.09, 0.06), 0.7), &|c| mark(c, &treads));
+    let tyre = track(Fade::Tyre, fading((0.13, 0.1, 0.07), 0.45), &|c| mark(c, &tyres));
     let scar = track(Fade::Scar, fading((0.06, 0.05, 0.04), 0.8), &|c| mark(c, &sprite));
     let debris_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.12, 0.1, 0.08),
@@ -907,6 +908,7 @@ pub fn setup(
             (Fade::Earth, earth),
             (Fade::Sand, sand),
             (Fade::Tread, tread),
+            (Fade::Tyre, tyre),
             (Fade::Scar, scar),
         ],
     });
@@ -1579,7 +1581,23 @@ pub fn spawn_shots(
                     _ => s.impact(b - Vec3::Y * 0.9, 0.9, &mut rng, 0, Fade::Spark),
                 }
             }
-            Shot::Hit { from, at, killed, tracer, target, look, air, gun, top, on, nth, hull, crushed, stood } => {
+            Shot::Hit {
+                from,
+                at,
+                killed,
+                tracer,
+                target,
+                look,
+                air,
+                gun,
+                top,
+                on,
+                nth,
+                hull,
+                crushed,
+                death,
+                stood,
+            } => {
                 if !seen(from) && !seen(at) {
                     continue;
                 }
@@ -1621,8 +1639,11 @@ pub fn spawn_shots(
                         s.ricochet(b, Vec3::NEG_Y, false, &mut rng);
                         s.puff(b, Vec3::ZERO, 0.3, (r * 0.5, r * 1.4), Fade::Plasma, 0.0);
                     } else if infantry {
-                        // A squad goes down in a puff of dust; only what has fuel aboard goes up.
-                        s.impact(b - Vec3::Y * 0.6, 0.8, &mut rng, 2, Fade::Spark);
+                        // He goes down in a puff of dust, but for those who go on for a while
+                        // (`dying`); only what has fuel aboard goes up.
+                        if !matches!(death, Some(Death::Burnt | Death::Poisoned)) {
+                            s.impact(b - Vec3::Y * 0.6, 0.8, &mut rng, 2, Fade::Spark);
+                        }
                     } else if let Some(secs) = on.filter(|_| !crushed).and_then(|id| burns(d, id)) {
                         // It catches fire, and goes up when that reaches what it carries.
                         s.detonation(b, r * 0.35, true, &mut rng);
@@ -1731,7 +1752,7 @@ pub fn spawn_shots(
                 s.particle(&s.p.ring.clone(), base + Vec3::Y * 0.3, Quat::IDENTITY, ring(0.9, 0.3));
                 s.flare(base + Vec3::Y * 4.0, Color::srgb(0.6, 0.8, 1.0), 4.0e6, r * 2.0, 0.6);
             }
-            Shot::RunOver { at, .. } => {
+            Shot::RunOver { at } => {
                 if !seen(at) {
                     continue;
                 }
@@ -1751,6 +1772,7 @@ pub fn spawn_shots(
                     );
                 }
             }
+            Shot::Left { .. } => {}
             Shot::DigIn { at } => {
                 if !seen(at) {
                     continue;
@@ -2008,7 +2030,9 @@ fn shell(
     // It leaves the end of the barrel, laid the way it goes.
     let ahead = f.at(0.02) - a;
     let laid = ahead.y.atan2(ahead.with_y(0.0).length()).clamp(0.0, crate::procanim::MAX_ELEVATION);
-    if let Some((reach, up)) = gun.filter(|_| above.is_none()).and_then(|g| laid_muzzle(g, laid)) {
+    if let Some((reach, up, pivot)) = gun.filter(|_| above.is_none()).and_then(|g| laid_muzzle(g, laid)) {
+        // Its ring may be off the model's middle.
+        a += Quat::from_rotation_y(hull) * pivot;
         a += ahead.with_y(0.0).normalize_or_zero() * reach + Vec3::Y * (up - SHELL_MUZZLE);
         f.from = a;
     }
@@ -2198,6 +2222,8 @@ pub enum Emitter {
     Aflame,
     /// A stack's pale steam plume.
     Plume,
+    /// An engine's exhaust: little while it idles, `dark` from a bulldozer's.
+    Exhaust { hard: bool, dark: bool },
     /// A wreck smouldering: soot thinning out over its life, and fire at first for a building.
     Smoulder { fire: bool },
 }
@@ -2214,6 +2240,13 @@ impl Emitter {
             Emitter::Trail => 3.0,
             Emitter::Aflame => 18.0,
             Emitter::Plume => 1.2,
+            Emitter::Exhaust { hard, .. } => {
+                if hard {
+                    5.0
+                } else {
+                    1.6
+                }
+            }
             Emitter::Smoulder { .. } => 2.4,
         }
     }
@@ -2226,6 +2259,7 @@ impl Emitter {
             Emitter::Trail => 2.2,
             Emitter::Aflame => 0.8,
             Emitter::Plume => 5.5,
+            Emitter::Exhaust { .. } => 1.3,
             Emitter::Smoulder { .. } => 5.0,
         }
     }
@@ -2238,7 +2272,7 @@ impl Emitter {
             Emitter::Wisp | Emitter::Blaze => (r / 4.0).clamp(1.0, 2.2),
             Emitter::Trail => (r * 0.5).max(1.0),
             Emitter::Aflame => r.max(1.0),
-            Emitter::Plume | Emitter::Smoulder { .. } => 1.0,
+            Emitter::Plume | Emitter::Smoulder { .. } | Emitter::Exhaust { .. } => 1.0,
         }
     }
 }
@@ -2301,7 +2335,7 @@ pub fn stacks(def: &g2_sim::Def, alpha: bool) -> Vec<Vec3> {
 pub enum Gait {
     /// Lays tread marks and throws a broad dust plume.
     Tracked,
-    /// Throws dust, no tread marks.
+    /// Throws dust and leaves the lines of its tyres.
     Wheeled,
     /// A squad's feet: tiny puffs.
     Foot,
@@ -2312,22 +2346,43 @@ pub enum Gait {
 }
 
 impl Gait {
-    /// Following `models.rs`: infantry walk, aircraft fly; constructors, artillery and armed
-    /// vehicles up to 12 a second (`combat_unit`'s cut) run on tracks; supply trucks, the bus
-    /// and fast vehicles roll on wheels.
+    /// Infantry walk, aircraft fly, and a vehicle runs on what its model shows.
     pub fn of(def: &g2_sim::Def) -> Gait {
-        let fast = def.speed() > g2_sim::Fx::from_ratio(12, g2_sim::TICKS_PER_SECOND as i64);
-        let artillery = def.deploy.is_some() || def.weapon().is_some_and(|w| w.shell.is_some());
         if def.flies() {
             Gait::Airborne
         } else if def.floats {
             Gait::Afloat
         } else if def.armour == g2_sim::Armour::Infantry {
             Gait::Foot
-        } else if def.is_constructor() || artillery || (def.weapon().is_some() && !fast) {
+        } else if crate::sculpt::tracked(def) {
             Gait::Tracked
         } else {
             Gait::Wheeled
+        }
+    }
+}
+
+/// The marks a vehicle leaves on the ground.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Print {
+    fade: Fade,
+    width: f32,
+    /// World units between one and the next along its path.
+    step: f32,
+}
+
+impl Print {
+    fn of(def: &g2_sim::Def, gait: Gait) -> Option<Print> {
+        let r = def.radius.to_f32();
+        match gait {
+            // As wide as our tanks' track span (1.3 r, times the vehicle scale 1.5).
+            Gait::Tracked => Some(Print { fade: Fade::Tread, width: r * 1.3 * 1.5, step: TREAD_STEP }),
+            // The lines are 0.84 of the mark's width apart. What has no pair in front is a bike.
+            Gait::Wheeled => {
+                let width = crate::sculpt::gauge(def).map_or(0.5, |gauge| gauge / 0.84);
+                Some(Print { fade: Fade::Tyre, width, step: TREAD_STEP * 1.5 })
+            }
+            _ => None,
         }
     }
 }
@@ -2353,7 +2408,7 @@ pub fn dust_rate(gait: Gait, speed: f32) -> f32 {
 pub const AMBIENT_PUFFS: usize = 600;
 /// Tread mark segments alive at once (Generals/ZH's high-detail `MaxTankTrackEdges` is 100
 /// per vehicle; we share one pool among all vehicles, and drop the oldest first).
-pub const TREAD_MARKS: usize = 400;
+pub const TREAD_MARKS: usize = 600;
 /// Seconds a tread mark takes to fade (Generals/ZH's `MaxTankTrackFadeDelay` is 30 s at high
 /// detail; 20 s keeps the pool from running out in a big tank battle).
 pub const TREAD_SECS: f32 = 20.0;
@@ -2540,6 +2595,8 @@ pub struct Living {
     /// (`site.rs`).
     pub welds: Vec<(g2_sim::EntityId, Vec3)>,
     pub finished: Vec<(Vec3, f32)>,
+    /// Who is dying right now, where his chest is, and how (`death.rs`).
+    pub throes: Vec<(Vec3, Throe)>,
     /// Blasts still to come: in how many seconds, where and how big.
     pub later: Vec<(f32, Vec3, f32)>,
     /// What burns and is yet to go up: the same.
@@ -2563,6 +2620,13 @@ impl Living {
     /// A blast at `at` as strong as the `k`th of `camera::SHAKE` shakes the view.
     fn jolt(&mut self, at: Vec3, k: usize) {
         self.jolts.push((at, crate::camera::SHAKE[k]));
+    }
+
+    /// Everything on the ground goes up with it, by `risen` at each place.
+    pub fn settle(&mut self, risen: impl Fn(Vec2) -> f32) {
+        for w in &mut self.wrecks {
+            w.0.y += risen(w.0.xz());
+        }
     }
 
     /// A kill's wreck at `at`, radius `r`, `age` seconds old, starts smouldering for `life`
@@ -2633,6 +2697,12 @@ fn emit(s: &mut Spawner, e: Emitter, at: Vec3, scale: f32, age: f32, rng: &mut R
         Emitter::Plume => {
             let p = haze(e.life(), Vec3::Y * 2.2, (0.7 * scale, 3.4 * scale), Fade::Steam, 0.3);
             card(s, at + jitter * 0.15, p);
+        }
+        Emitter::Exhaust { hard, dark } => {
+            let fade = if dark { Fade::Soot } else { Fade::Smoke };
+            let wide = if hard { 1.5 } else { 0.9 };
+            let p = haze(e.life(), Vec3::Y * if hard { 3.0 } else { 1.6 }, (0.25, wide), fade, 0.3);
+            card(s, at + jitter * 0.1, p);
         }
         Emitter::Smoulder { fire } => {
             // Thick and dark at first, thinning as the wreck cools: `fade_out` 1 to 0.
@@ -2716,6 +2786,7 @@ struct Source {
     at: Vec3,
     emitters: Vec<(Emitter, Vec3)>,
     gait: Option<Gait>,
+    print: Option<Print>,
     r: f32,
 }
 
@@ -3066,10 +3137,20 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool) -> Vec<Source> {
             emitters.extend(stacks(def, alpha(def.name)).into_iter().map(|p| (Emitter::Plume, p)));
         }
         let gait = (!building).then(|| Gait::of(def)).filter(|&g| g != Gait::Airborne);
+        if !building && e.is_complete() {
+            // A bulldozer's engine idles; the rest only show theirs on the way.
+            let works = e.vel != SimVec2::ZERO
+                || matches!(e.order, g2_sim::Order::Construct { .. } | g2_sim::Order::Repair { .. });
+            if works || def.is_constructor() {
+                let em = Emitter::Exhaust { hard: works, dark: def.is_constructor() };
+                emitters.extend(crate::sculpt::exhausts(def.name, r).into_iter().map(|p| (em, p)));
+            }
+        }
         if emitters.is_empty() && gait.is_none() {
             continue;
         }
-        out.push(Source { id: e.id, at, emitters, gait, r });
+        let print = gait.and_then(|g| Print::of(def, g));
+        out.push(Source { id: e.id, at, emitters, gait, print, r });
     }
     out
 }
@@ -3153,6 +3234,7 @@ pub fn live(
     }
     for src in sources(sim, alpha) {
         let (at, rot) = roots(src.id).unwrap_or((src.at, Quat::IDENTITY));
+        let near = near(focus, at);
         let trail = living.trails.entry(src.id).or_default();
         trail.frame = frame;
         let moved = trail.at.map_or(Vec3::ZERO, |prev| (at - prev).with_y(0.0));
@@ -3163,7 +3245,7 @@ pub fn live(
             trail.owed[slot] += em.rate() * dt;
             while trail.owed[slot] >= 1.0 {
                 trail.owed[slot] -= 1.0;
-                if budget < EMIT_MAX {
+                if budget < EMIT_MAX || (!near && matches!(em, Emitter::Exhaust { .. })) {
                     continue;
                 }
                 let scale = em.scale(src.r);
@@ -3182,17 +3264,19 @@ pub fn live(
         let back = at - dir * src.r * 0.9;
         while trail.owed[DUST_SLOT] >= 1.0 {
             trail.owed[DUST_SLOT] -= 1.0;
-            if budget > 0 {
+            if budget > 0 && near {
                 let fade = ground_dust(sim, back.x, back.z);
                 budget -= kick(&mut s, gait, back, dir, src.r, fade, 0.0, &mut rng);
             }
         }
-        if gait == Gait::Tracked {
+        if let Some(print) = src.print {
             trail.since_mark += dist;
-            if trail.since_mark >= TREAD_STEP {
+            if trail.since_mark >= print.step {
                 trail.since_mark = 0.0;
                 let yaw = dir.x.atan2(dir.z);
-                lay_tread(&mut s, living, sim, at, yaw, src.r, 0.0);
+                if near {
+                    lay_tread(&mut s, living, sim, at, yaw, print, 0.0);
+                }
             }
         }
     }
@@ -3202,6 +3286,7 @@ pub fn live(
     ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
     beam_feet(&mut s, living, sim, frame, dt, false, &mut budget);
     building_sites(&mut s, living, tick, frame, dt, &mut budget);
+    dying(&mut s, living, tick, frame, dt, &mut budget);
     // Wrecks smoulder for their life, thinning out.
     let mut rng = Rng(tick.wrapping_mul(0x2545_f491) ^ frame);
     for w in &mut living.wrecks {
@@ -3229,6 +3314,15 @@ pub fn live(
             }
         }
     }
+}
+
+/// How far from the ground the camera looks at, `focus`, a vehicle's dust, exhaust and marks are still
+/// drawn: about twice as far as a play-zoom view shows, as they last a few seconds.
+const DRIVING_REACH: f32 = 150.0;
+
+/// Whether what a vehicle at `at` leaves behind may come into view.
+fn near(focus: Option<Vec3>, at: Vec3) -> bool {
+    focus.is_none_or(|f| (at - f).with_y(0.0).length_squared() < DRIVING_REACH * DRIVING_REACH)
 }
 
 /// How many times a second a welder's arc shows.
@@ -3262,6 +3356,55 @@ fn building_sites(s: &mut Spawner, living: &mut Living, tick: u32, frame: u32, d
             };
             s.card(at + out * r * 0.8 + Vec3::Y * 0.5, p, 0.0).insert(Ambient);
             *budget -= 1;
+        }
+    }
+}
+
+/// Flames on those who burn, fumes off the poisoned, and the dust where one comes down.
+///
+/// src: Zero Hour's `FireInfantrySmall` gives off a flame every other frame, of half a second each.
+fn dying(s: &mut Spawner, living: &mut Living, tick: u32, frame: u32, dt: f32, budget: &mut usize) {
+    let puff = |life: f32, vel: Vec3, rise: f32, size: (f32, f32), fade: Fade| Particle {
+        age: 0.0,
+        life,
+        vel,
+        drag: 1.2,
+        gravity: -rise,
+        size: (Vec3::splat(size.0), Vec3::splat(size.1)),
+        fade,
+        spin: 0.6,
+        ground: 0.0,
+    };
+    for (k, (at, throe)) in living.throes.drain(..).enumerate() {
+        let mut rng = Rng(tick.wrapping_mul(0x85eb_ca6b) ^ frame ^ (k as u32).wrapping_mul(0x9e37_79b1));
+        let mut card = |s: &mut Spawner, p: Particle, rng: &mut Rng| {
+            if *budget > 0 {
+                let off = Vec3::new(rng.range(-0.3, 0.3), rng.range(-0.7, 0.3), rng.range(-0.3, 0.3));
+                s.card((at + off).max(Vec3::new(f32::MIN, at.y - 0.5, f32::MIN)), p, 0.0).insert(Ambient);
+                *budget -= 1;
+            }
+        };
+        match throe {
+            Throe::Aflame(much) => {
+                for _ in 0..(dt * 26.0 * much + rng.next()) as usize {
+                    let life = rng.range(0.35, 0.6);
+                    card(s, puff(life, Vec3::Y * 1.6, 2.0, (0.85 * much + 0.25, 0.35), Fade::Flame), &mut rng);
+                }
+                if rng.next() < dt * 4.0 {
+                    card(s, puff(1.4, Vec3::Y * 1.8, 0.8, (0.4, 1.5), Fade::Soot), &mut rng);
+                }
+            }
+            Throe::Foul => {
+                if rng.next() < dt * 5.0 {
+                    card(s, puff(1.0, Vec3::Y * 0.7, 0.4, (0.4, 1.3), Fade::Fumes), &mut rng);
+                }
+            }
+            Throe::Lands => {
+                for _ in 0..4 {
+                    let out = rng.dir(0.3) * rng.range(1.5, 3.0);
+                    card(s, puff(0.8, out, 0.1, (0.5, 1.7), Fade::Dust), &mut rng);
+                }
+            }
         }
     }
 }
@@ -3423,7 +3566,7 @@ fn prime(
                 budget = budget.saturating_sub(emit(s, em, at + rot * off, scale, age, &mut rng, 1.0));
             }
         }
-        let Some(gait) = src.gait else { continue };
+        let Some(gait) = src.gait.filter(|_| near(focus, at)) else { continue };
         let Some((dir, speed)) = heading(sim, src.id) else { continue };
         let rate = dust_rate(gait, speed);
         let back = at - dir * src.r * 0.9;
@@ -3436,13 +3579,13 @@ fn prime(
             // Older puffs were thrown further back along the path.
             budget -= kick(s, gait, back - dir * speed * age, dir, src.r, fade, age, &mut rng);
         }
-        if gait == Gait::Tracked {
+        if let Some(print) = src.print {
             let yaw = dir.x.atan2(dir.z);
-            for k in 0..((speed * 6.0 / TREAD_STEP) as usize).min(30) {
-                let behind = k as f32 * TREAD_STEP;
+            for k in 0..((speed * 6.0 / print.step) as usize).min(30) {
+                let behind = k as f32 * print.step;
                 let age = behind / speed.max(1.0);
                 let p = at - dir * behind;
-                lay_tread(s, living, sim, p.with_y(sim.ground_y(p.x, p.z)), yaw, src.r, age);
+                lay_tread(s, living, sim, p.with_y(sim.ground_y(p.x, p.z)), yaw, print, age);
             }
         }
     }
@@ -3472,14 +3615,37 @@ fn prime(
     }
 }
 
-/// A tread mark under a tracked vehicle of radius `r` at `at`, facing `yaw`, `age` seconds old.
-fn lay_tread(s: &mut Spawner, living: &mut Living, sim: &Sim, at: Vec3, yaw: f32, r: f32, age: f32) {
-    // As wide as our tanks' track span (1.3 r, times the
-    // vehicle scale 1.5), a little longer than a step so the marks overlap.
-    let width = r * 1.3 * 1.5;
-    let y = sim.ground_y(at.x, at.z) + 0.05;
-    let e = s.mark(at.with_y(y), yaw, Vec2::new(width, TREAD_STEP * 1.15), Fade::Tread, TREAD_SECS, age);
-    s.c.entity(e).insert(Mark);
+/// How a mark of `size` lies on the slope at `at`: the height of its middle and its turn. Where the
+/// ground bulges under it, it lies as high as the bulge, or the hill would swallow half of it.
+fn lie(at: Vec3, yaw: f32, size: Vec2, ground: impl Fn(f32, f32) -> f32) -> (f32, Quat) {
+    let (ahead, aside) = (Vec3::new(yaw.sin(), 0.0, yaw.cos()), Vec3::new(yaw.cos(), 0.0, -yaw.sin()));
+    let on = |along: f32, across: f32| {
+        let p = at + ahead * along * size.y / 2.0 + aside * across * size.x / 2.0;
+        p.with_y(ground(p.x, p.z))
+    };
+    let (z, x) = (on(1.0, 0.0) - on(-1.0, 0.0), on(0.0, 1.0) - on(0.0, -1.0));
+    let (z, up) = (z.normalize(), z.cross(x).normalize());
+    let turn = Quat::from_mat3(&Mat3::from_cols(up.cross(z), up, z));
+    let rise = |along: f32, across: f32| (steep(z) * along * size.y + steep(x) * across * size.x) / 2.0;
+    let spots = [(0.0, 0.0), (0.0, 0.84), (0.0, -0.84), (1.0, 0.84), (1.0, -0.84), (-1.0, 0.84), (-1.0, -0.84)];
+    let high = spots.map(|(a, b)| on(a, b).y - rise(a, b)).into_iter().fold(f32::MIN, f32::max);
+    (high, turn)
+}
+
+/// How much `along` rises for each unit it goes across the ground.
+fn steep(along: Vec3) -> f32 {
+    along.y / along.with_y(0.0).length()
+}
+
+/// The mark of a vehicle at `at`, facing `yaw`, `age` seconds old: a little longer than its step, so
+/// that they overlap.
+fn lay_tread(s: &mut Spawner, living: &mut Living, sim: &Sim, at: Vec3, yaw: f32, print: Print, age: f32) {
+    let size = Vec2::new(print.width, print.step * 1.15);
+    let (up, turn) = lie(at, yaw, size, |x, z| sim.ground_y(x, z));
+    let e = s.mark(at.with_y(up + 0.05), yaw, size, print.fade, TREAD_SECS, age);
+    let pose =
+        Transform::from_xyz(at.x, up + 0.05, at.z).with_rotation(turn).with_scale(Vec3::new(size.x, 1.0, size.y));
+    s.c.entity(e).insert((Mark, pose));
     living.treads.push_back(e);
     while living.treads.len() > TREAD_MARKS {
         if let Some(old) = living.treads.pop_front() {
@@ -3637,8 +3803,8 @@ mod tests {
         assert!(distinct.len() > 25, "points vary between buildings: {}", distinct.len());
     }
 
-    /// Tanks and constructors lay tread marks, trucks and fast vehicles only dust, squads a
-    /// little dust, aircraft nothing; standing still throws none.
+    /// What runs on tracks lays tread marks, what rolls on wheels only dust, squads a little
+    /// dust, aircraft nothing; standing still throws none.
     #[test]
     fn gaits_follow_the_models() {
         assert_eq!(Gait::of(def("EU Aegis Tank")), Gait::Tracked);
@@ -3646,6 +3812,16 @@ mod tests {
         assert_eq!(Gait::of(def("EU Howitzer")), Gait::Tracked);
         assert_eq!(Gait::of(def("GLA Technical")), Gait::Wheeled);
         assert_eq!(Gait::of(def("APA Harvester")), Gait::Wheeled);
+        // Slow and armed, or a constructor, and still on wheels; fast, and still on tracks.
+        for name in ["APA Crane", "APA Sunstorm", "EU Assault APC", "GLA Gun Truck", "GLA Mobile Chemist"] {
+            assert_eq!(Gait::of(def(name)), Gait::Wheeled, "{name}");
+        }
+        for name in ["GLA Rocket Artillery", "AOC Tractor", "AOC Budget Cruise"] {
+            assert_eq!(Gait::of(def(name)), Gait::Wheeled, "{name}");
+        }
+        for name in ["EU Sentry Drone", "AOC Doorstop"] {
+            assert_eq!(Gait::of(def(name)), Gait::Tracked, "{name}");
+        }
         assert_eq!(Gait::of(def("EU Recon Trooper")), Gait::Foot);
         assert_eq!(Gait::of(def("EU Stealth Helicopter")), Gait::Airborne);
         for g in [Gait::Tracked, Gait::Wheeled, Gait::Foot, Gait::Afloat, Gait::Airborne] {
@@ -3686,6 +3862,56 @@ mod tests {
         app
     }
 
+    /// On a slope and over a ridge no part of a mark's lines is under the ground.
+    #[test]
+    fn a_mark_lies_on_the_hill() {
+        let hills: [&dyn Fn(f32, f32) -> f32; 3] =
+            [&|x, z| 0.5 * x - 0.3 * z, &|x, z| -(0.3 * x).abs() + 0.2 * z, &|_, _| 2.0];
+        for (n, ground) in hills.into_iter().enumerate() {
+            for yaw in [0.0, 0.7, 2.0, -2.5] {
+                let (at, size) = (Vec3::new(0.2, 0.0, 0.3), Vec2::new(4.0, 1.5));
+                let (up, turn) = lie(at, yaw, size, ground);
+                for (x, z) in [(-0.42, -0.5), (0.42, -0.5), (-0.42, 0.5), (0.42, 0.5), (0.42, 0.0)] {
+                    let p = at.with_y(up + 0.05) + turn * Vec3::new(x * size.x, 0.0, z * size.y);
+                    let above = p.y - ground(p.x, p.z);
+                    assert!(above > 0.0, "hill {n}, {yaw}: {above}");
+                    assert!(above < 0.8, "hill {n}, {yaw}: floats {above}");
+                }
+            }
+        }
+    }
+
+    /// Tracks leave a tank's marks, tyres two lines as far apart as its wheels are, and a bike one.
+    #[test]
+    fn tyres_leave_lines() {
+        let print = |name: &str| Print::of(def(name), Gait::of(def(name)));
+        assert_eq!(print("EU Aegis Tank").unwrap().fade, Fade::Tread);
+        let (car, bike) = (print("GLA Technical").unwrap(), print("GLA Combat Cycle").unwrap());
+        assert_eq!((car.fade, bike.fade), (Fade::Tyre, Fade::Tyre));
+        assert!(car.width > bike.width * 3.0, "{} and {}", car.width, bike.width);
+        assert_eq!(print("GLA Rebel"), None);
+    }
+
+    /// A vehicle leaves marks where the camera looks, and none across the map from there.
+    #[test]
+    fn marks_are_laid_near_the_view() {
+        let here = Vec3::new(50.0, 3.0, 50.0);
+        assert!(near(None, here) && near(Some(here), here + Vec3::X * 100.0));
+        assert!(!near(Some(here), here + Vec3::X * 200.0));
+    }
+
+    /// What smokes as it drives in Zero Hour does here, from a place of its model; a tank doesn't.
+    #[test]
+    fn engines_smoke() {
+        let out = |name: &str| crate::sculpt::exhausts(def(name).name, def(name).radius.to_f32());
+        for name in ["EU Bulldozer", "APA Crane", "GLA Combat Cycle"] {
+            assert!(!out(name).is_empty(), "{name}");
+            let r = def(name).radius.to_f32();
+            assert!(out(name).iter().all(|p| p.length() < r * 2.5 && p.y > 0.0), "{name}: {:?}", out(name));
+        }
+        assert!(out("EU Aegis Tank").is_empty());
+    }
+
     /// However many craters and tread marks are laid, the pools hold at their caps and drop
     /// the oldest first.
     #[test]
@@ -3702,8 +3928,10 @@ mod tests {
         for k in 0..CRATERS * 2 {
             crater(&mut s, &mut living, Vec3::new(k as f32, 0.0, 0.0), 4.0, 0.0, &mut rng);
         }
+        let print = Print::of(def("GLA Gun Truck"), Gait::Wheeled).unwrap();
+        assert!((3.0..6.0).contains(&print.width), "as wide as the lorry: {}", print.width);
         for k in 0..TREAD_MARKS + 50 {
-            lay_tread(&mut s, &mut living, &sim, Vec3::new(0.0, 0.0, k as f32), 0.0, 3.0, 0.0);
+            lay_tread(&mut s, &mut living, &sim, Vec3::new(0.0, 0.0, k as f32), 0.0, print, 0.0);
         }
         queue.apply(world);
         assert_eq!(living.craters.len(), CRATERS);

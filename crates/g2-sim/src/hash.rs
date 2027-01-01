@@ -140,6 +140,9 @@ impl World {
             if p.skill != 0 || p.points != 0 {
                 h.u64(0x736b_0000_0000_0000 | (p.points as u64) << 32 | p.skill as u64);
             }
+            if p.forgiving {
+                h.u64(0x666f_7267);
+            }
             if p.spy_until != 0 {
                 h.u64(0x7370_7900_0000_0000 | p.spy_until as u64);
             }
@@ -309,6 +312,9 @@ impl World {
                 (9, e.fitted.then_some(1)),
                 (10, (e.gun_at != 0).then_some(e.gun_at as u64)),
                 (11, e.trap.map(|t| (t.0.0 as u64) << 32 | t.1.damage as u64)),
+                (12, e.leaves.map(|c| (c.index as u64) << 32 | c.generation as u64)),
+                (13, (e.exit_at != 0).then_some(e.exit_at as u64)),
+                (14, (e.refill_at != 0).then_some(e.refill_at as u64)),
             ] {
                 if let Some(what) = what {
                     h.u64(0x6f75_7400 | tag);
@@ -569,6 +575,11 @@ impl World {
         }
         // Only once a bridge has been hurt, so matches without that hash as before.
         self.bridges.hash_into(|x| h.u64(x));
+        // Only once there is any, so matches on flat maps hash as before.
+        if self.levelled != 0 {
+            h.u64(0x6c65_7665_6c00);
+            h.u64(self.levelled);
+        }
         // Only in a mission, so other matches hash as before. What was said is output only.
         if let Some(m) = &self.mission {
             h.u64(0x6d69_7373_0000 | m.id.0 as u64);

@@ -304,7 +304,8 @@ pub(super) fn chemist(c: &mut Clay) -> Finish {
 /// The combat cycle: a stripped motorbike with a rider and guns on the forks.
 pub(super) fn cycle(c: &mut Clay) -> Finish {
     for (z, r) in [(1.25, 0.48), (-1.15, 0.5)] {
-        c.axle(r, |c| {
+        let motion = if z > 0.0 { Motion::Steered { radius: r, way: 1.0 } } else { Motion::Wheel(r) };
+        c.rolling(motion, |c| {
             c.stuff(Slot::Paint, rgb(0.095, 0.092, 0.088), 0.0);
             c.turned(
                 v(-0.13, r, z),
@@ -353,6 +354,7 @@ pub(super) fn cycle(c: &mut Clay) -> Finish {
     headlight(c, v(0.0, 1.2, 1.1), 0.12, rust());
     // The rider, leaning in: boots, legs, coat, arms, a wrapped head and goggles.
     let coat = rgb(0.36, 0.28, 0.19);
+    c.moving(Motion::Rider);
     c.both(|c| {
         c.matte(rgb(0.27, 0.25, 0.19));
         c.wire(&[v(0.13, 1.12, -0.4), v(0.3, 1.02, 0.18), v(0.25, 0.55, 0.05)], 0.1, 7);
@@ -941,6 +943,7 @@ pub(super) fn artillery(c: &mut Clay) -> Finish {
     for k in 0..7 {
         c.cuboid(v(0.15, y + 0.05, -2.0 + k as f32 * 0.68), v(0.42, 0.1, 0.1));
     }
+    c.moving(Motion::Missile { pivot: ring, trunnion });
     c.paint(tan());
     let m = y + 0.52;
     c.turned(

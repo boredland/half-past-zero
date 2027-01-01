@@ -30,7 +30,8 @@ const GUARD: u32 = 5 * 60 * crate::TICKS_PER_SECOND;
 impl World {
     /// A computer in the player's seat gets its army onto a train that waits for it: it gathers
     /// the nearest `MUSTER` soldiers and vehicles there, fighting on the way, and the dearest go
-    /// aboard while the others keep watch.
+    /// aboard while the others keep watch. When nobody has got in for a while, whoever is on the way is
+    /// wedged, and the nearest others go instead.
     pub(super) fn board(&mut self, run: &mut Run) {
         for (i, o) in run.def.objectives.iter().enumerate() {
             let Goal::Board { tag } = o.goal else { continue };
@@ -47,6 +48,19 @@ impl World {
                 .collect();
             army.sort();
             army.truncate(MUSTER);
+            // Since when there has been as much room as now: the squad keeps it, its leg being the room.
+            let room = ramps.iter().filter_map(|&r| self.garrison_room(PLAYER, r)).sum::<u32>() as u16;
+            let same = run.squads.iter().find(|s| s.tag == Some(tag) && s.leg == room).map(|s| s.since);
+            let since = same.unwrap_or(self.tick);
+            let boards = |w: &World, u: EntityId| matches!(w.entities.get(u).unwrap().order, Order::Garrison { container } if ramps.contains(&container));
+            let wedged: Vec<EntityId> = if self.tick >= since + 3 * PATIENCE {
+                army.iter().map(|a| a.1).filter(|&u| boards(self, u)).collect()
+            } else {
+                Vec::new()
+            };
+            for &u in &wedged {
+                self.entities.get_mut(u).unwrap().order = Order::Idle;
+            }
             // The muster is a squad, so that the seat's AI leaves it alone.
             run.squads.retain(|s| s.tag != Some(tag));
             run.squads.push(Squad {
@@ -54,8 +68,8 @@ impl World {
                 owner: PLAYER,
                 script: Script::Route(&[]),
                 units: army.iter().map(|a| a.1).collect(),
-                leg: 0,
-                since: self.tick,
+                leg: room,
+                since: if wedged.is_empty() { since } else { self.tick },
             });
             let far = |a: &&(Fx, EntityId)| a.0 > NEARBY;
             let idle = |w: &World, u: EntityId| w.entities.get(u).unwrap().order == Order::Idle;
@@ -64,7 +78,12 @@ impl World {
                 self.attack_move(&late, at);
             }
             let mut here: Vec<EntityId> = army.iter().filter(|a| !far(a)).map(|a| a.1).collect();
-            here.sort_by_key(|&u| std::cmp::Reverse(self.rules.def(self.entities.get(u).unwrap().def).cost.credits));
+            if wedged.is_empty() {
+                let cost = |u: EntityId| self.rules.def(self.entities.get(u).unwrap().def).cost.credits;
+                here.sort_by_key(|&u| std::cmp::Reverse(cost(u)));
+            } else {
+                here.retain(|u| !wedged.contains(u));
+            }
             for ramp in ramps {
                 let bound = |e: &Entity| e.order == Order::Garrison { container: ramp };
                 let coming = self.entities.iter().filter(|e| bound(e)).count() as u32;
@@ -181,8 +200,14 @@ impl World {
         let (target, to) = match goal {
             Goal::Destroy { tag } | Goal::DestroyEach { tag } => {
                 let left = run.tags.iter().filter(|t| t.0 == tag && self.kept(run, tag, t.1));
-                let left = left.filter_map(|t| self.entities.get(t.1));
-                match left.min_by_key(|e| (e.pos.distance(mine), e.id)) {
+                let left: Vec<&Entity> = left.filter_map(|t| self.entities.get(t.1)).collect();
+                let nearest = left.iter().min_by_key(|e| (e.pos.distance(mine), e.id));
+                // One that shoots goes before what stands beside it.
+                let gun = nearest.and_then(|n| {
+                    let guns = left.iter().filter(|e| self.rules.def(e.def).weapon().is_some());
+                    guns.filter(|e| e.pos.distance(n.pos) <= STAND).min_by_key(|e| (e.pos.distance(mine), e.id))
+                });
+                match gun.or(nearest) {
                     Some(e) => (Some(e.id), e.pos),
                     None => return false,
                 }
@@ -201,23 +226,43 @@ impl World {
                 hostile && w.rules.def(e.def).weapon().is_some() && e.pos.distance(p) <= r && w.sees(PLAYER, e)
             })
         };
+        // All by the sapper's own way: the army ahead on it, the sapper behind. By each one's own, or as the
+        // crow flies, they part where a cliff lies between.
+        let def = self.rules.def(self.entities.get(sapper).unwrap().def);
+        let way = self.grid_of(def).0.find(mine, to, |c| c.distance(to) <= CLOSE).unwrap_or_default();
+        let along = |r: Fx| way.iter().copied().find(|p| p.distance(mine) >= r).or(way.last().copied());
+        let (ahead, next) = (
+            along(STAND).unwrap_or(to),
+            along(BOUND).filter(|p| target.is_none() || p.distance(to) >= STAND).unwrap_or(mine),
+        );
         let idle = army.iter().all(|&u| self.entities.get(u).unwrap().order == Order::Idle);
         // But not for ever: somebody may be stuck, or be watched by who can't be reached.
         let push = self.tick.is_multiple_of(PUSH);
-        if let Some(&lead) = army.first().filter(|&&u| (idle || push) && !near(self, u, STAND)) {
-            let at = self.entities.get(lead).unwrap().pos;
-            let gap = at - to;
-            let post = if target.is_some() { to + gap.scale(STAND / gap.length().max(STAND)) } else { to };
-            if push || !threat(self, at, NEARBY) || army.len() > FEW {
-                let def = self.rules.def(self.entities.get(lead).unwrap().def);
-                let way = self.grid_of(def).0.find(at, post, |c| c.distance(post) <= CLOSE).unwrap_or_default();
-                let far = way.iter().copied().find(|p| p.distance(at) >= BOUND).unwrap_or(post);
-                let step = far - at;
-                self.attack_move(&army, at + step.scale((BOUND / step.length().max(BOUND)).min(Fx::ONE)));
+        // Who is still to come by parachute is waited for.
+        let more = run.def.triggers.iter().zip(&run.fired).any(|(t, &n)| match t.when {
+            When::Between { done, until, times, .. } => {
+                run.objectives[done as usize] == Status::Done
+                    && run.objectives[until as usize] == Status::Active
+                    && u32::from(n) < u32::from(times)
+                    && t.then.iter().any(
+                        |a| matches!(a, Action::Spawn { forces, .. } if forces.iter().any(|f| f.owner == PLAYER.0)),
+                    )
             }
+            _ => false,
+        });
+        let wait = more && army.len() < ENOUGH;
+        if !army.is_empty() && !wait && (idle || push) && (push || !threat(self, ahead, NEARBY) || army.len() > FEW) {
+            self.attack_move(&army, ahead);
         }
-        let danger = threat(self, to, NEARBY);
-        let there = army.iter().filter(|&&u| near(self, u, STAND + CLOSE)).count();
+        // Soldiers and vehicles from further off: they come when they see somebody.
+        let danger = wait
+            || threat(self, to, NEARBY)
+            || self.entities.iter().any(|e| {
+                let d = self.rules.def(e.def);
+                let hostile = e.owner.is_some_and(|o| !self.allied(PLAYER, o)) && e.hp > 0 && d.is_unit();
+                hostile && d.weapon().is_some() && e.pos.distance(to) <= NEARBY + BOUND && self.sees(PLAYER, e)
+            });
+        let there = army.iter().filter(|&&u| near(self, u, STAND)).count();
         let since = if danger || there * 2 < army.len() { self.tick } else { quiet };
         if !busy {
             if self.tick >= since + PATIENCE {
@@ -239,16 +284,13 @@ impl World {
                     }
                     None => self.drive_on(&[sapper], to),
                 }
-            } else if let Some(front) = (army.iter().copied())
-                .min_by_key(|&u| (self.entities.get(u).unwrap().pos.distance(to), u))
-                .map(|u| self.entities.get(u).unwrap().pos)
+            } else if !wait
+                && !threat(self, ahead, STAND)
+                && army.iter().filter(|&&u| self.entities.get(u).unwrap().pos.distance(ahead) <= STAND).count() * 2
+                    >= army.len()
+                && next.distance(mine) > Fx::from_int(6)
             {
-                // Behind the first of them, not before.
-                let gap = mine - front;
-                let back = front + gap.scale(CLOSE / gap.length().max(CLOSE));
-                if back.distance(mine) > Fx::from_int(6) {
-                    self.drive_on(&[sapper], back);
-                }
+                self.drive_on(&[sapper], next);
             }
         }
         army.push(sapper);
