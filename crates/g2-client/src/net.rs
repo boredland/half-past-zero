@@ -672,7 +672,7 @@ impl Online {
 impl Drop for Online {
     /// Leaving a match is for good. A page that is closed says nothing, and may come back.
     fn drop(&mut self) {
-        if self.playing {
+        if self.playing && !crate::platform::going() {
             self.link.tell("leave");
             crate::rejoin::forget();
         }

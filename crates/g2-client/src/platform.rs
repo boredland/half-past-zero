@@ -64,6 +64,10 @@ mod imp {
         false
     }
 
+    pub fn going() -> bool {
+        false
+    }
+
     pub fn invitation() -> Option<String> {
         None
     }
@@ -183,6 +187,11 @@ mod imp {
     /// Whether the page still plays a film.
     pub fn filming() -> bool {
         page("filming", "").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    /// Whether the page is being closed or reloaded, which ends the game on the way.
+    pub fn going() -> bool {
+        page("going", "").and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
     /// How long the display shows a frame, in seconds, as the page saw before the game ran.
