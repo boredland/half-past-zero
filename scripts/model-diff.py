@@ -8,7 +8,7 @@ differences marked, and the worst spots enlarged. Whether a change is good is fo
 
   scripts/model-diff.py                         everything against the merge base with origin/main
   scripts/model-diff.py "EU Barracks" "GLA *"   only these
-  scripts/model-diff.py --also far,snow         these versions as well: far, snow, built, doors
+  scripts/model-diff.py --also far,snow         these versions as well: far, snow, built, doors, plans
   scripts/model-diff.py --check                 this build against itself: the pictures must be equal
 
 Exit code: 0 nothing differs, 1 something does, 2 it could not be told.
@@ -30,7 +30,7 @@ STORE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "half
 RUN = ROOT / "scripts/igpu-only/run.sh"
 SIZE = (1440, 450)
 # What the client is asked for to draw each version, and the version everybody compares.
-LOOKS = {"near": [], "far": ["--far"], "snow": ["--snow"], "built": ["--built", "0.15,0.4,0.7,0.95"], "doors": ["--doors", "0.5,1"]}
+LOOKS = {"near": [], "far": ["--far"], "snow": ["--snow"], "built": ["--built", "0.15,0.4,0.7,0.95"], "doors": ["--doors", "0.5,1"], "plans": ["--plans", "0.5,1"]}
 # How many base commits keep their pictures.
 KEPT = 5
 # The machine is shared: cargo's jobs, and how many clients draw at once.
@@ -290,7 +290,7 @@ def main():
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("models", nargs="*", help="only these; * stands for anything")
     ask.add_argument("--base", metavar="COMMIT", help="compare with this commit instead of the merge base with origin/main")
-    ask.add_argument("--also", default="", metavar="LOOKS", help="far, snow, built (stages of construction), doors (open)")
+    ask.add_argument("--also", default="", metavar="LOOKS", help="far, snow, built (stages of construction), doors (open), plans (of a lab)")
     ask.add_argument("--pictures", type=int, metavar="N", help="of how many models to make a picture (4, or all that are named)")
     ask.add_argument("--out", type=Path, help="where the pictures go")
     ask.add_argument("--software", action="store_true", help="draw on the CPU")
@@ -298,7 +298,7 @@ def main():
     args = ask.parse_args()
     also = [k.strip() for k in args.also.split(",") if k.strip()]
     if wrong := [k for k in also if k not in LOOKS]:
-        ask.error(f"--also knows far, snow, built and doors, not {', '.join(wrong)}")
+        ask.error(f"--also knows far, snow, built, doors and plans, not {', '.join(wrong)}")
     looks = list(dict.fromkeys(["near", *also]))
 
     commit = None if args.check else git("rev-parse", "--verify", f"{args.base or git('merge-base', 'HEAD', 'origin/main')}^{{commit}}")

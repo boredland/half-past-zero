@@ -760,6 +760,31 @@ mod tests {
     use g2_sim::Faction;
     use g2_sim::world::Event;
 
+    /// A lab's gear is heard once each time it starts to move: as the first plan comes out, and for
+    /// another one as the old goes in and as the new comes out. Who doesn't see the lab hears nothing.
+    #[test]
+    fn a_lab_is_heard_as_its_gear_moves() {
+        let heard = |local: u8| -> Vec<u32> {
+            let forces = ["0:EU Tech Lab@200,200", "1:GLA Command Center@340,340"];
+            let forces = forces.iter().map(|f| crate::scene::force(f).unwrap()).collect();
+            let mut sim = crate::scene::set("Crater Ridge", [Faction::Eu, Faction::Gla], 1, forces).unwrap();
+            sim.local = g2_sim::PlayerId(local);
+            let orders = ["10:EU Tech Lab:Bombardment", "400:EU Tech Lab:Hold the Line"];
+            let orders = orders.map(|o| crate::scene::order(o).unwrap());
+            let motor = |sim: &Sim| sim_cues(sim).iter().filter(|(c, _)| *c == Cue::Off(Engine::Tracks)).count();
+            let mut all = Vec::new();
+            for tick in 0..900 {
+                crate::scene::give(&orders, &mut sim);
+                sim.world.step();
+                all.extend(std::iter::repeat_n(tick, motor(&sim)));
+            }
+            all
+        };
+        // Orders take two ticks to arrive.
+        assert_eq!(heard(0), [12, 402, 402 + g2_sim::defs::PLAN_TICKS]);
+        assert_eq!(heard(1), [0u32; 0]);
+    }
+
     /// Every cue renders to a short sound that never clips, starts and ends at silence (no
     /// click), and carries real signal.
     #[test]

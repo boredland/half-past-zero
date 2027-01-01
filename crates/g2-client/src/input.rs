@@ -1809,7 +1809,7 @@ mod tests {
         assert!(men.len() == 2 && sim.world.crewless(tank));
         let at = sim.world.entity(tank).unwrap().pos;
         let sel = Selection([&men[..], &[aegis]].concat());
-        give_orders(&mut sim, &sel, at, false, false, &mut default());
+        give_orders(&mut sim, &sel, at, Way::Plain, false, &mut default());
         (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
         let order = |id| sim.world.entity(id).unwrap().order;
         assert!(men.iter().all(|&m| order(m) == g2_sim::Order::Garrison { container: tank }));
