@@ -151,6 +151,23 @@ fn reach(distance: f32) -> f32 {
     (distance / crate::camera::DEFAULT_DISTANCE).max(1.0)
 }
 
+/// What is nearer to the camera than this isn't drawn, as a share of its distance: nothing gets there,
+/// not even an aircraft. How far apart two surfaces have to be for the nearer one to be drawn over the
+/// other goes by it. A browser's depths run from -1 to 1 where the desktop's run from 0 to 1, which
+/// takes away all that the engine's reversed depths gain: at its default of 0.1 units, tracks, decals
+/// and patches a few hundredths above the ground were lost in it from far out.
+const NEAR: f32 = 0.05;
+
+pub fn fit_near(distance: f32, projection: &mut Mut<Projection>) {
+    let near = distance * NEAR;
+    if let Projection::Perspective(p) = &**projection
+        && p.near != near
+        && let Projection::Perspective(p) = &mut **projection
+    {
+        (p.near, p.near_clip_plane.w) = (near, -near);
+    }
+}
+
 /// Haze tuned at the default view; further out it starts further away, so a zoomed-out view
 /// is as clear around its centre as the default one.
 fn fog_falloff(k: f32) -> FogFalloff {
@@ -160,6 +177,17 @@ fn fog_falloff(k: f32) -> FogFalloff {
 /// How far shadows reach at the default view. WebGL has only one cascade to spend: it covers
 /// what matters, so its texels stay fine enough.
 const SHADOWS: f32 = if crate::platform::WEB { 220.0 } else { 300.0 };
+
+/// Steps of the shadows' range until it is twice as far: both of the further battlefield cameras (1.4
+/// and 2 times the distance) are on one, and no view's range is more than a fifth longer than it needs.
+const RANGE_STEPS: f32 = 4.0;
+
+/// How many times further than at the default view shadows reach in one from `distance`. It goes by
+/// steps: with the range goes the size of the shadow map's texels, and when that changes with every
+/// bit of a zoom, every shadow's edge crawls for as long as it lasts.
+fn shadow_reach(distance: f32) -> f32 {
+    ((reach(distance).log2() * RANGE_STEPS - 1e-3).ceil() / RANGE_STEPS).exp2()
+}
 
 fn cascades(k: f32) -> CascadeShadowConfigBuilder {
     CascadeShadowConfigBuilder {
@@ -183,8 +211,48 @@ pub fn fit_fog(distance: f32, fog: &mut DistanceFog) {
 }
 
 pub fn fit_cascades(distance: f32, config: &mut CascadeShadowConfig) {
-    let k = reach(distance);
+    let k = shadow_reach(distance);
     if config.bounds.last() != Some(&(SHADOWS * k)) {
         *config = cascades(k).build();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::DEFAULT_DISTANCE;
+
+    /// All the way out there are eight changes of the shadows' range, none of them short of the view.
+    #[test]
+    fn the_shadows_range_goes_by_steps() {
+        let mut ranges: Vec<f32> = (0..4000)
+            .map(|k| {
+                let distance = DEFAULT_DISTANCE * (0.5 + 3.5 * k as f32 / 3999.0);
+                let (far, needed) = (shadow_reach(distance), reach(distance));
+                assert!(far > needed * 0.999 && far < needed * 1.2, "{far} for {needed}");
+                far
+            })
+            .collect();
+        ranges.dedup();
+        assert_eq!(ranges.len(), 9, "{ranges:?}");
+        for camera in [crate::settings::Battlefield::Medium, crate::settings::Battlefield::Far] {
+            let k = camera.distance() / DEFAULT_DISTANCE;
+            assert!(shadow_reach(camera.distance()) / k < 1.02, "{k}");
+        }
+    }
+
+    /// The nearest that is drawn goes along with a zoom, and the lens is left alone without one.
+    #[test]
+    fn the_near_plane_goes_by_the_distance() {
+        let mut app = App::new();
+        let lens = app.world_mut().spawn(Projection::Perspective(default())).id();
+        for (distance, changes) in [(100.0, true), (100.0, false), (400.0, true)] {
+            app.world_mut().clear_trackers();
+            let mut lens = app.world_mut().get_mut::<Projection>(lens).unwrap();
+            fit_near(distance, &mut lens);
+            assert_eq!(lens.is_changed(), changes);
+            let Projection::Perspective(p) = &*lens else { unreachable!() };
+            assert_eq!((p.near, p.near_clip_plane), (distance * NEAR, Vec4::new(0.0, 0.0, -1.0, -p.near)));
+        }
     }
 }

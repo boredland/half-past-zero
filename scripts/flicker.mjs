@@ -202,7 +202,8 @@ try {
     await page.mouse.move(o.w / 2, o.h * 0.4);
     for (; zoom !== v.zoom; zoom += Math.sign(v.zoom - zoom)) { await page.mouse.wheel(0, 100 * Math.sign(v.zoom - zoom)); await page.waitForTimeout(120); }
     await page.waitForTimeout(v.wait ?? 900);
-    await page.evaluate(() => eyeHold());
+    // The time since the last frame is used up first, or the camera would go that far in one.
+    await page.evaluate(async () => { eyeHold(); for (let k = 0; k < 4; k++) await eyeStep(0); });
     for (const k of v.keys) await page.keyboard.down(k);
     if (v.wheel) await page.mouse.wheel(0, 100 * v.wheel);
     const { picture, kept, each, ...r } = await page.evaluate((v) => eyeFilm(v), { ...v, least: o.least });
