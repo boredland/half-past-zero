@@ -730,7 +730,7 @@ pub(crate) fn setup_scene(
             ..default()
         }),
         sickly: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.62, 0.95, 0.34),
+            base_color: Color::srgb(0.50, 0.68, 0.33),
             perceptual_roughness: 0.95,
             ..default()
         }),
