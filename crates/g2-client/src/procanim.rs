@@ -370,8 +370,6 @@ pub struct Pose {
     pub crowd: bool,
     /// How many of a crowd have fallen, of those its model shows.
     pub fallen: u8,
-    /// On his belly.
-    pub prone: bool,
     /// How a soldier holds himself besides all that.
     pub joints: Joints,
     /// What a soldier does with his hands besides fighting.
@@ -524,8 +522,6 @@ const PUMP_SPEED: f32 = 1.3;
 pub(crate) const LOWERED: f32 = 0.7;
 /// Radians a worker bends down for a box.
 const STOOP: f32 = 1.0;
-/// Radians a man on his belly is tipped forward.
-const LYING: f32 = 1.45;
 /// Metres a gun kicks back when it fires, and seconds it takes to run out again.
 const KICK: f32 = 0.35;
 const KICK_SECS: f32 = 0.3;
@@ -843,8 +839,6 @@ pub fn drive(
             blown: crate::fx::blown(now),
             crowd: def.crowd > 0,
             fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
-            // The sniper goes unseen on his belly.
-            prone: pace > 0.0 && def.name == "EU Sniper",
             joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
             work: work.filter(|_| cheer.is_none()),
             idle: d.idle.map_or(0.0, |since| now - since),
@@ -1262,25 +1256,6 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
     {
         let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
         tf = turn(&tf, hip, Quat::from_rotation_z(side * j.splay) * Quat::from_rotation_x(-swing));
-    }
-    if p.prone {
-        // Along the ground on his belly, a leg drawn up and an arm out in turn, the gun ahead.
-        let reach = 0.16 * stride.sin();
-        match limb {
-            Limb::LeftLeg | Limb::RightLeg | Limb::LeftShin(_) | Limb::RightShin(_) => {
-                let side = leg.map_or(1.0, |l| l.0);
-                let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
-                tf = turn(rest, hip, Quat::from_rotation_z(side * (0.12 + reach)));
-            }
-            Limb::Arms(shoulder) => {
-                tf = turn(rest, feet + Vec3::Y * shoulder, Quat::from_rotation_x(-LYING + 0.1));
-                tf.translation.y += reach * 0.5;
-            }
-            _ => tf = *rest,
-        }
-        tf = turn(&tf, feet, Quat::from_rotation_x(LYING));
-        tf.translation += Vec3::new(0.0, 0.3, -hip);
-        return tf;
     }
     if p.pace > 0.0 {
         if leg.is_none() {
