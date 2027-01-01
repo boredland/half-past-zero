@@ -1809,6 +1809,30 @@ mod tests {
         assert_eq!((screen(&app), epoch(&app)), (Screen::Match, before + 2));
     }
 
+    /// Online matches, saved games and replays have no loading page, so what is left of the start's work
+    /// is done before one can begin.
+    #[test]
+    fn what_is_left_to_do_is_done_before_a_match_without_a_loading_page() {
+        use bevy::time::TimeUpdateStrategy::ManualDuration;
+        let (mut app, _) = app();
+        app.init_resource::<crate::curtain::Curtain>()
+            .insert_resource(ManualDuration(std::time::Duration::from_millis(50)))
+            .init_resource::<crate::chores::Chores>();
+        let mut steps = 0;
+        app.world_mut().resource_mut::<crate::chores::Chores>().add(move |_| {
+            steps += 1;
+            steps == 100
+        });
+        act(&mut app, Act::NetStart);
+        assert!(crate::chores::left(app.world()), "the page comes first");
+        for _ in 0..10 {
+            app.update();
+        }
+        assert!(!crate::chores::left(app.world()));
+        // With nothing left there is nothing to wait for.
+        assert!(!crate::curtain::raise(app.world_mut(), Act::NetStart));
+    }
+
     /// A match that can't start leads back to the page it was set up on, which says why.
     #[test]
     fn a_refused_start_leads_back_from_the_loading_page() {

@@ -36,6 +36,9 @@ impl Curtain {
 enum Stage {
     /// `act` starts the match once the page is seen; refused, the menu is back at `from`.
     Raised { act: Act, from: Screen, frames: u32, since: Duration },
+    /// A match may follow on `act` that has no loading page of its own (online, a saved game, a replay).
+    /// What the `chores` have left is done behind this one, so that it doesn't hold that match up.
+    Clearing { act: Act, frames: u32, since: Duration },
     /// The match is there, its first frames being drawn, and after the rehearsal these are counted.
     Settling { frames: u32, smooth: u32 },
 }
@@ -50,10 +53,15 @@ pub fn raise(world: &mut World, act: Act) -> bool {
     if up {
         return true;
     }
+    let since = world.resource::<Time<Real>>().elapsed();
+    if matches!(act, Act::NetAccept | Act::NetStart | Act::Rejoin | Act::OpenPicked) && crate::chores::left(world) {
+        crate::platform::curtain("One moment");
+        world.resource_mut::<Curtain>().0 = Some(Stage::Clearing { act, frames: 0, since });
+        return true;
+    }
     if !matches!(act, Act::Start | Act::StartMission | Act::StartBattle | Act::StartTraining) {
         return false;
     }
-    let since = world.resource::<Time<Real>>().elapsed();
     let mut ui = world.resource_mut::<Ui>();
     let from = std::mem::replace(&mut ui.screen, Screen::Starting);
     ui.starting = crate::menu::starting_title(&ui, act);
@@ -79,6 +87,15 @@ pub fn run(world: &mut World) {
                     world.resource_mut::<Sim>().speed = 0;
                 }
                 started.then_some(Stage::Settling { frames: 0, smooth: 0 })
+            }
+        }
+        Stage::Clearing { act, frames, since } => {
+            if frames < SHOWN.0 || now - since < SHOWN.1 {
+                Some(Stage::Clearing { act, frames: frames + 1, since })
+            } else {
+                crate::chores::finish(world);
+                crate::menu::start(world, act);
+                None
             }
         }
         Stage::Settling { .. } if world.get_resource::<Rehearsal>().is_some_and(Rehearsal::runs) => {

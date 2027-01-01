@@ -69,8 +69,8 @@ impl Room {
     }
 }
 
-/// How long they go on where a match may begin without a loading page: in a lobby and among the saved
-/// games and replays. Nothing moves on these pages, and what is left would hold up the match's first frame.
+/// How long they go on where the next page may have to wait for them (`curtain.rs`): in a lobby and among the saved
+/// games and replays. Nothing moves on these pages.
 const HURRY: Duration = Duration::from_millis(20);
 
 fn hurries(screen: Screen) -> bool {
@@ -145,6 +145,18 @@ fn get_on(world: &mut World, mut played: Local<u32>, mut room: Local<Room>) {
         let hurry = world.get_resource::<Ui>().is_some_and(|u| hurries(u.screen));
         let most = room.after(world.resource::<Time<Real>>().delta());
         work(world, if hurry { HURRY } else { most });
+    }
+}
+
+/// Whether any are left.
+pub fn left(world: &World) -> bool {
+    world.get_resource::<Chores>().is_some_and(|c| !c.0.is_empty())
+}
+
+/// Does all that are left.
+pub fn finish(world: &mut World) {
+    while left(world) {
+        step(world);
     }
 }
 
