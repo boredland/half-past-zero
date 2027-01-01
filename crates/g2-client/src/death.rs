@@ -331,6 +331,8 @@ pub struct Fallen {
     model: Transform,
     motion: Motion,
     rest: Transform,
+    /// How high the ground was there; it may be levelled under him.
+    ground: f32,
 }
 
 /// How far a burning man may run about: as wide as a turn of his is, and how near a wall he comes.
@@ -405,11 +407,13 @@ pub fn leave_bodies(
             fall
         });
         last = Some((m.owner, k, fall));
+        let stood = model.transform_point(feet);
+        let ground = sim.ground_y(stood.x, stood.z);
         let mut part = commands.entity(e);
         part.remove::<(ChildOf, Moving)>().insert((
             crate::menu::MatchEntity,
             global.compute_transform(),
-            Fallen { since: now, fall, model, motion: m.motion, rest: m.rest },
+            Fallen { since: now, fall, model, motion: m.motion, rest: m.rest, ground },
         ));
         if let Some(skin) = assets.as_ref().and_then(|a| skin(fall.how, a)) {
             part.insert(MeshMaterial3d(skin.clone()));
@@ -463,6 +467,8 @@ pub fn lay_bodies(
     let now = crate::rig::sim_seconds(&sim, &fixed);
     let then = std::mem::replace(&mut *before, now);
     let mut throes = Vec::new();
+    // All of a man's parts are over one spot.
+    let mut spot = (Vec2::NAN, 0.0);
     for (e, f, mut tf) in &mut bodies {
         let age = now - f.since;
         if !(0.0..f.fall.over()).contains(&age) {
@@ -473,8 +479,10 @@ pub fn lay_bodies(
         let Motion::Soldier { feet, limb, .. } = f.motion else { continue };
         let feet = f.model.transform_point(feet);
         let at = feet + m.off;
-        let ground =
-            if m.off.with_y(0.0) == Vec3::ZERO { 0.0 } else { sim.ground_y(at.x, at.z) - sim.ground_y(feet.x, feet.z) };
+        if spot.0 != at.xz() {
+            spot = (at.xz(), sim.ground_y(at.x, at.z));
+        }
+        let ground = spot.1 - f.ground;
         tf.set_if_neq(f.fall.part(&m, &f.model, f.motion, &f.rest, ground));
         if limb != Limb::Body {
             continue;
@@ -597,5 +605,45 @@ mod tests {
         for how in [Death::Shot, Death::Poisoned, Death::RunOver] {
             assert_eq!(farthest(how).x, 0.0, "{how:?}");
         }
+    }
+
+    /// A body lies as low or high as the ground does now, when that has been levelled for a building since
+    /// he fell.
+    #[test]
+    fn a_body_goes_with_the_ground() {
+        let name = "random:2:7:400:2";
+        let file = g2_maps::load_file_named(&g2_maps::vendored_root(), name).unwrap();
+        let players = Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Gla], true);
+        let mut sim = Sim::new(file.to_map_def(name), Some(file), 1, players);
+        sim.fog = false;
+        let base = sim.to_world(sim.world.map.spawns[0]);
+        let spots: Vec<Vec3> = (0..1600)
+            .map(|k| base + Vec3::new((k % 40) as f32 * 2.0 - 40.0, 0.0, (k / 40) as f32 * 2.0 - 40.0))
+            .map(|p| p.with_y(sim.ground_y(p.x, p.z)))
+            .collect();
+        let moved = |sim: &Sim| spots.iter().copied().find(|p| (sim.ground_y(p.x, p.z) - p.y).abs() > 0.3);
+        let fell = loop {
+            sim.step();
+            assert!(sim.world.tick() < 4 * 60 * g2_sim::TICKS_PER_SECOND, "nothing was levelled");
+            if let Some(at) = moved(&sim) {
+                break at;
+            }
+        };
+        let now = sim.ground_y(fell.x, fell.z);
+        let mut app = App::new();
+        app.insert_resource(sim).init_resource::<Time<Fixed>>().add_systems(Update, lay_bodies);
+        let since = crate::rig::sim_seconds(app.world().resource::<Sim>(), app.world().resource::<Time<Fixed>>()) - 3.0;
+        let parts = parts_for(def("EU Recon Trooper"));
+        let body = parts.iter().find(|p| matches!(p.motion, Motion::Soldier { limb: Limb::Body, .. })).unwrap();
+        let mut lies = |ground: f32| {
+            let model = Transform::from_translation(fell.with_y(ground));
+            let (motion, rest) = (body.motion, body.transform());
+            let fallen = Fallen { since, fall: fall(Death::Shot, 0.3), model, motion, rest, ground };
+            let e = app.world_mut().spawn((fallen, Transform::default())).id();
+            app.update();
+            app.world().get::<Transform>(e).unwrap().translation
+        };
+        let (before, after) = (lies(fell.y), lies(now));
+        assert!(before.distance(after) < 1e-3, "{before} is not {after}");
     }
 }

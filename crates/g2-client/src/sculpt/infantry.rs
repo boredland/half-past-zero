@@ -383,13 +383,13 @@ fn launcher(c: &mut Clay, w: Sleeve, f: impl FnOnce(&mut Clay)) {
     c.set(v(-0.37, 2.2, 0.0), FLAT, f);
 }
 
-/// Arms at the rope of a flag, its pole and, in the owner's colour, its cloth as it is once up; `facing`
+/// Arms at the rope of a flag, its pole, which reaches into the ground as that may fall away, and, in the owner's colour, its cloth as it is once up; `facing`
 /// is how his chest is turned.
 fn flag(c: &mut Clay, facing: Quat, w: Sleeve) {
     c.moving(on(Limb::Tool(Tool::Rope, SHOULDER)));
     reach(c, facing, w, v(-0.05, 1.66, POLE - 0.07), v(0.05, 2.0, POLE - 0.07));
     c.moving(on(Limb::Tool(Tool::Pole, SHOULDER)));
-    c.matte(rgb(0.46, 0.45, 0.42)).rod(v(0.0, 0.0, POLE), v(0.0, 4.1, POLE), 0.032, 7);
+    c.matte(rgb(0.46, 0.45, 0.42)).rod(v(0.0, -0.4, POLE), v(0.0, 4.1, POLE), 0.032, 7);
     c.matte(brass()).lump(v(0.0, 4.13, POLE), FLAT, v(0.1, 0.1, 0.1), 7);
     c.moving(on(Limb::Tool(Tool::Cloth, SHOULDER)));
     c.team();
