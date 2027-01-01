@@ -75,20 +75,28 @@ struct Springs {
 /// The springs of `def`'s hull; none for what walks, flies or stands.
 ///
 /// src: Zero Hour's locomotors: `AccelerationPitchLimit`, `PitchStiffness`, `PitchDamping`,
-/// `RollStiffness` and `RollDamping`, of each unit's own or of the kind it is of.
+/// `RollStiffness` and `RollDamping`, of each unit's own or of the kind it is of. The Humvee's,
+/// which the Avenger shares, and the sentry's have no limit: they don't rock.
 fn springs(def: &g2_sim::Def) -> Option<Springs> {
-    let gait = crate::fx::Gait::of(def);
-    let has = |s: &str| def.name.contains(s);
+    use crate::fx::Gait;
+    let has = |names: &[&str]| names.iter().any(|s| def.name.contains(s));
     let of = |limit: f32, pitch, roll| Some(Springs { limit: limit.to_radians(), pitch, roll });
-    match gait {
-        _ if !def.is_unit() || has("Fox") || has("Drone") => None,
-        _ if has("Heavy Tank") || has("Colossus") => of(2.0, (0.05, 0.8), (0.05, 0.3)),
-        _ if has("Gun Truck") => of(3.0, (0.1, 0.85), (0.1, 0.85)),
-        _ if has("Technical") => of(6.0, (0.5, 0.5), (0.5, 0.5)),
-        _ if has("Buggy") => of(5.0, (0.1, 0.1), (0.05, 0.1)),
-        crate::fx::Gait::Tracked => of(5.0, (0.05, 0.8), (0.025, 0.3)),
-        crate::fx::Gait::Wheeled => of(5.0, (0.1, 0.5), (0.1, 0.5)),
-        _ => None,
+    if !def.is_unit() || !matches!(Gait::of(def), Gait::Tracked | Gait::Wheeled) {
+        return None;
+    }
+    match () {
+        _ if has(&["Fox", "Drone", "EU APC", "Assault APC"]) => None,
+        _ if has(&["Heavy Tank", "Colossus"]) => of(2.0, (0.05, 0.8), (0.05, 0.3)),
+        _ if has(&["Battle Bus", "Bomb Truck"]) => of(2.0, (0.05, 0.8), (0.025, 0.3)),
+        _ if has(&["Gun Truck"]) => of(3.0, (0.1, 0.85), (0.05, 0.3)),
+        _ if has(&["Mobile Chemist"]) => of(3.0, (0.05, 0.1), (0.02, 0.1)),
+        _ if has(&["Radar Van"]) => of(3.0, (0.1, 0.2), (0.05, 0.1)),
+        _ if has(&["Harvester"]) => of(4.0, (0.2, 0.5), (0.05, 0.5)),
+        _ if has(&["Technical"]) => of(6.0, (0.5, 0.5), (0.5, 0.5)),
+        _ if has(&["Buggy"]) => of(5.0, (0.1, 0.1), (0.05, 0.1)),
+        // The tanks', and as well the crane's, the nuclear gun's, the rocket launcher's and the
+        // APA's two lorries'.
+        _ => of(5.0, (0.05, 0.8), (0.025, 0.3)),
     }
 }
 

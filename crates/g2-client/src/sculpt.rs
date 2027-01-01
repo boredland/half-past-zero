@@ -427,6 +427,11 @@ pub fn model_of(name: &str) -> Option<u8> {
     MODELS.iter().position(|m| m.name == name).map(|k| k as u8)
 }
 
+/// Whether the def called `name` runs on tracks, by its model.
+pub fn tracked(name: &str) -> bool {
+    model_of(name).is_some_and(|k| parts(k as usize, None).iter().any(|p| p.motion == Motion::Tread))
+}
+
 /// The parts of `model` at radius `r`.
 pub fn parts_for(model: u8, r: f32) -> Vec<Part> {
     let s = r / radius(model);

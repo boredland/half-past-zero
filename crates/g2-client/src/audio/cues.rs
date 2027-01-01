@@ -96,10 +96,10 @@ impl Engine {
             _ if def.flies() && def.name.starts_with("AOC ") => Engine::Jet,
             _ if def.jet.is_some() || def.is_support_jet() => Engine::Jet,
             _ if def.flies() => Engine::Rotor,
-            Armour::Heavy => Engine::Tracks,
-            Armour::Light if def.name.contains("Cycle") => Engine::Bike,
-            Armour::Light => Engine::Wheels,
-            _ => return None,
+            Armour::Infantry | Armour::Structure => return None,
+            _ if def.name.contains("Cycle") => Engine::Bike,
+            _ if crate::sculpt::tracked(def.name) => Engine::Tracks,
+            _ => Engine::Wheels,
         })
     }
 }
