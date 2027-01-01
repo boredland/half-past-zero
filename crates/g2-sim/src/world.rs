@@ -2358,8 +2358,7 @@ impl World {
     }
 
     fn order_guard(&mut self, player: PlayerId, units: &[EntityId], what: Aim, air: bool) -> Result<(), Reject> {
-        let mut units =
-            self.own_units(player, units, |d| !air || d.guards_air).map_err(|_| Reject::CannotAttack)?;
+        let mut units = self.own_units(player, units, |d| !air || d.guards_air).map_err(|_| Reject::CannotAttack)?;
         match what {
             Aim::Unit(ward) => {
                 let w = self.entities.get(ward).filter(|w| w.hp > 0).ok_or(Reject::NoSuchEntity)?;
@@ -3784,9 +3783,7 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let attacks = matches!(
             order,
-            Order::Attack { .. }
-                | Order::AttackGround { .. }
-                | Order::AttackMove { engaged: Some(_), .. }
+            Order::Attack { .. } | Order::AttackGround { .. } | Order::AttackMove { engaged: Some(_), .. }
         );
         let swoops = attacks || matches!(order, Order::Guard { engaged: Some(_), .. });
         let speed = self.jet_speeds(e).filter(|_| swoops).map_or(speed, |s| s[0]);
@@ -3892,8 +3889,10 @@ impl World {
                 let (ward, at) = if lost { (None, pos) } else { (ward, at) };
                 let (post, near) = self.post(ward, at, within, radius);
                 let weapon = weapon.filter(|_| !waits);
-                let weapon =
-                    weapon.map(|w| crate::defs::Weapon { targets: if air { crate::defs::Targets::Air } else { w.targets }, ..w });
+                let weapon = weapon.map(|w| crate::defs::Weapon {
+                    targets: if air { crate::defs::Targets::Air } else { w.targets },
+                    ..w
+                });
                 let target = weapon.and_then(|w| {
                     let any = crate::defs::Weapon { min_range: Fx::ZERO, ..w };
                     engaged
@@ -3968,48 +3967,47 @@ impl World {
                 let (p, arrived) = self.approach(id, post, Fx::ZERO, speed);
                 (p, if arrived || self.slot_taken(id, p, post) { Order::Idle } else { order })
             }
-            Order::Attack { target } | Order::Avenge { target: Some(target), .. } => match (
-                weapon,
-                self.quarry(id, target).map(|t| (t.pos, t.def, self.aloft(t))),
-            ) {
-                // A weapon that can't reach the target's domain (a tank at a helicopter) drops
-                // the order, as an attack order on it is refused in the first place.
-                (Some(w), Some((tpos, tdef, flying))) if w.harms_at(self.rules.def(tdef), flying) => {
-                    let gap = tpos.distance(pos) - self.rules.def(tdef).radius;
-                    let reach = w.range_vs(flying).unwrap_or(Fx::ZERO);
-                    match deploy {
-                        // Packed, with the target beyond the cannon but within the howitzer's
-                        // reach: stop and set up rather than drive closer.
-                        Some(dep)
-                            if !deployed
-                                && gap > reach
-                                && in_band(dep.weapon, gap, flying)
-                                && !self.blocked(id, target, dep.weapon) =>
-                        {
-                            self.start_deploy(id, dep.ticks);
-                            return;
+            Order::Attack { target } | Order::Avenge { target: Some(target), .. } => {
+                match (weapon, self.quarry(id, target).map(|t| (t.pos, t.def, self.aloft(t)))) {
+                    // A weapon that can't reach the target's domain (a tank at a helicopter) drops
+                    // the order, as an attack order on it is refused in the first place.
+                    (Some(w), Some((tpos, tdef, flying))) if w.harms_at(self.rules.def(tdef), flying) => {
+                        let gap = tpos.distance(pos) - self.rules.def(tdef).radius;
+                        let reach = w.range_vs(flying).unwrap_or(Fx::ZERO);
+                        match deploy {
+                            // Packed, with the target beyond the cannon but within the howitzer's
+                            // reach: stop and set up rather than drive closer.
+                            Some(dep)
+                                if !deployed
+                                    && gap > reach
+                                    && in_band(dep.weapon, gap, flying)
+                                    && !self.blocked(id, target, dep.weapon) =>
+                            {
+                                self.start_deploy(id, dep.ticks);
+                                return;
+                            }
+                            // Too close for a gun that is all it has.
+                            Some(dep) if !deployed && reach < Fx::ZERO && gap < dep.weapon.min_range => (pos, order),
+                            // Deployed but the target left the howitzer's band or is out of sight: pack up to follow.
+                            Some(_) if deployed && (!in_band(w, gap, flying) || self.blocked(id, target, w)) => {
+                                self.pack(id);
+                                return;
+                            }
+                            _ => (self.engage(id, target, w, speed), order),
                         }
-                        // Too close for a gun that is all it has.
-                        Some(dep) if !deployed && reach < Fx::ZERO && gap < dep.weapon.min_range => (pos, order),
-                        // Deployed but the target left the howitzer's band or is out of sight: pack up to follow.
-                        Some(_) if deployed && (!in_band(w, gap, flying) || self.blocked(id, target, w)) => {
-                            self.pack(id);
-                            return;
-                        }
-                        _ => (self.engage(id, target, w, speed), order),
                     }
+                    // Unarmed itself, it takes those inside near enough.
+                    (_, Some((tpos, tdef, _))) if let Some(reach) = self.reach_inside(id, target) => {
+                        let hidden = self.view_blocked(id, target);
+                        let near = self.rules.def(tdef).radius + if hidden { Fx::ZERO } else { reach - SLACK };
+                        (self.approach(id, tpos, near, speed).0, order)
+                    }
+                    _ => match order {
+                        Order::Avenge { post, .. } => (pos, Order::Avenge { post, target: None }),
+                        _ => (pos, Order::Idle),
+                    },
                 }
-                // Unarmed itself, it takes those inside near enough.
-                (_, Some((tpos, tdef, _))) if let Some(reach) = self.reach_inside(id, target) => {
-                    let hidden = self.view_blocked(id, target);
-                    let near = self.rules.def(tdef).radius + if hidden { Fx::ZERO } else { reach - SLACK };
-                    (self.approach(id, tpos, near, speed).0, order)
-                }
-                _ => match order {
-                    Order::Avenge { post, .. } => (pos, Order::Avenge { post, target: None }),
-                    _ => (pos, Order::Idle),
-                },
-            },
+            }
             Order::AttackMove { dest, pace, engaged } => match weapon {
                 None => (pos, Order::Idle),
                 Some(w) => {

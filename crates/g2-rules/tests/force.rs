@@ -155,7 +155,8 @@ fn a_guard_against_aircraft_spares_the_ground() {
         run(w, 30 * S);
         assert_eq!(hp(w, tank) < whole, !air);
         if !air {
-            let parked = |w: &World| matches!(w.entity(plane).unwrap().flight.unwrap().phase, FlightPhase::Parked { .. });
+            let parked =
+                |w: &World| matches!(w.entity(plane).unwrap().flight.unwrap().phase, FlightPhase::Parked { .. });
             until(w, 60 * S, "home for more", parked);
             until(w, 60 * S, "off again", |w| w.entity(plane).unwrap().flight.unwrap().aloft());
             assert!(matches!(w.entity(plane).unwrap().order, Order::Guard { .. }));

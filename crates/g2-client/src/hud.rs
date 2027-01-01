@@ -1714,9 +1714,7 @@ impl Slot {
     /// The alpha's icon for the slot, under `ui/images/`.
     fn icon(self, rules: &g2_sim::Rules) -> Option<&'static str> {
         match self {
-            Slot::Def(d) | Slot::Out(_, d) => {
-                crate::alpha_hud::icon_for(rules.def(d).name).map(|(icon, _)| icon)
-            }
+            Slot::Def(d) | Slot::Out(_, d) => crate::alpha_hud::icon_for(rules.def(d).name).map(|(icon, _)| icon),
             Slot::Upgrade(u) => crate::alpha_hud::upgrade_icon(rules.upgrade(u).name),
             Slot::Ability(..) => Some("AbilitiesUpgrades/AdvancedOrdinance"),
             Slot::Cancel | Slot::Sell => None,

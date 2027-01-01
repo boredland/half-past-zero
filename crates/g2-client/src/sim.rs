@@ -262,9 +262,7 @@ impl Sim {
             CommandKind::Attack { units, .. }
             | CommandKind::AttackMove { units, .. }
             | CommandKind::AttackGround { units, .. }
-            | CommandKind::ForceAttack { units, .. } => {
-                units.first().map(|&u| (u, true))
-            }
+            | CommandKind::ForceAttack { units, .. } => units.first().map(|&u| (u, true)),
             _ => self.answering,
         };
         match &mut self.online {
