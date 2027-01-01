@@ -140,7 +140,7 @@ impl Ai {
         let world = look.world;
         let Some((timing, waves)) = self.orders(world) else { return };
         let (me, rules) = (self.player, world.rules);
-        let theirs = |e: &&Entity| e.is_complete() && world.hostile(me, e.owner);
+        let theirs = |e: &&Entity| e.is_complete() && world.known_foe(me, e);
         self.campaign.tech |= world.entities().filter(theirs).any(|e| base::is_tech(rules, e.def));
         self.campaign.weapon |=
             world.entities().filter(theirs).any(|e| rules.def(e.def).role() == Some(BuildingRole::Superweapon));
@@ -409,7 +409,7 @@ impl Ai {
         let me = self.player;
         let (Some(home), Some((timing, waves))) = (home, self.orders(world)) else { return };
         let seen: Vec<&Entity> =
-            world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e)).collect();
+            world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && world.sees(me, e)).collect();
         self.use_charges(world, mine, &seen, out);
         let now = self.now(world, &timing);
         let broke = now.wave.is_some() && !base::earning(world, me, mine);
@@ -564,7 +564,7 @@ impl Ai {
         let at = middle(units);
         let prey = world.entities().filter(|e| {
             let d = world.rules.def(e.def);
-            world.hostile(self.player, e.owner)
+            world.known_foe(self.player, e)
                 && e.hp > 0
                 && e.inside.is_none()
                 && (is_supply(d) || d.collector().is_some() && !d.is_constructor())
@@ -583,7 +583,7 @@ impl Ai {
     fn hunt(&self, world: &World, units: &[&Entity], home: Vec2, out: &mut Vec<CommandKind>) {
         let there = |e: &&Entity| {
             let d = world.rules.def(e.def);
-            world.hostile(self.player, e.owner)
+            world.known_foe(self.player, e)
                 && e.hp > 0
                 && e.inside.is_none()
                 && e.sent.is_none()

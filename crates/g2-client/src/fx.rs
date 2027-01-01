@@ -134,8 +134,15 @@ impl Look {
             // A unit's own blast: the Dragon Tank's firestorm burns on as napalm does, the
             // Sunstorm's core breach flashes white like the neutron bomb, the rest is a big fire.
             ShellSource::Blast { def } => {
-                let name = world.rules.def(def).name;
-                if name.contains("Dragon") {
+                let d = world.rules.def(def);
+                let name = d.name;
+                if d.blast.is_some_and(|b| b.damage == 0 && b.cloud.is_some()) {
+                    // All that is left of a Scud Storm is its poison.
+                    Look::Strike { toxic: true, nuke: false, missile: false }
+                } else if d.role() == Some(g2_sim::defs::BuildingRole::Tunnel) {
+                    // The ground over a tunnel being dug.
+                    Look::Shell { toxic: false, napalm: false }
+                } else if name.contains("Dragon") {
                     Look::Shell { toxic: false, napalm: true }
                 } else {
                     Look::Strike { toxic: false, nuke: name.contains("Sunstorm"), missile: false }

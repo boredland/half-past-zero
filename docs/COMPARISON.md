@@ -201,7 +201,20 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
 | EU Harvester | Carries eight, drops men by rope | **Done** (`ropes.rs`): eight places, three for a vehicle, and its Recon Troopers come down on four ropes, to the ground or into a held house, where each takes on two. It hovers to take people in and doesn't land; stop it first, as it won't wait for them while it collects |
-| EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
+| EU Sniper | Hidden while still, even shooting; detects at 200 | **Done** |
+
+### The GLA's own
+
+Read on 31 December 2026 against the 1.04 data and EA's released source of Zero Hour.
+
+| What | Original | Ours |
+|---|---|---|
+| Demo Trap | Goes off near an enemy or only on command, as its owner switches it; beeps for a second before the blast, however it ends | **Done** (`blast_delay`, "Only on Command"), with a light that blinks for that second |
+| Stinger Site | 20 a missile on the ground, 30 at aircraft; AP Rockets improve only the first | **Done** (`air_damage`, `ground`) |
+| Sneak Attack | The ground hurts as the tunnel comes up: 10 within 35 at once, 50 within 50 after 1 s and again after 2.5 s. The tunnel leaves no hole | **Done** (`quakes`) |
+| Saboteur | Command center, superweapon and Strategy Center: what they charge starts over. Internet Center: off for 15 s, its hackers too. Factories 30 s, power for all plants 30 s, $1000 from a supply center. Nothing else can be entered; the drop zone's module is commented out | **Done** (`Def::sabotaged`), the AntiOrcCoalition's buildings by what they do |
+| Scud Storm destroyed | Leaves a medium pool of toxin: 2 each half second within 80, 30 s | **Done** |
+| Hidden men in a house | One with only Jarmen Kell, a Hijacker or a Pathfinder in it stays nobody's to look at, even as they fire, until a detector finds them | **Done** (`furtive`). Who suspects it can have it fired at, and the computer doesn't know either |
 
 ### Different, and it shows
 

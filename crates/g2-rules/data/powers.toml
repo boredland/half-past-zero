@@ -736,6 +736,12 @@ recharge = 150
 kind = "raise"
 building = "gla_sneak_tunnel"
 delay = 5
+# src: `GLASneakAttackTunnelNetworkStart`: `SneakAttackShockwaveWeaponSmall` after 10 ms and `...Big` after 1 and 2.5 s.
+quakes = [
+    { after = 0.01, blast = { damage = 10, kind = "melee", radius = 35 } },
+    { after = 1, blast = { damage = 50, kind = "melee", radius = 50 } },
+    { after = 2.5, blast = { damage = 50, kind = "melee", radius = 50 } },
+]
 
 [[support]]
 faction = "gla"

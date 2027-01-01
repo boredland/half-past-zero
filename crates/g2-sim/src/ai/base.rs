@@ -348,7 +348,7 @@ pub(super) fn safe(world: &World, me: PlayerId, p: Vec2, radius: Fx) -> bool {
         let hides = world.hidden(e) && !world.vision(me).detected.contains(&e.id);
         e.hp > 0 && (d.is_unit() || d.is_building()) && !works && !hides
     };
-    !world.entities().any(|e| world.hostile(me, e.owner) && e.pos.distance(p) - radius <= SAFE && threat(e))
+    !world.entities().any(|e| world.known_foe(me, e) && e.pos.distance(p) - radius <= SAFE && threat(e))
 }
 
 impl Ai {
@@ -923,7 +923,7 @@ impl Ai {
             }
             // Not into the guns that just shot the last one.
             let raided = world.entities().any(|e| {
-                world.hostile(me, e.owner)
+                world.known_foe(me, e)
                     && e.pos.distance(center.pos) <= RAIDED
                     && strength(world, e) > 0
                     && world.sees(me, e)
@@ -1028,7 +1028,7 @@ impl Ai {
     /// building that others wait for.
     fn clock(&self, look: &Look) -> u32 {
         let (world, rules) = (look.world, look.world.rules);
-        let tech = |e: &Entity| e.is_complete() && world.hostile(self.player, e.owner) && is_tech(rules, e.def);
+        let tech = |e: &Entity| e.is_complete() && world.known_foe(self.player, e) && is_tech(rules, e.def);
         world.tick() + if world.entities().any(tech) { 200 * TICKS_PER_SECOND } else { 0 }
     }
 
@@ -1266,7 +1266,7 @@ impl Ai {
             })
             .collect();
         let known: Vec<&Entity> =
-            world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.attackable(me, e.id)).collect();
+            world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && world.attackable(me, e.id)).collect();
         let guarded = |p: Vec2| {
             known.iter().any(|e| {
                 let d = rules.def(e.def);
@@ -1472,7 +1472,7 @@ impl Ai {
         let tick = world.tick();
         let vision = world.vision(me);
         let near = |p: Vec2| {
-            let seen = world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e));
+            let seen = world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && world.sees(me, e));
             let ground = seen.filter(|e| !world.aloft(e));
             ground.min_by_key(|e| (e.pos.distance(p), e.id)).map(|e| e.pos)
         };
@@ -1560,7 +1560,7 @@ impl Ai {
         let known = || {
             world
                 .entities()
-                .filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.attackable(me, e.id))
+                .filter(|e| world.known_foe(me, e) && e.hp > 0 && world.attackable(me, e.id))
                 .filter(|e| reach(e) > 0)
         };
         let dear = |e: &&Entity| (rules.def(e.def).cost.credits, std::cmp::Reverse(e.id));
@@ -1608,7 +1608,7 @@ impl Ai {
         // the price of each.
         let units: Vec<(Vec2, i64)> = world
             .entities()
-            .filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e))
+            .filter(|e| world.known_foe(me, e) && e.hp > 0 && world.sees(me, e))
             .filter(|e| rules.def(e.def).is_unit() && !world.aloft(e))
             .map(|e| (e.pos, rules.def(e.def).cost.credits))
             .collect();
@@ -1677,7 +1677,7 @@ impl Ai {
                 .filter(|&p| vision.is_explored(p) && !near_base(world, look.mine, p)),
             PowerKind::CashHack { .. } => world
                 .entities()
-                .filter(|e| world.hostile(me, e.owner) && e.hp > 0 && is_supply(rules.def(e.def)) && world.sees(me, e))
+                .filter(|e| world.known_foe(me, e) && e.hp > 0 && is_supply(rules.def(e.def)) && world.sees(me, e))
                 .min_by_key(|e| e.id)
                 .map(|e| e.pos),
             PowerKind::Scramble { radius } => {

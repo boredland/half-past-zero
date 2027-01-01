@@ -109,13 +109,20 @@ cooldown = 0
 name = "Sabotage Building"
 kind = "act"
 range = 5
-act = { do = "sabotage", lasts = 30, credits = 1000 }
+# src: `SabotageDuration`, `SabotagePowerDuration` and `StealCashAmount` of `GLAInfantrySaboteur`.
+act = { do = "sabotage", lasts = 30, network = 15, credits = 1000 }
 cooldown = 0
 
 # The Demo Trap's, for when its owner won't wait.
 [set_off]
 name = "Set Off"
 kind = "detonate"
+cooldown = 0
+
+# src: `Command_SetDemoTrapManualDetonation` and the proximity one it goes back to.
+[on_command]
+name = "Only on Command"
+kind = "switch"
 cooldown = 0
 
 # The GLA Agent's (Jarmen Kell's) other round.
