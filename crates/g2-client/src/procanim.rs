@@ -20,7 +20,7 @@ use g2_sim::{EntityId, Order};
 
 use crate::alpha::Action;
 use crate::haul::Haul;
-use crate::models::{Gear, Jack, Leaf, Limb, Motion, Rig, SOLDIER_HIP};
+use crate::models::{Also, Gear, Jack, Leaf, Limb, Motion, Rig, SOLDIER_HIP, Stage};
 use crate::sim::{Sim, to_world};
 use crate::surface::{TREAD_PHASES, TREAD_PITCH};
 use crate::view::SimRef;
@@ -59,6 +59,8 @@ pub struct Drive {
     sides: [f32; 2],
     /// How fast its rotary guns turn, radians a second.
     spin: f32,
+    /// How far off the front an idle lab's gun looks, radians (`idle_look`).
+    look: f32,
     /// How far its model is from where it stands, in its own frame (`haul::berth`).
     berth: Vec3,
     /// What it is, once it has been posed.
@@ -159,6 +161,7 @@ impl Drive {
             pace: 0.0,
             sides: [-1e3; 2],
             spin: 0.0,
+            look: 0.0,
             berth: Vec3::ZERO,
             def: None,
             pose,
@@ -211,6 +214,10 @@ pub struct Pose {
     pub haul: Haul,
     /// How far open the doors of its bays are, 0 to 1.
     pub doors: [f32; BAYS],
+    /// How far each of a lab's battle plans is set up, 0 to 1, in the order of `Plan`.
+    pub plans: [f32; 3],
+    /// Seconds it has been at work: what a lab's dishes turn by, which stop where they are.
+    pub worked: f32,
 }
 
 /// How far a soldier's joints are from where his walk or his aim has them, radians.
@@ -243,6 +250,48 @@ fn swung(door: &g2_sim::defs::Door, at: u32, secs: f32) -> f32 {
     let opening = 1.0 + ticks / door.opens.max(1) as f32;
     let closing = 1.0 - (ticks - door.stays as f32) / door.closes.max(1) as f32;
     opening.min(closing).clamp(0.0, 1.0)
+}
+
+/// How high a lab's gun points while it has no target. The Strategy Center's rests at 45 degrees, which
+/// from our camera is straight into the barrel.
+pub const PLAN_GUN_REST: f32 = 0.3;
+/// And which way, radians off the front: sideways, as the Strategy Center's (`NaturalTurretAngle`), so
+/// that one sees how long it is.
+pub const PLAN_GUN_SIDE: f32 = 1.15;
+/// The work on Bombardment after which the gun is up, and only has to be laid.
+const GUN_UP: f32 = 0.78;
+
+/// Which way an idle lab's gun looks `t` seconds on, radians off where it rests: one way for a while,
+/// then another (the Strategy Center's idle scan).
+fn idle_look(t: f32) -> f32 {
+    let n = (t / 3.5).floor() as i64 as u32;
+    let k = (n.wrapping_mul(0x9e37_79b1).rotate_left(13).wrapping_mul(0x85eb_ca6b) >> 16) as f32 / 65_535.0;
+    (k - 0.5) * 1.05
+}
+
+/// Whether the gun of the lab `e` is on a target or lately was, and then points where the rules have
+/// turned it: they keep it there between shots (`World::lay`).
+pub fn lays(world: &g2_sim::World, e: &g2_sim::Entity) -> bool {
+    let rests = world.rules.def(e.def).turret.map_or(0, |t| t.rests);
+    e.laid > 0 && e.laid + rests >= world.tick()
+}
+
+/// How far the plans of the lab `e` are set up, 0 to 1, `ticks` into the match. One that is sold puts
+/// them away before its walls come down.
+fn plans(world: &g2_sim::World, e: &g2_sim::Entity, ticks: f32) -> [f32; 3] {
+    if e.plan.is_none() {
+        return [0.0; 3];
+    }
+    let (was, will) = (e.plan_parts(world.tick()), e.plan_parts(world.tick() + 1));
+    let on = (ticks - world.tick() as f32).clamp(0.0, 1.0);
+    let left = match world.standing_share(e) {
+        Some(stands) => ((stands - 0.88) / 0.12).clamp(0.0, 1.0),
+        None => 1.0,
+    };
+    std::array::from_fn(|k| {
+        let out = was[k] as f32 + (will[k] as f32 - was[k] as f32) * on;
+        out / g2_sim::defs::PLAN_TICKS as f32 * left
+    })
 }
 
 /// Whether each of the doors of `e` is open, or on its way to be. A factory's opens for a unit about
@@ -334,11 +383,27 @@ pub fn drive(
     let now = crate::rig::sim_seconds(&sim, &fixed);
     let tick_secs = 1.0 / g2_sim::TICKS_PER_SECOND as f32;
     for (r, tf, mut d) in &mut roots {
-        let Some(e) = world.entity(r.0).filter(|e| sim.sees(e) || e.disguise.is_some()) else { continue };
+        let Some(e) = world.entity(r.0).filter(|e| sim.sees(e) || e.disguise.is_some()) else {
+            // A lab that is out of sight as the match is loaded stands as it was last seen.
+            if d.seen.is_none()
+                && let Some(seen) = world.vision(sim.local).memory.get(&r.0)
+            {
+                d.pose.plans = seen.parts.map(|p| p as f32 / g2_sim::defs::PLAN_TICKS as f32);
+                (d.pose.turret, d.pose.elevation) = (PLAN_GUN_SIDE, PLAN_GUN_REST);
+            }
+            continue;
+        };
         let def = world.rules.def(e.def);
+        // A lab has its gun for one of its plans.
+        let plans = plans(world, e, now / tick_secs);
+        let plan_gun = def.other.filter(|_| e.plan.is_some());
         let shot = fire.as_ref().and_then(|f| f.0.get(&r.0)).copied();
         let fired = shot.map_or(1e3, |(tick, ..)| now - tick as f32 * tick_secs);
-        let aimed = aim_target(&sim, r.0);
+        let lays = plan_gun.is_some() && lays(world, e);
+        // A lab gets no order to fire: it is known what its gun is being turned onto.
+        let found = e.laying.filter(|_| lays).and_then(|t| world.entity(t));
+        let aimed =
+            aim_target(&sim, r.0).or_else(|| found.map(|t| (to_world(t.pos), crate::view::flight_height(&sim, t))));
         let target = aimed.map(|(at, _)| at).or_else(|| shot.map(|(_, at, _)| to_world(at)));
         let aim = target.map(|at| {
             let local = tf.rotation.inverse() * (at - tf.translation);
@@ -346,7 +411,7 @@ pub fn drive(
         });
         // A gun lays for the weapon it has now: packed, a Thunderfist's direct-fire cannon
         // holds it about level; set up, its howitzer raises it.
-        let weapon = def.weapon_for(e.deploy == DeployState::Deployed);
+        let weapon = def.weapon_for(e.deploy == DeployState::Deployed).or(plan_gun);
         let lift = match (target, weapon) {
             (Some(at), Some(w)) => {
                 let (here, there) = (tf.translation.with_y(0.0), at.with_y(0.0));
@@ -354,6 +419,11 @@ pub fn drive(
                 let air = aimed.map_or(0.0, |(_, h)| h);
                 elevation(here.distance(there), ground(there) + air - ground(here), w)
             }
+            // Between two shots it stays as it is.
+            _ if lays && d.seen.is_some() => d.pose.elevation,
+            // Seen for the first time in such a pause, as after loading a game, as if for half its range.
+            (_, Some(w)) if lays => elevation(w.range.to_f32() / 2.0, 0.0, w),
+            _ if plan_gun.is_some() => PLAN_GUN_REST,
             _ => 0.0,
         };
         // Forward distance since the last frame; the first frame after spawning covers none.
@@ -385,6 +455,24 @@ pub fn drive(
             (None, Some(_)) => crate::sim::Previous::default().bearings(e, 1.0)[1],
             (_, None) if def.is_unit() && e.flight.is_none() => 0.0,
             _ => turret,
+        };
+        // An idle gun looks about.
+        let works = e.owner.is_some() && e.is_complete() && e.works(world.rules);
+        let turret = if plan_gun.is_some() {
+            let idle = !lays && works && plans[0] >= 1.0;
+            let rest = if lays { 0.0 } else { PLAN_GUN_SIDE };
+            let want = rest + if idle { idle_look(now + d.phase) } else { 0.0 };
+            d.look = d.seen.map_or(want, |then| {
+                let step = (now - then).max(0.0) * if lays { 4.0 } else { 0.6 };
+                d.look + (want - d.look).clamp(-step, step)
+            });
+            turret + d.look
+        } else {
+            turret
+        };
+        let worked = match d.seen {
+            None => now + d.phase,
+            Some(then) => d.pose.worked + if works { (now - then).max(0.0) } else { 0.0 },
         };
         // The hull rocks by the frames that went by: back from a shot, and as it starts and stops.
         let frame = |t: f32| (t / tick_secs + 1e-3).floor();
@@ -487,6 +575,8 @@ pub fn drive(
             travel: d.pose.travel + travel,
             unit: def.is_unit(),
             doors,
+            plans,
+            worked,
             working,
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
@@ -533,17 +623,22 @@ pub fn elevation(run: f32, rise: f32, w: g2_sim::defs::Weapon) -> f32 {
 }
 
 /// Puts every moving part where its root's `Pose` has it, and a tread on the mesh of its run.
-/// Parts at rest are left untouched, so they cost nothing downstream.
+/// Parts at rest are left untouched, so they cost nothing downstream, and the gear of a battle plan that
+/// isn't out isn't drawn.
 #[allow(clippy::type_complexity)]
 pub fn pose_parts(
     far: Option<Res<crate::view::FarView>>,
     roots: Query<&Drive>,
-    mut parts: Query<(&Moving, &mut Transform, Option<(&Tread, &mut Mesh3d)>)>,
+    mut parts: Query<(&Moving, &mut Transform, Option<&mut Visibility>, Option<(&Tread, &mut Mesh3d)>)>,
 ) {
     let far = far.is_some_and(|f| f.0);
-    for (m, mut tf, tread) in &mut parts {
+    for (m, mut tf, visible, tread) in &mut parts {
         let Ok(d) = roots.get(m.owner) else { continue };
         tf.set_if_neq(place(m.motion, &m.rest, &d.pose));
+        if let (Motion::Plan(_), Some(mut visible)) = (m.motion, visible) {
+            let there = tf.scale != Vec3::ZERO;
+            visible.set_if_neq(if there { Visibility::Inherited } else { Visibility::Hidden });
+        }
         if let Some((tread, mut mesh)) = tread {
             let want = &if far { &tread.far } else { &tread.near }[tread_phase(d.pose.travel)];
             if mesh.0 != *want {
@@ -612,6 +707,7 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         Motion::Soldier { k, feet, hip, limb } => soldier(rest, k, feet, hip, limb, p),
         Motion::Haul(gear) => haul(rest, gear, p),
         Motion::Door { bay, leaf } => door(rest, leaf, p.doors[bay as usize]),
+        Motion::Plan(stage) => staged(rest, &stage, p),
     }
 }
 
@@ -669,6 +765,40 @@ fn haul(rest: &Transform, gear: Gear, p: &Pose) -> Transform {
             };
             turn(&out, r.foot.unwrap_or(r.top), swing)
         }
+    }
+}
+
+/// A part that a battle plan brings out, or that makes way for one (`models::Stage`).
+fn staged(rest: &Transform, s: &Stage, p: &Pose) -> Transform {
+    let share = s.share(p.plans);
+    let smooth = |from: f32, to: f32| {
+        let t = ((share - from) / (to - from).max(1e-3)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let done = smooth(s.span.0, s.span.1);
+    let away = if s.out { 1.0 - done } else { done };
+    // What is stowed, or has sunk out of the way, isn't there.
+    if away >= 1.0 && (s.out || s.by != Vec3::ZERO) {
+        return Transform { scale: Vec3::ZERO, ..*rest };
+    }
+    let laid = smooth(GUN_UP, 1.0);
+    let mut tf = *rest;
+    if let Also::Barrel(trunnion) = s.also {
+        let up = std::f32::consts::FRAC_PI_2;
+        tf.translation -= Vec3::Z * run_back(p, trunnion.x);
+        tf = turn(&tf, trunnion, Quat::from_rotation_x(-(up + (p.elevation - up) * laid)));
+    }
+    if away > 0.0 {
+        let size = Vec3::ONE.lerp(s.size, away);
+        tf.translation = s.pivot + (tf.translation - s.pivot) * size;
+        tf.scale *= size;
+        tf = turn(&tf, s.pivot, Quat::from_scaled_axis(s.tilt * away));
+        tf.translation += s.by * away;
+    }
+    match s.also {
+        Also::Turret | Also::Barrel(_) => turn(&tf, s.pivot, Quat::from_rotation_y(p.turret * laid)),
+        Also::Sweep(hub, rate) => turn(&tf, hub, Quat::from_rotation_y((p.worked * rate).rem_euclid(TAU))),
+        Also::Nothing => tf,
     }
 }
 
@@ -929,6 +1059,8 @@ mod tests {
                     let off = at.translation.distance(rest.translation);
                     assert!(off < 1e-3 && at.rotation.angle_between(rest.rotation) < 1e-3, "{p:?} moves: {at:?}");
                 }
+                // Its plan isn't set up.
+                Motion::Plan(Stage { out: true, .. }) => assert_eq!(at.scale, Vec3::ZERO, "{p:?} shows"),
                 _ => assert_eq!(at, rest, "{p:?} moves standing"),
             }
         }
@@ -1287,6 +1419,132 @@ mod tests {
         app.world_mut().resource_mut::<Sim>().world.submit(PlayerId(0), order);
         let gone = (0..900).any(|_| step(&mut app)[1] == [0.0; BAYS]);
         assert!(gone, "shut while it is away");
+    }
+
+    /// A scene (`scene.rs`) seen by `local`, and what draws the lab in it.
+    fn lab_scene(forces: &[&str], local: u8) -> (App, EntityId, Entity) {
+        let forces = forces.iter().map(|f| crate::scene::force(f).unwrap()).collect();
+        let sides = [g2_sim::Faction::Eu, g2_sim::Faction::Gla];
+        let mut sim = crate::scene::set("Crater Ridge", sides, 1, forces).unwrap();
+        (sim.local, sim.speed) = (g2_sim::PlayerId(local), 0);
+        let lab = sim.world.entities().find(|e| e.def == g2_rules::ids::EU_TECH_LAB).unwrap().id;
+        let mut app = App::new();
+        app.insert_resource(sim).init_resource::<Time<Fixed>>().add_systems(Update, drive);
+        let root = app.world_mut().spawn((SimRef(lab), Transform::default(), Drive::new(lab))).id();
+        (app, lab, root)
+    }
+
+    /// Takes the match `ticks` on, `orders` given at theirs, and draws every one of them: the plans as
+    /// they were shown.
+    fn shown(app: &mut App, root: Entity, ticks: u32, orders: &[crate::scene::Order]) -> Vec<[f32; 3]> {
+        let step = |_| {
+            let mut sim = app.world_mut().resource_mut::<Sim>();
+            crate::scene::give(orders, &mut sim);
+            sim.world.step();
+            app.update();
+            app.world().get::<Drive>(root).unwrap().pose.plans
+        };
+        (0..ticks).map(step).collect()
+    }
+
+    const LAB: [&str; 3] = ["0:EU Tech Lab@200,200", "0:EU Power Plant@150,200", "1:GLA Command Center@340,340"];
+
+    /// A lab brings out what belongs to its plan and puts it away again at an even pace, and drawn
+    /// afresh in the middle of it, as after loading a game, it stands there just the same.
+    #[test]
+    fn a_lab_sets_up_its_plans() {
+        let orders = ["0:EU Tech Lab:Bombardment", "300:EU Tech Lab:Search and Destroy", "860:EU Tech Lab:Sell"];
+        let orders = orders.map(|o| crate::scene::order(o).unwrap());
+        let (mut app, lab, root) = lab_scene(&LAB, 0);
+        let all = shown(&mut app, root, 850, &orders);
+        for (k, pair) in all.windows(2).enumerate() {
+            for (a, b) in pair[0].iter().zip(pair[1]) {
+                assert!((a - b).abs() < 0.006, "tick {k}: {pair:?}");
+            }
+            assert!(pair[0].iter().filter(|p| **p > 0.0).count() <= 1, "one at a time: {pair:?}");
+        }
+        assert!((all[105][0] - 0.5).abs() < 0.02, "{:?}", all[105]);
+        assert_eq!((all[280], all[849]), ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]));
+        assert!((all[405][0] - 0.5).abs() < 0.02 && (all[615][2] - 0.5).abs() < 0.02, "{:?} {:?}", all[405], all[615]);
+        // Another one of it, made now.
+        let fresh = app.world_mut().spawn((SimRef(lab), Transform::default(), Drive::new(lab))).id();
+        app.update();
+        let pose = |app: &App, e| app.world().get::<Drive>(e).unwrap().pose.plans;
+        assert_eq!(pose(&app, root), pose(&app, fresh));
+        // Sold, it puts the radar away before it goes down itself.
+        let sale = shown(&mut app, root, 75, &orders);
+        let stands = app.world().resource::<Sim>().world.entity(lab);
+        assert!(stands.is_some_and(|e| e.selling.is_some()) && sale[74] == [0.0; 3], "{:?}", sale[74]);
+    }
+
+    /// An enemy sees a lab change its plan only while they see the lab; out of their sight it stands as
+    /// they last saw it, and is drawn so after loading a game as well.
+    #[test]
+    fn a_lab_in_the_fog_keeps_the_look_it_had() {
+        let scout = "1:GLA Technical@214,226";
+        let forces: Vec<&str> = LAB.into_iter().chain([scout]).collect();
+        let orders = ["0:EU Tech Lab:Hold the Line", "700:EU Tech Lab:Search and Destroy"];
+        let orders = orders.map(|o| crate::scene::order(o).unwrap());
+        let (mut app, lab, root) = lab_scene(&forces, 1);
+        assert_eq!(shown(&mut app, root, 300, &orders)[299], [0.0, 1.0, 0.0], "in plain sight");
+        {
+            let world = &mut app.world_mut().resource_mut::<Sim>().world;
+            let unit = world.entities().find(|e| world.rules.def(e.def).name == "GLA Technical").unwrap().id;
+            let target = g2_sim::Vec2::from_int(330, 320);
+            world.submit(g2_sim::PlayerId(1), g2_sim::CommandKind::Move { units: vec![unit], target });
+        }
+        shown(&mut app, root, 390, &orders);
+        let sim = app.world().resource::<Sim>();
+        assert!(!sim.sees(sim.world.entity(lab).unwrap()), "the scout has left");
+        assert_eq!(shown(&mut app, root, 600, &orders)[599], [0.0, 1.0, 0.0], "as it was last seen");
+        assert_eq!(app.world().resource::<Sim>().world.entity(lab).unwrap().plan_parts(1290)[2], 210, "it has changed");
+        let fresh = app.world_mut().spawn((SimRef(lab), Transform::default(), Drive::new(lab))).id();
+        app.update();
+        assert_eq!(app.world().get::<Drive>(fresh).unwrap().pose.plans, [0.0, 1.0, 0.0]);
+    }
+
+    /// The gun of a lab points at what the rules have it fire at, raised, from before the first shot and
+    /// on through the pauses between shots.
+    #[test]
+    fn a_labs_gun_stays_on_its_target() {
+        let forces: Vec<&str> = LAB.into_iter().chain(["1:APA Bunker@200,290"]).collect();
+        let orders = [crate::scene::order("0:EU Tech Lab:Bombardment").unwrap()];
+        let (mut app, lab, root) = lab_scene(&forces, 0);
+        shown(&mut app, root, 300, &orders);
+        let mut shots = 0;
+        for tick in 0..480 {
+            shown(&mut app, root, 1, &orders);
+            let world = &app.world().resource::<Sim>().world;
+            let Some(e) = world.entity(lab).filter(|e| lays(world, e)) else { continue };
+            let fires =
+                |v: &g2_sim::world::Event| matches!(v, g2_sim::world::Event::Fired { shooter, .. } if *shooter == lab);
+            shots += world.events().iter().filter(|v| fires(v)).count();
+            let pose = &app.world().get::<Drive>(root).unwrap().pose;
+            if shots > 0 {
+                let off = (pose.turret - crate::sim::radians(e.turret)).sin().abs();
+                assert!(off < 0.05 && pose.elevation > 0.25, "{tick}: {off} off, {} up", pose.elevation);
+            }
+        }
+        assert!(shots >= 2, "{shots} shots");
+    }
+
+    /// A lab's plan works without power, as in Zero Hour (`Def::needs_power`), so its radar turns on.
+    #[test]
+    fn a_radar_turns_without_power() {
+        let orders = ["0:EU Tech Lab:Search and Destroy", "300:EU Power Plant:Sell"];
+        let orders = orders.map(|o| crate::scene::order(o).unwrap());
+        let (mut app, _, root) = lab_scene(&LAB, 0);
+        let worked = |app: &App| app.world().get::<Drive>(root).unwrap().pose.worked;
+        shown(&mut app, root, 250, &orders);
+        let then = worked(&app);
+        shown(&mut app, root, 30, &orders);
+        assert!((worked(&app) - then - 1.0).abs() < 0.05, "it turns");
+        shown(&mut app, root, 230, &orders);
+        let then = worked(&app);
+        shown(&mut app, root, 30, &orders);
+        let sim = app.world().resource::<Sim>();
+        assert!(!sim.world.entities().any(|e| e.def == g2_rules::ids::EU_POWER), "sold");
+        assert!((worked(&app) - then - 1.0).abs() < 0.05, "it still turns");
     }
 
     /// The mirror of a match at one tick shows every moving part in the same place however

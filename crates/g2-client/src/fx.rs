@@ -177,13 +177,11 @@ pub fn gun_of(source: ShellSource) -> Option<g2_sim::DefId> {
 
 /// How far ahead of a model's middle and how high the end of its gun is with the gun laid `angle`
 /// above level; `None` for one without a barrel.
-fn laid_muzzle(def: g2_sim::DefId, angle: f32) -> Option<(f32, f32)> {
-    let trunnion = crate::models::parts_for(g2_rules::rules().def(def)).into_iter().find_map(|p| match p.motion {
-        crate::models::Motion::Barrel { trunnion, .. } => Some(trunnion),
-        _ => None,
-    })?;
+fn laid_muzzle(def: g2_sim::DefId, angle: f32) -> Option<(f32, f32, Vec3)> {
+    let parts = crate::models::parts_for(g2_rules::rules().def(def));
+    let (pivot, trunnion) = parts.into_iter().find_map(|p| p.motion.barrel())?;
     let long = muzzle_of(def).0 - trunnion.z;
-    Some((trunnion.z + long * angle.cos(), trunnion.y + long * angle.sin()))
+    Some((trunnion.z - pivot.z + long * angle.cos(), trunnion.y + long * angle.sin(), pivot.with_y(0.0)))
 }
 
 /// Where shot `nth` of a fight leaves a model that has several barrels or tubes, in its frame with
@@ -238,10 +236,8 @@ fn muzzle_of(def: g2_sim::DefId) -> (f32, f32) {
     static ALL: std::sync::OnceLock<Vec<(f32, f32)>> = std::sync::OnceLock::new();
     let find = |d: &g2_sim::Def| {
         let r = d.radius.to_f32();
-        let guns = crate::models::parts_for(d).into_iter().filter_map(|p| match p.motion {
-            crate::models::Motion::Barrel { .. } => Some((p.at.z + p.size.z / 2.0, p.at.y)),
-            _ => None,
-        });
+        let barrels = crate::models::parts_for(d).into_iter().filter(|p| p.motion.barrel().is_some());
+        let guns = barrels.map(|p| (p.at.z + p.size.z / 2.0, p.at.y));
         let front = guns.max_by(|a, b| a.0.total_cmp(&b.0));
         front.unwrap_or(match d.armour {
             g2_sim::Armour::Infantry => (0.7, 1.4),
@@ -2013,7 +2009,9 @@ fn shell(
     // It leaves the end of the barrel, laid the way it goes.
     let ahead = f.at(0.02) - a;
     let laid = ahead.y.atan2(ahead.with_y(0.0).length()).clamp(0.0, crate::procanim::MAX_ELEVATION);
-    if let Some((reach, up)) = gun.filter(|_| above.is_none()).and_then(|g| laid_muzzle(g, laid)) {
+    if let Some((reach, up, pivot)) = gun.filter(|_| above.is_none()).and_then(|g| laid_muzzle(g, laid)) {
+        // Its ring may be off the model's middle.
+        a += Quat::from_rotation_y(hull) * pivot;
         a += ahead.with_y(0.0).normalize_or_zero() * reach + Vec3::Y * (up - SHELL_MUZZLE);
         f.from = a;
     }
