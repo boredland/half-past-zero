@@ -4086,7 +4086,14 @@ impl World {
                 Some(c) if self.enterable(owner, container, id) => {
                     // At the wall of a long house, wherever that is.
                     let (cpos, cr) = (c.pos, self.rules.def(c.def).radius);
-                    let contact = if c.body.is_some() { self.touch(id, container) } else { cr + radius };
+                    let contact = if c.body.is_some() {
+                        self.touch(id, container)
+                    } else if d.body.is_some() {
+                        // One vehicle can't drive up closer to another than bumper to bumper.
+                        cr.max(footprint(self.rules.def(c.def))[1]) + radius.max(footprint(d)[1])
+                    } else {
+                        cr + radius
+                    };
                     let (p, arrived) = self.approach(id, cpos, contact, speed);
                     if arrived && self.crewless(container) {
                         self.acts.push((id, container, crate::defs::Act::Hijack));

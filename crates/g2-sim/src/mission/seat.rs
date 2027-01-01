@@ -67,15 +67,6 @@ impl World {
             here.sort_by_key(|&u| std::cmp::Reverse(self.rules.def(self.entities.get(u).unwrap().def).cost.credits));
             for ramp in ramps {
                 let bound = |e: &Entity| e.order == Order::Garrison { container: ramp };
-                // A vehicle the crowd keeps from the ramp gives its place to somebody else for now.
-                for &(_, u) in &army {
-                    let e = self.entities.get(u).unwrap();
-                    let steers = self.rules.def(e.def).body.is_some();
-                    if bound(e) && steers && (e.vel == Vec2::ZERO || self.tick > e.stuck.1 + PATIENCE) {
-                        self.entities.get_mut(u).unwrap().order = Order::Idle;
-                        here.retain(|&h| h != u);
-                    }
-                }
                 let coming = self.entities.iter().filter(|e| bound(e)).count() as u32;
                 let room = self.garrison_room(PLAYER, ramp).unwrap_or(0).saturating_sub(coming);
                 here.retain(|&u| !matches!(self.entities.get(u).unwrap().order, Order::Garrison { .. }));
