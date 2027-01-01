@@ -80,6 +80,20 @@ struct Springs {
     surges: bool,
     /// How fast a bump on its way sets it rocking at most, radians a frame.
     bounce: f32,
+    /// How far its front wheels turn, radians, and whether it leans into its turns.
+    lock: f32,
+    leans: bool,
+}
+
+/// What `spring` makes of `def`, looked up once: asked for every vehicle in every frame.
+fn springs(def: &g2_sim::Def) -> Option<Springs> {
+    static ALL: std::sync::OnceLock<Vec<Option<Springs>>> = std::sync::OnceLock::new();
+    let defs = g2_rules::rules().defs;
+    match defs.element_offset(def) {
+        Some(id) => ALL.get_or_init(|| defs.iter().map(spring).collect())[id],
+        // One that a test made up.
+        None => spring(def),
+    }
 }
 
 /// The springs of `def`'s hull; none for what walks, flies or stands.
@@ -89,10 +103,19 @@ struct Springs {
 /// kind it is of. The Humvee's, which the Avenger shares, and the sentry's have no limit: only the
 /// ground tips those. The bus's and the bomb truck's `ForwardAccelerationPitchFactor` is 0. The bike
 /// has no stiffness sideways, as its clips lean it.
-fn springs(def: &g2_sim::Def) -> Option<Springs> {
+fn spring(def: &g2_sim::Def) -> Option<Springs> {
     use crate::fx::Gait;
     let has = |names: &[&str]| names.iter().any(|s| def.name.contains(s));
-    let of = |limit: f32, pitch, roll| Springs { limit: limit.to_radians(), pitch, roll, surges: true, bounce: 0.0 };
+    let (lock, leans) = (lock(def), has(&["Cycle"]));
+    let of = |limit: f32, pitch, roll| Springs {
+        limit: limit.to_radians(),
+        pitch,
+        roll,
+        surges: true,
+        bounce: 0.0,
+        lock,
+        leans,
+    };
     let bumpy =
         |bounce: f32, s: Springs| Springs { bounce: bounce.to_radians() / g2_sim::TICKS_PER_SECOND as f32, ..s };
     if !def.is_unit() || !matches!(Gait::of(def), Gait::Tracked | Gait::Wheeled) {
@@ -535,14 +558,14 @@ pub fn drive(
                 }
             }
             let mut goal = d.stood.map_or(Vec2::ZERO, |s| s.2);
-            if def.name.contains("Cycle") {
+            if s.leans {
                 let second = g2_sim::TICKS_PER_SECOND as f32;
                 goal.y -= banked(went * second, turning * second);
             }
             // Zero Hour's `WHEEL_SMOOTHNESS`: a tenth of the way a frame.
             let turned =
                 if turning.abs() < 1e-4 { 0.0 } else { turning.signum() * if travel < 0.0 { -1.0 } else { 1.0 } };
-            steer += (turned * lock(def) - steer) * (1.0 - 0.9f32.powi(frames as i32));
+            steer += (turned * s.lock - steer) * (1.0 - 0.9f32.powi(frames as i32));
             for k in 0..frames {
                 let pace = went / def.speed().to_f32().max(1e-3);
                 let bump = s.bounce * pace.min(1.0);

@@ -3204,6 +3204,7 @@ pub fn live(
     }
     for src in sources(sim, alpha) {
         let (at, rot) = roots(src.id).unwrap_or((src.at, Quat::IDENTITY));
+        let near = near(focus, at);
         let trail = living.trails.entry(src.id).or_default();
         trail.frame = frame;
         let moved = trail.at.map_or(Vec3::ZERO, |prev| (at - prev).with_y(0.0));
@@ -3214,7 +3215,7 @@ pub fn live(
             trail.owed[slot] += em.rate() * dt;
             while trail.owed[slot] >= 1.0 {
                 trail.owed[slot] -= 1.0;
-                if budget < EMIT_MAX {
+                if budget < EMIT_MAX || (!near && matches!(em, Emitter::Exhaust { .. })) {
                     continue;
                 }
                 let scale = em.scale(src.r);
@@ -3233,7 +3234,7 @@ pub fn live(
         let back = at - dir * src.r * 0.9;
         while trail.owed[DUST_SLOT] >= 1.0 {
             trail.owed[DUST_SLOT] -= 1.0;
-            if budget > 0 {
+            if budget > 0 && near {
                 let fade = ground_dust(sim, back.x, back.z);
                 budget -= kick(&mut s, gait, back, dir, src.r, fade, 0.0, &mut rng);
             }
@@ -3243,7 +3244,9 @@ pub fn live(
             if trail.since_mark >= print.step {
                 trail.since_mark = 0.0;
                 let yaw = dir.x.atan2(dir.z);
-                lay_tread(&mut s, living, sim, at, yaw, print, 0.0);
+                if near {
+                    lay_tread(&mut s, living, sim, at, yaw, print, 0.0);
+                }
             }
         }
     }
@@ -3280,6 +3283,15 @@ pub fn live(
             }
         }
     }
+}
+
+/// How far from the ground the camera looks at, `focus`, a vehicle's dust, exhaust and marks are still
+/// drawn: about twice as far as a play-zoom view shows, as they last a few seconds.
+const DRIVING_REACH: f32 = 150.0;
+
+/// Whether what a vehicle at `at` leaves behind may come into view.
+fn near(focus: Option<Vec3>, at: Vec3) -> bool {
+    focus.is_none_or(|f| (at - f).with_y(0.0).length_squared() < DRIVING_REACH * DRIVING_REACH)
 }
 
 /// How many times a second a welder's arc shows.
@@ -3474,7 +3486,7 @@ fn prime(
                 budget = budget.saturating_sub(emit(s, em, at + rot * off, scale, age, &mut rng, 1.0));
             }
         }
-        let Some(gait) = src.gait else { continue };
+        let Some(gait) = src.gait.filter(|_| near(focus, at)) else { continue };
         let Some((dir, speed)) = heading(sim, src.id) else { continue };
         let rate = dust_rate(gait, speed);
         let back = at - dir * src.r * 0.9;
@@ -3789,6 +3801,14 @@ mod tests {
         assert_eq!((car.fade, bike.fade), (Fade::Tyre, Fade::Tyre));
         assert!(car.width > bike.width * 3.0, "{} and {}", car.width, bike.width);
         assert_eq!(print("GLA Rebel"), None);
+    }
+
+    /// A vehicle leaves marks where the camera looks, and none across the map from there.
+    #[test]
+    fn marks_are_laid_near_the_view() {
+        let here = Vec3::new(50.0, 3.0, 50.0);
+        assert!(near(None, here) && near(Some(here), here + Vec3::X * 100.0));
+        assert!(!near(Some(here), here + Vec3::X * 200.0));
     }
 
     /// What smokes as it drives in Zero Hour does here, from a place of its model; a tank doesn't.
