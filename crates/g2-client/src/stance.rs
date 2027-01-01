@@ -81,7 +81,7 @@ fn pastime(t: f32, idle: f32, hurt: bool) -> Joints {
         // Looks his gun over.
         2 | 3 => {
             let up = during(0.0, 3.2, 0.5);
-            Joints { arms: -0.5 * up, dip: 0.4 * up, bow: 0.12 * up, twist: 0.1 * up, ..Joints::default() }
+            Joints { arms: 0.5 * up, dip: 0.4 * up, bow: 0.12 * up, twist: 0.1 * up, ..Joints::default() }
         }
         // Shakes one leg and then the other.
         4 => {
@@ -102,7 +102,7 @@ fn pastime(t: f32, idle: f32, hurt: bool) -> Joints {
         // Stretches.
         6 => {
             let up = during(0.0, 2.6, 0.9);
-            Joints { arms: -1.5 * up, bow: -0.16 * up, ..Joints::default() }
+            Joints { arms: 1.5 * up, bow: -0.16 * up, ..Joints::default() }
         }
         _ => Joints::default(),
     }
@@ -114,7 +114,7 @@ fn cheer(t: f32) -> Joints {
     let beat = (t * TAU / 0.75).sin();
     let (air, bent) = (beat.max(0.0) * up, (-beat).max(0.0) * up);
     Joints {
-        arms: (-1.9 - 0.35 * beat) * up,
+        arms: (1.9 + 0.35 * beat) * up,
         bow: (0.1 * bent - 0.08) * up,
         legs: [0.35 * bent + 0.1 * air, 0.3 * bent - 0.15 * air],
         knees: [0.7 * bent + 0.2 * air, 0.6 * bent + 0.35 * air],
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn a_cheer_ends() {
         assert!((0..30).any(|k| cheer(k as f32 * 0.1).down < -0.15));
-        assert!(cheer(1.0).arms < -1.0);
+        assert!(cheer(1.0).arms > 1.0);
         for t in [-0.1, 0.0, CHEER, CHEER + 5.0] {
             let j = cheer(t);
             assert!(j.arms.abs() < 1e-4 && j.down.abs() < 1e-4, "{t}: {j:?}");
