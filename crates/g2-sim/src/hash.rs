@@ -88,6 +88,10 @@ impl crate::map::MapDef {
                 h.i64(p.y.0);
             }
         }
+        for p in &self.zone {
+            h.i64(p.x.0);
+            h.i64(p.y.0);
+        }
         h.0
     }
 }

@@ -49,7 +49,18 @@ fn only(faction: Faction, squad: Squad) -> &'static Rules {
 }
 
 fn squad(units: &'static [(DefId, u32, u32)], prey: Prey) -> Squad {
-    Squad { cause: Cause::Wave(0), task: Task::Attack, side: None, wait: 0, refills: false, prey, fitted: None, units }
+    Squad {
+        cause: Cause::Wave(0),
+        task: Task::Attack,
+        side: None,
+        wait: 0,
+        refills: false,
+        prey,
+        fitted: None,
+        builds: &[],
+        sallies: false,
+        units,
+    }
 }
 
 fn hp(w: &World, id: EntityId) -> i32 {
@@ -126,8 +137,11 @@ fn points_are_spent_by_a_list() {
 fn hard_strikes_when_its_squads_leave() {
     let ranks = &[(0, 20), (0, 0), (0, 0), (0, 0), (0, 0)];
     // A first list of nothing but that strike, and no units.
-    let strike =
-        rules().sciences.iter().position(|s| s.name == "Artillery Barrage 1").map(|i| g2_sim::defs::ScienceId(i as u16));
+    let strike = rules()
+        .sciences
+        .iter()
+        .position(|s| s.name == "Artillery Barrage 1")
+        .map(|i| g2_sim::defs::ScienceId(i as u16));
     let list: &'static [_] = Box::leak(Box::new([strike.unwrap()]));
     let studies = g2_sim::defs::Studies { faction: Faction::Apa, generals: &[], lists: Box::leak(Box::new([list])) };
     let mut base = *only(Faction::Apa, squad(&[(APA_RED_GUARD, 1, 1)], Prey::Dear));

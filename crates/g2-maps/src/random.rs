@@ -338,6 +338,7 @@ impl Recipe {
             heights: heights(&relief),
             trains: Vec::new(),
             ways,
+            zone: Vec::new(),
         };
 
         let paint = dress::paint(&relief, &roads, mood, rng);

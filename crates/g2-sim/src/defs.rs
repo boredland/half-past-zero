@@ -1435,6 +1435,10 @@ pub struct Squad {
     pub prey: Prey,
     /// What those of it that can be refitted are made into (the side's def); left to chance if none.
     pub fitted: Option<DefId>,
+    /// What it has a worker come and build where it is, out between the bases and at the enemy's (the side's defs).
+    pub builds: &'static [DefId],
+    /// Goes out between the bases, for good, once the enemy has artillery there.
+    pub sallies: bool,
     /// Of which units (the side's defs) how many at least, and how many it wants.
     pub units: &'static [(DefId, u32, u32)],
 }

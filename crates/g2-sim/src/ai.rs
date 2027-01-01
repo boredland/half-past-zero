@@ -147,6 +147,13 @@ impl Ai {
         }
     }
 
+    /// How many ranks what it trains has from the start: a skirmish Hard's hackers are heroes.
+    /// src: `teamVeterancy` 3 of "China H Hackers" in Zero Hour's SkirmishScripts.scb.
+    pub(crate) fn drilled(&self, d: &Def) -> u8 {
+        let earns = d.abilities.iter().any(|a| matches!(a.kind, crate::defs::AbilityKind::Earn { .. }));
+        if self.waves && self.level == AiLevel::Hard && earns { 3 } else { 0 }
+    }
+
     /// The money it is given this second (`squads`).
     pub(crate) fn grant(&mut self) -> i64 {
         std::mem::take(&mut self.campaign.grant)

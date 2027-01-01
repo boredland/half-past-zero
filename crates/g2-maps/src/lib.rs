@@ -195,6 +195,8 @@ pub struct MapFile {
     /// `BlendTileData`; older maps get the engine's own rule (`cliffs_from_heights`).
     pub cliffs: Vec<bool>,
     pub water: Vec<Water>,
+    /// The outline of the trigger `CombatZone`, the ground between the bases, if there is one.
+    pub zone: Vec<(f32, f32)>,
     pub world: Props,
     pub objects: Vec<MapObject>,
     /// Bridges, from `objects` (see `read_bridges`), in SAGE units.
@@ -344,6 +346,7 @@ pub fn load(bytes: &[u8]) -> Result<MapFile, Error> {
         texture_classes: Vec::new(),
         cliffs: Vec::new(),
         water: Vec::new(),
+        zone: Vec::new(),
         world: Props::new(),
         objects: Vec::new(),
         bridges: Vec::new(),
@@ -529,6 +532,7 @@ impl MapFile {
                 })
                 .collect(),
             ways: self.ways(&starts, at),
+            zone: self.zone.iter().map(|&(x, y)| at(x, y)).collect(),
         }
     }
 
@@ -1024,14 +1028,14 @@ impl MapFile {
         Ok(())
     }
 
-    /// Water areas from `PolygonTriggers` (other triggers are script regions).
+    /// Water areas from `PolygonTriggers`, and of the script regions the one between the bases.
     fn read_water(&mut self, c: &mut Cursor, version: u16) -> Result<(), Error> {
         if !(1..=4).contains(&version) {
             return Err(Error::UnknownVersion("PolygonTriggers", version));
         }
         let count = c.i32()?;
         for _ in 0..count.max(0) {
-            c.ascii()?; // trigger name
+            let name = c.ascii()?;
             if version >= 4 {
                 c.ascii()?; // layer name
             }
@@ -1053,7 +1057,9 @@ impl MapFile {
                     z = pz as f32;
                 }
             }
-            if water && outline.len() >= 3 {
+            if name == "CombatZone" {
+                self.zone = outline;
+            } else if water && outline.len() >= 3 {
                 self.water.push(Water { outline, z });
             }
         }

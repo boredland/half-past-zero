@@ -2926,7 +2926,8 @@ impl World {
                 let unit = self.spawn_owned(def, owner, spawn_at);
                 let spawn_at = self.stand_on(unit, id).unwrap_or(spawn_at);
                 self.entities.get_mut(unit).unwrap().hull = (front - pos).bearing();
-                self.promote(unit, ud.veteran as u8 + self.trained(owner, def) as u8);
+                let drilled = self.ai[owner.0 as usize].as_ref().map_or(0, |ai| ai.drilled(ud));
+                self.promote(unit, ud.veteran as u8 + self.trained(owner, def) as u8 + drilled);
                 self.stats[owner.0 as usize].units_built += 1;
                 self.events.push(Event::Produced { player: owner, def, at: spawn_at });
                 self.events.push(Event::RolledOut { unit, from: id });

@@ -255,6 +255,7 @@ pub fn crater_ridge() -> MapDef {
         heights: Default::default(),
         trains: Vec::new(),
         ways: Vec::new(),
+        zone: Vec::new(),
     }
 }
 
