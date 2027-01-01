@@ -3,7 +3,7 @@
 //! browser has these instead, and only a browser.
 //!
 //! All patches in view are one mesh, laid out anew when something moves. It is cut from the ground's
-//! own triangles (`Ground`), so a patch lies on any slope as the ground does, and from the decks of
+//! own triangles (`terrain::Land`), so a patch lies on any slope as the ground does, and from the decks of
 //! bridges. A patch belongs to a model on the battlefield and is there only while that is drawn, so it
 //! tells nothing about what the player doesn't see. Where several overlap, the darkest counts
 //! (`contact.wesl`): a crowd is no darker than one of it.
@@ -14,7 +14,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
@@ -29,6 +29,7 @@ use crate::models::Motion;
 use crate::procanim::Moving;
 use crate::quality::Level;
 use crate::sim::Sim;
+use crate::terrain::Land;
 use crate::view::{Assets3d, Body, Mirror, ViewSet};
 
 const SHADER: &str = "embedded://g2_client/contact.wesl";
@@ -128,31 +129,6 @@ impl Material for Patches {
         };
         fragment.targets.iter_mut().flatten().for_each(|t| t.blend = Some(blend));
         Ok(())
-    }
-}
-
-/// The heights the ground is drawn with, `across` in a row and `cell` apart, the first at `-margin`.
-#[derive(Resource)]
-pub struct Ground {
-    cell: f32,
-    margin: f32,
-    across: usize,
-    tops: Vec<f32>,
-}
-
-impl Ground {
-    /// Of the ground's own mesh.
-    pub fn of(mesh: &Mesh, cell: f32, margin: f32, width: f32) -> Ground {
-        let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
-            unreachable!("the ground has points")
-        };
-        let across = ((width + 2.0 * margin) / cell) as usize + 1;
-        Ground { cell, margin, across, tops: points.iter().map(|p| p[1]).collect() }
-    }
-
-    fn point(&self, i: usize, j: usize) -> Vec3 {
-        let at = Vec2::new(i as f32, j as f32) * self.cell - self.margin;
-        Vec3::new(at.x, self.tops[j * self.across + i], at.y)
     }
 }
 
@@ -308,7 +284,9 @@ fn measure(
             (MAN, men.into_iter().map(|(_, at)| Foot { at: at.xz(), half: Vec2::splat(FEET), round: FEET }).collect())
         } else {
             // Not by what turns or swings: a windmill's sails come down near the ground too.
-            let firm = |m: Option<&Moving>| m.is_none_or(|m| matches!(m.motion, Motion::Tread | Motion::Wheel(_)));
+            let firm = |m: Option<&Moving>| {
+                m.is_none_or(|m| matches!(m.motion, Motion::Tread | Motion::Wheel(_) | Motion::Steered { .. }))
+            };
             let stands = pieces().filter(|p| firm(p.3)).map(|(tf, _, aabb, _)| (tf, aabb));
             let Some(mut foot) = foot(stands) else { continue };
             if let (false, Some(foot), Some(assets)) = (def.is_unit(), &mut foot, &assets)
@@ -337,9 +315,9 @@ fn foot<'a>(pieces: impl Iterator<Item = (&'a Transform, Option<&'a Aabb>)>) -> 
     Some((lo.x <= hi.x).then(|| Foot { at: (lo + hi) / 2.0, half: (hi - lo) / 2.0, round: 0.0 }))
 }
 
-/// The patches that are drawn.
+/// The patches that are drawn, and the ground they lie on (`Land::version`).
 #[derive(Resource, Default)]
-struct Laid(Vec<Patch>);
+struct Laid(Vec<Patch>, u32);
 
 /// What each model left in the last frame, and whether it is a building's.
 type Left = BTreeMap<EntityId, (bool, Vec<Patch>)>;
@@ -355,7 +333,6 @@ struct Gone {
 fn lay(
     sim: Res<Sim>,
     mirror: Res<Mirror>,
-    ground: Option<Res<Ground>>,
     level: Option<Res<Level>>,
     time: Res<Time>,
     cam: Query<&RtsCamera>,
@@ -365,7 +342,7 @@ fn lay(
     mut phone: Local<Option<bool>>,
     (mut laid, mut last, mut gone): (ResMut<Laid>, Local<Left>, Local<Vec<Gone>>),
 ) {
-    let (Some(ground), Some(carpet)) = (ground, carpets.iter().next()) else { return };
+    let Some(carpet) = carpets.iter().next() else { return };
     // A new match: nothing of the last one's is left.
     if carpet.is_added() {
         (laid.0, *last, *gone) = Default::default();
@@ -413,16 +390,16 @@ fn lay(
     let faded = gone.iter().flat_map(|g| g.patches.iter().map(|p| Patch { dark: p.dark * g.share, ..*p }));
     let there = last.values().flat_map(|(_, patches)| patches).copied();
     let patches: Vec<Patch> = there.chain(faded).filter(in_view).collect();
-    if laid.0 == patches {
+    if laid.0 == patches && laid.1 == sim.land.version {
         return;
     }
     let decks = Deck::all(&sim);
     let mut lay = Lay::default();
-    patches.iter().for_each(|p| lay.patch(p, &ground, &decks));
+    patches.iter().for_each(|p| lay.patch(p, &sim.land, &decks));
     if let Some(mut mesh) = meshes.get_mut(&carpet.0) {
         *mesh = lay.mesh();
     }
-    laid.0 = patches;
+    *laid = Laid(patches, sim.land.version);
 }
 
 /// The patches' mesh in the making.
@@ -446,13 +423,13 @@ impl Lay {
     }
 
     /// `p` on the triangles of the ground and on the decks it reaches.
-    fn patch(&mut self, p: &Patch, ground: &Ground, decks: &[Deck]) {
+    fn patch(&mut self, p: &Patch, ground: &Land, decks: &[Deck]) {
         let far = p.far();
         let near: Vec<&Deck> = decks.iter().filter(|d| d.spans(p.at, far)).collect();
         // What stands on a deck leaves nothing on the ground below it or on the banks beside.
         let on = near.iter().find(|d| d.spans(p.at, RAIL)).copied();
         let (c, m) = (ground.cell, ground.margin);
-        let down = ground.tops.len() / ground.across;
+        let down = ground.down;
         // The box round it, square to the map.
         let reach = p.way.abs() * p.half.y + p.way.yx().abs() * p.half.x + p.reach;
         let cells = |v: f32, n: usize| (((v + m) / c).floor().max(0.0) as usize).min(n - 1);
@@ -579,18 +556,12 @@ mod tests {
             .insert_resource(sim)
             .init_resource::<crate::sim::Previous>()
             .init_resource::<crate::sim::Hits>()
-            .insert_resource(flat())
             .add_plugins(crate::view::ViewPlugin)
             .add_systems(PostUpdate, bevy::camera::visibility::calculate_bounds);
         app.world_mut().spawn(RtsCamera::new(Vec3::new(200.0, 0.0, 200.0), 400.0));
         // Models are measured a frame after they are there.
         (0..3).for_each(|_| app.update());
         app
-    }
-
-    /// Level ground, 400 by 400, in cells of 2.
-    fn flat() -> Ground {
-        Ground { cell: 2.0, margin: 10.0, across: 211, tops: vec![0.0; 211 * 211] }
     }
 
     /// The patches within `far` of `at`.
@@ -674,10 +645,8 @@ mod tests {
     /// leaves its patch on the deck and none on the ground beneath.
     #[test]
     fn it_lies_on_what_is_drawn() {
-        let mut ground = flat();
-        for (k, top) in ground.tops.iter_mut().enumerate() {
-            *top = ((k % 211) as f32 * 0.7).sin() + (k / 211) as f32 * 0.3;
-        }
+        // 400 by 400, in cells of 2.
+        let ground = Land::shaped(2.0, 10.0, 211, |i, j| (i as f32 * 0.7).sin() + j as f32 * 0.3);
         let p = Patch {
             at: Vec2::new(31.0, 47.0),
             way: Vec2::new(0.6, 0.8),
