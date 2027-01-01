@@ -467,6 +467,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
                 out.extend(leads_to(world, me, d).into_iter().map(Line::Info));
             }
             out.extend(hiding(def).map(Line::Info));
+            out.extend(def.climbs.map(|_| Line::Info("Gets over cliffs".into())));
             if def.detection > g2_sim::Fx::ZERO {
                 out.push(Line::Info(format!("Finds hidden enemies within {}", def.detection.to_f32().round())));
             }

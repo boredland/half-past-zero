@@ -136,6 +136,7 @@ In the order they were built.
    Heavy Tank over heroes and any vehicle but another of its kind as well (`CrusherLevel` over `CrushableLevel`); turrets fire while they drive; ranges count from edge to edge.
    A person's units fire only at what is in their reach, leave buildings that can't fight alone until told, and
    go together after an enemy who hits one of them from near by (`avenge.rs`).
+   The EU Commando, the GLA Saboteur and the Combat Cycle get over cliffs.
    Units drive round parked vehicles and never shove them; where there is no way round, idle friends drive aside.
    The computer
    drives its tanks at people. Hordes: five of the APA's soldiers within 30, or five Warlords within 75, fire

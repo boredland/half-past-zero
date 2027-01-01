@@ -211,6 +211,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Ordinary buildings | A human's units leave them alone unless told | **Done**, and turrets, bunkers and the men in a vehicle can be told; only the Rocket Site takes them by itself. A guard spares nothing |
 | Artillery | Never fires on its own when idle | **Done**, with the Shadow Tank, the Combat Cycle and planes in the air |
 | Hidden units | Rebel, Commando, Agent and Sentry Drone hold their fire while hidden | **Done** |
+| Cliffs | Burton, the Saboteur and the Combat Cycle cross them, by hand at 20 and slower where it is steep, on wheels at 120 | **Done** (`climb.rs`) |
 | Buildings in the line of fire | Block direct shots, whosever they are and however low | **Done** (`sight.rs`), for base defences and those inside something too. Shells, planes and what is fired at them go over; a target right behind a wall can still be hit. Who is blocked drives to the nearest spot with a clear view |
 | Fog | Closes 5 s after the last look | **Done** |
 | A column that attacks | Each unit goes to the nearest spot in range where no other stands or is going to | **Done** (`World::fan_out`). Before, they drove straight at the target and queued behind the first to fire: of 12 tanks in a file 7 fired before a command center fell, now 11 do |
