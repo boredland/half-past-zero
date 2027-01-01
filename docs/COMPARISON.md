@@ -227,6 +227,12 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Veterans | From elite on 10 hit points a second, after 5 s of peace | **Done** |
 | Empty houses | Can be shot down: what goes off beside one hurts it, and Ctrl has it fired at. Nine in ten have 2000 hit points | **Done**, with 2000 for all (500 to 1500 before), and vehicles without a crew likewise. Whoever fires at a held house stops once it is left. Nobody aims at an empty one unasked |
 
+### What is seen of units and buildings
+
+| What | Original | Ours |
+|---|---|---|
+| Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+
 ### Economy
 
 | What | Original | Ours |
