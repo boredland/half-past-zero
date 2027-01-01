@@ -1035,8 +1035,8 @@ pub(crate) mod tests {
         );
         let spy = told(None, AOC_NEIGHBOUR);
         assert!(spy.contains(&info("Points out enemies at range 50: everyone fires faster at those")), "{spy:?}");
-        assert!(
-            told(Some("Open Secret"), AOC_DOORSTOP).contains(&info("Hidden while it stands still, until it fires"))
-        );
+        let hides = info("Hidden while it stands still, until it fires; again after 2 s");
+        let doorstop = told(Some("Open Secret"), AOC_DOORSTOP);
+        assert!(doorstop.contains(&hides), "{doorstop:?}");
     }
 }
