@@ -321,7 +321,10 @@ Each step is its own change, with the AI surveys run again after it.
    Buildings block shots since (`sight.rs`), the EU Harvester carries men (`ropes.rs`), a house whose last man was
    killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
-   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
+   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`).
+   **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
    wave leaves, Overlords and Helixes are fitted out against what the enemy has, squads go for power or supplies first
-   where the original's do, empty vehicles get a crew and the EU's hurt go to the barracks.
-   Hackers, teams of one specialist, tunnels and demo traps out in the field, and guards that go out to artillery came with that.
+   where the original's do, empty vehicles get a crew and the EU's hurt go to the barracks. Its Hackers only
+   bring in money; they no longer walk off to switch buildings off, which no script of the original has them do.
+   Hackers, teams of one specialist, tunnels and demo traps out in the field, and guards that go out to artillery
+   came with that.

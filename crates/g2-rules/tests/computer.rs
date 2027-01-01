@@ -10,7 +10,9 @@ use g2_sim::command::Aim;
 use g2_sim::defs::{Ability, Cause, GeneralId, Prey, Squad, Task, Timing, Waves};
 use g2_sim::mission::Force;
 use g2_sim::world::Event;
-use g2_sim::{AiLevel, CommandKind, Def, DefId, EntityId, Faction, MatchSetup, PlayerSetup, Rules, World};
+use g2_sim::{
+    AiLevel, CommandKind, Def, DefId, EntityId, Faction, Fx, MatchSetup, Order, PlayerSetup, Rules, Vec2, World,
+};
 
 /// P0 and the computer's P1 on `level`, with `forces` only, but playing on as in a skirmish.
 fn against(sides: [Faction; 2], level: AiLevel, forces: Vec<Force>) -> World {
@@ -204,7 +206,7 @@ fn hurt_men_of_the_computers_eu_go_to_the_barracks() {
         order(&mut w, P0, CommandKind::Attack { units: vec![rebel], target: man });
         until(&mut w, 60 * S, "a wound", |w| hp(w, man) < full * 3 / 4);
         // It shoots back, or the rebel gives up.
-        order(&mut w, P0, CommandKind::Move { units: vec![rebel], target: g2_sim::Vec2::from_int(90, 90) });
+        order(&mut w, P0, CommandKind::Move { units: vec![rebel], target: Vec2::from_int(90, 90) });
         let mut whole = false;
         for _ in 0..90 * S {
             w.step();
@@ -286,7 +288,7 @@ fn an_attacking_transport_drops_its_bomb() {
             b.owner == P1
                 && b.blast.cloud.is_some()
                 && at.is_some_and(|p| {
-                    p.distance(b.at) < p.distance(w.entity(first(w, P0, EU_CC)).unwrap().pos) / g2_sim::Fx::from_int(4)
+                    p.distance(b.at) < p.distance(w.entity(first(w, P0, EU_CC)).unwrap().pos) / Fx::from_int(4)
                 })
         })
     });
@@ -397,9 +399,9 @@ fn tunnels_and_traps_follow_a_rebel() {
         for _ in 0..300 * S {
             w.step();
             let (ours, others) = (w.map.spawns[1], w.map.spawns[0]);
-            let away = |p: g2_sim::Vec2| p.distance(ours) > g2_sim::Fx::from_int(90);
+            let away = |p: Vec2| p.distance(ours) > Fx::from_int(90);
             let own = |d| w.entities().filter(move |e| e.owner == Some(P1) && e.def == d);
-            let near = |p: g2_sim::Vec2| p.distance(others) < g2_sim::Fx::from_int(100);
+            let near = |p: Vec2| p.distance(others) < Fx::from_int(100);
             between |= own(GLA_TUNNEL).any(|e| away(e.pos) && !near(e.pos));
             theirs |= own(GLA_TUNNEL).any(|e| near(e.pos));
             traps |= own(GLA_DEMO_TRAP).any(|e| away(e.pos));
@@ -444,7 +446,7 @@ fn guards_go_out_to_artillery() {
 /// The ground between the bases is what the map's author drew, else what is a third of the way from any start.
 #[test]
 fn the_ground_between_the_bases() {
-    let at = g2_sim::Vec2::from_int;
+    let at = Vec2::from_int;
     let mut map = crater_ridge();
     assert!(map.contested(at(200, 200)) && map.contested(at(300, 60)));
     assert!(!map.contested(at(130, 130)) && !map.contested(at(300, 300)));
@@ -452,4 +454,29 @@ fn the_ground_between_the_bases() {
     map.zone = [(0, 0), (100, 0), (100, 20), (20, 20), (20, 100), (0, 100)].map(|(x, y)| at(x, y)).to_vec();
     assert!(map.contested(at(90, 10)) && map.contested(at(10, 90)));
     assert!(!map.contested(at(90, 90)) && !map.contested(at(200, 200)));
+}
+
+/// Hackers stay at home and hack for money, however well the computer knows what there is to switch off.
+/// src: "China Behavior - Hack Idle" in SkirmishScripts.scb.
+#[test]
+fn hackers_only_bring_in_money() {
+    for level in [AiLevel::Normal, AiLevel::Hard] {
+        let forces = vec![
+            Force::new(0, GLA_CC, 80, 80),
+            Force::new(0, GLA_FACTORY, 130, 80),
+            Force::new(1, APA_CC, 320, 320),
+            Force::new(1, APA_LISTENING_POST, 110, 130),
+            Force::new(1, APA_SABOTEUR, 320, 280).times(2),
+        ];
+        let mut w = against([Faction::Gla, Faction::Apa], level, forces);
+        let (hackers, home) = (all(&w, P1, APA_SABOTEUR), Vec2::from_int(320, 320));
+        for _ in 0..60 * S {
+            w.step();
+            for &h in &hackers {
+                let e = w.entity(h).unwrap();
+                assert!(!matches!(e.order, Order::Cast { aim: Aim::Unit(_), .. }), "{level:?}: {:?}", e.order);
+                assert!(e.pos.distance(home) < Fx::from_int(80), "{level:?}");
+            }
+        }
+    }
 }
