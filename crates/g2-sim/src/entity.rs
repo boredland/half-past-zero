@@ -284,10 +284,18 @@ pub struct Entity {
     pub idle: u32,
     /// Experience from kills; sets its rank (`World::rank`).
     pub experience: u32,
+    /// It is to get out of what it is inside of, by this one, as soon as the door is free.
+    pub leaves: Option<EntityId>,
+    /// The tick from which the next can get out of it (`Garrison::exit_ticks`).
+    pub exit_at: u32,
+    /// When a magazine that isn't empty is full again (`Clip::idle_ticks`); 0 while there is nothing
+    /// to fill.
+    pub refill_at: u32,
     /// The building or vehicle this unit is inside, if any. Inside it neither moves nor can be
     /// targeted; its position follows the container's.
     pub inside: Option<EntityId>,
-    /// Stealthy units: the tick until which firing keeps them revealed. `None` when not set.
+    /// Stealthy units: the tick until which what gave them away keeps them revealed (`World::reveal`).
+    /// `None` when not set.
     pub revealed_until: Option<u32>,
     /// Made a stealth unit for good (`PowerKind::Scramble`).
     pub scrambled: bool,
@@ -479,6 +487,7 @@ impl Entity {
         }
         let Some(clip) = w.clip else { return w.cooldown_ticks };
         self.clip_spent += 1;
+        self.refill_at = if clip.idle_ticks > 0 { tick + clip.idle_ticks } else { 0 };
         if self.clip_spent < clip.shots {
             return w.cooldown_ticks;
         }
@@ -488,6 +497,13 @@ impl Entity {
         }
         self.clip_spent = 0;
         clip.reload_ticks
+    }
+
+    /// Its magazine fills up by itself once it hasn't fired for long enough.
+    pub(crate) fn refill(&mut self, tick: u32) {
+        if self.refill_at != 0 && tick >= self.refill_at {
+            (self.clip_spent, self.refill_at) = (0, 0);
+        }
     }
 
     /// Whether it is finished and at work: neither going up nor being sold.
@@ -679,6 +695,9 @@ mod tests {
             idle: 0,
             experience: 0,
             inside: None,
+            leaves: None,
+            exit_at: 0,
+            refill_at: 0,
             revealed_until: None,
             scrambled: false,
             fitted: false,

@@ -9,7 +9,6 @@ use g2_rules::ids::*;
 use g2_rules::rules;
 use g2_sim::command::Reject;
 use g2_sim::mission::Force;
-use g2_sim::world::STEALTH_REVEAL_TICKS;
 use g2_sim::{CommandKind, Faction, Fx, Order, Vec2};
 
 /// Agent (a sniper of the GLA's, always hidden) against the EU.
@@ -45,21 +44,23 @@ fn a_stealth_unit_is_unseen_until_it_fires() {
     assert!(w.entity(agent).is_none_or(|e| e.hp < hp));
 }
 
-/// A stealth unit is revealed from its shot for `STEALTH_REVEAL_TICKS`, then hidden again.
+/// A stealth unit is revealed from its shot for its `Def::hides_after`, then hidden again.
 #[test]
 fn a_stealth_unit_hides_again_after_its_reveal() {
     let mut w = agent(&[Force::new(0, GLA_AGENT, 200, 200), Force::new(1, EU_RANGER, 245, 200)]).w;
     let (agent, prey) = (first(&w, P0, GLA_AGENT), first(&w, P1, EU_RANGER));
+    let shown = rules().def(GLA_AGENT).hides_after;
+    assert_eq!(shown, 2 * S);
     w.step();
     w.submit(P0, CommandKind::Attack { units: vec![agent], target: prey });
     until(&mut w, 20 * S, "he fires", |w| w.entity(agent).unwrap().revealed_until.is_some());
     assert!(w.entity(prey).is_none(), "one shot is enough for a soldier");
     let end = w.entity(agent).unwrap().revealed_until.unwrap();
-    assert_eq!(end + 1, w.tick() + STEALTH_REVEAL_TICKS);
-    until(&mut w, STEALTH_REVEAL_TICKS, "the end of it", |w| w.tick() + 1 == end);
+    assert_eq!(end + 1, w.tick() + shown);
+    until(&mut w, shown, "the end of it", |w| w.tick() + 1 == end);
     assert!(!w.hidden(w.entity(agent).unwrap()), "revealed until the end of its window");
     run(&mut w, 1);
-    assert!(w.hidden(w.entity(agent).unwrap()), "still revealed after {STEALTH_REVEAL_TICKS} ticks");
+    assert!(w.hidden(w.entity(agent).unwrap()), "still revealed after {shown} ticks");
 }
 
 /// A base defence detects stealth units in its range: a hidden enemy walking up to a Rocket

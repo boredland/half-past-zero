@@ -166,6 +166,27 @@ fn who_does_not_strike_back() {
     assert!(!answers(0, EU_COMMANDO, near, GLA_SCORPION, 256), "never does");
 }
 
+/// A player who has told them so has them stay where they are, until they are told otherwise.
+/// src: `OptionPreferences::getRetaliationModeEnabled` and `MSG_ENABLE_RETALIATION_MODE`.
+#[test]
+fn they_stay_when_told_to() {
+    for on in [false, true] {
+        let mut s = scene(&[(0, EU_POWER, 200, 200), (0, EU_AEGIS, 170, 200), (1, GLA_SCORPION, 256, 200)]);
+        let w = &mut s.w;
+        let (tank, by, target) = (first(w, P0, EU_AEGIS), first(w, P1, GLA_SCORPION), first(w, P0, EU_POWER));
+        assert_eq!(order(w, P0, CommandKind::Retaliate { on: false }), vec![]);
+        assert_eq!(order(w, P0, CommandKind::Retaliate { on }), vec![]);
+        assert_eq!(order(w, P1, CommandKind::Attack { units: vec![by], target }), vec![]);
+        let mut went = false;
+        for _ in 0..10 * S {
+            w.step();
+            went |= matches!(w.entity(tank).unwrap().order, Order::Avenge { .. });
+        }
+        assert_eq!(went, on);
+        s.replays();
+    }
+}
+
 /// One who runs is followed only as far as 1.8 times what the tank watches.
 #[test]
 fn it_does_not_follow_for_ever() {

@@ -108,7 +108,8 @@ fn a_drone_shot_down_does_nothing() {
     assert_eq!((w.stats(P1).kills, w.player(P1).skill), (0, 0), "a drone is no kill");
 }
 
-/// A Shadow Tank's beam brings one down, unless it flies on a fibre.
+/// A Shadow Tank throws one off course as it does a missile, unless it flies on a fibre. Its beam reaches nothing in
+/// the air.
 #[test]
 fn jamming_takes_drones_but_not_fibres() {
     for wired in [false, true] {

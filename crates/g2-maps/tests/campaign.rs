@@ -1,6 +1,8 @@
 //! The campaign: every mission valid on its map, its bases powered, and won by the `Normal` AI in the player's seat
 //! on Easy and Normal.
 
+use std::io::Write;
+
 use g2_rules::rules;
 use g2_sim::mission::{Action, Difficulty, Goal};
 use g2_sim::{AiLevel, PlayerId, World};
@@ -58,15 +60,23 @@ fn the_normal_ai_wins_every_mission() {
         .iter()
         .flat_map(|m| Difficulty::ALL.map(|d| (m.key, d, std::thread::spawn(move || play(m.key, d, AiLevel::Normal)))))
         .collect();
-    let mut lost = Vec::new();
+    let (mut lost, mut again) = (Vec::new(), Vec::new());
     for (key, d, run) in runs {
         let (result, secs) = run.join().unwrap();
         println!("{key} on {}: {result:?} at {}:{:02}", d.name(), secs / 60, secs % 60);
+        if d == Difficulty::Hard || result == Some(true) {
+            continue;
+        }
         let won = |seed| play_seed(key, d, AiLevel::Normal, seed).0 == Some(true);
-        if d != Difficulty::Hard && result != Some(true) && !(won(2) && won(3)) {
+        if won(2) && won(3) {
+            again.push(format!("{key} on {}", d.name()));
+        } else {
             lost.push(format!("{key} on {}", d.name()));
         }
     }
+    // Past the test harness, which keeps what a passing test prints to itself.
+    let names = if again.is_empty() { "none".into() } else { again.join(", ") };
+    writeln!(std::io::stderr(), "missions lost with seed 1 and won with 2 and 3: {names}").unwrap();
     assert!(lost.is_empty(), "not won: {}", lost.join(", "));
 }
 

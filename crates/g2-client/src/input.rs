@@ -449,9 +449,9 @@ fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<Co
             Aim::Unit(pick(sim, here, |e| !sel.contains(&e.id) && act.takes(world.rules.def(e.def)))?)
         }
         AbilityAim::Do(_, g2_sim::defs::Act::Capture) => {
-            Aim::Unit(pick(sim, here, |e| e.owner.is_some_and(|o| o != me) || world.up_for_grabs(e.id))?)
+            Aim::Unit(pick(sim, here, |e| world.hostile(me, e.owner) || world.up_for_grabs(e.id))?)
         }
-        _ => Aim::Unit(pick(sim, here, |e| e.owner.is_some_and(|o| o != me))?),
+        _ => Aim::Unit(pick(sim, here, |e| world.hostile(me, e.owner))?),
     };
     Some(CommandKind::Ability { units: sel.to_vec(), slot, aim })
 }
@@ -872,8 +872,8 @@ fn give_orders(
         .collect();
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
-    let enemy = pick(sim, at, |e| e.owner.is_some_and(|o| o != me));
-    let target = enemy.or_else(|| pick(sim, at, |e| e.owner.is_none() || e.owner == Some(me)));
+    let enemy = pick(sim, at, |e| sim.world.hostile(me, e.owner));
+    let target = enemy.or_else(|| pick(sim, at, |_| true));
     if target.is_none() {
         for producer in selected_producers(sim, sel) {
             let kind = CommandKind::SetRally { producer, at: here };
@@ -900,7 +900,7 @@ fn give_orders(
     let kinds = match target.and_then(|t| sim.world.entity(t)) {
         // Armed units attack; the rest of a mixed selection walks to the spot instead of
         // having the whole order rejected.
-        Some(t) if t.owner.is_some_and(|o| o != me) => {
+        Some(t) if sim.world.hostile(me, t.owner) => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| armed_at(u, t.id));
             [
                 (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
@@ -913,8 +913,8 @@ fn give_orders(
         Some(t) if t.owner == Some(me) && t.construction.is_some() && t.hole.is_none() => {
             [Some(CommandKind::Construct { units, site: t.id }), None]
         }
-        // Constructors mend a damaged building of ours, damaged units have themselves mended
-        // at one that trains them; the rest move there.
+        // Constructors mend a damaged building of our side's, damaged units have themselves mended
+        // at one for their sort; the rest move there.
         Some(t) if units.iter().any(|&u| sim.world.repairs_at(u, t.id)) => {
             let (hands, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|&u| sim.world.repairs_at(u, t.id));
             [
@@ -997,7 +997,7 @@ fn give_orders(
 }
 
 /// Classic's left click orders rather than selects (OpenRA's `InputOverridesSelection`): with
-/// units selected, anywhere but on one of our own entities, or on our own foundation or a
+/// units selected, anywhere but on one of our side's entities, or on our own foundation or a
 /// building the selection repairs (at) or its infantry has room in, which the order uses; with production
 /// buildings selected, on open ground, where it sets their rally point; with turrets or bunkers, on an enemy in
 /// their reach.
@@ -1007,16 +1007,17 @@ fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool 
     let rules = sim.world.rules;
     let has_units = sel.0.iter().any(|&id| sim.world.entity(id).is_some_and(|e| rules.def(e.def).is_unit()));
     if !has_units {
-        let enemy = pick(sim, here, |e| e.owner.is_some_and(|o| o != me));
+        let enemy = pick(sim, here, |e| sim.world.hostile(me, e.owner));
         let fires = enemy.is_some_and(|t| sel.0.iter().any(|&id| sim.world.takes_on(id, t)));
         return fires || !selected_producers(sim, sel).is_empty() && pick(sim, here, |_| true).is_none();
     }
-    let Some(own) = pick(sim, here, |e| e.owner == Some(me)).and_then(|id| sim.world.entity(id)) else {
+    let ours = |e: &g2_sim::Entity| e.owner.is_some_and(|o| sim.world.allied(me, o));
+    let Some(own) = pick(sim, here, ours).and_then(|id| sim.world.entity(id)) else {
         return true;
     };
     let infantry = sel.0.iter().any(|&id| sim.world.admits(own.id, id));
     let mends = sel.0.iter().any(|&id| sim.world.repairs_at(id, own.id));
-    own.construction.is_some() && own.hole.is_none()
+    own.owner == Some(me) && own.construction.is_some() && own.hole.is_none()
         || mends
         || (infantry && sim.world.garrison_room(me, own.id).is_some_and(|room| room > 0))
 }

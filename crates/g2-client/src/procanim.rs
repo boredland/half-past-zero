@@ -658,7 +658,7 @@ pub fn drive(
         let secs = d.seen.map_or(0.0, |then| (now - then).clamp(0.0, 0.5));
         // Those on top of a tank turn as they fire, not as its cannon does.
         let top = fire.as_ref().and_then(|f| f.1.get(&r.0)).map_or(1e3, |s| now - s.0 as f32 * tick_secs);
-        let turned = if crate::fx::hits_from_top(def) { top } else { fired };
+        let turned = if def.guns != [None; 2] { top } else { fired };
         let (want, by) = if turned < SPIN_HOLD { (SPIN, SPIN_UP) } else { (0.0, SPIN_DOWN) };
         d.spin += (want - d.spin).clamp(-by * secs, by * secs);
         let spun = (d.pose.spun + d.spin * secs).rem_euclid(TAU);

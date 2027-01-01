@@ -700,6 +700,8 @@ fn riders_come_with_the_carrier_and_outlive_the_bus() {
     let carrier = the(&w, P0, "APA Troop Carrier");
     assert_eq!(w.occupants(carrier).len(), 8);
     order(&mut w, CommandKind::Evacuate { container: carrier });
+    // One after another, as Zero Hour's `ExitDelay` has them.
+    run(&mut w, 4);
     assert!(w.occupants(carrier).is_empty());
 
     let mut w = scene(&[
@@ -1498,6 +1500,7 @@ fn the_air_transport_carries_five() {
     run(&mut w, 8);
     let riders = w.occupants(ship);
     assert_eq!(order(&mut w, CommandKind::Evacuate { container: ship }), None);
+    run(&mut w, 4);
     for r in riders {
         let e = w.entity(r).unwrap();
         assert!(e.inside.is_none() && e.pos.distance(to) < g2_sim::Fx::from_int(20));
