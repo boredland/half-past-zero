@@ -176,11 +176,15 @@ impl World {
             }
             _ => return (pos, Order::Idle),
         };
+        let there = match aim {
+            Aim::Unit(t) => self.entity(t).map_or(at.into(), |t| t.place()),
+            _ => at.into(),
+        };
         if at.distance(pos) - edge > reach {
             // Just inside reach, so separation can't push it back out.
             let contact = (edge + reach - SLACK).max(Fx::ZERO);
             self.entities.get_mut(id).unwrap().busy_until = 0;
-            return (self.approach(id, at, contact, speed).0, order);
+            return (self.approach(id, there, contact, speed).0, order);
         }
         if let (AbilityKind::Act { act: Act::Storm, .. }, Aim::Unit(t)) = (a.kind, aim) {
             // Until it is destroyed (`live_enemy`).
@@ -237,6 +241,7 @@ impl World {
                         owner,
                         source: crate::world::ShellSource::Blast { def },
                         at: pos,
+                        under: self.entities.get(id).unwrap().under,
                         lands: tick + 1,
                         blast,
                         on: None,
@@ -300,7 +305,7 @@ impl World {
                     && self.hostile(m.owner, e.owner)
                     && e.hp > 0
                     && e.inside.is_none()
-                    && e.pos.distance(m.at) - d.radius <= m.radius
+                    && self.off(e, m.at.into()) - d.radius <= m.radius
             });
             if !near {
                 self.mines.push(m);
@@ -311,6 +316,7 @@ impl World {
                 owner: m.owner,
                 source: m.source,
                 at: m.at,
+                under: false,
                 lands: self.tick + 1,
                 blast: m.blast,
                 on: None,

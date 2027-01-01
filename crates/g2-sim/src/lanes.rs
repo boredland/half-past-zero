@@ -359,11 +359,15 @@ impl World {
             .collect();
         // Right up to pile and depot the cells are theirs, not in the way.
         let by = Fx::from_int(4);
-        let open = |p: Vec2| {
-            d.flies() || !self.nav_blocked_at(p) || p.distance(pile) < far + by || p.distance(depot) < near + by
+        let open = |mid: Vec2, p: Vec2| {
+            d.flies()
+                || !self.nav_blocked_at(p) && !self.nav.railed(mid.into(), p)
+                || p.distance(pile) < far + by
+                || p.distance(depot) < near + by
         };
-        let mut single: Vec<bool> =
-            (0..n).map(|i| !open(mid[i] + right[i].scale(half)) || !open(mid[i] - right[i].scale(half))).collect();
+        let mut single: Vec<bool> = (0..n)
+            .map(|i| !open(mid[i], mid[i] + right[i].scale(half)) || !open(mid[i], mid[i] - right[i].scale(half)))
+            .collect();
         // Two tight places too near each other to wait between are one.
         let between = 2 * turning(d).floor_int() as usize + 6;
         let narrow: Vec<usize> = (0..n).filter(|&i| single[i]).collect();
@@ -721,9 +725,9 @@ impl World {
         });
         let free = |p: &Vec2| {
             let open = flies || !self.nav_blocked_at(*p) || self.nav_blocked_at(before);
-            self.map.contains(*p) && open && deep(*p) <= was
+            self.map.contains(*p) && open && (flies || !self.nav.railed(e.place(), *p)) && deep(*p) <= was
         };
         let to = turns.into_iter().find(free).unwrap_or(before);
-        self.entities.get_mut(id).unwrap().pos = to;
+        self.shift(id, to);
     }
 }

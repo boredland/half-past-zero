@@ -315,6 +315,7 @@ impl World {
                 (12, e.leaves.map(|c| (c.index as u64) << 32 | c.generation as u64)),
                 (13, (e.exit_at != 0).then_some(e.exit_at as u64)),
                 (14, (e.refill_at != 0).then_some(e.refill_at as u64)),
+                (15, e.under.then_some(1)),
             ] {
                 if let Some(what) = what {
                     h.u64(0x6f75_7400 | tag);
@@ -352,21 +353,21 @@ impl World {
             h.u64(e.stuck.1 as u64);
             if let Some((t, at, tick)) = e.spot {
                 h.u64(t.index as u64);
-                h.i64(at.x.0);
-                h.i64(at.y.0);
-                h.u64(tick as u64);
+                h.i64(at.at.x.0);
+                h.i64(at.at.y.0);
+                h.u64(tick as u64 | below(at.under));
             }
             let r = &e.route;
             h.u64(r.key);
             h.u64(r.round);
             match r.target {
                 Some(t) => {
-                    h.i64(t.x.0);
-                    h.i64(t.y.0);
+                    h.i64(t.at.x.0);
+                    h.i64(t.at.y.0);
                 }
                 None => h.u64(u64::MAX),
             }
-            h.u64(r.partial as u64);
+            h.u64(r.partial as u64 | below(r.target.is_some_and(|t| t.under)));
             h.u64(r.waypoints.len() as u64);
             for p in &r.waypoints {
                 h.i64(p.x.0);
@@ -391,7 +392,7 @@ impl World {
             h.u64(s.lands as u64);
             h.i64(s.damage as i64);
             h.i64(s.radius.0);
-            h.u64((s.spares as u64) << 32 | s.kind as u64);
+            h.u64((s.spares as u64) << 32 | s.kind as u64 | below(s.under));
             if let Some(o) = s.outer {
                 h.i64(o.damage as i64);
                 h.i64(o.radius.0 << o.fades as u32);
@@ -416,13 +417,13 @@ impl World {
             h.i64(b.at.x.0);
             h.i64(b.at.y.0);
             h.u64((b.fired as u64) << 32 | b.lands as u64);
-            h.i64(b.weapon.damage as i64);
+            h.i64(b.weapon.damage as i64 | below(b.under) as i64);
         }
         h.u64(self.formations as u64);
         self.hash_ropes(|v| h.u64(v));
         // Only once there are clouds, so matches without them hash as before.
         for c in &self.clouds {
-            h.u64(0x636c_6f75 | (c.owner.0 as u64) << 32);
+            h.u64(0x636c_6f75 | (c.owner.0 as u64) << 32 | below(c.under));
             h.i64(c.at.x.0);
             h.i64(c.at.y.0);
             h.i64(c.radius.0);
@@ -475,7 +476,7 @@ impl World {
             let x = b.blast;
             h.i64(x.damage as i64);
             h.i64(x.radius.0);
-            h.u64((x.spares as u64) << 32 | (x.kind as u64) << 8);
+            h.u64((x.spares as u64) << 32 | (x.kind as u64) << 8 | below(b.under));
             if let Some(c) = x.cloud {
                 h.i64(c.radius.0);
                 h.i64(c.damage as i64);
@@ -521,7 +522,7 @@ impl World {
             }
         }
         for c in &self.crates {
-            h.u64(0x6372_6174 << 32 | c.until as u64);
+            h.u64(0x6372_6174 << 32 | below(c.under) >> 9 | c.until as u64);
             h.i64(c.at.x.0);
             h.i64(c.at.y.0);
             h.u64(c.by.map_or(u64::MAX, |b| ((b.index as u64) << 32) | b.generation as u64));
@@ -634,11 +635,16 @@ fn hash_script(h: &mut Fnv, s: crate::mission::Script) {
     }
 }
 
+/// Marks what goes on under a bridge, and leaves all else as it was before there was any of that.
+fn below(under: bool) -> u64 {
+    (under as u64) << 40
+}
+
 fn hash_order(h: &mut Fnv, o: Order) {
     match o {
         Order::Idle => h.u64(0),
-        Order::Move { target, pace } => {
-            h.u64(1);
+        Order::Move { target, under, pace } => {
+            h.u64(1 | below(under));
             h.i64(target.x.0);
             h.i64(target.y.0);
             h.i64(pace.0);
@@ -672,8 +678,8 @@ fn hash_order(h: &mut Fnv, o: Order) {
             h.u64(4);
             id(h, target);
         }
-        Order::AttackMove { dest, pace, engaged } => {
-            h.u64(5);
+        Order::AttackMove { dest, under, pace, engaged } => {
+            h.u64(5 | below(under));
             h.i64(dest.x.0);
             h.i64(dest.y.0);
             h.i64(pace.0);
@@ -736,8 +742,8 @@ fn hash_order(h: &mut Fnv, o: Order) {
             h.u64(15);
             h.u64(engaged.map_or(u64::MAX, |e| ((e.index as u64) << 32) | e.generation as u64));
         }
-        Order::Guard { ward, at, within, engaged } => {
-            h.u64(16);
+        Order::Guard { ward, at, under, within, engaged } => {
+            h.u64(16 | below(under));
             for e in [ward, engaged] {
                 h.u64(e.map_or(u64::MAX, |e| ((e.index as u64) << 32) | e.generation as u64));
             }
@@ -745,8 +751,8 @@ fn hash_order(h: &mut Fnv, o: Order) {
             h.i64(at.y.0);
             h.i64(within.0);
         }
-        Order::Avenge { post, target } => {
-            h.u64(17);
+        Order::Avenge { post, under, target } => {
+            h.u64(17 | below(under));
             h.u64(target.map_or(u64::MAX, |e| ((e.index as u64) << 32) | e.generation as u64));
             h.i64(post.x.0);
             h.i64(post.y.0);

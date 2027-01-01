@@ -186,7 +186,7 @@ impl Strips<'_> {
         let first = self.points.len() as u32;
         for (line, a) in lines.iter().zip(alpha) {
             for p in *line {
-                let y = self.sim.ground_y(self.at.x + p.x, self.at.z + p.y) - self.at.y;
+                let y = self.sim.below(self.at + Vec3::new(p.x, 0.0, p.y)) - self.at.y;
                 self.points.push([p.x, y + LIFT + lift, p.y]);
                 self.colors.push([1.0, 1.0, 1.0, a]);
             }

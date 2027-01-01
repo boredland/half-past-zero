@@ -128,7 +128,7 @@ fn leave_hulks(
         if crushed {
             at.scale.y *= FLAT;
         }
-        let ground = sim.ground_y(at.translation.x, at.translation.z);
+        let ground = sim.below(at.translation);
         let r = def.radius.to_f32();
         let salt = (id.index as f32 * 0.618_034).fract() * std::f32::consts::TAU;
         let side = Vec3::new(salt.cos(), 0.0, salt.sin());
@@ -958,7 +958,7 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
         SimRef(e.id),
         Made(what, owner, Look::of(e)),
         crate::procanim::Drive::new(e.id),
-        Transform::from_translation(sim.to_world(e.pos) + Vec3::Y * flight_height(sim, e)).with_rotation(
+        Transform::from_translation(sim.foot(e) + Vec3::Y * flight_height(sim, e)).with_rotation(
             // A plane comes into view on its course.
             match e.flight {
                 Some(f) if f.aloft() => Quat::from_rotation_y(e.vel.x.to_f32().atan2(e.vel.y.to_f32())),
@@ -1104,7 +1104,7 @@ fn sync_entities(
         let root = *mirror.0.entry(e.id).or_insert_with(|| spawn_entity(&mut commands, &assets, &sim, e));
         if let Ok((mut tf, mut vis)) = root_tf.get_mut(root) {
             if !def.is_unit() {
-                tf.translation = sim.to_world(e.pos);
+                tf.translation = sim.foot(e);
                 if def.shore {
                     tf.rotation = sim.quay(def, e.pos);
                 }
@@ -1227,7 +1227,7 @@ fn interpolate(
         if let Some(c) = crate::crew::stands_in(&sim.world, e) {
             let gun: f32 = prev.bearings(c, alpha).iter().sum();
             let off = crate::crew::place(&sim.world, e, gun).unwrap_or(Vec3::ZERO);
-            let at = sim.to_world(c.pos) + off;
+            let at = sim.foot(c) + off;
             // He faces what he shoots at, and looks out over the wall between fights.
             let fights = fire.as_ref().is_some_and(|f| f.0.contains_key(&e.id));
             let way = if fights { prev.bearings(e, alpha)[0] } else { off.x.atan2(off.z) };
@@ -1242,7 +1242,7 @@ fn interpolate(
         let now = to_world(e.pos);
         let before = prev.0.get(&r.0).map_or(now, |&p| to_world(p));
         let mut at = before.lerp(now, alpha);
-        let ground = sim.ground_y(at.x, at.z);
+        let ground = sim.level_y(at.x, at.z, sim.world.beneath(e));
         let heading = now - before;
         let yaw = |d: Vec3| Quat::from_rotation_y(d.x.atan2(d.z));
         if let Some(height) = way_height(&sim, e, at) {
@@ -1408,7 +1408,7 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
     let def = sim.world.rules.def(e.def);
     // The collector's model hovers of itself.
     let hovers = if def.flies() && def.collector().is_some() { cruise(def, e.id) } else { 0.0 };
-    sim.to_world(e.pos)
+    sim.foot(e)
         + crate::haul::berth(sim, e, 1.0)
         + crate::leave::behind(sim, e)
         + Vec3::Y * (flight_height(sim, e) + hovers)
@@ -1727,7 +1727,7 @@ fn sync_mines(mut commands: Commands, sim: Res<Sim>, assets: Option<Res<Assets3d
 }
 
 #[derive(Component)]
-struct CrateMark(g2_sim::Vec2);
+struct CrateMark(g2_sim::Vec2, bool);
 
 /// Salvage crates in sight, for the GLA and for who only watches: nobody else can take one.
 fn sync_crates(
@@ -1738,22 +1738,23 @@ fn sync_crates(
 ) {
     let Some(assets) = assets else { return };
     let shown = sim.spectating() || sim.world.salvages(sim.local);
-    let there: Vec<g2_sim::Vec2> =
-        sim.world.crates().iter().map(|c| c.at).filter(|&at| shown && sim.sees_spot(at)).collect();
+    let there: Vec<(g2_sim::Vec2, bool)> =
+        sim.world.crates().iter().map(|c| (c.at, c.under)).filter(|c| shown && sim.sees_spot(c.0)).collect();
     for (e, c) in &drawn {
-        if !there.contains(&c.0) {
+        if !there.contains(&(c.0, c.1)) {
             commands.entity(e).despawn();
         }
     }
     let model = crate::sculpt::model_of(crate::sculpt::CRATE).unwrap();
-    for &at in there.iter().filter(|&&at| drawn.iter().all(|(_, c)| c.0 != at)) {
+    for &(at, under) in there.iter().filter(|&&at| drawn.iter().all(|(_, c)| (c.0, c.1) != at)) {
+        let stands = sim.spot(at, under);
         let turn = Quat::from_rotation_y((at.x.to_f32() * 7.3 + at.y.to_f32() * 3.1).sin() * 3.0);
         let parts = crate::sculpt::parts_for(model, 3.9);
         commands
             .spawn((
                 crate::menu::MatchEntity,
-                CrateMark(at),
-                Transform::from_translation(sim.to_world(at)).with_rotation(turn),
+                CrateMark(at, under),
+                Transform::from_translation(stands).with_rotation(turn),
                 Visibility::default(),
             ))
             .with_children(|c| spawn_parts(c, &assets, None, Some(Faction::Gla), 0, false, &parts));
@@ -1798,7 +1799,7 @@ pub fn overlay_anchor(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
         }
         _ => 4.0,
     };
-    sim.to_world(e.pos)
+    sim.foot(e)
         + crate::haul::berth(sim, e, 1.0)
         + crate::leave::behind(sim, e)
         + Vec3::Y * (height + flight_height(sim, e))

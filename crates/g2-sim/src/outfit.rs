@@ -275,6 +275,7 @@ impl World {
                         owner: player,
                         source: ShellSource::Blast { def },
                         at: spot,
+                        under: false,
                         lands: fired + flight,
                         blast,
                         on: None,
@@ -351,16 +352,16 @@ impl World {
     /// gets out and goes at it.
     pub(crate) fn storm(&mut self, id: EntityId, target: EntityId) {
         let c = self.entities.get(id).unwrap();
-        let (at, r) = (c.pos, self.rules.def(c.def).radius);
+        let (at, r) = (c.place(), self.rules.def(c.def).radius);
         for (k, u) in self.occupants(id).into_iter().enumerate() {
             let rider = self.entities.get(u).unwrap();
             let ur = self.rules.def(rider.def).radius;
             if rider.hp < self.max_hp(rider) || !self.armed(u) {
                 continue;
             }
-            let spot = self.nav.free_point(self.map.clamp(at + around(k as u32, r + ur + SLACK)));
+            let spot = self.nav.free_beside(self.map.clamp(at.at + around(k as u32, r + ur + SLACK)), at);
             let e = self.entities.get_mut(u).unwrap();
-            (e.inside, e.pos, e.route) = (None, spot, Route::default());
+            (e.inside, e.pos, e.under, e.route) = (None, spot.at, spot.under, Route::default());
             (e.order, e.carrier) = (Order::Attack { target }, Some(id));
         }
     }

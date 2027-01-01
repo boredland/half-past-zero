@@ -688,7 +688,7 @@ impl World {
         let pace = self.group_pace(units);
         for (u, dest) in self.formation(units, to) {
             let e = self.entities.get_mut(u).unwrap();
-            e.order = Order::Move { target: dest, pace };
+            e.order = Order::Move { target: dest.at, under: dest.under, pace };
             e.home = None;
         }
     }
@@ -698,7 +698,7 @@ impl World {
         let pace = self.group_pace(units);
         for (u, dest) in self.formation(units, to) {
             let e = self.entities.get_mut(u).unwrap();
-            e.order = Order::AttackMove { dest, pace, engaged: None };
+            e.order = Order::AttackMove { dest: dest.at, under: dest.under, pace, engaged: None };
             e.home = None;
         }
     }

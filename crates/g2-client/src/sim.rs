@@ -257,7 +257,8 @@ impl Sim {
         if self.world.is_ai(self.local) || self.playback.is_some() {
             return;
         }
-        self.answering = match &kind {
+        let what = if let CommandKind::Under(k) = &kind { k } else { &kind };
+        self.answering = match what {
             CommandKind::Move { units, .. } => units.first().map(|&u| (u, false)),
             CommandKind::Attack { units, .. } | CommandKind::AttackMove { units, .. } => {
                 units.first().map(|&u| (u, true))
@@ -308,7 +309,46 @@ impl Sim {
     /// bridge deck, or 0 on the built-in map. The sim itself is flat; this only places models
     /// and the cursor.
     pub fn ground_y(&self, x: f32, z: f32) -> f32 {
-        self.source.as_ref().map_or(0.0, |m| m.surface_y(x, z))
+        let Some(m) = &self.source else { return 0.0 };
+        self.deck_y(x, z).unwrap_or_else(|| m.water_y(x, z).unwrap_or_else(|| m.ground_y(x, z)))
+    }
+
+    /// How high the deck of a bridge that stands is over world `(x, z)`.
+    pub fn deck_y(&self, x: f32, z: f32) -> Option<f32> {
+        let m = self.source.as_ref().filter(|m| !m.bridges.is_empty())?;
+        let stands = |k: usize| self.world.bridge(k as u16).is_none_or(|b| !b.down);
+        m.decks_y(x, z).find(|d| stands(d.0)).map(|d| d.1)
+    }
+
+    /// The height of the ground or the water there, under a bridge or not.
+    pub fn floor_y(&self, x: f32, z: f32) -> f32 {
+        let Some(m) = &self.source else { return 0.0 };
+        m.water_y(x, z).unwrap_or_else(|| m.ground_y(x, z))
+    }
+
+    /// The height one stands at there, `under` the deck above or on top.
+    pub fn level_y(&self, x: f32, z: f32, under: bool) -> f32 {
+        if under { self.floor_y(x, z) } else { self.ground_y(x, z) }
+    }
+
+    /// The height of what `p` is on or over: the deck there, unless it is well below that.
+    pub fn below(&self, p: Vec3) -> f32 {
+        match self.deck_y(p.x, p.z) {
+            Some(deck) if p.y < deck - DECK => self.floor_y(p.x, p.z),
+            Some(deck) => deck,
+            None => self.floor_y(p.x, p.z),
+        }
+    }
+
+    /// Sim position → rendered position, `under` the bridge there or on it.
+    pub fn spot(&self, p: g2_sim::Vec2, under: bool) -> Vec3 {
+        let p = to_world(p);
+        p.with_y(self.level_y(p.x, p.z, under))
+    }
+
+    /// Where `e` stands.
+    pub fn foot(&self, e: &g2_sim::Entity) -> Vec3 {
+        self.spot(e.pos, self.world.beneath(e))
     }
 
     /// Height of the water at world `(x, z)`, where there is some: what boats are drawn on, a bridge above
@@ -575,9 +615,13 @@ pub enum Shot {
     Field { at: g2_sim::Vec2, radius: g2_sim::Fx, hostile: bool, pulse: bool },
 }
 
+/// How thick a bridge's deck is.
+pub const DECK: f32 = 0.8;
+
 /// How high up `e` is for a shot at it or from it.
 pub fn height_of(world: &g2_sim::World, e: &g2_sim::Entity) -> f32 {
-    if world.aloft(e) { crate::view::cruise(world.rules.def(e.def), e.id) } else { 0.0 }
+    // What is under a bridge is as far below where `Sim::to_world` puts it.
+    if world.aloft(e) { crate::view::cruise(world.rules.def(e.def), e.id) } else { -world.depth(e).to_f32() }
 }
 
 /// The way `e` faces, radians.

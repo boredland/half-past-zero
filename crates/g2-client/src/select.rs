@@ -160,7 +160,7 @@ pub(crate) fn group_keys(
 
 /// OpenRA's `Viewport.Center(actors)`: the camera's focus to the average of their positions.
 pub(crate) fn centre_on(sim: &Sim, cam: &mut RtsCamera, ids: &[EntityId]) {
-    let at: Vec<Vec3> = ids.iter().filter_map(|&id| sim.world.entity(id)).map(|e| sim.to_world(e.pos)).collect();
+    let at: Vec<Vec3> = ids.iter().filter_map(|&id| sim.world.entity(id)).map(|e| sim.foot(e)).collect();
     if at.is_empty() {
         return;
     }

@@ -10,6 +10,11 @@
 //! cell path is shortened with a grid line-of-sight check, leaving only the turning points.
 //! The heuristic is consistent, so each cell is expanded at most once and a search is bounded
 //! by the grid size; an unreachable goal yields a route to the reachable cell closest to it.
+//!
+//! A bridge lies above the ground, as its `PathfindLayer` does in Zero Hour: its deck is got onto and
+//! off at its ends only (`Cell`), and where there is room below, the cell counts twice, once on the
+//! deck and once `under` it. What searches is therefore nodes: one for every cell, on top where there
+//! is a deck, and after them one for each that can be passed under.
 
 use std::collections::BinaryHeap;
 
@@ -33,6 +38,48 @@ pub struct Obstacle {
     pub ahead: Vec2,
 }
 
+/// A place on the map: on top where there is a bridge, or on the ground `under` it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Spot {
+    pub at: Vec2,
+    pub under: bool,
+}
+
+impl From<Vec2> for Spot {
+    fn from(at: Vec2) -> Spot {
+        Spot { at, under: false }
+    }
+}
+
+/// What a cell has to do with a bridge that stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cell {
+    /// Nothing.
+    #[default]
+    Ground,
+    /// An end of its deck, where that meets the ground.
+    End,
+    /// Its deck, with no way under it.
+    Deck,
+    /// Its deck, and ground to walk on below.
+    Over,
+}
+
+/// Which level something is on. At the end of a bridge it is on both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Ground,
+    End,
+    Deck,
+}
+
+impl Side {
+    /// Whether two so near each other can touch: not one on a deck and one beside or under it.
+    pub fn meets(self, other: Side) -> bool {
+        self == other || self == Side::End || other == Side::End
+    }
+}
+
 /// Blocked cells of the map. `w`×`h` cells, row-major.
 #[derive(Clone, Debug, Default)]
 pub struct Grid {
@@ -47,6 +94,13 @@ pub struct Grid {
     area: Vec<u32>,
     /// The nearest free cell is found however far off it is.
     far: bool,
+    /// What the cells have to do with bridges; empty where none stands. `bridged` counts them as `sums`
+    /// does the blocked.
+    bridges: Vec<Cell>,
+    bridged: Vec<u32>,
+    /// The nodes under decks: of each `Over` cell its node there, and back.
+    below: Vec<u32>,
+    above: Vec<u32>,
 }
 
 /// How far a box of `half` its width and length that faces `facing` reaches from its middle along
@@ -64,18 +118,33 @@ impl Grid {
     /// Builds the grid for a `width`×`height` map with `obstacles`, plus the map's impassable
     /// `terrain` cells (same layout, may be empty).
     pub fn new(width: Fx, height: Fx, obstacles: &[Obstacle], terrain: &[bool]) -> Grid {
+        Self::with_bridges(width, height, obstacles, terrain, Vec::new())
+    }
+
+    /// `new` with the bridges that stand, whose decks `terrain` has open; `bridges` may be empty.
+    /// No `Over` cell may lie beside an `End`.
+    pub fn with_bridges(width: Fx, height: Fx, obstacles: &[Obstacle], terrain: &[bool], bridges: Vec<Cell>) -> Grid {
         let (w, h) = Self::dims(width, height);
         let (w, h) = (w as i32, h as i32);
         let mut blocked =
             if terrain.len() == (w * h) as usize { terrain.to_vec() } else { vec![false; (w * h) as usize] };
+        let above: Vec<u32> = (0..bridges.len() as u32).filter(|&i| bridges[i as usize] == Cell::Over).collect();
+        let mut below = vec![0; if above.is_empty() { 0 } else { bridges.len() }];
+        for (k, &i) in above.iter().enumerate() {
+            below[i as usize] = (blocked.len() + k) as u32;
+        }
+        let mut grid = Grid { w, h, bridges, below, above, ..Grid::default() };
         // A few free cells in the middle of rock lead nowhere, but one pushed onto the rock would
         // start from them, being nearest, and never find its way back down.
         if terrain.contains(&true) {
-            let area = Self::areas(w, h, &blocked);
+            grid.blocked = blocked;
+            let area = grid.areas();
             let mut size = vec![0; area.iter().max().map_or(0, |&n| n as usize) + 1];
             area.iter().for_each(|&a| size[a as usize] += 1);
-            for (b, &a) in blocked.iter_mut().zip(&area) {
-                *b |= size[a as usize] < POCKET;
+            blocked = core::mem::take(&mut grid.blocked);
+            for (i, b) in blocked.iter_mut().enumerate() {
+                let under = grid.below.get(i).is_some_and(|&j| j > 0 && size[area[j as usize] as usize] >= POCKET);
+                *b |= size[area[i] as usize] < POCKET && !under;
             }
         }
         let clearance = Fx::from_int(CLEARANCE);
@@ -101,41 +170,48 @@ impl Grid {
                 }
             }
         }
+        grid.sums = Self::summed(w, h, |i| blocked[i]);
+        if !grid.bridges.is_empty() {
+            grid.bridged = Self::summed(w, h, |i| grid.bridges[i] != Cell::Ground);
+        }
+        grid.blocked = blocked;
+        grid.area = grid.areas();
+        grid
+    }
+
+    /// The summed-area table of the cells that `count`.
+    fn summed(w: i32, h: i32, count: impl Fn(usize) -> bool) -> Vec<u32> {
         let stride = (w + 1) as usize;
         let mut sums = vec![0u32; stride * (h + 1) as usize];
         for cy in 0..h as usize {
             let mut row = 0;
             for cx in 0..w as usize {
-                row += blocked[cy * w as usize + cx] as u32;
+                row += count(cy * w as usize + cx) as u32;
                 sums[(cy + 1) * stride + cx + 1] = sums[cy * stride + cx + 1] + row;
             }
         }
-        let area = Self::areas(w, h, &blocked);
-        Grid { w, h, blocked, sums, area, far: false }
+        sums
     }
 
-    /// Labels the connected areas of free cells, numbered from 1 in scan order. Four-way
+    /// Labels the connected areas of free nodes, numbered from 1 in scan order. Four-way
     /// flood fill: a diagonal step is only taken when both cells beside it are free (see
     /// `find`), so it never joins areas the straight steps don't.
-    fn areas(w: i32, h: i32, blocked: &[bool]) -> Vec<u32> {
-        let mut area = vec![0u32; blocked.len()];
+    fn areas(&self) -> Vec<u32> {
+        let mut area = vec![0u32; self.nodes()];
         let mut next = 0;
         let mut stack = Vec::new();
-        for start in 0..blocked.len() {
-            if blocked[start] || area[start] != 0 {
+        for start in 0..area.len() {
+            let (x, y) = self.cell_of_node(start);
+            if area[start] != 0 || self.blocked(x, y) {
                 continue;
             }
             next += 1;
             area[start] = next;
             stack.push(start);
             while let Some(i) = stack.pop() {
-                let (x, y) = ((i as i32) % w, (i as i32) / w);
-                for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                    if nx < 0 || ny < 0 || nx >= w || ny >= h {
-                        continue;
-                    }
-                    let j = (ny * w + nx) as usize;
-                    if !blocked[j] && area[j] == 0 {
+                let (x, y) = self.cell_of_node(i);
+                for to in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                    if let Some(j) = self.step(i, to).filter(|&j| area[j] == 0) {
                         area[j] = next;
                         stack.push(j);
                     }
@@ -143,6 +219,95 @@ impl Grid {
             }
         }
         area
+    }
+
+    /// How many nodes there are.
+    pub(crate) fn nodes(&self) -> usize {
+        (self.w * self.h) as usize + self.above.len()
+    }
+
+    /// The cell node `i` is in.
+    fn cell_of_node(&self, i: usize) -> (i32, i32) {
+        let n = (self.w * self.h) as usize;
+        let i = if i < n { i } else { self.above[i - n] as usize } as i32;
+        (i % self.w, i / self.w)
+    }
+
+    /// The middle of node `i`.
+    fn spot(&self, i: usize) -> Spot {
+        let (x, y) = self.cell_of_node(i);
+        Spot { at: Self::centre(x, y), under: i >= (self.w * self.h) as usize }
+    }
+
+    fn node(&self, p: Spot) -> usize {
+        let (x, y) = self.cell(p.at);
+        let i = (y * self.w + x) as usize;
+        match self.below.get(i) {
+            Some(&j) if p.under && j > 0 => j as usize,
+            _ => i,
+        }
+    }
+
+    /// The node on `side` in cell `(x, y)`, if there is a free one.
+    pub(crate) fn node_on(&self, (x, y): (i32, i32), side: Side) -> Option<usize> {
+        if self.blocked(x, y) {
+            return None;
+        }
+        let i = (y * self.w + x) as usize;
+        match (self.bridges.get(i), side) {
+            (None | Some(Cell::Ground), Side::Deck) | (Some(Cell::Deck), Side::Ground) => None,
+            (Some(Cell::Over), Side::Ground) => Some(self.below[i] as usize),
+            _ => Some(i),
+        }
+    }
+
+    fn side_of(&self, node: usize) -> Side {
+        match self.bridges.get(node) {
+            None | Some(Cell::Ground) => Side::Ground,
+            Some(Cell::End) => Side::End,
+            Some(Cell::Deck | Cell::Over) => Side::Deck,
+        }
+    }
+
+    /// Whether any bridge stands.
+    pub(crate) fn bridged(&self) -> bool {
+        !self.bridges.is_empty()
+    }
+
+    /// The level of who stands at `p`.
+    pub(crate) fn side(&self, p: Spot) -> Side {
+        if self.bridges.is_empty() { Side::Ground } else { self.side_of(self.node(p)) }
+    }
+
+    /// The node in cell `to` that a step there from node `from` leads to, if it is free and no railing
+    /// lies between.
+    fn step(&self, from: usize, to: (i32, i32)) -> Option<usize> {
+        if self.bridges.is_empty() {
+            return (!self.blocked(to.0, to.1)).then(|| (to.1 * self.w + to.0) as usize);
+        }
+        self.node_on(to, self.side_of(from))
+    }
+
+    /// Whether a railing lies between `from` and `to`, a step away.
+    pub(crate) fn railed(&self, from: Spot, to: Vec2) -> bool {
+        if self.bridges.is_empty() {
+            return false;
+        }
+        let (x, y) = self.cell(to);
+        let to = self.bridges[(y * self.w + x) as usize];
+        matches!((self.side(from), to), (Side::Ground, Cell::Deck) | (Side::Deck, Cell::Ground))
+    }
+
+    /// Where one from `from` is at `to`, a step away: on the same level.
+    pub(crate) fn onward(&self, from: Spot, to: Vec2) -> Spot {
+        self.level(to, self.side(from))
+    }
+
+    /// `at` on `side`.
+    pub(crate) fn level(&self, at: Vec2, side: Side) -> Spot {
+        let (x, y) = self.cell(at);
+        let over = self.bridges.get((y * self.w + x) as usize) == Some(&Cell::Over);
+        Spot { at, under: over && side == Side::Ground }
     }
 
     /// This grid, but the nearest free cell is found however far off it is: water lies where it
@@ -176,9 +341,8 @@ impl Grid {
         self.area[i]
     }
 
-    fn area_at(&self, p: Vec2) -> u32 {
-        let (x, y) = self.cell(p);
-        self.area[(y * self.w + x) as usize]
+    fn area_at(&self, p: Spot) -> u32 {
+        self.area[self.node(p)]
     }
 
     pub(crate) fn blocked_at(&self, p: Vec2) -> bool {
@@ -187,14 +351,16 @@ impl Grid {
     }
 
     /// Whether `a` and `b` lie in free cells of one area. No, before the first step has laid the grid.
-    pub(crate) fn same_area(&self, a: Vec2, b: Vec2) -> bool {
+    pub(crate) fn same_area(&self, a: impl Into<Spot>, b: impl Into<Spot>) -> bool {
+        let (a, b) = (a.into(), b.into());
         !self.area.is_empty() && self.area_at(a) != 0 && self.area_at(a) == self.area_at(b)
     }
 
     /// The centres of the free cells of the area `p` lies in.
     pub(crate) fn area_cells(&self, p: Vec2) -> impl Iterator<Item = Vec2> + '_ {
-        let want = self.area_at(p);
-        let all = self.area.iter().enumerate().filter(move |&(_, &a)| want != 0 && a == want);
+        let want = self.area_at(p.into());
+        let all =
+            self.area[..(self.w * self.h) as usize].iter().enumerate().filter(move |&(_, &a)| want != 0 && a == want);
         all.map(|(i, _)| Self::centre(i as i32 % self.w, i as i32 / self.w))
     }
 
@@ -223,33 +389,74 @@ impl Grid {
     /// Whether any cell in the box spanned by cells `a` and `b` (inclusive, both on the grid)
     /// is blocked.
     pub fn any_blocked_in(&self, a: (i32, i32), b: (i32, i32)) -> bool {
+        self.any_in(&self.sums, a, b)
+    }
+
+    /// The same for cells of bridges.
+    fn any_bridge_in(&self, a: (i32, i32), b: (i32, i32)) -> bool {
+        self.any_in(&self.bridged, a, b)
+    }
+
+    fn any_in(&self, sums: &[u32], a: (i32, i32), b: (i32, i32)) -> bool {
         let (x0, x1) = (a.0.min(b.0) as usize, a.0.max(b.0) as usize + 1);
         let (y0, y1) = (a.1.min(b.1) as usize, a.1.max(b.1) as usize + 1);
-        let s = |x: usize, y: usize| self.sums.get(y * (self.w + 1) as usize + x).copied().unwrap_or(0);
+        let s = |x: usize, y: usize| sums.get(y * (self.w + 1) as usize + x).copied().unwrap_or(0);
         s(x1, y1) + s(x0, y0) != s(x0, y1) + s(x1, y0)
     }
 
-    /// Whether a straight walk between two cells crosses only free cells (supercover line, so
+    /// Whether the straight segment `a`→`b` crosses only free cells, apart from the cells at its ends (a
+    /// unit may stand at, and arrive at, an obstacle's edge), and ends on the level `b` is on.
+    pub(crate) fn straight(&self, a: Spot, b: Spot) -> bool {
+        let (ca, cb) = (self.cell(a.at), self.cell(b.at));
+        if self.any_bridge_in(ca, cb) {
+            return self.walk(self.node(a), cb) == Some(self.node(b));
+        }
+        // Every sampled point lies between `a` and `b` on both axes, so its cell is inside
+        // the box of the end cells: a box with nothing blocked needs no sampling.
+        if !self.any_blocked_in(ca, cb) {
+            return true;
+        }
+        let steps = (a.at.distance(b.at).floor_int() / CELL).max(1);
+        (1..steps).all(|k| {
+            let c = self.cell(a.at + (b.at - a.at).scale(Fx::from_ratio(k, steps)));
+            c == ca || c == cb || !self.blocked(c.0, c.1)
+        })
+    }
+
+    /// Where one at `from` comes out that goes straight to `to`, or about there if something is between.
+    pub(crate) fn along(&self, from: Spot, to: Vec2) -> Spot {
+        if self.bridges.is_empty() {
+            return to.into();
+        }
+        let node = self.walk(self.node(from), self.cell(to));
+        self.level(
+            to,
+            node.map_or(self.side(from), |i| if i >= self.bridges.len() { Side::Ground } else { Side::Deck }),
+        )
+    }
+
+    /// Whether a straight walk between two nodes crosses only free cells (supercover line, so
     /// a diagonal that grazes a blocked corner counts as blocked).
-    fn line_free(&self, a: (i32, i32), b: (i32, i32)) -> bool {
-        let (mut x, mut y) = a;
-        let (dx, dy) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
-        let (sx, sy) = ((b.0 - a.0).signum(), (b.1 - a.1).signum());
+    fn line_free(&self, a: usize, b: usize) -> bool {
+        self.walk(a, self.cell_of_node(b)) == Some(b)
+    }
+
+    /// The node in cell `b` that such a walk from node `a` ends at, if nothing is in its way.
+    fn walk(&self, a: usize, b: (i32, i32)) -> Option<usize> {
+        let (mut at, (mut x, mut y)) = (a, self.cell_of_node(a));
+        if self.blocked(x, y) {
+            return None;
+        }
+        let (dx, dy) = ((b.0 - x).abs(), (b.1 - y).abs());
+        let (sx, sy) = ((b.0 - x).signum(), (b.1 - y).signum());
         let mut err = dx - dy;
-        loop {
-            if self.blocked(x, y) {
-                return false;
-            }
-            if (x, y) == b {
-                return true;
-            }
+        while (x, y) != b {
             let e2 = 2 * err;
             match (e2 > -dy, e2 < dx) {
                 (true, true) => {
                     // Exact corner: both side cells must be free too.
-                    if self.blocked(x + sx, y) || self.blocked(x, y + sy) {
-                        return false;
-                    }
+                    self.step(at, (x + sx, y))?;
+                    self.step(at, (x, y + sy))?;
                     err += dx - dy;
                     x += sx;
                     y += sy;
@@ -263,7 +470,9 @@ impl Grid {
                     y += sy;
                 }
             }
+            at = self.step(at, (x, y))?;
         }
+        Some(at)
     }
 
     /// Path from `from` to the nearest free cell that satisfies `goal`, as world-space turning
@@ -271,7 +480,7 @@ impl Grid {
     /// decides arrival; `end` is where the unit finally steers. When no goal cell is
     /// reachable, the route ends at the reachable cell closest to `end`. `None` only when the
     /// unit stands deep inside blocked cells.
-    pub fn find(&self, from: Vec2, end: Vec2, goal: impl Fn(Vec2) -> bool) -> Option<Vec<Vec2>> {
+    pub fn find(&self, from: impl Into<Spot>, end: impl Into<Spot>, goal: impl Fn(Spot) -> bool) -> Option<Vec<Vec2>> {
         self.search(from, end, goal, |_| 1).map(|(way, _)| way)
     }
 
@@ -282,64 +491,72 @@ impl Grid {
         // The cells at either end lie at a building's edge.
         let (a, b) = (self.cell(from), self.cell(to));
         let near = |c: (i32, i32), e: (i32, i32)| (c.0 - e.0).abs().max((c.1 - e.1).abs()) <= r + 1;
-        let toll = |c: (i32, i32)| {
+        let toll = |i: usize| {
+            let c = self.cell_of_node(i);
             let edge = |v: i32, size: i32| v.clamp(0, size - 1);
             let (low, high) =
                 ((edge(c.0 - r, self.w), edge(c.1 - r, self.h)), (edge(c.0 + r, self.w), edge(c.1 + r, self.h)));
-            if near(c, a) || near(c, b) || !self.any_blocked_in(low, high) { 1 } else { 5 }
+            let tight = self.any_blocked_in(low, high) || self.any_bridge_in(low, high) && self.hemmed(i, low, high);
+            if near(c, a) || near(c, b) || !tight { 1 } else { 5 }
         };
-        let (way, there) = self.search(from, to, |c| c.distance(to) <= Fx::from_int(CELL), toll)?;
+        let (way, there) = self.search(from, to, |c| c.at.distance(to) <= Fx::from_int(CELL), toll)?;
         there.then_some(way)
     }
 
-    /// `find` where a step into cell `c` costs `toll(c)` times as much; also whether it gets there.
+    /// Whether a railing runs between node `i` and a cell of the box from `low` to `high`.
+    fn hemmed(&self, i: usize, low: (i32, i32), high: (i32, i32)) -> bool {
+        let side = self.side_of(i);
+        (low.1..=high.1).any(|y| (low.0..=high.0).any(|x| self.node_on((x, y), side).is_none()))
+    }
+
+    /// `find` where a step to node `i` costs `toll(i)` times as much; also whether it gets there.
     pub(crate) fn search(
         &self,
-        from: Vec2,
-        end: Vec2,
-        goal: impl Fn(Vec2) -> bool,
-        toll: impl Fn((i32, i32)) -> i32,
+        from: impl Into<Spot>,
+        end: impl Into<Spot>,
+        goal: impl Fn(Spot) -> bool,
+        toll: impl Fn(usize) -> i32,
     ) -> Option<(Vec<Vec2>, bool)> {
-        let start = self.nearest_free(self.cell(from))?;
-        let idx = |(x, y): (i32, i32)| (y * self.w + x) as usize;
-        let target = self.cell(end);
+        let (start, end) = (self.nearest_free(from.into())?, end.into());
+        let target = self.cell(end.at);
         let h = |(x, y): (i32, i32)| {
             let (dx, dy) = ((x - target.0).abs(), (y - target.1).abs());
             10 * dx.max(dy) + 4 * dx.min(dy)
         };
-        let n = (self.w * self.h) as usize;
+        let n = self.nodes();
         let mut g = vec![i32::MAX; n];
         let mut closed = vec![false; n];
         let mut parent = vec![u32::MAX; n];
         let mut open = BinaryHeap::new();
-        g[idx(start)] = 0;
+        g[start] = 0;
         // Closest expanded cell to `end` (lowest h, then index), the fallback destination.
-        let mut best = (h(start), idx(start));
+        let first = h(self.cell_of_node(start));
+        let mut best = (first, start);
         // Max-heap of (−f, −h, −index): lowest f, then lowest h, then lowest index first.
-        open.push((-h(start), -h(start), -(idx(start) as i64)));
+        open.push((-first, -first, -(start as i64)));
         while let Some((_, _, neg_i)) = open.pop() {
             let i = (-neg_i) as usize;
             if closed[i] {
                 continue;
             }
             closed[i] = true;
-            let c = ((i as i32) % self.w, (i as i32) / self.w);
-            if goal(Self::centre(c.0, c.1)) {
-                return Some((self.smooth(start, c, &parent, Some(end), &toll), true));
+            let c = self.cell_of_node(i);
+            if goal(self.spot(i)) {
+                return Some((self.smooth(start, i, &parent, Some(end), &toll), true));
             }
             best = best.min((h(c), i));
             for (dx, dy, cost) in
                 [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)]
             {
                 let nb = (c.0 + dx, c.1 + dy);
-                if self.blocked(nb.0, nb.1) {
+                let Some(j) = self.step(i, nb) else { continue };
+                if dx != 0
+                    && dy != 0
+                    && (self.step(i, (c.0 + dx, c.1)).is_none() || self.step(i, (c.0, c.1 + dy)).is_none())
+                {
                     continue;
                 }
-                if dx != 0 && dy != 0 && (self.blocked(c.0 + dx, c.1) || self.blocked(c.0, c.1 + dy)) {
-                    continue;
-                }
-                let ng = g[i] + cost * toll(nb);
-                let j = idx(nb);
+                let ng = g[i] + cost * toll(j);
                 if ng < g[j] {
                     g[j] = ng;
                     parent[j] = i as u32;
@@ -347,58 +564,86 @@ impl Grid {
                 }
             }
         }
-        let b = best.1 as i32;
-        Some((self.smooth(start, (b % self.w, b / self.w), &parent, None, &toll), false))
+        Some((self.smooth(start, best.1, &parent, None, &toll), false))
     }
 
     /// The centre of the nearest free cell to `p`, or `p` itself when its own cell is free (or
     /// nothing free is near). Move destinations are snapped with this, so a route can end there.
     pub fn free_point(&self, p: Vec2) -> Vec2 {
         let c = self.cell(p);
-        match self.nearest_free(c) {
+        match self.free_cell(c, |x, y| !self.blocked(x, y)) {
             Some(f) if f != c => Self::centre(f.0, f.1),
             _ => p,
         }
     }
 
+    /// The same for a spot on the same level as `from`, which is beside it, where there is one.
+    pub(crate) fn free_beside(&self, p: Vec2, from: Spot) -> Spot {
+        let (c, side) = (self.cell(p), self.side(from));
+        match self.free_cell(c, |x, y| self.node_on((x, y), side).is_some()) {
+            Some(f) if f != c => self.level(Self::centre(f.0, f.1), side),
+            Some(_) => self.level(p, side),
+            None => self.free_point(p).into(),
+        }
+    }
+
+    /// The deck nearest `p`, at most so far off as a railing is wide.
+    pub(crate) fn on_deck(&self, p: Vec2) -> Option<Spot> {
+        let near = Self::ring(self.cell(p), 3, |x, y| self.node_on((x, y), Side::Deck).is_some())?;
+        Some(Self::centre(near.0, near.1).into())
+    }
+
     /// Like `free_point`, but only cells a unit standing at `from` can walk to count: a free
     /// cell in a pocket walled in by buildings is no destination. `p` itself when its cell
     /// is reachable; `free_point(p)` when nothing reachable is near (or `from` is walled in).
-    pub fn reachable_point(&self, p: Vec2, from: Vec2) -> Vec2 {
-        let Some(f) = self.nearest_free(self.cell(from)) else { return self.free_point(p) };
-        let want = self.area[(f.1 * self.w + f.0) as usize];
-        let reachable = |x: i32, y: i32| !self.blocked(x, y) && self.area[(y * self.w + x) as usize] == want;
-        let c = self.cell(p);
-        if reachable(c.0, c.1) {
-            return p;
-        }
-        if self.far {
-            return self.nearest(c, reachable).map_or(p, |(x, y)| Self::centre(x, y));
-        }
-        for r in 1..32_i32 {
-            for dy in -r..=r {
-                for dx in -r..=r {
-                    if dx.abs().max(dy.abs()) == r && reachable(c.0 + dx, c.1 + dy) {
-                        return Self::centre(c.0 + dx, c.1 + dy);
-                    }
-                }
-            }
-        }
-        self.free_point(p)
+    pub fn reachable_point(&self, p: impl Into<Spot>, from: impl Into<Spot>) -> Spot {
+        let p = p.into();
+        self.reachable_on(p.at, self.side(p), from.into())
     }
 
-    /// Nearest free cell to `c` (ring search), for starts inside a grown obstacle.
-    fn nearest_free(&self, c: (i32, i32)) -> Option<(i32, i32)> {
+    /// The same for a place at `p` or near it on `side`, or on any where that has none.
+    pub(crate) fn reachable_on(&self, p: Vec2, side: Side, from: Spot) -> Spot {
+        let Some(f) = self.nearest_free(from) else { return self.free_point(p).into() };
+        let (c, want) = (self.cell(p), self.area[f]);
+        let on = |side: Side| {
+            let reachable = |x: i32, y: i32| self.node_on((x, y), side).is_some_and(|i| self.area[i] == want);
+            if reachable(c.0, c.1) {
+                return Some(self.level(p, side));
+            }
+            let near = if self.far { self.nearest(c, reachable) } else { Self::ring(c, 32, reachable) };
+            near.map(|(x, y)| self.level(Self::centre(x, y), side))
+        };
+        // Level with both is whatever is there; where there are two, that on top.
+        let any = || self.bridged().then(|| on(Side::End)).flatten();
+        on(side).or_else(any).unwrap_or_else(|| if self.far { p } else { self.free_point(p) }.into())
+    }
+
+    /// The node nearest to `p` that is free, on its level if there is one near, for starts inside a grown
+    /// obstacle.
+    fn nearest_free(&self, p: Spot) -> Option<usize> {
+        let (c, side) = (self.cell(p.at), self.side(p));
         if !self.blocked(c.0, c.1) {
+            return Some(self.node(p));
+        }
+        let fit = |side: Side| move |x: i32, y: i32| self.node_on((x, y), side).is_some();
+        let on = |side: Side| self.free_cell(c, fit(side)).and_then(|f| self.node_on(f, side));
+        on(side).or_else(|| on(Side::End))
+    }
+
+    /// Nearest `fit` cell to `c` (ring search).
+    fn free_cell(&self, c: (i32, i32), fit: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
+        if fit(c.0, c.1) {
             return Some(c);
         }
-        if self.far {
-            return self.nearest(c, |x, y| !self.blocked(x, y));
-        }
-        for r in 1..16_i32 {
+        if self.far { self.nearest(c, fit) } else { Self::ring(c, 16, fit) }
+    }
+
+    /// The first `fit` cell on the rings round `c` up to `far`.
+    fn ring(c: (i32, i32), far: i32, fit: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
+        for r in 1..far {
             for dy in -r..=r {
                 for dx in -r..=r {
-                    if dx.abs().max(dy.abs()) == r && !self.blocked(c.0 + dx, c.1 + dy) {
+                    if dx.abs().max(dy.abs()) == r && fit(c.0 + dx, c.1 + dy) {
                         return Some((c.0 + dx, c.1 + dy));
                     }
                 }
@@ -411,17 +656,17 @@ impl Grid {
     /// line of sight, then appends `end` (or the goal cell's centre when there is none).
     fn smooth(
         &self,
-        start: (i32, i32),
-        goal: (i32, i32),
+        start: usize,
+        goal: usize,
         parent: &[u32],
-        end: Option<Vec2>,
-        toll: &impl Fn((i32, i32)) -> i32,
+        end: Option<Spot>,
+        toll: &impl Fn(usize) -> i32,
     ) -> Vec<Vec2> {
         let mut cells = vec![goal];
-        let mut i = (goal.1 * self.w + goal.0) as usize;
+        let mut i = goal;
         while parent[i] != u32::MAX {
             i = parent[i] as usize;
-            cells.push(((i as i32) % self.w, (i as i32) / self.w));
+            cells.push(i);
         }
         cells.reverse();
         debug_assert_eq!(cells[0], start);
@@ -431,22 +676,27 @@ impl Grid {
         // A short cut mustn't cost more than the way round.
         let worth = |a: usize, k: usize| {
             let dear = cells[a..=k].iter().map(|&c| toll(c)).max().unwrap_or(1);
-            let (from, to) = (Self::centre(cells[a].0, cells[a].1), Self::centre(cells[k].0, cells[k].1));
-            let steps = (from.distance(to).floor_int() / CELL).max(1);
-            dear > 1 || (1..steps).all(|s| toll(self.cell(from + (to - from).scale(Fx::from_ratio(s, steps)))) == 1)
+            let (from, to) = (self.spot(cells[a]), self.spot(cells[k]).at);
+            let steps = (from.at.distance(to).floor_int() / CELL).max(1);
+            let mut at = from;
+            let mut cheap = |s| {
+                at = self.onward(at, from.at + (to - from.at).scale(Fx::from_ratio(s, steps)));
+                toll(self.node(at)) == 1
+            };
+            dear > 1 || (1..steps).all(&mut cheap)
         };
         while k < cells.len() {
             if !self.line_free(cells[anchor], cells[k]) || !worth(anchor, k) {
                 anchor = k - 1;
-                out.push(Self::centre(cells[anchor].0, cells[anchor].1));
+                out.push(self.spot(cells[anchor]).at);
             }
             k += 1;
         }
         // Steer to `end` only if it's in sight of the last turning point; else stop at the goal cell.
         let last = cells[anchor];
         match end {
-            Some(end) if self.line_free(last, self.cell(end)) => out.push(end),
-            _ => out.push(Self::centre(goal.0, goal.1)),
+            Some(end) if self.line_free(last, self.node(end)) => out.push(end.at),
+            _ => out.push(self.spot(goal).at),
         }
         out
     }
@@ -486,7 +736,7 @@ mod tests {
         let wall = [round(v(50, 30), 10), round(v(50, 50), 10), round(v(50, 70), 10)];
         let grid = Grid::new(Fx::from_int(100), Fx::from_int(100), &wall, &[]);
         let (from, to) = (v(20, 50), v(80, 50));
-        let path = grid.find(from, to, |c| c.distance(to) <= Fx::from_int(2)).expect("a way around");
+        let path = grid.find(from, to, |c| c.at.distance(to) <= Fx::from_int(2)).expect("a way around");
         assert_eq!(*path.last().unwrap(), to);
         // Every leg stays clear of every building (radius + unit radius).
         let mut prev = from;
@@ -500,7 +750,7 @@ mod tests {
             prev = p;
         }
         assert!(path.len() >= 2, "goes around, not through: {path:?}");
-        assert_eq!(grid.find(from, to, |c| c.distance(to) <= Fx::from_int(2)), Some(path));
+        assert_eq!(grid.find(from, to, |c| c.at.distance(to) <= Fx::from_int(2)), Some(path));
     }
 
     /// A long box turned a quarter lies across, and one turned an eighth along the diagonal.
@@ -528,7 +778,7 @@ mod tests {
     fn open_ground_is_a_single_straight_leg() {
         let grid = Grid::new(Fx::from_int(100), Fx::from_int(100), &[], &[]);
         let to = v(90, 10);
-        assert_eq!(grid.find(v(5, 95), to, |c| c.distance(to) <= Fx::from_int(2)), Some(vec![to]));
+        assert_eq!(grid.find(v(5, 95), to, |c| c.at.distance(to) <= Fx::from_int(2)), Some(vec![to]));
     }
 
     #[test]
@@ -560,7 +810,7 @@ mod tests {
             .collect();
         let grid = Grid::new(Fx::from_int(100), Fx::from_int(100), &ring, &[]);
         let to = v(50, 50);
-        let path = grid.find(v(5, 5), to, |c| c.distance(to) <= Fx::from_int(2)).expect("a partial route");
+        let path = grid.find(v(5, 5), to, |c| c.at.distance(to) <= Fx::from_int(2)).expect("a partial route");
         let stop = *path.last().unwrap();
         let c = grid.cell(stop);
         assert!(!grid.blocked(c.0, c.1), "stops on a free cell: {stop:?}");
@@ -576,7 +826,7 @@ mod tests {
         let terrain: Vec<bool> = (0..w * h).map(|i| (24..=26).contains(&(i % w)) && i / w > 5).collect();
         let grid = Grid::new(Fx::from_int(100), Fx::from_int(100), &[], &terrain);
         let (from, to) = (v(20, 80), v(80, 80));
-        let path = grid.find(from, to, |c| c.distance(to) <= Fx::from_int(2)).unwrap();
+        let path = grid.find(from, to, |c| c.at.distance(to) <= Fx::from_int(2)).unwrap();
         assert_eq!(*path.last().unwrap(), to);
         assert!(path.iter().any(|p| p.y < Fx::from_int(14)), "crosses at the ford: {path:?}");
     }
@@ -593,13 +843,13 @@ mod tests {
         let grid = Grid::new(Fx::from_int(100), Fx::from_int(100), &ring, &[]);
         let inside = v(50, 50);
         assert_eq!(grid.free_point(inside), inside, "free, so free_point keeps it");
-        let outside = grid.reachable_point(inside, v(5, 5));
+        let outside = grid.reachable_point(inside, v(5, 5)).at;
         // `find` stops within the goal's reach (2), so a route ends at or just short of it.
-        let path = grid.find(v(5, 5), outside, |c| c.distance(outside) <= Fx::from_int(2)).unwrap();
+        let path = grid.find(v(5, 5), outside, |c| c.at.distance(outside) <= Fx::from_int(2)).unwrap();
         let end = *path.last().unwrap();
         assert!(end.distance(outside) <= Fx::from_int(2), "a route reaches the snapped spot: {path:?}");
         assert!(outside.distance(inside) > Fx::from_int(26), "outside the ring: {outside:?}");
         // From inside the ring, the spot itself is reachable and kept.
-        assert_eq!(grid.reachable_point(inside, v(52, 48)), inside);
+        assert_eq!(grid.reachable_point(inside, v(52, 48)).at, inside);
     }
 }

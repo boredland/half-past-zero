@@ -10,6 +10,7 @@ use crate::defs::{Armour, Burst, DamageKind, Fitting, HP_SCALE, Spares, UpgradeI
 use crate::entity::{EntityId, PlayerId};
 use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
+use crate::nav::{Side, Spot};
 use crate::world::{Event, POWER_SOURCE, ShellSource, TICKS_PER_SECOND, Touch, World};
 
 const MINES: i32 = 8;
@@ -143,6 +144,7 @@ impl World {
                     && e.hp > 0
                     && e.inside.is_none()
                     && !self.clearing(e)
+                    && self.side(e) != Side::Deck
                     && e.pos.distance(f.at) <= far
                 {
                     under.push((e.id, e.pos));
@@ -161,7 +163,7 @@ impl World {
                 f.hit = tick;
                 let neutron = self.has(f.owner, f.better);
                 if neutron {
-                    self.neutron_blast(POWER_SOURCE, f.owner, at, NEUTRON, true);
+                    self.neutron_blast(POWER_SOURCE, f.owner, self.nav.level(at, Side::Ground), NEUTRON, true);
                 } else {
                     let burst = Burst {
                         damage: DAMAGE,
@@ -170,7 +172,8 @@ impl World {
                         outer: None,
                         spares: Spares::Side,
                     };
-                    self.burst(POWER_SOURCE, f.owner, None, at, burst, [None, None]);
+                    let spot = self.nav.level(at, Side::Ground);
+                    self.burst(POWER_SOURCE, f.owner, None, spot, burst, [None, None]);
                 }
                 let def = self.entities.get(f.home).map_or(self.entities.get(id).unwrap().def, |b| b.def);
                 let radius = if neutron { NEUTRON } else { REACH };
@@ -183,11 +186,11 @@ impl World {
 
     /// Soldiers within `radius` of `at` die, and so do vehicles' crews and whoever is in what stands
     /// there (`Weapon::neutron`); `sparing` those of `owner`'s own side. Aircraft are above it.
-    pub(crate) fn neutron_blast(&mut self, shooter: EntityId, owner: PlayerId, at: Vec2, radius: Fx, sparing: bool) {
+    pub(crate) fn neutron_blast(&mut self, shooter: EntityId, owner: PlayerId, at: Spot, radius: Fx, sparing: bool) {
         let mut dead = Vec::new();
         for e in self.entities.iter() {
             let d = self.rules.def(e.def);
-            let near = e.hp > 0 && e.inside.is_none() && !self.aloft(e) && e.pos.distance(at) - d.radius <= radius;
+            let near = e.hp > 0 && e.inside.is_none() && !self.aloft(e) && self.off(e, at) - d.radius <= radius;
             if !near || e.owner.is_none() || sparing && !self.hostile(owner, e.owner) {
                 continue;
             }

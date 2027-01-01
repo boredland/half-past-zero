@@ -210,7 +210,7 @@ impl World {
         // All by the sapper's own way: the army ahead on it, the sapper behind. By each one's own, or as the
         // crow flies, they part where a cliff lies between.
         let def = self.rules.def(self.entities.get(sapper).unwrap().def);
-        let way = self.grid_of(def).0.find(mine, to, |c| c.distance(to) <= CLOSE).unwrap_or_default();
+        let way = self.grid_of(def).0.find(mine, to, |c| c.at.distance(to) <= CLOSE).unwrap_or_default();
         let along = |r: Fx| way.iter().copied().find(|p| p.distance(mine) >= r).or(way.last().copied());
         let (ahead, next) = (
             along(STAND).unwrap_or(to),

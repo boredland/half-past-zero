@@ -7,6 +7,7 @@
 use crate::defs::{Armour, Faction, Gear};
 use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
+use crate::nav::Spot;
 use crate::rng::Pcg32;
 use crate::world::{Event, TICKS_PER_SECOND, World};
 
@@ -23,6 +24,8 @@ const WORTH: [i64; 2] = [25, 75];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Crate {
     pub at: Vec2,
+    /// It lies under the bridge there (`nav::Spot`).
+    pub under: bool,
     pub until: u32,
     /// The computer player's unit whose doing it was, until it has gone for it.
     pub by: Option<EntityId>,
@@ -64,7 +67,7 @@ impl World {
     }
 
     /// `shooter`, of `by`'s, has destroyed an enemy `def` at `at`.
-    pub(crate) fn leave_crate(&mut self, shooter: EntityId, by: PlayerId, def: crate::defs::DefId, at: Vec2) {
+    pub(crate) fn leave_crate(&mut self, shooter: EntityId, by: PlayerId, def: crate::defs::DefId, at: Spot) {
         let d = self.rules.def(def);
         // A bus leaves its crate once its wreck goes too.
         let wreck = self.rules.defs.iter().any(|b| b.wreck == Some(def));
@@ -77,7 +80,7 @@ impl World {
         let fetches = self.is_ai(by) && self.rules.def(e.def).is_unit();
         let mut rng = Pcg32::new((self.tick as u64) << 32 | shooter.index as u64, 0x63_7261_7465);
         let lies = LIES[0] * TICKS_PER_SECOND + rng.below((LIES[1] - LIES[0]) * TICKS_PER_SECOND + 1);
-        self.crates.push(Crate { at, until: self.tick + lies, by: fetches.then_some(shooter) });
+        self.crates.push(Crate { at: at.at, under: at.under, until: self.tick + lies, by: fetches.then_some(shooter) });
     }
 
     /// Crates go to whoever is nearest of those who touch them, or when their time is up. A
@@ -92,7 +95,7 @@ impl World {
                 .entities
                 .iter()
                 .filter(|e| e.hp > 0 && e.inside.is_none() && self.salvager(e))
-                .map(|e| (e.pos.distance(c.at) - self.rules.def(e.def).radius, e.id))
+                .map(|e| (self.off(e, Spot { at: c.at, under: c.under }) - self.rules.def(e.def).radius, e.id))
                 .filter(|n| n.0 <= HALF)
                 .min();
             if let Some((_, unit)) = near {
@@ -105,7 +108,7 @@ impl World {
                     Some(e) if e.order == Order::Idle && e.inside.is_none() => {
                         c.by = None;
                         let pace = self.speed_of(e);
-                        self.entities.get_mut(by).unwrap().order = Order::Move { target: c.at, pace };
+                        self.entities.get_mut(by).unwrap().order = Order::Move { target: c.at, under: c.under, pace };
                     }
                     _ => {}
                 }

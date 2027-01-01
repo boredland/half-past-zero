@@ -83,3 +83,161 @@ fn bridges_replay_and_hash_only_once_hurt() {
     until(&mut s.w, 600 * S, "the bridge falling", |w| w.bridge(0).unwrap().down);
     s.replays();
 }
+
+/// On the valley's map: a tank west of its bridge and one in the valley to the south of it.
+fn gorge(more: &[Force]) -> Stage {
+    let mut forces = vec![
+        Force::new(0, EU_CC, 60, 60),
+        Force::new(0, EU_AEGIS, 150, 200),
+        Force::new(0, EU_AEGIS, 200, 240),
+        Force::new(1, GLA_CC, 350, 60),
+    ];
+    forces.extend_from_slice(more);
+    stage_on(valley(), &[Faction::Eu, Faction::Gla], &[], forces)
+}
+
+/// Sends `unit` to `to` on the ground, under the bridge if that is above it.
+fn below(w: &mut World, unit: EntityId, to: Vec2) {
+    let kind = CommandKind::Move { units: vec![unit], target: to };
+    assert_eq!(order(w, P0, CommandKind::Under(Box::new(kind))), vec![]);
+}
+
+/// What is on a bridge leaves it by its ends, to get to the ground right beside it too, and gets onto it
+/// by them.
+#[test]
+fn a_deck_is_left_and_reached_by_its_ends() {
+    let mut w = gorge(&[]).w;
+    let tank = all(&w, P0, EU_AEGIS)[0];
+    for (to, up) in [(200, true), (214, false), (200, true), (186, false)] {
+        let to = Vec2::from_int(200, to);
+        assert_eq!(order(&mut w, P0, CommandKind::Move { units: vec![tank], target: to }), vec![]);
+        let e = w.entity(tank).unwrap();
+        let (mut last, mut on) = (e.pos, w.bridge_of(e));
+        until(&mut w, 60 * S, "arrival", |w| {
+            let e = w.entity(tank).unwrap();
+            if w.bridge_of(e) != on {
+                let by_end = e.pos.x < Fx::from_int(184) || e.pos.x > Fx::from_int(216);
+                assert!(by_end, "through the railing at {:?}", e.pos);
+                on = w.bridge_of(e);
+            }
+            if on.is_some() {
+                assert!((e.pos.y - Fx::from_int(200)).abs() <= Fx::from_int(6), "in the railing at {:?}", e.pos);
+            }
+            assert!(e.pos.distance(last) < Fx::from_int(3), "no jump");
+            last = e.pos;
+            e.order == Order::Idle
+        });
+        let e = w.entity(tank).unwrap();
+        assert!(e.pos.distance(to) < Fx::from_int(3), "{:?} for {to:?}", e.pos);
+        assert_eq!(w.bridge_of(e).is_some(), up);
+        assert_eq!(w.beneath(e), !up);
+    }
+}
+
+/// Under a high deck the ground goes on: nobody on it gets onto the bridge, and who is on the bridge is
+/// neither pushed nor run over.
+#[test]
+fn what_goes_under_a_bridge_stays_on_the_ground() {
+    let mut s = gorge(&[Force::new(0, EU_RANGER, 200, 200)]);
+    let w = &mut s.w;
+    let (tank, man) = (all(w, P0, EU_AEGIS)[1], first(w, P0, EU_RANGER));
+    let stood = w.entity(man).unwrap().pos;
+    below(w, tank, Vec2::from_int(200, 160));
+    let mut under = 0;
+    until(w, 60 * S, "arrival", |w| {
+        let e = w.entity(tank).unwrap();
+        assert_eq!(w.bridge_of(e), None, "on the bridge at {:?}", e.pos);
+        assert!((e.pos.x - Fx::from_int(200)).abs() < Fx::from_int(4), "straight through: {:?}", e.pos);
+        under += e.under as u32;
+        e.order == Order::Idle
+    });
+    assert!(under > 20, "{under} ticks under it");
+    assert!(w.entity(tank).unwrap().pos.y < Fx::from_int(165));
+    // And it stops there, right below him.
+    below(w, tank, stood);
+    until(w, 60 * S, "arrival", |w| w.entity(tank).unwrap().order == Order::Idle);
+    run(w, 3 * S);
+    let (t, m) = (w.entity(tank).unwrap(), w.entity(man).unwrap());
+    assert!(t.pos.distance(stood) < Fx::from_int(2) && t.under, "{:?}", t.pos);
+    assert_eq!((m.pos, m.under, w.bridge_of(m)), (stood, false, Some(0)), "the man above hasn't moved");
+    s.replays();
+}
+
+/// Two tanks above one another keep their places, as do two that meet there.
+#[test]
+fn above_and_below_nobody_is_in_the_way() {
+    let mut w = gorge(&[]).w;
+    let [over, low] = all(&w, P0, EU_AEGIS)[..] else { panic!() };
+    let mid = Vec2::from_int(200, 200);
+    below(&mut w, low, mid);
+    until(&mut w, 60 * S, "arrival", |w| w.entity(low).unwrap().order == Order::Idle);
+    let stood = w.entity(low).unwrap().pos;
+    let sent = w.tick();
+    walk(&mut w, over, Vec2::from_int(250, 200));
+    let took = w.tick() - sent;
+    assert_eq!(w.entity(low).unwrap().pos, stood, "nobody pushed it");
+    walk(&mut w, over, mid);
+    run(&mut w, 3 * S);
+    let (a, b) = (w.entity(over).unwrap(), w.entity(low).unwrap());
+    assert!(a.pos.distance(b.pos) < Fx::from_int(3), "one above the other");
+    assert_eq!((b.pos, w.bridge_of(a), w.bridge_of(b)), (stood, Some(0), None));
+    // As fast as with nobody below.
+    let mut w = gorge(&[]).w;
+    let sent = w.tick();
+    let over = all(&w, P0, EU_AEGIS)[0];
+    walk(&mut w, over, Vec2::from_int(250, 200));
+    assert_eq!(w.tick() - sent, took);
+}
+
+/// The fall kills who is on the bridge, and nobody under it: they drive on where it was.
+#[test]
+fn a_fall_kills_who_is_above() {
+    let mut w = gorge(&[Force::new(0, EU_DOZER, 150, 230), Force::new(0, EU_RANGER, 210, 200)]).w;
+    let [over, low] = all(&w, P0, EU_AEGIS)[..] else { panic!() };
+    let man = first(&w, P0, EU_RANGER);
+    below(&mut w, low, Vec2::from_int(200, 200));
+    walk(&mut w, over, Vec2::from_int(190, 200));
+    until(&mut w, 60 * S, "arrival", |w| w.entity(low).unwrap().order == Order::Idle);
+    let hp = w.entity(low).unwrap().hp;
+    w.damage_bridge(0, i32::MAX, P1);
+    w.step();
+    w.step();
+    assert!(w.entity(over).is_none() && w.entity(man).is_none());
+    let e = w.entity(low).unwrap();
+    assert_eq!((e.hp, e.under), (hp, false));
+    walk(&mut w, low, Vec2::from_int(200, 160));
+    walk(&mut w, low, Vec2::from_int(200, 200));
+    // Once it is up again, it is over the tank that stands there.
+    let dozer = first(&w, P0, EU_DOZER);
+    w.submit(P0, CommandKind::RepairBridge { units: vec![dozer], bridge: 0 });
+    until(&mut w, 240 * S, "the repair", |w| !w.bridge(0).unwrap().down);
+    w.step();
+    let e = w.entity(low).unwrap();
+    assert!(e.under && w.bridge_of(e).is_none());
+}
+
+/// What starts on a deck, or gets out of something on one or under one, is on that level; blasts reach as far
+/// as the deck is high.
+#[test]
+fn who_gets_out_is_where_the_carrier_is() {
+    let bus = [Force::new(0, EU_APC, 190, 200), Force::new(0, EU_RANGER, 200, 200)];
+    let mut w = gorge(&bus).w;
+    let (bus, man) = (first(&w, P0, EU_APC), first(&w, P0, EU_RANGER));
+    assert_eq!(w.bridge_of(w.entity(man).unwrap()), Some(0), "set down on the deck");
+    for low in [false, true] {
+        let at = Vec2::from_int(200, 200);
+        assert_eq!(order(&mut w, P0, CommandKind::Garrison { units: vec![man], container: bus }), vec![]);
+        until(&mut w, 60 * S, "getting in", |w| w.entity(man).unwrap().inside.is_some());
+        if low {
+            below(&mut w, bus, at)
+        } else {
+            walk(&mut w, bus, at)
+        }
+        until(&mut w, 60 * S, "arrival", |w| w.entity(bus).unwrap().order == Order::Idle);
+        assert_eq!(order(&mut w, P0, CommandKind::Evacuate { container: bus }), vec![]);
+        run(&mut w, S);
+        let (b, m) = (w.entity(bus).unwrap(), w.entity(man).unwrap());
+        assert_eq!((b.under, m.inside, m.under), (low, None, low));
+        assert_eq!(w.bridge_of(m).is_some(), !low);
+    }
+}

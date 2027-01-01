@@ -1221,9 +1221,9 @@ fn figures(args: &[String]) -> Result<(), String> {
     for name in args {
         let map = resolve(name)?;
         let [a, b, ..] = map.spawns[..] else { return Err(format!("{name} is no map for a skirmish")) };
-        let grid = Grid::new(map.width, map.height, &[], &map.terrain);
+        let grid = Grid::of_map(&map, &[]);
         let walk = |from: Vec2, to: Vec2| {
-            let way = grid.find(from, to, |c| c.distance(to).to_f32() < 3.0).unwrap_or_default();
+            let way = grid.find(from, to, |c| c.at.distance(to).to_f32() < 3.0).unwrap_or_default();
             let line: Vec<Vec2> = std::iter::once(from).chain(way).collect();
             line.windows(2).map(|w| w[0].distance(w[1]).to_f32()).sum::<f32>()
         };

@@ -216,7 +216,7 @@ impl World {
             let from = self.entities.get(id).unwrap().pos;
             let to = self.map.clamp(from + by);
             if !self.nav_blocked_at(to) || self.nav_blocked_at(from) {
-                self.entities.get_mut(id).unwrap().pos = to;
+                self.shift(id, to);
             }
         }
         for id in dead {

@@ -20,6 +20,8 @@ const NO_MISSION: u16 = u16::MAX;
 const NOTHING: u8 = u8::MAX;
 /// The tag of `CommandKind::Queue`, whose command follows it.
 const QUEUED: u8 = 28;
+/// That of `CommandKind::Under`, likewise.
+const UNDER: u8 = 35;
 /// Hash checkpoint spacing in ticks.
 pub const HASH_INTERVAL: u32 = 30;
 
@@ -390,6 +392,10 @@ impl Writer {
                 self.u8(QUEUED);
                 self.command(k);
             }
+            CommandKind::Under(k) => {
+                self.u8(UNDER);
+                self.command(k);
+            }
             CommandKind::Hold { units } => {
                 self.u8(29);
                 self.ids(units);
@@ -533,6 +539,8 @@ impl Reader<'_> {
             // Never one in another: input from elsewhere can't have it nest without end.
             QUEUED if self.b.get(self.at) == Some(&QUEUED) => return Err(DecodeError::BadTag(QUEUED)),
             QUEUED => CommandKind::Queue(Box::new(self.command()?)),
+            UNDER if matches!(self.b.get(self.at), Some(&(QUEUED | UNDER))) => return Err(DecodeError::BadTag(UNDER)),
+            UNDER => CommandKind::Under(Box::new(self.command()?)),
             29 => CommandKind::Hold { units: self.ids()? },
             30 => CommandKind::Guard { units: self.ids()?, what: self.aim()? },
             31 => CommandKind::March { units: self.ids()?, target: self.pos()?, fights: self.u8()? != 0 },

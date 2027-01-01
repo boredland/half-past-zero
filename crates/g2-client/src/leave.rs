@@ -149,12 +149,12 @@ impl Exits {
 /// faces (`hull` in the rules, radians), `alpha` of the way through the tick.
 pub fn on_the_way(sim: &Sim, e: &g2_sim::Entity, alpha: f32, hull: f32) -> Option<(Vec3, Quat)> {
     let (at, way) = sim.exits.0.get(&e.id)?.shown(sim.world.tick(), alpha, hull)?;
-    Some((at.with_y(at.y + sim.ground_y(at.x, at.z)), way))
+    Some((at.with_y(at.y + sim.level_y(at.x, at.z, sim.world.beneath(e))), way))
 }
 
 /// How far from where the rules have it `e` is drawn for that.
 pub fn behind(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
-    on_the_way(sim, e, 1.0, 0.0).map_or(Vec3::ZERO, |(at, _)| at - sim.to_world(e.pos))
+    on_the_way(sim, e, 1.0, 0.0).map_or(Vec3::ZERO, |(at, _)| at - sim.foot(e))
 }
 
 #[cfg(test)]

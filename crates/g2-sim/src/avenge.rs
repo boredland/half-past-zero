@@ -63,7 +63,7 @@ impl World {
             .collect();
         for id in friends {
             let e = self.entities.get_mut(id).unwrap();
-            e.order = Order::Avenge { post: e.pos, target: Some(by) };
+            e.order = Order::Avenge { post: e.pos, under: e.under, target: Some(by) };
         }
     }
 
@@ -95,7 +95,7 @@ impl World {
     /// from the post, else whoever has come near that.
     pub(crate) fn avenge(&mut self, id: EntityId) {
         let e = self.entities.get(id).unwrap();
-        let Order::Avenge { post, target } = e.order else { return };
+        let Order::Avenge { post, under, target } = e.order else { return };
         let owner = e.owner.unwrap();
         let (near, far) = leash(self.rules.def(e.def).watch);
         let held = target.and_then(|t| self.live_enemy(owner, t)).filter(|t| {
@@ -116,7 +116,7 @@ impl World {
         });
         if next != target {
             let e = self.entities.get_mut(id).unwrap();
-            (e.order, e.route) = (Order::Avenge { post, target: next }, crate::entity::Route::default());
+            (e.order, e.route) = (Order::Avenge { post, under, target: next }, crate::entity::Route::default());
         }
     }
 }

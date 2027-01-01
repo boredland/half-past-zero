@@ -169,6 +169,9 @@ pub enum CommandKind {
     /// The order in the box (`CommandKind::queues`) once those given before it are done; right
     /// away for units with nothing to finish. A building is paid for and its foundation laid now.
     Queue(Box<CommandKind>),
+    /// The order in the box, to go somewhere (`CommandKind::goes`), to the ground under the bridge that is
+    /// there and not onto its deck.
+    Under(Box<CommandKind>),
     /// Constructors walk to an end of bridge `bridge` and repair it, as Zero Hour's dozers and
     /// workers repair a bridge at its towers.
     RepairBridge {
@@ -178,9 +181,20 @@ pub enum CommandKind {
 }
 
 impl CommandKind {
+    /// Whether it tells units to go to a place on the map (`Under`).
+    pub fn goes(&self) -> bool {
+        matches!(
+            self,
+            CommandKind::Move { .. } | CommandKind::AttackMove { .. } | CommandKind::Guard { what: Aim::Point(_), .. }
+        )
+    }
+
     /// Whether it can wait for a unit's earlier orders (`Queue`): it tells units where to go
     /// or what to do there.
     pub fn queues(&self) -> bool {
+        if let CommandKind::Under(k) = self {
+            return k.queues();
+        }
         matches!(
             self,
             CommandKind::Move { .. }
@@ -213,6 +227,7 @@ impl CommandKind {
             | CommandKind::RepairBridge { units, .. }
             | CommandKind::Hold { units }
             | CommandKind::Guard { units, .. } => Some(units),
+            CommandKind::Under(k) => k.units_mut(),
             _ => None,
         }
     }

@@ -84,7 +84,7 @@ impl World {
         self.blasts.retain_mut(|b| {
             let Some(on) = b.on else { return true };
             let Some(e) = alive(on) else { return false };
-            b.at = e.pos;
+            (b.at, b.under) = (e.pos, e.under);
             b.lands != u32::MAX || alive(b.shooter).is_some()
         });
     }
@@ -188,6 +188,7 @@ impl World {
                     owner: player,
                     source,
                     at,
+                    under: self.entities.get(target).is_some_and(|t| t.under),
                     lands,
                     blast,
                     on: Some(target),

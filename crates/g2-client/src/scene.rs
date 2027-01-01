@@ -19,7 +19,7 @@ pub fn force(v: &str) -> Result<Force, String> {
 }
 
 /// An order of the scene: at tick `at` the `nth` entity of `name` (from 0) uses its ability
-/// called `what`, or is sold (`Sell`).
+/// called `what`, is sold (`Sell`), or drives to a place (`Move@X,Z`) or under the bridge there (`Under@X,Z`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
     at: u32,
@@ -35,10 +35,18 @@ pub fn order(v: &str) -> Result<Order, String> {
     let (name, nth) = name.split_once('#').unwrap_or((name, "1"));
     let nth = nth.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(bad)? - 1;
     let d = g2_rules::rules().find(name).ok_or_else(|| format!("--order: there is no {name:?}"))?;
-    if what != "Sell" && g2_rules::rules().def(d).abilities.iter().all(|a| a.name != what) {
+    if what != "Sell" && way(what).is_none() && g2_rules::rules().def(d).abilities.iter().all(|a| a.name != what) {
         return Err(format!("--order: {name} has no {what:?}"));
     }
     Ok(Order { at: at.parse().map_err(|_| bad())?, name: name.to_owned(), nth, what: what.to_owned() })
+}
+
+/// Where `what` sends somebody, and whether that is under a bridge.
+fn way(what: &str) -> Option<(g2_sim::Vec2, bool)> {
+    let (how, at) = what.split_once('@')?;
+    let (x, z) = at.split_once(',')?;
+    let at = g2_sim::Vec2::from_int(x.parse().ok()?, z.parse().ok()?);
+    matches!(how, "Move" | "Under").then_some((at, how == "Under"))
 }
 
 /// Gives those of `orders` whose tick has come.
@@ -54,7 +62,13 @@ pub fn give(orders: &[Order], sim: &mut Sim) {
         let slot = world.rules.def(def).abilities.iter().position(|a| a.name == o.what);
         let kind = match slot {
             Some(slot) => CommandKind::Ability { units: vec![id], slot: slot as u8, aim: g2_sim::command::Aim::Here },
-            None => CommandKind::Sell { building: id },
+            None => match way(&o.what) {
+                Some((target, under)) => {
+                    let kind = CommandKind::Move { units: vec![id], target };
+                    if under { CommandKind::Under(Box::new(kind)) } else { kind }
+                }
+                None => CommandKind::Sell { building: id },
+            },
         };
         world.submit(owner, kind);
     }
