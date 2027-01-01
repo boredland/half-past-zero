@@ -437,11 +437,6 @@ impl Writer {
                 self.u8(33);
                 self.u8(*on as u8);
             }
-            CommandKind::LetOut { units, container } => {
-                self.u8(34);
-                self.ids(units);
-                self.id(*container);
-            }
         }
     }
 }
