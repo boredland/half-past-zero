@@ -52,8 +52,8 @@ pub struct Sheet {
     pub doors: Vec<f32>,
     /// Show soldiers dying, once for each of these deaths so many seconds after the kill.
     pub dying: Vec<(crate::death::Death, f32)>,
-    /// Show soldiers at work, once for each of these jobs so many seconds into it.
-    pub working: Vec<(crate::work::Job, f32)>,
+    /// Show soldiers at work or standing about, once in each of these poses.
+    pub working: Vec<crate::procanim::Pose>,
     /// Show a lab with its battle plans on: each of the three at each of these shares of the work.
     pub plans: Vec<f32>,
 }
@@ -440,11 +440,11 @@ fn stand(
             }
         }
         let working = sheet.working.get(copy).copied();
-        if let Some((job, t)) = working {
+        if let Some(pose) = working {
             // With what he only has in his hands for this.
             let parts = crate::models::parts_for(def);
             model = parts.iter().map(|p| crate::view::part_bundle(&assets, faction, team, false, p)).collect();
-            let pose = crate::work::posed(job, t);
+            let pose = crate::procanim::Pose { crowd: def.crowd > 0, ..pose };
             for (part, (.., tf)) in parts.iter().zip(&mut model) {
                 *tf = crate::procanim::place(part.motion, tf, &pose);
             }
