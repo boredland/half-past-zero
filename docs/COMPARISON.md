@@ -236,6 +236,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Aircraft shot down | A helicopter comes down in a ring, turning ever faster, loses its blades and trails soot; a jet rolls and blows up twice | **Done** |
 | A man on a parachute | A soldier hanging in the straps | **Done**; two cylinders before |
 | A building hurt | Smokes below 70 %, burns below 35 %, from up to 14 spots, bursting as it crosses each line; broken walls | **Done** but for the broken walls: the same lines and as many spots, on the roofs |
+| Superweapons | The silo's doors open 8 s before it is ready, steam comes out, and shut behind the missile; the particle cannon unfolds and packs up; nine Scuds leave one by one and new ones come up | **Done** (`arms.rs`) at Zero Hour's times; how long new Scuds take to come up is ours, 4 s |
 | A vehicle hurt | A small blast and smoke below 35 % | **Done** but for the battered models |
 | Life in a base | The GLA's houses smoke, a fire burns at the barracks, coloured smoke marks the drop zone | **Done** |
 | A factory at work | Its machines move while it builds, a supply center's while it is unloaded | **Done** for the cranes: they stand still otherwise |

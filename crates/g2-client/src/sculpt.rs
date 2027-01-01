@@ -1926,14 +1926,18 @@ mod tests {
                 heavy.push(format!("{name} has {triangles} triangles"));
             }
             // The gear of a lab's battle plans is out for one of them at a time, and only then drawn. It has
-            // a few more pieces than the rest, as there are never many labs.
+            // a few more pieces than the rest, as there are never many labs; superweapons neither.
             let drawn = |plan: u8| {
                 let there = |m: Motion| !matches!(m, Motion::Plan(s) if s.out && s.plans & plan == 0);
                 pieces.iter().filter(|p| there(p.motion)).count()
             };
-            let (out, draws) =
-                ((0..3).map(|k| drawn(1 << k)).max().unwrap(), draws + 8 * (name == "EU Tech Lab") as usize);
-            assert!(out <= draws, "{name} has {out} pieces");
+            let (out, draws) = (
+                (0..3).map(|k| drawn(1 << k)).max().unwrap(),
+                draws + 8 * ["EU Tech Lab", "GLA Scud Storm", "EU Orbital Cannon"].contains(&name) as usize,
+            );
+            if out > draws {
+                heavy.push(format!("{name} has {out} pieces"));
+            }
             for p in pieces {
                 assert!(!p.shape.index.is_empty(), "{name}: a {:?} piece came out empty", p.slot);
                 let numbers = p.shape.pos.iter().chain(&p.shape.normal).chain(&p.shape.color);

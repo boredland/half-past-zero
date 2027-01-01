@@ -20,7 +20,7 @@ use g2_sim::{EntityId, Order};
 
 use crate::alpha::Action;
 use crate::haul::Haul;
-use crate::models::{Also, Gear, Jack, Leaf, Limb, Motion, Rig, SOLDIER_HIP, Stage};
+use crate::models::{Also, Gear, Jack, Leaf, Limb, Motion, Readied, Rig, SOLDIER_HIP, Stage};
 use crate::sim::{Sim, to_world};
 use crate::surface::{TREAD_PHASES, TREAD_PITCH};
 use crate::view::SimRef;
@@ -67,6 +67,8 @@ pub struct Drive {
     spin: f32,
     /// How far off the front an idle lab's gun looks, radians (`idle_look`).
     look: f32,
+    /// What a superweapon last sent on its way.
+    salvo: Option<crate::arms::Salvo>,
     /// How far its model is from where it stands, in its own frame (`haul::berth`).
     berth: Vec3,
     pub pose: Pose,
@@ -297,6 +299,7 @@ impl Drive {
             sides: [-1e3; 2],
             spin: 0.0,
             look: 0.0,
+            salvo: None,
             berth: Vec3::ZERO,
             pose,
         }
@@ -356,6 +359,8 @@ pub struct Pose {
     pub haul: Haul,
     /// How far open the doors of its bays are, 0 to 1.
     pub doors: [f32; BAYS],
+    /// How far open a superweapon is, and how many of its rockets have left.
+    pub arms: crate::arms::Stance,
     /// How far each of a lab's battle plans is set up, 0 to 1, in the order of `Plan`.
     pub plans: [f32; 3],
     /// Seconds it has been at work: what a lab's dishes turn by, which stop where they are.
@@ -735,6 +740,12 @@ pub fn drive(
         let secs = d.seen.map_or(0.0, |then| (now - then).max(0.0));
         let wind = tf.rotation.inverse() * crate::fx::WIND;
         d.berth = tf.rotation.inverse() * crate::haul::berth(&sim, e, alpha);
+        let weapon = def.role() == Some(g2_sim::BuildingRole::Superweapon);
+        if weapon {
+            d.salvo = crate::arms::Salvo::of(world, e, d.salvo);
+        }
+        let arms =
+            weapon.then(|| crate::arms::stance(world, e, d.salvo, now / tick_secs)).flatten().unwrap_or_default();
         d.pose = Pose {
             haul: crate::haul::of(&sim, e, tf, alpha),
             t: now + d.phase,
@@ -751,6 +762,7 @@ pub fn drive(
             spent: e.cooldown > 0,
             unit: def.is_unit(),
             doors,
+            arms,
             plans,
             worked,
             busy: d.pose.busy + if busy { secs } else { 0.0 },
@@ -889,6 +901,7 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         Motion::Haul(gear) => haul(rest, gear, p),
         Motion::Door { bay, leaf } => door(rest, leaf, p.doors[bay as usize]),
         Motion::Plan(stage) => staged(rest, &stage, p),
+        Motion::Arms(part) => readied(rest, &part, &p.arms),
     }
 }
 
@@ -981,6 +994,22 @@ fn staged(rest: &Transform, s: &Stage, p: &Pose) -> Transform {
         Also::Sweep(hub, rate) => turn(&tf, hub, Quat::from_rotation_y((p.worked * rate).rem_euclid(TAU))),
         Also::Nothing => tf,
     }
+}
+
+/// Part of a superweapon that stands as `arms` says.
+fn readied(rest: &Transform, r: &Readied, arms: &crate::arms::Stance) -> Transform {
+    let t = ((arms.open - r.span.0) / (r.span.1 - r.span.0).max(1e-3)).clamp(0.0, 1.0);
+    let away = 1.0 - t * t * (3.0 - 2.0 * t);
+    // A rocket that is down is under the ground.
+    if r.rocket.is_some_and(|k| k < arms.left || away >= 1.0) {
+        return Transform { scale: Vec3::ZERO, ..*rest };
+    }
+    let size = Vec3::ONE.lerp(r.size, away);
+    let small =
+        Transform { translation: r.pivot + (rest.translation - r.pivot) * size, scale: rest.scale * size, ..*rest };
+    let mut tf = turn(&small, r.pivot, Quat::from_scaled_axis(r.tilt * away));
+    tf.translation += r.by * away;
+    tf
 }
 
 /// How far below the top of its line, reeled in, the middle of what hangs on the lifter's hook is.

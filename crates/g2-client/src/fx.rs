@@ -2016,6 +2016,16 @@ fn shell(
         f.from = a;
     }
     f.last = f.at(done);
+    // A superweapon's missile leaves in a cloud that rolls away over the ground.
+    if done == 0.0 && matches!(look, Look::Strike { missile: true, .. }) {
+        let mut rng = Rng::at(from, flight);
+        s.backblast(a, Vec3::Y, true, &mut rng);
+        for k in 0..14 {
+            let way = (k as f32 * std::f32::consts::TAU / 14.0).sin_cos();
+            let way = Vec3::new(way.0, rng.range(0.05, 0.3), way.1);
+            s.puff(a + way * 1.5 + Vec3::Y, way * rng.range(5.0, 9.0), 2.6, (1.4, 5.5), Fade::Smoke, -0.4);
+        }
+    }
     if done == 0.0 && !matches!(look, Look::Strike { .. }) {
         let dir = (f.at(0.05) - a).normalize_or(Vec3::Y);
         if metal {
@@ -3317,6 +3327,10 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool, roofs: &mut Roofs, roof: Roo
             emitters.extend(ails(def.name, r, harm).into_iter().zip(spots.iter().copied()));
         } else if harm == Harm::Burning {
             emitters.push((Emitter::Trail, Vec3::Y * 1.5));
+        }
+        // A missile about to leave its silo.
+        if building && crate::arms::steams(world, e) {
+            emitters.extend([-1.0, 1.0].map(|s| (Emitter::Plume, Vec3::new(0.2 + s * 0.3, 0.22, -0.07) * r)));
         }
         // Stacks steam while the building stands finished and powered.
         let running = e.is_complete() && e.powered;

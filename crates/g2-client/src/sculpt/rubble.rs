@@ -80,6 +80,8 @@ struct Cut {
     thick: Option<f32>,
     /// It is a gun on a ring about this, and goes from the way it last aimed.
     aims: Option<Vec3>,
+    /// When it is there, as in `Chunk::when`.
+    when: u8,
 }
 
 /// The side of a plane where `normal · p < at`.
@@ -137,7 +139,7 @@ pub struct Chunk {
     /// What it starts turned about, if it does the way the building's gun last aimed.
     pub aims: Option<Vec3>,
     /// Whether it was there when the building came down: a bit for each battle plan that was more
-    /// than half set up, and `NO_PLAN`.
+    /// than half set up, and `NO_PLAN`. A silo whose missile is up has the first.
     pub when: u8,
     /// Its meshes, near and far, and whether they are in the owner's colour.
     pub meshes: Vec<(bool, [Mesh; 2])>,
@@ -158,18 +160,21 @@ pub(super) fn fall(name: &str, faction: Option<Faction>, built: &Built, snow: Op
         carve(&plan, faction, near, false, stored(which, false)),
         carve(&plan, faction, far, true, stored(which, true)),
     );
-    let chunks = |cuts: &[Cut], when: u8, near: Vec<Sheets>, far: Vec<Sheets>| -> Vec<Chunk> {
+    let chunks = |cuts: &[Cut], when: Option<u8>, near: Vec<Sheets>, far: Vec<Sheets>| -> Vec<Chunk> {
         let all = (0..).zip(near).zip(far);
-        all.filter_map(|((k, n), f)| chunk(&plan, cuts.get(k), when, n, f)).collect()
+        all.filter_map(|((k, n), f)| {
+            chunk(&plan, cuts.get(k), when.unwrap_or(cuts.get(k).map_or(ALWAYS, |c| c.when)), n, f)
+        })
+        .collect()
     };
-    let mut all = chunks(&plan.cuts, ALWAYS, near, far);
+    let mut all = chunks(&plan.cuts, None, near, far);
     for gear in &plan.gear {
         let parts = || built.near.iter().zip(&built.far).filter(|(p, _)| gear.takes(p.motion));
         let near: Vec<(Slot, Shape)> = parts().map(|(p, _)| (p.slot, raised(&p.shape, p.motion))).collect();
         let far: Vec<(Slot, Shape)> = parts().map(|(p, s)| (p.slot, raised(s, p.motion))).collect();
         let [near, far] = [(near, false), (far, true)]
             .map(|(s, far)| carve_by(&plan, &gear.cuts, faction, s.iter().map(|(slot, s)| (*slot, s)), far, &[]));
-        all.extend(chunks(&gear.cuts, gear.when, near, far));
+        all.extend(chunks(&gear.cuts, Some(gear.when), near, far));
     }
     all.push(heap(&plan));
     let chunks = all;

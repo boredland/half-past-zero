@@ -38,6 +38,7 @@ mod about;
 mod alerts;
 mod alpha;
 mod alpha_hud;
+mod arms;
 mod audio;
 mod behind;
 mod birds;
