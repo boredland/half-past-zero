@@ -21,6 +21,7 @@ use std::sync::mpsc;
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
+use g2_maps::random::Recipe;
 use g2_sim::mission::{Campaign, Difficulty};
 use g2_sim::{AiLevel, CommandKind, Faction, GeneralId, MatchOptions, PlayerId, PlayerSetup};
 
@@ -67,6 +68,13 @@ pub enum Act {
     ChangeSetup,
     MapPage(i32),
     MapPick(usize),
+    /// A random map, a new one unless the setup has one already.
+    RandomMap,
+    /// Another random map.
+    NewMap,
+    /// The random map whose code was typed in.
+    UseMapCode,
+    CopyMapCode,
     /// A skirmish row's Player cell: the seat's AI level, or `None` to close the last seat
     /// (two players always stay); on an Open row, adds an AI player at that level. On the first row
     /// a level has the computer play and the player watch, `None` has them play.
@@ -498,6 +506,8 @@ pub struct Ui {
     pub in_mission: bool,
     /// What the lobby pages edit.
     pub lobby: crate::lobby::Form,
+    /// What became of the last random map's code that was typed in or copied, until the next act.
+    pub map_note: Option<Result<String, String>>,
     /// The combo cell whose list of choices is open, if any.
     pub combo: Option<Combo>,
     /// The match running is the training match: PLAY AGAIN starts it over.
@@ -538,6 +548,7 @@ impl Default for Ui {
             other: None,
             map_page: 0,
             map_select: None,
+            map_note: None,
             shown_general: GeneralId(0),
             start_refused: None,
             options_before: None,
@@ -650,6 +661,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<crate::lobby::Net>()
             .init_resource::<saves::Library>()
             .init_resource::<crate::training::Training>()
+            .insert_resource(crate::sketch::Sketches::new(self.blocking))
             .add_message::<bevy::input::keyboard::KeyboardInput>()
             .insert_resource(MapListChannel(std::sync::Mutex::new(rx)))
             .add_systems(Startup, |memory: Res<Memory>, mut ui: ResMut<Ui>| memory.recall(&mut ui))
@@ -667,6 +679,7 @@ impl Plugin for MenuPlugin {
                     saves::autosave,
                     watch_winner,
                     save_win,
+                    crate::sketch::draw,
                     pages::rebuild,
                     crate::curtain::sweep,
                     pages::hover,
@@ -687,7 +700,7 @@ fn poll_maps(mut commands: Commands, rx: Option<Res<MapListChannel>>, done: Opti
     }
     if let Ok(maps) = rx.expect("map channel").0.lock().unwrap().try_recv() {
         // A remembered setup may be of a map that is no longer there.
-        let starts = |map: &str| maps.iter().find(|m| m.name == map).map(|m| m.starts);
+        let starts = |map: &str| starts_on(&maps, map);
         let Ui { config, other, lobby, .. } = &mut *ui;
         for c in std::iter::once(config).chain(other) {
             if starts(&c.map).is_none() {
@@ -695,7 +708,7 @@ fn poll_maps(mut commands: Commands, rx: Option<Res<MapListChannel>>, done: Opti
             }
             c.clamp_slots(starts(&c.map).unwrap_or(2));
         }
-        if starts(&lobby.map).is_none() {
+        if starts(&lobby.map).is_none() || crate::sketch::is_random(&lobby.map) {
             lobby.map = SkirmishConfig::default().map;
         }
         commands.insert_resource(MapList(maps));
@@ -775,7 +788,8 @@ fn interact(
             });
         }
     }
-    if keys.just_pressed(KeyCode::Enter) && ui.screen == Screen::Setup {
+    // Not from the map list, where Enter ends the typing of a random map's code.
+    if keys.just_pressed(KeyCode::Enter) && ui.screen == Screen::Setup && ui.map_select.is_none() {
         pending.0.push(Act::Start);
     }
     if keys.just_pressed(KeyCode::Enter) && ui.screen == Screen::Missions {
@@ -848,6 +862,26 @@ pub(crate) fn starting_title(ui: &Ui, act: Act) -> String {
 fn apply_one(world: &mut World, act: Act) {
     if world.resource::<Ui>().start_refused.is_some() {
         world.resource_mut::<Ui>().start_refused = None;
+    }
+    if world.resource::<Ui>().map_note.is_some() {
+        world.resource_mut::<Ui>().map_note = None;
+    }
+    // A click elsewhere ends the typing of a map's code and takes it, if it is one.
+    if world.resource::<Ui>().lobby.typing == Some(crate::lobby::Entry::Map) && !matches!(act, Act::UseMapCode) {
+        let mut ui = world.resource_mut::<Ui>();
+        let dropped = matches!(
+            act,
+            Act::Type(_) | Act::CancelMapList | Act::NewMap | Act::RandomMap | Act::MapPick(_) | Act::BackToMain
+        );
+        ui.lobby.typing = None;
+        if !dropped && !use_map_code(&mut ui) {
+            return;
+        }
+    }
+    if act == Act::Type(Some(crate::lobby::Entry::Map)) {
+        let mut ui = world.resource_mut::<Ui>();
+        let code = Recipe::named(&ui.config.map).map(Recipe::code).unwrap_or_default();
+        (ui.lobby.map_code, ui.lobby.fresh) = (code, true);
     }
     // Picking from a list, or doing anything else, closes the list that was open.
     if world.resource::<Ui>().combo.is_some() && !matches!(act, Act::Combo(_)) {
@@ -1014,23 +1048,47 @@ fn apply_one(world: &mut World, act: Act) {
                 sim.unheard_orders = sim.unheard_orders.saturating_sub(1);
             }
             Act::MapPage(d) => {
-                let pages = map_list(world).map_or(1, |m| m.len().div_ceil(MAPS_PER_PAGE).max(1));
+                let last = map_list(world).map_or(0, |m| m.len().saturating_sub(1));
                 let mut ui = world.resource_mut::<Ui>();
-                ui.map_page = ui.map_page.saturating_add_signed(d as isize).min(pages - 1);
+                // A game online has no random map on its list.
+                let pages = if ui.screen == Screen::Setup { page_of(last) } else { last / MAPS_PER_PAGE };
+                ui.map_page = ui.map_page.saturating_add_signed(d as isize).min(pages);
             }
             // Picking keeps the list open, as Generals' map selection: the preview follows the
             // pick, and Use this map closes it.
             Act::MapPick(i) => {
                 if let Some(m) = map_list(world).and_then(|m| m.get(i).cloned()) {
                     let mut ui = world.resource_mut::<Ui>();
-                    if ui.config.map != m.name {
-                        // They were places on the other map.
-                        ui.config.slots.iter_mut().for_each(|s| s.start = None);
-                    }
-                    ui.config.map = m.name;
-                    ui.config.clamp_slots(m.starts);
-                    ui.map_page = i / MAPS_PER_PAGE;
+                    take_map(&mut ui, m.name, m.starts);
+                    ui.map_page = page_of(i);
                 }
+            }
+            Act::RandomMap | Act::NewMap => {
+                let mut ui = world.resource_mut::<Ui>();
+                if act == Act::NewMap || !crate::sketch::is_random(&ui.config.map) {
+                    let recipe = crate::sketch::new_map(&ui.config.map);
+                    take_map(&mut ui, recipe.name(), recipe.starts());
+                }
+            }
+            Act::UseMapCode => {
+                use_map_code(&mut world.resource_mut::<Ui>());
+            }
+            Act::CopyMapCode => {
+                let Ok(recipe) = Recipe::named(&world.resource::<Ui>().config.map) else { return };
+                let code = recipe.code();
+                // The web page says itself whether it could.
+                if crate::platform::WEB {
+                    crate::platform::copy(&code);
+                    return;
+                }
+                let copied = world
+                    .get_resource_mut::<bevy::clipboard::Clipboard>()
+                    .is_some_and(|mut clipboard| clipboard.set_text(code.as_str()).is_ok());
+                world.resource_mut::<Ui>().map_note = Some(if copied {
+                    Ok(format!("{code} is copied."))
+                } else {
+                    Err("The clipboard can't be reached.".to_owned())
+                });
             }
             Act::SetPlayer(i, level) => {
                 let starts = map_starts(world, &world.resource::<Ui>().config.map).unwrap_or(MAX_PLAYERS);
@@ -1368,7 +1426,43 @@ fn map_list(world: &World) -> Option<&Vec<g2_maps::SkirmishMap>> {
 }
 
 fn map_starts(world: &World, map: &str) -> Option<usize> {
-    map_list(world).and_then(|maps| maps.iter().find(|m| m.name == map).map(|m| m.starts))
+    map_list(world).map_or_else(|| starts_on(&[], map), |maps| starts_on(maps, map))
+}
+
+/// How many can play on `map`: one of `maps`, or a random one that this version can make.
+fn starts_on(maps: &[g2_maps::SkirmishMap], map: &str) -> Option<usize> {
+    let listed = maps.iter().find(|m| m.name == map).map(|m| m.starts);
+    listed.or_else(|| Recipe::named(map).ok().map(Recipe::starts))
+}
+
+/// The page of the skirmish page's map list that map `i` of `MapList` is on: the random map comes first.
+fn page_of(i: usize) -> usize {
+    (i + 1) / MAPS_PER_PAGE
+}
+
+/// Takes `map` for the setup page, which has `starts`.
+fn take_map(ui: &mut Ui, map: String, starts: usize) {
+    if ui.config.map != map {
+        // They were places on the other map.
+        ui.config.slots.iter_mut().for_each(|s| s.start = None);
+    }
+    ui.config.map = map;
+    ui.config.clamp_slots(starts);
+}
+
+/// Takes the random map whose code is in the field; false, and the reason on the page, if there is none.
+fn use_map_code(ui: &mut Ui) -> bool {
+    ui.lobby.typing = None;
+    match Recipe::typed(&ui.lobby.map_code) {
+        Ok(recipe) => {
+            take_map(ui, recipe.name(), recipe.starts());
+            true
+        }
+        Err(why) => {
+            ui.map_note = Some(Err(why));
+            false
+        }
+    }
 }
 
 /// The skirmish page's starting credits.
@@ -1525,8 +1619,13 @@ fn ai_name(level: AiLevel) -> &'static str {
 }
 
 /// A map's name as the menus show it: the original game's maps without their `gen:` prefix,
+/// random maps by what is on them and their code,
 /// Zero Hour's marked as such, and those of its missions, which have only file names, by ours.
 fn map_title(name: &str) -> String {
+    if crate::sketch::is_random(name) {
+        return Recipe::named(name)
+            .map_or_else(|_| other_title(name), |r| format!("{} ({})", r.scene().title(), r.code()));
+    }
     match name.split_once(':') {
         Some(("zh", "MD_USA01")) => "The Old Cosmodrome".to_owned(),
         Some(("zh", "MD_USA02")) => "Hungry Harbour".to_owned(),
@@ -1536,6 +1635,15 @@ fn map_title(name: &str) -> String {
         Some(("zh", n)) => format!("{n} (Zero Hour)"),
         Some((_, n)) => n.to_owned(),
         None => name.to_owned(),
+    }
+}
+
+/// That of a random map this version can't make, whose scene nobody knows: its code.
+fn other_title(name: &str) -> String {
+    let mut parts = name.split(':').skip(1);
+    match (parts.next(), parts.next()) {
+        (Some(version), Some(seed)) => format!("Random map {version}-{seed}"),
+        _ => "Random map".to_owned(),
     }
 }
 
@@ -1836,6 +1944,134 @@ mod tests {
         assert_eq!(config(&app).slots.len(), 3, "the last seat closed");
         act(&mut app, Act::Start);
         assert_eq!(app.world().resource::<Sim>().world.players().len(), 3);
+    }
+
+    fn config(app: &App) -> SkirmishConfig {
+        app.world().resource::<Ui>().config.clone()
+    }
+
+    /// Types `text` into the field of the random map's code, as a player who clicks it would.
+    fn type_code(app: &mut App, text: &str) {
+        use bevy::input::keyboard::{Key, KeyboardInput};
+        act(app, Act::Type(Some(crate::lobby::Entry::Map)));
+        let keys = text.chars().map(|c| Key::Character(c.to_string().into())).chain([Key::Enter]);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Enter);
+        for logical_key in keys {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: if logical_key == Key::Enter { KeyCode::Enter } else { KeyCode::KeyA },
+                logical_key,
+                state: bevy::input::ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+        }
+        app.update();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        app.update();
+        assert_eq!(screen(app), Screen::Setup, "Enter ends the typing, not the page");
+    }
+
+    /// The random map is one of the maps to choose: a new one at a press, the one a code stands for, and the
+    /// way back to the map before. Only two can play on it. Playing again stays on it.
+    #[test]
+    fn a_random_map_is_picked_and_played() {
+        let (mut app, _) = app();
+        let maps = g2_maps::skirmish_maps(&g2_maps::vendored_root());
+        let note = |app: &App| app.world().resource::<Ui>().map_note.clone();
+        act(&mut app, Act::OpenSetup);
+        act(&mut app, Act::ToggleMapList);
+        act(&mut app, Act::MapPick(maps.iter().position(|m| m.starts == 8).expect("a map for eight")));
+        act(&mut app, Act::ToggleMapList);
+        let wide = config(&app).map;
+        for seat in 2..6 {
+            act(&mut app, Act::SetPlayer(seat, Some(AiLevel::Normal)));
+        }
+        act(&mut app, Act::SetStart(0, Some(5)));
+        act(&mut app, Act::ToggleMapList);
+        act(&mut app, Act::RandomMap);
+        let first = Recipe::named(&config(&app).map).expect("a random map");
+        assert_eq!(config(&app).slots.len(), 2);
+        assert!(config(&app).slots.iter().all(|s| s.start.is_none()), "a place on the other map");
+        act(&mut app, Act::RandomMap);
+        assert_eq!(config(&app).map, first.name(), "the row keeps the one there is");
+        act(&mut app, Act::NewMap);
+        let second = Recipe::named(&config(&app).map).unwrap();
+        assert_ne!(second.scene(), first.scene());
+        // What isn't a code, or is one of another version, changes nothing and says so.
+        for (typed, says) in [("hello", "code"), ("1-7", "version 1")] {
+            type_code(&mut app, typed);
+            assert_eq!(config(&app).map, second.name());
+            let why = note(&app).expect("a note").expect_err("refused");
+            assert!(why.contains(says), "{typed}: {why}");
+        }
+        type_code(&mut app, &first.code());
+        assert_eq!((config(&app).map, note(&app)), (first.name(), None));
+        // Another click takes what was typed, too.
+        act(&mut app, Act::Type(Some(crate::lobby::Entry::Map)));
+        app.world_mut().resource_mut::<Ui>().lobby.map_code = "2-7".into();
+        act(&mut app, Act::ToggleMapList);
+        assert_eq!(config(&app).map, "random:2:7:400:2");
+        assert!(app.world().resource::<Ui>().map_select.is_none());
+        act(&mut app, Act::ToggleMapList);
+        act(&mut app, Act::NewMap);
+        act(&mut app, Act::CancelMapList);
+        assert_eq!(config(&app).map, "random:2:7:400:2", "the one from before the list was opened");
+
+        act(&mut app, Act::Start);
+        assert_eq!(screen(&app), Screen::Match);
+        let played = |app: &App| {
+            let sim = app.world().resource::<Sim>();
+            (sim.setup.map.name.clone(), sim.world.replay(&sim.setup).map_fingerprint)
+        };
+        let start = played(&app);
+        assert_eq!(start.0, "random:2:7:400:2");
+        act(&mut app, Act::Surrender);
+        for _ in 0..200 {
+            if screen(&app) == Screen::End {
+                break;
+            }
+            app.world_mut().resource_mut::<Sim>().world.step();
+            app.update();
+        }
+        assert_eq!(screen(&app), Screen::End);
+        act(&mut app, Act::Start);
+        assert_eq!((screen(&app), played(&app)), (Screen::Match, start), "again on the same map");
+        assert_ne!(wide, config(&app).map);
+    }
+
+    /// Onslaught's waves come on a random map, too.
+    #[test]
+    fn onslaught_starts_on_a_random_map() {
+        let (mut app, _) = app();
+        act(&mut app, Act::OpenSetup);
+        act(&mut app, Act::RandomMap);
+        act(&mut app, Act::SetPlayer(1, Some(AiLevel::Onslaught)));
+        act(&mut app, Act::Start);
+        assert_eq!(screen(&app), Screen::Match, "it starts");
+        assert!(app.world().resource::<Sim>().setup.map.name.starts_with("random:"));
+    }
+
+    /// A random map is still there the next time, unless the game makes other ones by then.
+    #[test]
+    fn a_remembered_random_map_needs_its_version() {
+        for (left, found) in [("random:2:7:400:2", "random:2:7:400:2"), ("random:1:7:400:2", "Crater Ridge")] {
+            let (mut app, _) = app();
+            {
+                let mut ui = app.world_mut().resource_mut::<Ui>();
+                ui.config.map = left.into();
+                ui.lobby.map = left.into();
+            }
+            app.world_mut().remove_resource::<MapList>();
+            let (tx, rx) = mpsc::channel();
+            tx.send(g2_maps::skirmish_maps(&g2_maps::vendored_root())).unwrap();
+            app.insert_resource(MapListChannel(std::sync::Mutex::new(rx)));
+            app.update();
+            assert_eq!(config(&app).map, found);
+            assert_eq!(app.world().resource::<Ui>().lobby.map, "Crater Ridge", "none online");
+        }
+        assert_eq!(map_title("random:2:7:400:2"), format!("{} (2-7)", Recipe::new(7).scene().title()));
+        assert_eq!(map_title("random:1:7:400:2"), "Random map 1-7");
     }
 
     /// Add fills every free seat with a computer of a random side, the teams go by the plan, and
@@ -2346,6 +2582,9 @@ mod tests {
             (Screen::Controls, false, false),
             (Screen::Setup, false, false),
             (Screen::Setup, false, true),
+            // On a random map, which the setup has from here on.
+            (Screen::Setup, false, true),
+            (Screen::Setup, false, false),
             (Screen::Generals, false, false),
             (Screen::Options, false, false),
             (Screen::Keys, false, false),
@@ -2374,15 +2613,23 @@ mod tests {
         app.world_mut().resource_mut::<Ui>().config.slots[1].side = Pick::plain(Faction::Aoc);
         app.world_mut().insert_resource(crate::lobby::Net::Hosting(Box::new(host)));
         let mut lists = 0;
-        for (screen, paused, map_list) in pages {
+        for (i, (screen, paused, map_list)) in pages.into_iter().enumerate() {
             {
                 let mut ui = app.world_mut().resource_mut::<Ui>();
+                if i == 4 {
+                    ui.config.map = "random:2:7:400:2".into();
+                }
                 (ui.screen, ui.paused, ui.combo) = (screen, paused, None);
                 ui.map_select = map_list.then(|| (ui.config.map.clone(), ui.config.slots.clone()));
             }
             app.update();
             let all = controls(&mut app);
             assert!(!all.is_empty(), "{screen:?}: no controls");
+            if i == 4 {
+                for a in [Act::RandomMap, Act::NewMap, Act::CopyMapCode, Act::Type(Some(crate::lobby::Entry::Map))] {
+                    assert!(all.iter().any(|c| c.0 == a), "no {a:?}");
+                }
+            }
             for &(act, at, _) in &all {
                 assert_eq!(click(&mut app, at), [act], "{screen:?}: the click at {at} on {act:?}");
             }

@@ -318,7 +318,11 @@ mod tests {
 
     /// A match against the AI with an order from the player, `ticks` in.
     fn played(ticks: u32) -> Sim {
-        let mut sim = Sim::new(g2_rules::crater_ridge(), None, 7, Sim::players([Faction::Eu, Faction::Gla], false));
+        played_on(g2_rules::crater_ridge(), ticks)
+    }
+
+    fn played_on(map: g2_sim::map::MapDef, ticks: u32) -> Sim {
+        let mut sim = Sim::new(map, None, 7, Sim::players([Faction::Eu, Faction::Gla], false));
         for t in 0..ticks {
             if t == 40 {
                 let dozer = sim.world.entities().find(|e| e.def == g2_rules::ids::EU_DOZER).unwrap().id;
@@ -350,6 +354,34 @@ mod tests {
         }
         assert_eq!(back.world.state_hash(), sim.world.state_hash());
         assert_eq!(back.world.replay(&back.setup), sim.world.replay(&sim.setup));
+        std::fs::remove_dir_all(lib.0.unwrap()).unwrap();
+    }
+
+    /// A random map isn't in the save or the replay, only its name: loading makes it again.
+    #[test]
+    fn a_match_on_a_random_map_comes_back() {
+        let lib = library("random");
+        let (map, _) = crate::net::resolve_map("random:2:7:400:2").unwrap();
+        let sim = played_on(map, 900);
+        lib.save(&sim, false).unwrap();
+        lib.keep_replay(&sim).unwrap();
+        let back = load(&lib.list(Kind::Save)[0].path, &AtomicU32::new(0)).unwrap();
+        assert_eq!((back.setup.map.name.as_str(), back.world.tick()), ("random:2:7:400:2", 900));
+        assert_eq!(back.world.state_hash(), sim.world.state_hash());
+        assert!(back.source.is_some(), "the ground and the things on it, too");
+        let mut again = watch(&lib.list(Kind::Replay)[0].path).unwrap();
+        while again.world.tick() < 900 {
+            again.world.step();
+        }
+        assert_eq!(again.world.state_hash(), sim.world.state_hash());
+
+        // One of another version says which, rather than showing another map.
+        let mut r = sim.world.replay(&sim.setup);
+        r.map = "random:1:7:400:2".into();
+        let path = lib.folder(Kind::Save).unwrap().join("old.g2sv");
+        write(&path, &[&MAGIC[..], &[1], &r.encode()].concat()).unwrap();
+        let why = load(&path, &AtomicU32::new(0)).err().unwrap();
+        assert!(why.contains("version 1 of the map generator"), "{why}");
         std::fs::remove_dir_all(lib.0.unwrap()).unwrap();
     }
 

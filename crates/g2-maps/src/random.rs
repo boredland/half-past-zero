@@ -15,6 +15,8 @@
 //! is missing or can't be reached, the seed's next attempt has its turn. Then the ground is painted and
 //! planted (`dress`), and everything goes into a `MapFile`, which the client draws like an imported one.
 //!
+//! Players know a map by its `code`, `2-7`: version and seed.
+//!
 //! So far there is one size, for two players, in the savanna. More sizes are more `Size`s, more climates
 //! other paint and plants in `dress`, more players other turns than `Size::turn`.
 //!
@@ -193,7 +195,7 @@ impl Recipe {
             return Err(bad("expected random:<version>:<seed>:<size>:<players>"));
         };
         if version != VERSION.to_string() {
-            return Err(bad(&format!("made by version {version} of the generator, this is {VERSION}")));
+            return Err(other_version(version, seed));
         }
         if players != "2" {
             return Err(bad("only for 2 players so far"));
@@ -204,16 +206,47 @@ impl Recipe {
         if recipe.name() == name { Ok(recipe) } else { Err(bad("the seed is oddly written")) }
     }
 
+    /// What players call it by: `2-7` is seed 7 of version 2 of the generator. The version is in it because
+    /// another one makes another map of the same seed.
+    pub fn code(self) -> String {
+        format!("{VERSION}-{}", self.seed)
+    }
+
+    /// The map somebody typed in or pasted: a `code`, the whole name, or the seed alone.
+    pub fn typed(text: &str) -> Result<Recipe, String> {
+        let text = text.trim();
+        if text.starts_with(PREFIX) {
+            return Recipe::named(text);
+        }
+        let (version, seed) = text.split_once('-').map_or((None, text), |(v, s)| (Some(v), s));
+        let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+        if !digits(seed) || !version.is_none_or(digits) {
+            return Err(format!("A map code looks like {VERSION}-12345."));
+        }
+        if let Some(other) = version.filter(|&v| v.parse() != Ok(VERSION)) {
+            return Err(other_version(other, seed));
+        }
+        seed.parse().map(Recipe::new).map_err(|_| "That map code is too long.".to_owned())
+    }
+
+    /// What its map is like, without making it.
+    pub fn scene(self) -> Scene {
+        Scene::of(self.seed)
+    }
+
+    /// How many can play on it.
+    pub fn starts(self) -> usize {
+        2
+    }
+
     /// Makes the map: the first of the seed's attempts that comes out right.
     pub fn make(self) -> Result<Made, String> {
-        let mut misses = Vec::new();
-        for attempt in 0..ATTEMPTS {
-            match self.attempt(attempt) {
-                Ok(made) => return Ok(Made { misses, ..made }),
-                Err(miss) => misses.push(miss),
+        let mut making = Making::new(self);
+        loop {
+            if let Some(made) = making.step() {
+                return made;
             }
         }
-        Err(format!("{}: nothing came of {ATTEMPTS} attempts", self.name()))
     }
 
     fn attempt(self, attempt: u64) -> Result<Made, Miss> {
@@ -514,6 +547,40 @@ fn file(
         links: Vec::new(),
         made: None,
     }
+}
+
+/// A map being made, an attempt at a time, for who can't wait for all of them at once.
+pub struct Making {
+    recipe: Recipe,
+    misses: Vec<Miss>,
+}
+
+impl Making {
+    pub fn new(recipe: Recipe) -> Making {
+        Making { recipe, misses: Vec::new() }
+    }
+
+    /// The seed's next attempt: the map, or `None` if it came to nothing and another is due.
+    pub fn step(&mut self) -> Option<Result<Made, String>> {
+        let tried = self.misses.len() as u64;
+        if tried == ATTEMPTS {
+            return Some(Err(format!("{}: nothing came of {ATTEMPTS} attempts", self.recipe.name())));
+        }
+        match self.recipe.attempt(tried) {
+            Ok(made) => Some(Ok(Made { misses: std::mem::take(&mut self.misses), ..made })),
+            Err(miss) => {
+                self.misses.push(miss);
+                None
+            }
+        }
+    }
+}
+
+fn other_version(version: &str, seed: &str) -> String {
+    format!(
+        "Random map {version}-{seed} is from version {version} of the map generator. This game has version {VERSION} \
+         and can't make it."
+    )
 }
 
 /// Where `v` is for the other player, for tests and tools.

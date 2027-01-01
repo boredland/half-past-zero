@@ -58,6 +58,24 @@ impl Scene {
         dealt(seed, Scene::ALL, u64::MAX >> 1)
     }
 
+    /// What players call it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Scene::River => "River",
+            Scene::Crater => "Crater",
+            Scene::Lake => "Lake",
+            Scene::Town => "Town",
+            Scene::Airstrip => "Airstrip",
+            Scene::Salt => "Salt pan",
+            Scene::Oases => "Waterholes",
+            Scene::Fields => "Fields",
+            Scene::Monolith => "Red rock",
+            Scene::Shores => "Two coasts",
+            Scene::Burnt => "Burnt land",
+            Scene::Wadi => "Dry riverbed",
+        }
+    }
+
     pub fn lay(self) -> Lay {
         match self {
             Scene::River | Scene::Airstrip | Scene::Wadi => Lay::Heights,

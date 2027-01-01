@@ -347,10 +347,18 @@ pub fn check_shape(setup: &Replay) -> Result<(), String> {
     }
 }
 
+/// `resolve_map` for a game online, where random maps are left out for now.
+pub fn online_map(name: &str) -> Result<(g2_sim::MapDef, Option<g2_maps::MapFile>), String> {
+    if crate::sketch::is_random(name) {
+        return Err("Random maps can't be played online yet.".to_owned());
+    }
+    resolve_map(name)
+}
+
 /// The match `setup` offers, played as `me`: on a map this build has, unchanged, with generals
 /// this build knows, of a shape to play online.
 pub fn match_sim(setup: &Replay, me: PlayerId) -> Result<crate::sim::Sim, String> {
-    let (map, source) = resolve_map(&setup.map)?;
+    let (map, source) = online_map(&setup.map)?;
     setup.check(&map, g2_rules::rules())?;
     check_shape(setup)?;
     let (seed, players) = (setup.seed, setup.players.clone());

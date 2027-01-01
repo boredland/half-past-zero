@@ -78,10 +78,13 @@ what does another job than in Zero Hour, unit by unit.
   The music follows the fighting; units and each side's announcer speak lines of our own (`voice/`, text-to-speech).
   In a browser the original soundtrack plays from a YouTube playlist, in a small player over the game that folds to a bar with play and next, each side with its own pieces (but the AntiOrcCoalition, which has our own music); our own music plays until it is there, when it fails and once that player is closed.
 - **Map reader** (`crates/g2-maps`): all 174 official `.map` files parse in a test.
-- **Random maps** (`g2_maps::random`, not in the menus yet): `random:2:<seed>:400:2` is a savanna map for two made from its
-  seed, with cliffs, ramps, supplies, buildings to capture, villages, roads and ways for the computer's armies. Each has one
+- **Random maps** (`g2_maps::random`), first on the skirmish page's map list: a savanna map for two made from its seed,
+  with cliffs, ramps, supplies, buildings to capture, villages, roads and ways for the computer's armies. Each has one
   of twelve scenes (a river with a bridge, a lake, coasts, a crater, a small town, an airstrip...) in one of five colourings.
   One half is the other turned round, to the last bit, and a seed gives the same map natively and in WebAssembly.
+  The map code under the preview (`2-48213`: the generator's version, then the seed) can be copied and typed in, so two
+  people can talk about the same map; on the command line it is `--map random:2:48213:400:2`. A changed generator gets a new
+  version, and codes, saves and replays of the old one are then refused with a message. Online games don't offer them yet.
 
 Not yet: recorded music and voices (what is there is synthesized).
 

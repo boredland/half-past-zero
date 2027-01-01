@@ -33,6 +33,25 @@ fn names_lead_back_to_their_maps() {
     }
 }
 
+/// What players tell each other: the code, the whole name or the bare seed lead to one map, and what
+/// another version made is refused by name instead of becoming another map.
+#[test]
+fn codes_lead_to_the_same_map() {
+    let recipe = Recipe::new(48_213);
+    assert_eq!(recipe.code(), format!("{VERSION}-48213"));
+    for text in [recipe.code(), format!(" {} ", recipe.code()), recipe.name(), "48213".into(), "048213".into()] {
+        assert_eq!(Recipe::typed(&text), Ok(recipe), "{text}");
+    }
+    let old = [Recipe::typed("1-48213"), Recipe::named("random:1:48213:400:2"), Recipe::typed("random:1:48213:400:2")];
+    for refused in old {
+        assert!(refused.unwrap_err().contains("is from version 1 of the map generator"));
+    }
+    for bad in ["", "-", "2-", "-5", "2--5", "x", "2-7-1", "2-99999999999999999999999"] {
+        assert!(Recipe::typed(bad).is_err(), "{bad}");
+    }
+    assert_eq!(recipe.scene(), recipe.make().unwrap().scene);
+}
+
 /// The second player has the first one's map, turned by half a turn: every position, height and
 /// closed cell, to the last bit.
 #[test]
