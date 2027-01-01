@@ -67,6 +67,8 @@ pub struct Drive {
     look: f32,
     /// How far its model is from where it stands, in its own frame (`haul::berth`).
     berth: Vec3,
+    /// Since when a soldier has had nothing to do, sim seconds.
+    idle: Option<f32>,
     /// What it is, once it has been posed.
     pub def: Option<g2_sim::DefId>,
     pub pose: Pose,
@@ -244,6 +246,7 @@ impl Drive {
             spin: 0.0,
             look: 0.0,
             berth: Vec3::ZERO,
+            idle: None,
             def: None,
             pose,
         }
@@ -292,6 +295,8 @@ pub struct Pose {
     pub gust: f32,
     /// How much wind has blown so far (`fx::blown`).
     pub blown: f32,
+    /// A crowd, whose people's knees don't bend.
+    pub crowd: bool,
     /// How many of a crowd have fallen, of those its model shows.
     pub fallen: u8,
     /// On his belly.
@@ -300,6 +305,12 @@ pub struct Pose {
     pub joints: Joints,
     /// What a soldier does with his hands besides fighting.
     pub work: Option<Work>,
+    /// Seconds he has stood with nothing to do; 0 when he has.
+    pub idle: f32,
+    /// So badly hurt that he limps.
+    pub hurt: bool,
+    /// Seconds since his side won, while he cheers.
+    pub cheer: Option<f32>,
     /// What it carries, or what is left of a pile.
     pub haul: Haul,
     /// How far open the doors of its bays are, 0 to 1.
@@ -315,8 +326,9 @@ pub struct Pose {
 pub struct Joints {
     /// Bent forward from the hips.
     pub bow: f32,
-    /// His legs swung forward, the left one first, and both apart.
+    /// His legs swung forward, the left one first, and both apart; and how far the knees are bent.
     pub legs: [f32; 2],
+    pub knees: [f32; 2],
     pub splay: f32,
     /// His arms raised.
     pub arms: f32,
@@ -324,6 +336,8 @@ pub struct Joints {
     pub dip: f32,
     /// Turned to the left from the hips up.
     pub twist: f32,
+    /// Leaning to the left, all but his legs.
+    pub lean: f32,
     /// How much lower all of him is, metres.
     pub down: f32,
 }
@@ -433,8 +447,6 @@ pub const POLE: f32 = 0.68;
 const STRIDE: f32 = 1.6;
 /// Radians a second the crank of a derrick's pump turns.
 const PUMP_SPEED: f32 = 1.3;
-/// Radians a leg swings either way from the hip at a walk.
-const LEG_SWING: f32 = 0.5;
 /// Radians a sculpted soldier's gun points down while he isn't firing.
 pub(crate) const LOWERED: f32 = 0.7;
 /// Radians a worker bends down for a box.
@@ -468,8 +480,17 @@ pub fn drive(
     prev: Option<Res<crate::sim::Previous>>,
     fire: Option<Res<crate::sim::Fire>>,
     mut roots: Query<(&SimRef, &Transform, &mut Drive)>,
+    real: Option<Res<Time<Real>>>,
+    mut over: Local<Option<f32>>,
 ) {
     let world = &sim.world;
+    // The rules' time stands still once a side has won; its soldiers cheer by our own.
+    let clock = real.map_or(0.0, |r| r.elapsed_secs());
+    let won = world.winner().map(|_| clock - *over.get_or_insert(clock));
+    if won.is_none() {
+        *over = None;
+    }
+    let won = won.filter(|t| *t < crate::stance::CHEER + 2.0 * crate::stance::LATE);
     let now = crate::rig::sim_seconds(&sim, &fixed);
     let tick_secs = 1.0 / g2_sim::TICKS_PER_SECOND as f32;
     for (r, tf, mut d) in &mut roots {
@@ -656,7 +677,7 @@ pub fn drive(
                 };
             }
         }
-        d.seen = Some(now);
+        let seen = d.seen.replace(now).is_some();
         d.def = Some(e.def);
         let mut busy = false;
         let (pace, aiming) = if def.is_unit() {
@@ -664,8 +685,11 @@ pub fn drive(
             match crate::rig::action(&sim, r.0, moved) {
                 Action::Moving => {
                     let per_tick = match e.order {
-                        Order::Move { pace, .. } | Order::AttackMove { pace, .. } => pace.to_f32(),
-                        _ => def.speed().to_f32(),
+                        // The badly damaged fall behind.
+                        Order::Move { pace, .. } | Order::AttackMove { pace, .. } => {
+                            pace.min(world.speed_of(e)).to_f32()
+                        }
+                        _ => world.speed_of(e).to_f32(),
                     };
                     (per_tick * g2_sim::TICKS_PER_SECOND as f32, false)
                 }
@@ -682,6 +706,12 @@ pub fn drive(
         // On his way he only walks.
         let shots = aiming.then(|| (fired, shot.map_or(0, |s| s.2)));
         let work = (pace == 0.0).then(|| crate::work::of(&sim, e, alpha, busy, shots)).flatten();
+        // Whoever walks, aims, works or carries isn't idle.
+        let rests = pace == 0.0 && !aiming && !busy && work.is_none() && e.inside.is_none();
+        d.idle = rests.then(|| d.idle.unwrap_or(if seen { now } else { f32::MIN }));
+        let cheer =
+            won.filter(|_| e.owner.is_some_and(|o| world.won(o))).map(|t| t - crate::stance::LATE * d.phase.fract());
+        let pace = if cheer.is_some() { 0.0 } else { pace };
         let working = e.owner.is_some() && e.is_complete() && e.powered;
         let wind = tf.rotation.inverse() * crate::fx::WIND;
         d.berth = tf.rotation.inverse() * crate::haul::berth(&sim, e, alpha);
@@ -707,11 +737,15 @@ pub fn drive(
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
             blown: crate::fx::blown(now),
+            crowd: def.crowd > 0,
             fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
             // The sniper goes unseen on his belly.
             prone: pace > 0.0 && def.name == "EU Sniper",
             joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
-            work,
+            work: work.filter(|_| cheer.is_none()),
+            idle: d.idle.map_or(0.0, |since| now - since),
+            hurt: world.battered(e),
+            cheer,
         };
     }
 }
@@ -761,7 +795,8 @@ pub fn pose_parts(
     for (m, mut tf, visible, tread) in &mut parts {
         let Ok(d) = roots.get(m.owner) else { continue };
         tf.set_if_neq(place(m.motion, &m.rest, &d.pose));
-        if let (Motion::Plan(_), Some(mut visible)) = (m.motion, visible) {
+        // What isn't there costs nothing to draw.
+        if let (true, Some(mut visible)) = (m.motion.comes_and_goes(), visible) {
             let there = tf.scale != Vec3::ZERO;
             visible.set_if_neq(if there { Visibility::Inherited } else { Visibility::Hidden });
         }
@@ -1062,52 +1097,57 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
     if let (Limb::Tool(tool @ (Tool::Pole | Tool::Cloth), _), Some(work)) = (limb, p.work) {
         return work.flag(tool, rest, feet + Vec3::Z * POLE, p.wind, t);
     }
+    // Longer legs take longer steps.
+    let stride = TAU * t * p.pace / (STRIDE * hip / SOLDIER_HIP);
+    let j = crate::stance::joints(p, k, t, stride, hip);
     let leg = match limb {
-        Limb::LeftLeg => Some((1.0, p.joints.legs[0])),
-        Limb::RightLeg => Some((-1.0, p.joints.legs[1])),
+        Limb::LeftLeg | Limb::LeftShin(_) => Some((1.0, j.legs[0])),
+        Limb::RightLeg | Limb::RightShin(_) => Some((-1.0, j.legs[1])),
         _ => None,
     };
-    let mut tf = *rest;
+    let mut tf = match limb {
+        Limb::LeftShin(knee) => turn(rest, knee, Quat::from_rotation_x(j.knees[0])),
+        Limb::RightShin(knee) => turn(rest, knee, Quat::from_rotation_x(j.knees[1])),
+        _ => *rest,
+    };
     if let Limb::Hold(shoulder) | Limb::Parcel(shoulder) = limb {
         // Down to the ground in front of him as he bends, the rest is his back's.
         tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(p.haul.stoop * 0.35));
     }
-    let bow = p.haul.stoop * STOOP + p.joints.bow;
-    // Longer legs take longer steps.
-    let stride = TAU * t * p.pace / (STRIDE * hip / SOLDIER_HIP);
+    let bow = p.haul.stoop * STOOP + j.bow;
     if let Limb::Arms(shoulder) = limb {
         if p.aiming {
             tf.translation -= Vec3::Z * 0.4 * KICK * kick(p.fired);
         } else {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(LOWERED));
         }
-        let down = p.work.map_or(0.0, |w| w.pelts(k)) - p.joints.arms;
+        let down = p.work.map_or(0.0, |w| w.pelts(k)) - j.arms;
         if down != 0.0 {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(down));
         }
     }
-    if let (Limb::Arms(shoulder), true) = (limb, p.joints.dip != 0.0) {
-        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_z(-p.joints.dip));
+    if let (Limb::Arms(shoulder), true) = (limb, j.dip != 0.0) {
+        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_z(-j.dip));
     }
     if let (Limb::Tool(tool, shoulder), Some(work)) = (limb, p.work) {
         tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(work.arms(tool)));
     }
-    if leg.is_none() && (bow, p.joints.twist) != (0.0, 0.0) {
-        let bent = Quat::from_rotation_y(p.joints.twist) * Quat::from_rotation_x(bow);
+    if leg.is_none() && (bow, j.twist) != (0.0, 0.0) {
+        let bent = Quat::from_rotation_y(j.twist) * Quat::from_rotation_x(bow);
         tf = turn(&tf, feet + Vec3::Y * hip, bent);
     }
     if let Some((side, swing)) = leg
-        && (swing, p.joints.splay) != (0.0, 0.0)
+        && (swing, j.splay) != (0.0, 0.0)
     {
         let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
-        tf = turn(&tf, hip, Quat::from_rotation_z(side * p.joints.splay) * Quat::from_rotation_x(-swing));
+        tf = turn(&tf, hip, Quat::from_rotation_z(side * j.splay) * Quat::from_rotation_x(-swing));
     }
     if p.prone {
         // Along the ground on his belly, a leg drawn up and an arm out in turn, the gun ahead.
         let reach = 0.16 * stride.sin();
         match limb {
-            Limb::LeftLeg | Limb::RightLeg => {
-                let side = if limb == Limb::LeftLeg { 1.0 } else { -1.0 };
+            Limb::LeftLeg | Limb::RightLeg | Limb::LeftShin(_) | Limb::RightShin(_) => {
+                let side = leg.map_or(1.0, |l| l.0);
                 let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
                 tf = turn(rest, hip, Quat::from_rotation_z(side * (0.12 + reach)));
             }
@@ -1122,18 +1162,17 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         return tf;
     }
     if p.pace > 0.0 {
-        if let Some((side, _)) = leg {
-            let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
-            tf = turn(&tf, hip, Quat::from_rotation_x(side * LEG_SWING * stride.sin()));
-        } else {
-            // Up at each footfall's push, twice a stride, leaning into the walk.
-            tf.translation.y += 0.07 * (0.5 - 0.5 * (2.0 * stride).cos());
+        if leg.is_none() {
+            // Leaning into the walk.
             tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_x(0.12));
         }
     } else if leg.is_none() {
         let sway = 0.035 * (t * 1.1).sin();
         tf = turn(&tf, feet, Quat::from_rotation_z(sway));
         tf.translation.y += 0.015 * (t * 2.3).sin();
+    }
+    if leg.is_none() && j.lean != 0.0 {
+        tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_z(-j.lean));
     }
     if p.aiming {
         let gun = match limb {
@@ -1144,7 +1183,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
             tf.translation += up - Vec3::Z * 0.4 * KICK * kick(p.fired);
         }
     }
-    tf.translation.y -= p.joints.down;
+    tf.translation.y -= j.down;
     tf
 }
 
