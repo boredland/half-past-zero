@@ -388,6 +388,8 @@ pub fn drive(
             }
             // Between two shots it stays as it is.
             _ if lays && d.seen.is_some() => d.pose.elevation,
+            // Seen for the first time in such a pause, as after loading a game, as if for half its range.
+            (_, Some(w)) if lays => elevation(w.range.to_f32() / 2.0, 0.0, w),
             _ if plan_gun.is_some() => PLAN_GUN_REST,
             _ => 0.0,
         };
