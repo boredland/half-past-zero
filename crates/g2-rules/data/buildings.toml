@@ -398,6 +398,8 @@ name = "APA Power Plant"
 faction = "apa"
 role = "power_plant"
 power = 10
+# src: `ChinaPowerPlantDeathWeapon` and the `RadiationFieldMedium` it leaves, the silo's as well.
+blast = { damage = 400, kind = "explosion", radius = 50, outer = { damage = 50, radius = 100 }, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } }
 hp = 1500
 resists = "structure"
 cost = 1000
@@ -474,8 +476,9 @@ name = "APA Gatling Turret"
 faction = "apa"
 role = "defense"
 power = -3
-weapon = { damage = 10, kind = "gatling", range = 225, cooldown = 0.25 }
-second_weapon = { damage = 5, kind = "small_arms", range = 400, cooldown = 0.25, targets = "air" }
+# src: `GattlingBuildingGun` and `GattlingBuildingGunAir`, which spin up sooner than the tank's.
+weapon = { damage = 10, kind = "gatling", range = 225, cooldown = 0.25, spin = { after = [1, 5], percent = [200, 300], coast = 2 } }
+second_weapon = { damage = 5, kind = "small_arms", range = 400, cooldown = 0.25, targets = "air", spin = { after = [1, 5], percent = [200, 300], coast = 2 } }
 hp = 1000
 resists = "base_defence"
 cost = 1200
@@ -598,7 +601,7 @@ faction = "apa"
 role = "superweapon"
 seen_by_all = 60
 power = -10
-blast = { damage = 400, kind = "explosion", radius = 50, outer = { damage = 50, radius = 100 } }
+blast = { damage = 400, kind = "explosion", radius = 50, outer = { damage = 50, radius = 100 }, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } }
 hp = 4000
 resists = "structure_tough"
 cost = 5000

@@ -49,12 +49,12 @@ impl Gun {
         }
     }
 
-    /// What `shooter` has just hit something with at once.
-    fn of_hit(world: &g2_sim::World, shooter: &g2_sim::Entity) -> Gun {
-        let (look, def) = (Look::of_hit(world, shooter), world.rules.def(shooter.def));
+    /// What `shooter` has just hit something with at once, of this `kind`.
+    fn of_hit(world: &g2_sim::World, shooter: &g2_sim::Entity, kind: DamageKind) -> Gun {
+        let (look, def) = (Look::of_hit(world, shooter, kind), world.rules.def(shooter.def));
         let deployed = shooter.deploy == g2_sim::entity::DeployState::Deployed;
         match (look, def.weapon_for(deployed).map(|w| w.kind)) {
-            _ if crate::fx::hits_from_top(def) => Gun::of(look),
+            _ if crate::fx::from_top(def, kind) => Gun::of(look),
             (Look::Bullets { .. }, Some(DamageKind::Gatling)) => Gun::Gatling,
             (Look::Bullets { .. } | Look::Cannon { .. }, Some(DamageKind::Sniper)) => Gun::Sniper,
             _ => Gun::of(look),
@@ -327,7 +327,7 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
     let mut out = Vec::new();
     for e in world.events() {
         match *e {
-            Event::Hit { shooter, target, at, killed, splash, target_def, .. } => {
+            Event::Hit { shooter, target, at, kind, killed, splash, target_def, .. } => {
                 let shooter = world.entity(shooter);
                 let from = shooter.map_or(at, |s| s.pos);
                 if !seen(at) && !seen(from) {
@@ -335,7 +335,7 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
                 }
                 if !splash {
                     // It sounds as it looks (`fx::Look`).
-                    let gun = shooter.map_or(Gun::Rifle, |s| Gun::of_hit(world, s));
+                    let gun = shooter.map_or(Gun::Rifle, |s| Gun::of_hit(world, s, kind));
                     out.push((Cue::Shot(gun), Some(from)));
                     // One bullet in four rings off a vehicle.
                     let hard = matches!(world.rules.def(target_def).armour, Armour::Light | Armour::Heavy);
@@ -356,7 +356,9 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
                         _ if burns => Cue::Burst,
                         Armour::Infantry => Cue::Fall,
                         // Interference brings it down: that is heard first.
-                        _ if d.flies() && shooter.is_some_and(|s| Gun::of_hit(world, s) == Gun::Pulse) => Cue::Static,
+                        _ if d.flies() && shooter.is_some_and(|s| Gun::of_hit(world, s, kind) == Gun::Pulse) => {
+                            Cue::Static
+                        }
                         _ => Cue::Kill { building: d.is_building() },
                     };
                     out.push((cue, Some(at)));
@@ -374,7 +376,9 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
             }
             Event::Struck { at, .. } if seen(at) => out.push((Cue::Burst, Some(at))),
             Event::Sprayed { shooter, from, at } if seen(from) || seen(at) => {
-                let gun = world.entity(shooter).map_or(Gun::Rifle, |s| Gun::of_hit(world, s));
+                let kind = |s: &g2_sim::Entity| world.rules.def(s.def).weapon().map(|w| w.kind);
+                let sprays = |s| Gun::of_hit(world, s, kind(s).unwrap_or(DamageKind::Flame));
+                let gun = world.entity(shooter).map_or(Gun::Rifle, sprays);
                 out.push((Cue::Shot(gun), Some(from)));
             }
             Event::Fired { from, .. } if seen(from) => out.push((Cue::Launch, Some(from))),
