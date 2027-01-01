@@ -9,7 +9,7 @@ use crate::entity::{EntityId, PlayerId};
 use crate::fixed::Vec2;
 use crate::outfit::PARACHUTE;
 use crate::powers::PendingDrop;
-use crate::world::{TICKS_PER_SECOND, World, around};
+use crate::world::{Event, TICKS_PER_SECOND, World, around};
 
 /// A `PendingDrop`'s slot for a pilot on a parachute.
 pub const BAILED: u8 = crate::outfit::FLOWN_IN - 1;
@@ -58,6 +58,7 @@ impl World {
         for k in 0..o.count {
             let at = self.nav.free_point(self.map.clamp(o.at + around(k, o.off)));
             let id = self.spawn_owned(o.who, o.owner, at);
+            self.events.push(Event::GotOut { unit: id });
             self.promote(id, o.rank);
             if o.rank > 0 {
                 let unharmed = StatusEffect { kind: StatusKind::Unharmed, percent: 100, ticks: UNHARMED };
