@@ -511,6 +511,8 @@ pub struct Palette {
     slug: Handle<Mesh>,
     /// Bare metal, for a rocket's body.
     casing: Handle<StandardMaterial>,
+    /// The paint of the Scud Storm's rockets, as they stand on their rack.
+    scud: Handle<StandardMaterial>,
     /// A flat unit square lying on the ground, and the soft charred mark it carries: what a
     /// kill leaves (`view.rs` wrecks). Blast craters and tread marks fade through their own
     /// tracks on the same square (`Fade::Scar`, `Fade::Tread`).
@@ -885,6 +887,11 @@ pub fn setup(
             perceptual_roughness: 0.5,
             ..default()
         }),
+        scud: {
+            let [r, g, b] = crate::sculpt::scud_paint().to_array();
+            let paint = Color::linear_rgb(r, g, b);
+            materials.add(StandardMaterial { base_color: paint, perceptual_roughness: 0.8, ..default() })
+        },
         decal: meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5))),
         scorch,
         poison: materials.add(haze(Color::srgba(0.36, 0.62, 0.1, 0.75))),
@@ -1266,10 +1273,9 @@ impl Spawner<'_, '_, '_> {
 
     /// Sends off a round's body, `size` wide and long, with a glow `glow` across on its tail.
     #[allow(clippy::too_many_arguments)]
-    fn launch(&mut self, f: Flight, metal: bool, size: Vec2, glow: (Fade, f32)) {
+    fn launch(&mut self, f: Flight, body: Handle<StandardMaterial>, size: Vec2, glow: (Fade, f32)) {
         let t = f.age / f.life;
         let at = f.at(t);
-        let body = if metal { self.p.casing.clone() } else { self.p.stage(Fade::Spark, 0.0).clone() };
         let shape = Transform { translation: at, rotation: f.heading(t), scale: Vec3::new(size.x, size.x, size.y) };
         let plain = || (crate::menu::MatchEntity, NotShadowCaster, NotShadowReceiver);
         self.c.spawn((plain(), Mesh3d(self.p.slug.clone()), MeshMaterial3d(body), shape, f));
@@ -1515,9 +1521,9 @@ pub fn spawn_shots(
                             s.streak(f.at((done - 0.6).max(0.0)), f.at(done), 0.1, 0.8, Fade::Contrail);
                         }
                         let f = Flight { last: f.at(done), wake: Wake::Line(if big { 0.17 } else { 0.11 }), ..f };
-                        s.launch(f, true, size, (Fade::Spark, glow));
+                        s.launch(f, s.p.casing.clone(), size, (Fade::Spark, glow));
                     }
-                    Look::Bomb => s.launch(f, true, Vec2::new(0.9, 3.0), (Fade::Contrail, 0.1)),
+                    Look::Bomb => s.launch(f, s.p.casing.clone(), Vec2::new(0.9, 3.0), (Fade::Contrail, 0.1)),
                     look => {
                         let heavy = look == Look::Cannon { heavy: true };
                         if flash {
@@ -1529,7 +1535,7 @@ pub fn spawn_shots(
                         // Zero Hour's shells lift a little on the way (its `TankShell`s' curves).
                         let f = Flight { bend: Some([(0.5, 1.2), (0.9, 1.2)]), ..f };
                         let size = if heavy { Vec2::new(0.4, 2.6) } else { Vec2::new(0.32, 2.0) };
-                        s.launch(f, false, size, (Fade::Spark, size.x * 3.0));
+                        s.launch(f, s.p.stage(Fade::Spark, 0.0).clone(), size, (Fade::Spark, size.x * 3.0));
                     }
                 }
             }
@@ -2040,7 +2046,12 @@ fn shell(
             s.gun_flash(a + dir, dir, above.is_none(), sim.to_world(from).y, &mut Rng::at(from, flight));
         }
     }
-    s.launch(f, metal, size, (glow, size.x * 3.0));
+    let body = match look {
+        Look::Strike { missile: true, toxic: true, .. } => &s.p.scud,
+        _ if metal => &s.p.casing,
+        _ => s.p.stage(Fade::Spark, 0.0),
+    };
+    s.launch(f, body.clone(), size, (glow, size.x * 3.0));
 }
 
 /// Moves particles, swaps their material as they age, and removes them at the end of life.
@@ -2738,7 +2749,7 @@ fn take_hurt(
         let def = world.rules.def(e.def);
         let building = def.is_building();
         let hurts = building || def.is_unit() && def.armour != g2_sim::Armour::Infantry;
-        let far = !near(living.focus, sim.to_world(e.pos));
+        let far = !near(living.sight, sim.to_world(e.pos));
         if far || !hurts || !e.is_complete() || e.inside.is_some() || e.hp <= 0 || !sim.sees(e) {
             continue;
         }
@@ -2773,8 +2784,8 @@ fn take_hurt(
 /// What the ambient effects remember between frames; reset with each new scene (`setup`).
 #[derive(Resource, Default)]
 pub struct Living {
-    /// The ground the camera looked at in the last frame.
-    focus: Option<Vec3>,
+    /// What was in view in the last frame.
+    sight: Option<Sight>,
     trails: std::collections::BTreeMap<g2_sim::EntityId, Trail>,
     /// Wrecks smouldering: where, how big, a building's or not, seconds since the kill, and
     /// seconds it smoulders.
@@ -3319,8 +3330,15 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
 
 /// The ambient sources the local player sees: damaged buildings and vehicles, steaming stacks,
 /// moving ground units. `alpha`: the imported models are drawn (their stacks sit elsewhere). `roofs`
-/// remembers where each building that was hurt smokes. Nearest to `focus` first, and nothing far from it.
-fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool, roofs: &mut Roofs, roof: Roof, focus: Option<Vec3>) -> Vec<Source> {
+/// remembers where each building that was hurt smokes. Nearest to the middle of `sight` first, and
+/// nothing out of it.
+fn sources(
+    sim: &Sim,
+    alpha: &dyn Fn(&str) -> bool,
+    roofs: &mut Roofs,
+    roof: Roof,
+    sight: Option<Sight>,
+) -> Vec<Source> {
     let world = &sim.world;
     let mut out = Vec::new();
     for e in world.entities() {
@@ -3334,7 +3352,7 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool, roofs: &mut Roofs, roof: Roo
         }
         let r = def.radius.to_f32();
         let at = sim.to_world(e.pos);
-        if !near(focus, at) {
+        if !near(sight, at) {
             continue;
         }
         let harm = match e.is_complete() {
@@ -3385,7 +3403,7 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool, roofs: &mut Roofs, roof: Roo
         out.push(Source { id: e.id, at, emitters, gait, print, r });
     }
     // There are only so many puffs: what is looked at gets its own first.
-    if let Some(focus) = focus {
+    if let Some(Sight { at: focus, .. }) = sight {
         out.sort_by(|a, b| a.at.distance_squared(focus).total_cmp(&b.at.distance_squared(focus)));
     }
     out
@@ -3393,7 +3411,7 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool, roofs: &mut Roofs, roof: Roo
 
 /// Spawns the ambient effects: called every frame by `view.rs` after the shots. `dt` is the
 /// match time that passed (0 while paused); `alpha` names the defs drawn with imported models;
-/// `focus` is the ground the camera looks at, where sand blows.
+/// `sight` is the ground in view, where sand blows.
 #[allow(clippy::too_many_arguments)]
 pub fn live(
     c: &mut Commands,
@@ -3406,7 +3424,7 @@ pub fn live(
     roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
     roof: Roof,
     ambient: usize,
-    focus: Option<Vec3>,
+    sight: Option<Sight>,
 ) {
     let mut s = Spawner { c, p };
     let tick = sim.world.tick();
@@ -3417,8 +3435,8 @@ pub fn live(
     if living.primed != Some(tick) && (frozen || living.primed.is_none()) {
         living.primed = Some(tick);
         living.sanded = Some(tick);
-        living.focus = focus;
-        prime(&mut s, sim, living, alpha, roots, roof, focus);
+        living.sight = sight;
+        prime(&mut s, sim, living, alpha, roots, roof, sight);
         return;
     }
     if frozen || dt <= 0.0 {
@@ -3481,11 +3499,13 @@ pub fn live(
             budget -= 1;
         }
     }
-    let was = std::mem::replace(&mut living.focus, focus);
-    for src in sources(sim, alpha, &mut living.roofs, roof, focus) {
+    let was = living.sight;
+    let sight = sight.map(|s| s.after(was, dt));
+    living.sight = sight;
+    for src in sources(sim, alpha, &mut living.roofs, roof, sight) {
         let (at, rot) = roots(src.id).unwrap_or((src.at, Quat::IDENTITY));
-        // The view has moved to it: it has been smoking all along.
-        if was.is_some_and(|was| !near(Some(was), src.at)) {
+        // The view has moved or opened up to it: it has been smoking all along.
+        if was.is_some() && !near(was, src.at) {
             formed(&mut s, sim, living, &src, (at, rot), &mut budget);
         }
         let trail = living.trails.entry(src.id).or_default();
@@ -3558,7 +3578,7 @@ pub fn live(
     }
     living.wrecks.retain(|w| w.3 < w.4);
     // Blowing sand: this tick's gusts, once per tick however many frames show it.
-    if let Some(focus) = focus
+    if let Some(Sight { at: focus, .. }) = sight
         && living.sanded != Some(tick)
     {
         living.sanded = Some(tick);
@@ -3570,13 +3590,41 @@ pub fn live(
     }
 }
 
-/// How far from the ground the camera looks at, `focus`, things still smoke, burn, throw up dust and
-/// leave marks: about twice as far as a play-zoom view shows, so that it is there as one scrolls.
-const REACH: f32 = 150.0;
+/// The ground in view: things smoke, burn, throw up dust and leave marks up to `reach` from `at`, where
+/// the camera looks.
+#[derive(Clone, Copy)]
+pub struct Sight {
+    at: Vec3,
+    reach: f32,
+}
+
+impl Sight {
+    /// The least reach: about twice as far as the view shows from its usual height, so that what
+    /// smokes is there as one scrolls.
+    const LEAST: f32 = 150.0;
+    /// As far as anything reaches, of a view over the horizon.
+    const MOST: f32 = 1000.0;
+    /// How fast the reach shrinks as the view closes in: what was just out there smokes on for as
+    /// long as its puffs last, so that zooming out again doesn't lay them twice.
+    const SHRINKS: f32 = 40.0;
+
+    /// What `camera` shows in a window of `size`, corners and a margin included.
+    pub fn of(camera: &crate::camera::RtsCamera, size: Vec2) -> Sight {
+        let far = camera.footprint(size).map_or(Self::MOST, |corners| {
+            corners.iter().map(|c| c.distance(camera.pivot)).fold(0.0, f32::max) * 1.05 + 10.0
+        });
+        Sight { at: camera.pivot, reach: far.clamp(Self::LEAST, Self::MOST) }
+    }
+
+    /// This one `dt` seconds after `was`.
+    fn after(self, was: Option<Sight>, dt: f32) -> Sight {
+        Sight { reach: self.reach.max(was.map_or(0.0, |w| w.reach - Self::SHRINKS * dt)), ..self }
+    }
+}
 
 /// Whether what something at `at` gives off may come into view.
-fn near(focus: Option<Vec3>, at: Vec3) -> bool {
-    focus.is_none_or(|f| (at - f).with_y(0.0).length_squared() < REACH * REACH)
+fn near(sight: Option<Sight>, at: Vec3) -> bool {
+    sight.is_none_or(|v| (at - v.at).with_y(0.0).length_squared() < v.reach * v.reach)
 }
 
 /// How many times a second a welder's arc shows.
@@ -3832,12 +3880,12 @@ fn prime(
     alpha: &dyn Fn(&str) -> bool,
     roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
     roof: Roof,
-    focus: Option<Vec3>,
+    sight: Option<Sight>,
 ) {
     let tick = sim.world.tick();
     let mut budget = AMBIENT_PUFFS;
     // The sand gusts still drifting, each as far along as it is by now.
-    for (at, age, strength, mut rng) in focus.map_or(Vec::new(), |f| sand_gusts(sim, f, tick, SAND_LIFE + 1.5)) {
+    for (at, age, strength, mut rng) in sight.map_or(Vec::new(), |v| sand_gusts(sim, v.at, tick, SAND_LIFE + 1.5)) {
         if budget >= SAND_PUFFS {
             budget -= sand_gust(s, at, strength, age, &mut rng);
         }
@@ -3847,7 +3895,7 @@ fn prime(
             budget -= weld(s, at, 0.06, &mut Rng(id.index.wrapping_mul(0x9e37_79b1) ^ tick));
         }
     }
-    for src in sources(sim, alpha, &mut living.roofs, roof, focus) {
+    for src in sources(sim, alpha, &mut living.roofs, roof, sight) {
         let (at, rot) = roots(src.id).unwrap_or((src.at, Quat::IDENTITY));
         formed(s, sim, living, &src, (at, rot), &mut budget);
     }
@@ -4188,12 +4236,41 @@ mod tests {
         assert_eq!(print("GLA Rebel"), None);
     }
 
+    /// The view of `at` from the usual height.
+    fn usual(at: Vec3) -> Sight {
+        from(at, crate::camera::DEFAULT_DISTANCE, 16.0 / 9.0)
+    }
+
+    /// The view of `at` from `distance`, in a window so many times as wide as high.
+    fn from(at: Vec3, distance: f32, shape: f32) -> Sight {
+        Sight::of(&crate::camera::RtsCamera::new(at, distance), Vec2::new(1080.0 * shape, 1080.0))
+    }
+
+    /// Zoomed right out, whatever the window's shape, all that is in view smokes up to the corners.
+    #[test]
+    fn the_widest_view_smokes_to_its_corners() {
+        let at = Vec3::new(200.0, 5.0, 200.0);
+        let widest = crate::settings::Settings::default().zoom_range().1;
+        for shape in [16.0 / 9.0, 21.0 / 9.0] {
+            let camera = crate::camera::RtsCamera::new(at, widest);
+            let corners = camera.footprint(Vec2::new(1080.0 * shape, 1080.0)).unwrap();
+            let sight = from(at, widest, shape);
+            assert!(corners.iter().all(|&c| near(Some(sight), c)), "{shape}: {corners:?}");
+            assert!(corners.iter().any(|&c| !near(Some(usual(at)), c)), "{shape}: the usual reach would do");
+        }
+        assert_eq!(usual(at).reach, Sight::LEAST);
+        // Closing in, it shrinks no faster than the puffs out there fade.
+        let after = usual(at).after(Some(from(at, widest, 2.0)), 0.1).reach;
+        assert!(after > from(at, widest, 2.0).reach - 5.0);
+    }
+
     /// A vehicle leaves marks where the camera looks, and none across the map from there.
     #[test]
     fn marks_are_laid_near_the_view() {
         let here = Vec3::new(50.0, 3.0, 50.0);
-        assert!(near(None, here) && near(Some(here), here + Vec3::X * 100.0));
-        assert!(!near(Some(here), here + Vec3::X * 200.0));
+        let sight = Some(usual(here));
+        assert!(near(None, here) && near(sight, here + Vec3::X * 100.0));
+        assert!(!near(sight, here + Vec3::X * 200.0));
     }
 
     /// What smokes as it drives in Zero Hour does here, from a place of its model; a tank doesn't.
@@ -4272,7 +4349,7 @@ mod tests {
                 &|_| None,
                 &|_, _, _| None,
                 ambient,
-                Some(focus),
+                Some(usual(focus)),
             );
             queue.apply(world);
             assert!(count(world) <= AMBIENT_PUFFS, "frame {frame}: {} alive", count(world));
@@ -4281,9 +4358,17 @@ mod tests {
     }
 
     /// What stacks give off far from the view isn't drawn, and stands there in full once the view has
-    /// jumped to them.
+    /// jumped to them, or has opened up so far that they are in it.
     #[test]
     fn smoke_stands_where_the_view_goes() {
+        let (away, plant) = (Vec3::new(300.0, 0.0, 60.0), Vec3::new(60.0, 0.0, 60.0));
+        stands_once([usual(away), usual(away), usual(plant), usual(plant)]);
+        let wide = from(away, 420.0, 16.0 / 9.0);
+        stands_once([usual(away), usual(away), wide, wide]);
+    }
+
+    /// Of the four views in turn, the power plant smokes in the last two only, at once and in full.
+    fn stands_once(views: [Sight; 4]) {
         let mut app = app();
         let world = app.world_mut();
         let mut living = world.remove_resource::<Living>().unwrap();
@@ -4295,12 +4380,12 @@ mod tests {
         sim.speed = 1;
         let plant = sim.to_world(SimVec2::from_int(60, 60));
         let mut smoke = Vec::new();
-        for focus in [Vec3::new(300.0, 0.0, 60.0), Vec3::new(300.0, 0.0, 60.0), plant, plant] {
+        for view in views {
             sim.world.step();
             let mut queue = bevy::ecs::world::CommandQueue::default();
             let mut c = Commands::new(&mut queue, world);
             let (none, flat) = (|_: g2_sim::EntityId| None, |_: &g2_sim::Def, _, _| None);
-            live(&mut c, &palette, &sim, &mut living, 0.03, false, &|_| false, &none, &flat, 0, Some(focus));
+            live(&mut c, &palette, &sim, &mut living, 0.03, false, &|_| false, &none, &flat, 0, Some(view));
             queue.apply(world);
             let mut puffs = world.query_filtered::<&Transform, With<Ambient>>();
             smoke.push(puffs.iter(world).filter(|t| (t.translation - plant).with_y(0.0).length() < 30.0).count());

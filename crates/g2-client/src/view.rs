@@ -1627,7 +1627,7 @@ fn spawn_effects(
     mut hits: ResMut<crate::sim::Hits>,
     roots: Query<&Transform, With<SimRef>>,
     ambient: Query<(), With<crate::fx::Ambient>>,
-    camera: Query<&crate::camera::RtsCamera>,
+    camera: Query<(&Camera, &crate::camera::RtsCamera)>,
     level: Option<Res<crate::quality::Level>>,
     collapses: Query<&crate::fx::collapse::Collapse>,
 ) {
@@ -1663,7 +1663,10 @@ fn spawn_effects(
         &root,
         &|def, a, b| assets.roof(def, a, b),
         ambient.iter().count() + spared,
-        camera.iter().next().map(|c| c.pivot),
+        camera
+            .iter()
+            .next()
+            .map(|(c, view)| crate::fx::Sight::of(view, c.logical_viewport_size().unwrap_or(Vec2::ONE))),
     );
 }
 
