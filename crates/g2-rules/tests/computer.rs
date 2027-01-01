@@ -342,7 +342,10 @@ fn the_computer_has_its_hackers() {
         let mut most = 0;
         for _ in 0..400 * S {
             w.step();
-            most = most.max(all(&w, P1, APA_SABOTEUR).len());
+            // One that builds itself an Internet Center has that to fill as well.
+            if office || all(&w, P1, APA_NETWORK).is_empty() {
+                most = most.max(all(&w, P1, APA_SABOTEUR).len());
+            }
         }
         assert_eq!(most, n, "{level:?}, office {office}");
         let ranks: Vec<_> = all(&w, P1, APA_SABOTEUR).iter().map(|&h| w.rank(w.entity(h).unwrap())).collect();
@@ -422,6 +425,8 @@ fn guards_go_out_to_artillery() {
             Force::new(0, GLA_CC, 80, 80),
             Force::new(0, gun, 180, 180),
             Force::new(1, EU_CC, 320, 320),
+            // Without an income it would throw in all it has.
+            Force::new(1, EU_DROP_ZONE, 350, 340),
             Force::new(1, EU_LONGBOW, 320, 280).times(2),
         ];
         let mut w = by(only(Faction::Eu, guards), [Faction::Gla, Faction::Eu], forces);

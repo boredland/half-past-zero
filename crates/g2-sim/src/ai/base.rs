@@ -1652,15 +1652,17 @@ impl Ai {
         let short = look.spare_power() < 0;
         // Of what a thing can be made into it takes what the scripts say, else the one it has fewest of; a
         // bunker is for people to fill.
-        let next = |u: &Entity| {
+        let next = |u: &Entity, ordered: &[DefId]| {
             let into = rules.def(u.def).abilities.iter().filter_map(|a| match a.kind {
                 AbilityKind::Refit { into, .. } if rules.def(into).garrison == rules.def(u.def).garrison => Some(into),
                 _ => None,
             });
             let into: Vec<DefId> = into.collect();
             let fewest = || into.iter().copied().min_by_key(|&i| (look.mine.iter().filter(|e| e.def == i).count(), i));
-            self.refit(look, u, &into).unwrap_or_else(fewest)
+            self.refit(look, u, &into, ordered).unwrap_or_else(fewest)
         };
+        // What it has had fitted this second, which nobody wears yet.
+        let mut ordered: Vec<DefId> = Vec::new();
         for u in look.mine.iter().filter(|e| e.is_complete() && e.inside.is_none() && !e.stunned() && e.hp > 0) {
             let abilities = rules.def(u.def).abilities.iter().enumerate();
             let order = abilities
@@ -1679,7 +1681,7 @@ impl Ai {
                             let run = on && u.hp as i64 * 100 >= whole * least;
                             (run != u.switched).then_some(Aim::Here)?
                         }
-                        AbilityKind::Refit { into, .. } if next(u) != Some(into) => return None,
+                        AbilityKind::Refit { into, .. } if next(u, &ordered) != Some(into) => return None,
                         AbilityKind::Fit { what: Fitting::Rods { .. }, credits: price, .. }
                             if short && *credits >= price =>
                         {
@@ -1696,6 +1698,9 @@ impl Ai {
                             if *credits >= price + RESERVE =>
                         {
                             *credits -= price;
+                            if let AbilityKind::Refit { into, .. } = a.kind {
+                                ordered.push(into);
+                            }
                             Aim::Here
                         }
                         AbilityKind::Scan { .. } if tick >= self.first => {
