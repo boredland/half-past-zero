@@ -145,15 +145,22 @@ fn a_fighter_keeps_watch() {
 #[test]
 fn a_guard_against_aircraft_spares_the_ground() {
     for air in [true, false] {
-        let mut s = scene(&[(0, EU_AIRFIELD, 60, 300), (0, EU_FIGHTER, 60, 260), (1, GLA_SCORPION, 190, 220)]);
+        let mut s = scene(&[
+            (0, EU_AIRFIELD, 60, 300),
+            (0, EU_FIGHTER, 60, 260),
+            (1, GLA_SCORPION, 190, 220),
+            (1, GLA_SCORPION, 175, 240),
+            (1, GLA_SCORPION, 200, 205),
+        ]);
         let w = &mut s.w;
-        let (plane, tank) = (first(w, P0, EU_FIGHTER), first(w, P1, GLA_SCORPION));
-        let (whole, what) = (hp(w, tank), Aim::Point(Vec2::from_int(180, 220)));
+        let (plane, tanks) = (first(w, P0, EU_FIGHTER), all(w, P1, GLA_SCORPION));
+        let health = |w: &World| tanks.iter().map(|&t| hp(w, t)).sum::<i32>();
+        let (whole, what) = (health(w), Aim::Point(Vec2::from_int(180, 220)));
         let units = vec![plane];
         let kind = if air { CommandKind::GuardAir { units, what } } else { CommandKind::Guard { units, what } };
         assert_eq!(order(w, P0, kind), vec![]);
         run(w, 30 * S);
-        assert_eq!(hp(w, tank) < whole, !air);
+        assert_eq!(health(w) < whole, !air);
         if !air {
             let parked =
                 |w: &World| matches!(w.entity(plane).unwrap().flight.unwrap().phase, FlightPhase::Parked { .. });
