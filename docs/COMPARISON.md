@@ -227,6 +227,11 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | What | Original | Ours |
 |---|---|---|
 | Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+| Vehicles on slopes | Tip with the ground, on their springs; light ones bounce | **Done.** All stood level before. Zero Hour's spring figures |
+| Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
+| Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
+| The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy
 
