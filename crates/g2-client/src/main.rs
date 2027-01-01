@@ -77,6 +77,7 @@ mod remember;
 mod rig;
 mod ropes;
 mod saves;
+mod scene;
 mod screen;
 mod sculpt;
 mod select;
@@ -149,6 +150,8 @@ struct Args {
     built: Vec<f32>,
     /// How far open their doors are, 0 to 1.
     doors: Vec<f32>,
+    /// How far each of their battle plans is set up, 0 to 1.
+    plans: Vec<f32>,
     pitch: f32,
     zoom: f32,
     far: bool,
@@ -177,6 +180,10 @@ struct Args {
     /// Bridges to bring down before the match starts (`--fell-bridge N`), for screenshots of a
     /// fallen deck.
     fell_bridges: Vec<u16>,
+    /// `--stand PLAYER:NAME@X,Z`: a scene of just these instead of a match (`scene.rs`).
+    stands: Vec<g2_sim::mission::Force>,
+    /// `--order TICK:NAME[#N]:ABILITY`: what is ordered in it, and when.
+    orders: Vec<scene::Order>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -205,6 +212,7 @@ fn parse_args() -> Result<Args, String> {
         sides: false,
         built: Vec::new(),
         doors: Vec::new(),
+        plans: Vec::new(),
         pitch: 40.0,
         zoom: 1.0,
         far: false,
@@ -222,6 +230,8 @@ fn parse_args() -> Result<Args, String> {
         difficulty: g2_sim::mission::Difficulty::Normal,
         teams: None,
         fell_bridges: Vec::new(),
+        stands: Vec::new(),
+        orders: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
     let faction = |v: Option<String>| match v.as_deref() {
@@ -244,6 +254,7 @@ fn parse_args() -> Result<Args, String> {
                 | "--mission"
                 | "--teams"
                 | "--fell-bridge"
+                | "--stand"
         );
         match flag.as_str() {
             "--map" => a.map = it.next().ok_or("--map needs a name")?,
@@ -347,6 +358,12 @@ fn parse_args() -> Result<Args, String> {
                     |s: &str| s.trim().parse().map_err(|_| format!("--doors needs numbers from 0 to 1, got {v:?}"));
                 a.doors = v.split(',').map(share).collect::<Result<_, _>>()?;
             }
+            "--plans" => {
+                let v = it.next().ok_or("--plans needs shares of the way out, separated by commas")?;
+                let share =
+                    |s: &str| s.trim().parse().map_err(|_| format!("--plans needs numbers from 0 to 1, got {v:?}"));
+                a.plans = v.split(',').map(share).collect::<Result<_, _>>()?;
+            }
             "--pitch" => a.pitch = it.next().and_then(|v| v.parse().ok()).ok_or("--pitch needs degrees")?,
             "--zoom" => a.zoom = it.next().and_then(|v| v.parse().ok()).ok_or("--zoom needs a number")?,
             "--far" => a.far = true,
@@ -356,6 +373,8 @@ fn parse_args() -> Result<Args, String> {
             "--fell-bridge" => {
                 a.fell_bridges.push(it.next().and_then(|v| v.parse().ok()).ok_or("--fell-bridge needs a bridge index")?)
             }
+            "--stand" => a.stands.push(scene::force(&it.next().ok_or("--stand needs PLAYER:NAME@X,Z")?)?),
+            "--order" => a.orders.push(scene::order(&it.next().ok_or("--order needs TICK:NAME:ABILITY")?)?),
             "--camera" => {
                 a.battlefield = match it.next().as_deref() {
                     Some("close") => settings::Battlefield::Close,
@@ -458,6 +477,7 @@ fn main() -> AppExit {
                 snow: args.snow,
                 built: args.built,
                 doors: args.doors,
+                plans: args.plans,
             },
             path,
         ),
@@ -520,6 +540,7 @@ fn main() -> AppExit {
                 battlefield: args.battlefield,
                 closest: args.closest,
                 quality: args.quality,
+                orders: args.orders,
             };
             headless::run(sim, ui, net, capture)
         }
@@ -531,6 +552,11 @@ fn load_sim(args: &Args) -> Result<Sim, String> {
     let spectate = args.spectate || args.screenshot.is_some();
     if let Some(id) = args.mission {
         let mut sim = Sim::mission(id, args.difficulty, spectate.then_some(g2_sim::AiLevel::Normal), args.seed)?;
+        sim.fog = !args.reveal;
+        return Ok(sim);
+    }
+    if !args.stands.is_empty() {
+        let mut sim = scene::set(&args.map, args.factions, args.seed, args.stands.clone())?;
         sim.fog = !args.reveal;
         return Ok(sim);
     }
@@ -717,6 +743,7 @@ mod headless {
         pub battlefield: crate::settings::Battlefield,
         pub closest: bool,
         pub quality: crate::settings::Quality,
+        pub orders: Vec<crate::scene::Order>,
     }
 
     pub fn run(mut sim: Sim, ui: crate::menu::Ui, net: crate::lobby::Net, capture: Capture) -> AppExit {
@@ -736,6 +763,7 @@ mod headless {
             battlefield,
             closest,
             quality,
+            orders,
         } = capture;
         // The wheel zooms in to half the default view (`camera.rs`).
         let distance = battlefield.distance() * if closest { 0.5 } else { 1.0 };
@@ -763,6 +791,7 @@ mod headless {
         let mut aftermath = crate::fx::Aftermath::default();
         let reach = (crate::fx::AFTERMATH_SECS * g2_sim::TICKS_PER_SECOND as f32) as u32;
         for t in 0..ticks {
+            crate::scene::give(&orders, &mut sim);
             sim.step();
             alerts.observe(&sim.world, sim.local);
             fire.observe(&sim.world);
@@ -989,7 +1018,7 @@ mod headless {
             wait(&mut apps);
         }
         if let Some(n) = frames {
-            return clip(apps, &target, &path, n, matches!(view, View::Battle));
+            return clip(apps, &target, &path, n, matches!(view, View::Battle), &orders);
         }
         apps.main
             .world_mut()
@@ -1053,7 +1082,14 @@ mod headless {
     /// each to `pattern`. Effects age and the sim steps on the fixed clock, so the clip runs
     /// at real speed whatever the frame costs. With `follow`, the camera eases toward the
     /// midpoint of the last two seconds' shots.
-    fn clip(mut apps: SubApps, target: &RenderTarget, pattern: &str, n: u32, follow: bool) -> AppExit {
+    fn clip(
+        mut apps: SubApps,
+        target: &RenderTarget,
+        pattern: &str,
+        n: u32,
+        follow: bool,
+        orders: &[crate::scene::Order],
+    ) -> AppExit {
         use bevy::time::TimeUpdateStrategy;
         let wait = |apps: &mut SubApps| {
             apps.update();
@@ -1079,6 +1115,7 @@ mod headless {
             }
         }
         for name in &names {
+            crate::scene::give(orders, &mut apps.main.world_mut().resource_mut::<Sim>());
             wait(&mut apps);
             let world = apps.main.world_mut();
             if follow {
