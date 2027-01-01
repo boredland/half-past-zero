@@ -263,6 +263,29 @@ fn some_get_out_of_a_wreck() {
     }
 }
 
+/// One man gets out, of a carrier or of a house, and the others stay; a stranger can't call him. With the last
+/// the house is nobody's again.
+#[test]
+fn one_man_gets_out() {
+    let forces = [Force::new(0, EU_APC, 150, 120), Force::new(0, EU_ROCKETS, 140, 110).times(2)];
+    let mut s = town([Faction::Eu, Faction::Gla], &forces);
+    let w = &mut s.w;
+    let (apc, house, men) = (first(w, P0, EU_APC), first(w, None, TOWN_HOUSE), all(w, P0, EU_ROCKETS));
+    for container in [apc, house] {
+        garrison(w, P0, &men, container);
+        let out = |man| CommandKind::LetOut { units: vec![man], container };
+        assert_eq!(order(w, P1, out(men[0])), vec![Reject::CannotGarrison]);
+        assert_eq!(order(w, P0, out(men[0])), vec![]);
+        assert_eq!(w.occupants(container), men[1..]);
+        assert_eq!(order(w, P0, out(men[0])), vec![Reject::CannotGarrison], "out already");
+        assert_eq!(w.entity(container).unwrap().owner, Some(P0));
+        assert_eq!(order(w, P0, out(men[1])), vec![]);
+        assert!(w.occupants(container).is_empty());
+    }
+    assert_eq!(w.entity(house).unwrap().owner, None);
+    s.replays();
+}
+
 /// A troop carrier's passengers ride along and get out where it stops.
 #[test]
 fn an_apc_carries_infantry() {
