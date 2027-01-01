@@ -239,6 +239,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | A vehicle hurt | A small blast and smoke below 35 % | **Done** but for the battered models |
 | Life in a base | The GLA's houses smoke, a fire burns at the barracks, coloured smoke marks the drop zone | **Done** |
 | A factory at work | Its machines move while it builds, a supply center's while it is unloaded | **Done** for the cranes: they stand still otherwise |
+| Trees | Fall over before vehicles, bounce and sink; bushes bend aside | **Done** for what the player sees happen |
 | A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy

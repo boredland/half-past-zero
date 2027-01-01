@@ -2771,6 +2771,8 @@ pub struct Living {
     pub soot: Vec<(Vec3, f32)>,
     /// Where the trails behind the planes' wingtips were drawn to.
     vapour: std::collections::BTreeMap<g2_sim::EntityId, (Vec3, [Vec3; 2], u32)>,
+    /// What fell on the ground, this frame: where, and how big it is.
+    pub dust: Vec<(Vec3, f32)>,
     roofs: Roofs,
     /// How hurt everything in sight was in the last frame, and which that was.
     hurt: std::collections::BTreeMap<g2_sim::EntityId, (Harm, u32)>,
@@ -3384,6 +3386,14 @@ pub fn live(
     }
     for (_, at, r) in living.later.extract_if(.., |l| l.0 <= 0.0) {
         s.explosion(at, r, &mut Rng(tick ^ at.x.to_bits()), Blast::Fire);
+    }
+    for (at, r) in living.dust.drain(..) {
+        let fade = ground_dust(sim, at.x, at.z);
+        for k in 0..6 {
+            let a = k as f32 * std::f32::consts::TAU / 6.0;
+            let out = Vec3::new(a.sin(), 0.35, a.cos()) * r;
+            s.puff(at + out * 0.3, out * 1.6, 1.1, (r * 0.3, r * 0.9), fade, -0.3);
+        }
     }
     for (at, r) in living.soot.drain(..) {
         Tail::Smoke(Fade::Soot).lay(&mut s, at, at, r, 0.0);

@@ -18,6 +18,7 @@ mod roads;
 mod shapes;
 mod sway;
 mod tones;
+mod topple;
 mod water;
 
 use bevy::asset::RenderAssetUsages;
@@ -95,7 +96,15 @@ impl Plugin for TerrainPlugin {
         app.add_systems(Update, spawn_terrain.run_if(crate::menu::scene_start).after(crate::menu::MenuSet))
             .add_systems(
                 Update,
-                (clear_under_buildings, hide_clutter, fog::update, sway::blow, show_bridges).after(spawn_terrain),
+                (
+                    clear_under_buildings,
+                    hide_clutter,
+                    fog::update,
+                    sway::blow,
+                    show_bridges,
+                    (topple::tread, topple::topple).chain(),
+                )
+                    .after(spawn_terrain),
             );
     }
 }
@@ -911,7 +920,7 @@ fn spawn_terrain(
     for (prop, p, scale, yaw) in props {
         // Per-tree variant from its position, so neighbours differ.
         let mesh = shapes(prop, hash((p.x * 8.0) as i32, (p.y * 8.0) as i32, 1300));
-        commands.spawn((
+        let mut stands = commands.spawn((
             crate::menu::MatchEntity,
             Scenery { at: p, radius: prop.kind.reach() * scale },
             Mesh3d(mesh),
@@ -920,6 +929,9 @@ fn spawn_terrain(
                 .with_rotation(Quat::from_rotation_y(yaw))
                 .with_scale(Vec3::new(1.0, prop.stretch, 1.0) * scale),
         ));
+        if let Some(plant) = topple::Plant::of(prop) {
+            stands.insert(plant);
+        }
     }
     // Broken rock along our own map's edges: heaps with gaps between them, big ones up the slope,
     // sunk in it and tipped with it.
