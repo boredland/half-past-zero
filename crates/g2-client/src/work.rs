@@ -73,7 +73,6 @@ impl Job {
 }
 
 /// How one looks on a model sheet who has been at `job` for `t` seconds.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn posed(job: Job, t: f32) -> crate::procanim::Pose {
     let of = match job {
         Job::Flag => 23.0,
@@ -105,12 +104,13 @@ const THROW: f32 = 0.7;
 const NEXT: f32 = 0.25;
 /// How far he tips his shovel down to the left.
 const DIG: f32 = 0.55;
-/// How far his hips go down as he sits, and his legs forward.
+/// How far his hips go down as he sits, his legs forward and his knees up.
 const SITS: f32 = 0.94;
-const LEGS_OUT: f32 = 1.42;
+const LEGS_OUT: f32 = 1.72;
+const KNEES_UP: f32 = 0.85;
 
 /// From 0 at `a` to 1 at `b`, starting and ending gently.
-fn ease(t: f32, a: f32, b: f32) -> f32 {
+pub fn ease(t: f32, a: f32, b: f32) -> f32 {
     let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -222,7 +222,15 @@ impl Work {
             // Digs in, and throws it aside.
             Job::Build => {
                 let beat = clock * 4.2;
-                Joints { bow: 0.5 + 0.3 * beat.sin(), twist: 0.35 * (beat - 0.9).sin(), dip: DIG, ..default() }
+                let (legs, knees) = ([0.3, -0.12], [0.5, 0.2]);
+                Joints {
+                    bow: 0.5 + 0.3 * beat.sin(),
+                    twist: 0.35 * (beat - 0.9).sin(),
+                    dip: DIG,
+                    legs,
+                    knees,
+                    ..default()
+                }
             }
             Job::Sweep => {
                 Joints { bow: 0.5 * start, twist: 0.6 * (clock * 2.4).sin() * start, dip: DIG * start, ..default() }
@@ -232,14 +240,30 @@ impl Work {
                 let down = ease(self.t, 0.0, 1.2);
                 let nods = 0.04 * (clock * 1.7).sin();
                 let legs = [LEGS_OUT * down, (LEGS_OUT - 0.1) * down];
-                Joints { bow: (0.16 + nods) * down, legs, splay: 0.16 * down, down: SITS * down, ..default() }
+                let knees = [KNEES_UP * down, (KNEES_UP - 0.15) * down];
+                Joints { bow: (0.16 + nods) * down, legs, knees, splay: 0.16 * down, down: SITS * down, ..default() }
             }
             Job::Tap => Joints { bow: (0.22 + 0.03 * (clock * 1.7).sin()) * start, ..default() },
-            Job::Charge => Joints { bow: 0.5 * start, legs: [0.2 * start, -0.25 * start], ..default() },
-            Job::Stoop => Joints { bow: 0.8 * start, legs: [0.2 * start, -0.2 * start], ..default() },
+            Job::Charge => Joints {
+                bow: 0.5 * start,
+                legs: [0.5 * start, -0.3 * start],
+                knees: [0.75 * start, 0.3 * start],
+                ..default()
+            },
+            Job::Stoop => Joints {
+                bow: 0.8 * start,
+                legs: [0.8 * start, 0.35 * start],
+                knees: [1.3 * start, 1.15 * start],
+                ..default()
+            },
             Job::Knife => {
                 let strikes = ease(self.t, self.of * 0.55, self.of * 0.85);
-                Joints { bow: 0.45 * strikes, legs: [0.35 * strikes, -0.3 * strikes], ..default() }
+                Joints {
+                    bow: 0.45 * strikes,
+                    legs: [0.5 * strikes, -0.4 * strikes],
+                    knees: [0.55 * strikes, 0.1 * strikes],
+                    ..default()
+                }
             }
             Job::Throw => Joints { twist: 0.5 * thrown(self.t) - 0.25, ..default() },
             Job::Pelt(_) => Joints::default(),
