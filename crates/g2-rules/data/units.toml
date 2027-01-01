@@ -13,8 +13,8 @@
 #
 # `still`: hidden (`stealth`) only while it stands; `quiet`: even while it fires; `sly`: even while it
 # works with its hands; `hides_after`: how long after the last of what it isn't hidden at it is so again, 2.5
-# without it (StealthForbiddenConditions, StealthDelay). `ropes`: goes down one in a
-# combat drop. `aura`: what it does to all near it each second. `guard`: lasers that
+# without it (StealthForbiddenConditions, StealthDelay). `guards_air`: a fighter that can
+# be told to guard against aircraft alone (GUARD_FLYING_UNITS_ONLY). `ropes`: goes down one in a combat drop. `aura`: what it does to all near it each second. `guard`: lasers that
 # shoot down missiles. `payload`: who is inside from the start. `wreck`: what is left of it.
 # `other_weapon`: what it fires once switched over. `cleans`: how far it washes poison and radiation
 # away. A garrison's `vehicles`: how many of its places a vehicle takes; its `exit`: how long after one man
@@ -1186,6 +1186,7 @@ abilities = ["rocket_pods"]
 
 [[unit]]
 id = "eu_fighter"
+guards_air = true
 name = "EU Fighter"
 faction = "eu"
 hp = 160
@@ -1256,6 +1257,7 @@ needs = ["eu_tech_lab"]
 # Its missiles set fire to what is around them in Zero Hour; here the outer blast stands for it.
 [[unit]]
 id = "apa_fighter"
+guards_air = true
 name = "APA Fighter"
 faction = "apa"
 hp = 160

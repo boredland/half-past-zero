@@ -428,9 +428,45 @@ pub fn model_of(name: &str) -> Option<u8> {
     MODELS.iter().position(|m| m.name == name).map(|k| k as u8)
 }
 
-/// Whether the def called `name` runs on tracks, by its model.
-pub fn tracked(name: &str) -> bool {
-    model_of(name).is_some_and(|k| parts(k as usize, None).iter().any(|p| p.motion == Motion::Tread))
+/// What a vehicle moves on, as its model shows it.
+#[derive(Clone, Copy, Default)]
+struct Runs {
+    tracked: bool,
+    /// How far apart the wheels it steers with are, middle to middle, where it has a pair of them.
+    gauge: Option<f32>,
+}
+
+/// What `def` moves on. Asked for every vehicle in every frame, so it is looked up once for each def.
+fn runs(def: &g2_sim::Def) -> Runs {
+    static ALL: OnceLock<Vec<OnceLock<Runs>>> = OnceLock::new();
+    let look = |def: &g2_sim::Def| {
+        let Some(model) = model_of(def.name) else { return Runs::default() };
+        let parts = parts(model as usize, None);
+        let steers = |p: &&Part| matches!(p.motion, Motion::Steered { .. });
+        let out = parts.iter().filter(steers).map(|p| p.at.x.abs()).reduce(f32::max);
+        Runs {
+            tracked: parts.iter().any(|p| p.motion == Motion::Tread),
+            // A bike has one, in its middle.
+            gauge: out.filter(|&x| x > 0.1).map(|x| x * 2.0 * def.radius.to_f32() / radius(model)),
+        }
+    };
+    let defs = g2_rules::rules().defs;
+    match defs.element_offset(def) {
+        Some(id) => *ALL.get_or_init(|| defs.iter().map(|_| OnceLock::new()).collect())[id].get_or_init(|| look(def)),
+        // One that a test made up.
+        None => look(def),
+    }
+}
+
+/// Whether `def` runs on tracks, by its model.
+pub fn tracked(def: &g2_sim::Def) -> bool {
+    runs(def).tracked
+}
+
+/// How far apart the wheels of `def` are, middle to middle; `None` for one that doesn't steer with a
+/// pair of them.
+pub fn gauge(def: &g2_sim::Def) -> Option<f32> {
+    runs(def).gauge
 }
 
 /// The parts of `model` at radius `r`.
@@ -509,6 +545,21 @@ pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
         "GLA War Factory" => &[[4.9, 8.5, -6.0], [3.4, 7.7, -6.0]],
         _ => &[],
     };
+    at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
+}
+
+/// Where the def called `name` with radius `r` lets its exhaust out, if that is to be seen.
+///
+/// src: Zero Hour's bulldozers (`DozerSmokeLight`, `DozerSmokeHeavy`), Helix and Combat Bike.
+pub fn exhausts(name: &str, r: f32) -> Vec<Vec3> {
+    let at: &[[f32; 3]] = match name {
+        "EU Bulldozer" => &[[0.3, 2.68, 0.36]],
+        "APA Crane" => &[[-0.3, 2.4, -1.9]],
+        "GLA Combat Cycle" => &[[0.25, 0.68, -1.4], [-0.25, 0.68, -1.4]],
+        _ if name.starts_with("APA Air Transport") => &[[3.55, 3.55, -1.75], [-3.55, 3.55, -1.75]],
+        _ => return Vec::new(),
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
     at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
 }
 
@@ -909,8 +960,13 @@ impl Clay {
 
     /// Wheels of radius `r` on one axle, rolling together; `f` shapes them, centred on it.
     fn axle(&mut self, r: f32, f: impl FnOnce(&mut Clay)) {
+        self.rolling(Motion::Wheel(r), f);
+    }
+
+    /// `f`'s shapes roll by `motion`, whatever else of that kind there is.
+    fn rolling(&mut self, motion: Motion, f: impl FnOnce(&mut Clay)) {
         let was = self.group;
-        self.groups.push(Motion::Wheel(r));
+        self.groups.push(motion);
         self.group = self.groups.len() - 1;
         f(self);
         self.group = was;

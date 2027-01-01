@@ -15,6 +15,9 @@ pub enum Action {
     Stop,
     Hold,
     Guard,
+    GuardAir,
+    AttackMove,
+    Scatter,
     Formation,
     Deploy,
     Ability1,
@@ -43,7 +46,7 @@ pub enum Action {
     Mute,
 }
 
-pub const ACTIONS: usize = 29;
+pub const ACTIONS: usize = 32;
 
 /// The unit abilities' actions, by slot (`Def::abilities`).
 pub const ABILITIES: [Action; g2_sim::defs::MAX_ABILITIES] =
@@ -57,6 +60,9 @@ const TABLE: [(Action, &str, &str, KeyCode); ACTIONS] = [
     (Stop, "stop", "Stop", KeyCode::KeyH),
     (Hold, "hold", "Hold position", KeyCode::KeyJ),
     (Guard, "guard", "Guard a spot or a unit", KeyCode::KeyK),
+    (GuardAir, "guard-air", "Guard against aircraft", KeyCode::KeyP),
+    (AttackMove, "attack-move", "Attack-move", KeyCode::KeyO),
+    (Scatter, "scatter", "Scatter", KeyCode::KeyI),
     (Formation, "formation", "Formation on or off", KeyCode::KeyY),
     (Deploy, "deploy", "Deploy or transform", KeyCode::KeyT),
     (Ability1, "ability-1", "First ability", KeyCode::KeyR),
@@ -87,7 +93,7 @@ const TABLE: [(Action, &str, &str, KeyCode); ACTIONS] = [
 
 /// What the page groups them by.
 pub const GROUPS: [(&str, std::ops::Range<usize>); 3] =
-    [("Orders", 0..11), ("Camera", 11..20), ("Selection and match", 20..ACTIONS)];
+    [("Orders", 0..14), ("Camera", 14..23), ("Selection and match", 23..ACTIONS)];
 
 impl Action {
     pub fn all() -> impl Iterator<Item = Action> {
@@ -308,11 +314,11 @@ mod tests {
         let mut k = Keys::default();
         assert_eq!(k.bind(Stop, KeyCode::KeyK, Some('k')), Ok(Some(Guard)));
         assert_eq!((k.shown(Stop), k.shown(Guard)), ("K".into(), "H".into()));
-        assert_eq!(k.bind(Hold, KeyCode::KeyP, None), Ok(None));
+        assert_eq!(k.bind(Hold, KeyCode::Semicolon, None), Ok(None));
         for code in [KeyCode::Escape, KeyCode::Digit1, KeyCode::F1, KeyCode::ArrowUp, KeyCode::ShiftLeft] {
             assert_eq!(k.bind(Hold, code, None), Err(()), "{code:?}");
         }
-        assert_eq!(k.code(Hold), KeyCode::KeyP);
+        assert_eq!(k.code(Hold), KeyCode::Semicolon);
         assert!(unique(&k));
     }
 

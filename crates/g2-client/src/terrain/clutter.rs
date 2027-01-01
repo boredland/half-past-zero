@@ -42,7 +42,7 @@ impl Item {
 
     /// Where the item stands, origin on the ground.
     pub fn place(&self, layout: &Layout) -> Affine3A {
-        let ground = layout.height(self.at) - 0.05;
+        let ground = layout.lies(self.at) - 0.05;
         Affine3A::from_rotation_translation(Quat::from_rotation_y(self.yaw), Vec3::new(self.at.x, ground, self.at.y))
     }
 }
