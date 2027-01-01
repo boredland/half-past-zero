@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use g2_sim::defs::{AbilityKind, Act};
 use g2_sim::{Def, Entity, Order};
 
-use crate::procanim::{Joints, Pose, turn};
+use crate::procanim::{Joints, turn};
 use crate::sim::Sim;
 
 /// What a soldier has in his hands instead of his gun while he is at it; a flag is in three pieces:
@@ -74,7 +74,7 @@ impl Job {
 
 /// How one looks on a model sheet who has been at `job` for `t` seconds.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn posed(job: Job, t: f32) -> Pose {
+pub fn posed(job: Job, t: f32) -> crate::procanim::Pose {
     let of = match job {
         Job::Flag => 23.0,
         Job::Knife => 0.833,
@@ -83,7 +83,7 @@ pub fn posed(job: Job, t: f32) -> Pose {
     };
     let work = Work { job, t, of };
     let aiming = matches!(job, Job::Throw | Job::Pelt(_));
-    Pose { t, fired: 1e3, unit: true, aiming, work: Some(work), joints: work.joints(t), ..default() }
+    crate::procanim::Pose { t, fired: 1e3, unit: true, aiming, work: Some(work), joints: work.joints(t), ..default() }
 }
 
 /// What he is at, for how many seconds already and how many it takes.
