@@ -1,7 +1,7 @@
 //! Moves the procedural models' parts (`models::Motion`) by what their sim entity is doing, as
 //! `rig.rs` plays the alpha's clips on its models: soldiers walk at their unit's pace, shift
-//! their weight standing, raise their guns at what they attack and kick when they fire, and fall
-//! when killed; treads run and wheels roll with the ground they cover; turrets turn to their
+//! their weight standing, raise their guns at what they attack and kick when they fire (how they
+//! fall is `death.rs`'s); treads run and wheels roll with the ground they cover; turrets turn to their
 //! target, barrels lay to the elevation of their shot and kick back; a pumpjack nods while its
 //! well pays; rotors, fans and radar feeds turn, cranes swing and flags fly in the wind.
 //!
@@ -24,6 +24,7 @@ use crate::models::{Also, Gear, Jack, Leaf, Limb, Motion, Rig, SOLDIER_HIP, Stag
 use crate::sim::{Sim, to_world};
 use crate::surface::{TREAD_PHASES, TREAD_PITCH};
 use crate::view::SimRef;
+use crate::work::{Tool, Work};
 
 /// A moving part: the root of the sim entity it belongs to, its place in the model at rest and
 /// how it moves.
@@ -69,6 +70,8 @@ pub struct Drive {
     look: f32,
     /// How far its model is from where it stands, in its own frame (`haul::berth`).
     berth: Vec3,
+    /// What it is, once it has been posed.
+    pub def: Option<g2_sim::DefId>,
     pub pose: Pose,
 }
 
@@ -202,7 +205,15 @@ fn hover(def: &g2_sim::Def) -> Option<Hover> {
         "EU Harvester" => (0.5, 0.1, Vec2::ZERO),
         _ => (0.5, 0.05, Vec2::ZERO),
     };
-    let springs = Springs { limit: 0.0, pitch: (stiff, 0.9), roll: (0.1, 0.9), surges: false, bounce: 0.0 };
+    let springs = Springs {
+        limit: 0.0,
+        pitch: (stiff, 0.9),
+        roll: (0.1, 0.9),
+        surges: false,
+        bounce: 0.0,
+        lock: 0.0,
+        leans: false,
+    };
     // Its distances are four times ours.
     Some(Hover { springs, ahead: ahead * 4.0, aside: 0.1 * 4.0, sways })
 }
@@ -298,6 +309,7 @@ impl Drive {
             spin: 0.0,
             look: 0.0,
             berth: Vec3::ZERO,
+            def: None,
             pose,
         }
     }
@@ -349,6 +361,10 @@ pub struct Pose {
     pub fallen: u8,
     /// On his belly.
     pub prone: bool,
+    /// How a soldier holds himself besides all that.
+    pub joints: Joints,
+    /// What a soldier does with his hands besides fighting.
+    pub work: Option<Work>,
     /// What it carries, or what is left of a pile.
     pub haul: Haul,
     /// How far open the doors of its bays are, 0 to 1.
@@ -357,6 +373,24 @@ pub struct Pose {
     pub plans: [f32; 3],
     /// Seconds it has been at work: what a lab's dishes turn by, which stop where they are.
     pub worked: f32,
+}
+
+/// How far a soldier's joints are from where his walk or his aim has them, radians.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Joints {
+    /// Bent forward from the hips.
+    pub bow: f32,
+    /// His legs swung forward, the left one first, and both apart.
+    pub legs: [f32; 2],
+    pub splay: f32,
+    /// His arms raised.
+    pub arms: f32,
+    /// Arms and what they hold tipped down to the left.
+    pub dip: f32,
+    /// Turned to the left from the hips up.
+    pub twist: f32,
+    /// How much lower all of him is, metres.
+    pub down: f32,
 }
 
 /// How many doors a building has at most: one a stand of an airfield.
@@ -458,6 +492,8 @@ const ELEVATE_SPEED: f32 = 0.9;
 /// The steepest a gun lays: about 70 degrees, a howitzer's limit; also the cap on a long
 /// shell's arc.
 pub const MAX_ELEVATION: f32 = 1.2;
+/// How far before him a soldier plants a flag.
+pub const POLE: f32 = 0.68;
 /// Metres a soldier covers per stride cycle (a step with each foot).
 const STRIDE: f32 = 1.6;
 /// Radians a second the crank of a derrick's pump turns.
@@ -465,7 +501,7 @@ const PUMP_SPEED: f32 = 1.3;
 /// Radians a leg swings either way from the hip at a walk.
 const LEG_SWING: f32 = 0.5;
 /// Radians a sculpted soldier's gun points down while he isn't firing.
-const LOWERED: f32 = 0.7;
+pub(crate) const LOWERED: f32 = 0.7;
 /// Radians a worker bends down for a box.
 const STOOP: f32 = 1.0;
 /// Radians a man on his belly is tipped forward.
@@ -486,9 +522,6 @@ const SPIN: f32 = 14.0;
 const SPIN_UP: f32 = 20.0;
 const SPIN_DOWN: f32 = 7.0;
 const SPIN_HOLD: f32 = 0.5;
-/// A fallen soldier tips this far, over `FALL_SECS`.
-const FALL: f32 = 1.45;
-const FALL_SECS: f32 = 0.6;
 
 /// Sets each root's `Pose` from its sim entity: its action as `rig.rs` reads it (a unit that
 /// moved over the last step walks), the target its order or last shot says, and how far it
@@ -704,6 +737,8 @@ pub fn drive(
             }
         }
         d.seen = Some(now);
+        d.def = Some(e.def);
+        let mut busy = false;
         let (pace, aiming) = if def.is_unit() {
             let moved = prev.as_ref().and_then(|p| p.0.get(&r.0)).map(|&b| (to_world(e.pos) - to_world(b)).length());
             match crate::rig::action(&sim, r.0, moved) {
@@ -714,13 +749,19 @@ pub fn drive(
                     };
                     (per_tick * g2_sim::TICKS_PER_SECOND as f32, false)
                 }
-                Action::Attacking => (0.0, aim.is_some()),
+                Action::Attacking => {
+                    busy = true;
+                    (0.0, aim.is_some())
+                }
                 // Whoever fires from inside has no order to.
                 _ => (0.0, e.inside.is_some() && aim.is_some()),
             }
         } else {
             (0.0, false)
         };
+        // On his way he only walks.
+        let shots = aiming.then(|| (fired, shot.map_or(0, |s| s.2)));
+        let work = (pace == 0.0).then(|| crate::work::of(&sim, e, alpha, busy, shots)).flatten();
         let working = e.owner.is_some() && e.is_complete() && e.powered;
         let wind = tf.rotation.inverse() * crate::fx::WIND;
         d.berth = tf.rotation.inverse() * crate::haul::berth(&sim, e, alpha);
@@ -749,6 +790,8 @@ pub fn drive(
             fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
             // The sniper goes unseen on his belly.
             prone: pace > 0.0 && def.name == "EU Sniper",
+            joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
+            work,
         };
     }
 }
@@ -1087,7 +1130,8 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         return Transform { scale: Vec3::ZERO, ..*rest };
     }
     let shown = match limb {
-        Limb::Arms(_) => !p.haul.hands,
+        Limb::Arms(_) => !p.haul.hands && p.work.is_none_or(|w| w.tools().is_empty()),
+        Limb::Tool(tool, _) => p.work.is_some_and(|w| w.tools().contains(&tool)),
         Limb::Hold(_) => p.haul.hands,
         Limb::Parcel(_) => p.haul.boxed,
         _ => true,
@@ -1095,15 +1139,20 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
     if !shown {
         return Transform { scale: Vec3::ZERO, ..*rest };
     }
-    let leg = matches!(limb, Limb::LeftLeg | Limb::RightLeg);
+    if let (Limb::Tool(tool @ (Tool::Pole | Tool::Cloth), _), Some(work)) = (limb, p.work) {
+        return work.flag(tool, rest, feet + Vec3::Z * POLE, p.wind, t);
+    }
+    let leg = match limb {
+        Limb::LeftLeg => Some((1.0, p.joints.legs[0])),
+        Limb::RightLeg => Some((-1.0, p.joints.legs[1])),
+        _ => None,
+    };
     let mut tf = *rest;
     if let Limb::Hold(shoulder) | Limb::Parcel(shoulder) = limb {
         // Down to the ground in front of him as he bends, the rest is his back's.
         tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(p.haul.stoop * 0.35));
     }
-    if !leg && p.haul.stoop > 0.0 {
-        tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_x(p.haul.stoop * STOOP));
-    }
+    let bow = p.haul.stoop * STOOP + p.joints.bow;
     // Longer legs take longer steps.
     let stride = TAU * t * p.pace / (STRIDE * hip / SOLDIER_HIP);
     if let Limb::Arms(shoulder) = limb {
@@ -1112,6 +1161,26 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         } else {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(LOWERED));
         }
+        let down = p.work.map_or(0.0, |w| w.pelts(k)) - p.joints.arms;
+        if down != 0.0 {
+            tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(down));
+        }
+    }
+    if let (Limb::Arms(shoulder), true) = (limb, p.joints.dip != 0.0) {
+        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_z(-p.joints.dip));
+    }
+    if let (Limb::Tool(tool, shoulder), Some(work)) = (limb, p.work) {
+        tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(work.arms(tool)));
+    }
+    if leg.is_none() && (bow, p.joints.twist) != (0.0, 0.0) {
+        let bent = Quat::from_rotation_y(p.joints.twist) * Quat::from_rotation_x(bow);
+        tf = turn(&tf, feet + Vec3::Y * hip, bent);
+    }
+    if let Some((side, swing)) = leg
+        && (swing, p.joints.splay) != (0.0, 0.0)
+    {
+        let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
+        tf = turn(&tf, hip, Quat::from_rotation_z(side * p.joints.splay) * Quat::from_rotation_x(-swing));
     }
     if p.prone {
         // Along the ground on his belly, a leg drawn up and an arm out in turn, the gun ahead.
@@ -1133,8 +1202,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         return tf;
     }
     if p.pace > 0.0 {
-        if leg {
-            let side = if limb == Limb::LeftLeg { 1.0 } else { -1.0 };
+        if let Some((side, _)) = leg {
             let hip = Vec3::new(rest.translation.x, feet.y + hip, rest.translation.z);
             tf = turn(&tf, hip, Quat::from_rotation_x(side * LEG_SWING * stride.sin()));
         } else {
@@ -1142,7 +1210,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
             tf.translation.y += 0.07 * (0.5 - 0.5 * (2.0 * stride).cos());
             tf = turn(&tf, feet + Vec3::Y * hip, Quat::from_rotation_x(0.12));
         }
-    } else if !leg {
+    } else if leg.is_none() {
         let sway = 0.035 * (t * 1.1).sin();
         tf = turn(&tf, feet, Quat::from_rotation_z(sway));
         tf.translation.y += 0.015 * (t * 2.3).sin();
@@ -1156,6 +1224,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
             tf.translation += up - Vec3::Z * 0.4 * KICK * kick(p.fired);
         }
     }
+    tf.translation.y -= p.joints.down;
     tf
 }
 
@@ -1172,91 +1241,6 @@ pub fn hanging(p: &crate::models::Part) -> Option<Transform> {
         _ => rest,
     };
     Some(Transform { translation: tf.translation - feet, ..tf })
-}
-
-/// A soldier's part where he fell: it tips over about his feet from `since` (sim seconds), lies
-/// there, then sinks into the ground over the last `rig::SINK_SECS` of `rig::BODY_SECS` and goes,
-/// as the alpha's bodies do.
-#[derive(Component)]
-pub struct Fallen {
-    since: f32,
-    rest: Transform,
-    feet: Vec3,
-    axis: Vec3,
-    /// Run over: down at once, and flatter than he was.
-    crushed: bool,
-}
-
-/// How long one run over takes to fall, and how thick he still is.
-const CRUSH_SECS: f32 = 0.12;
-const CRUSHED: f32 = 0.35;
-
-/// Leaves the parts of each soldier who went out of the sim in plain sight (a soldier leaves
-/// it by dying, or when his side is out) where he stood, taken off the root `view.rs` is about
-/// to despawn, to fall over (`lay_bodies`). Bodies are decoration, like wrecks.
-#[allow(clippy::type_complexity)]
-pub fn leave_bodies(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    fixed: Res<Time<Fixed>>,
-    hits: Res<crate::sim::Hits>,
-    parts: Query<(Entity, &Moving, &Transform, &GlobalTransform, &InheritedVisibility)>,
-    roots: Query<(&SimRef, &Drive)>,
-) {
-    let now = crate::rig::sim_seconds(&sim, &fixed);
-    for (e, m, local, global, visible) in &parts {
-        let Motion::Soldier { k, feet, .. } = m.motion else { continue };
-        let Ok((r, d)) = roots.get(m.owner) else { continue };
-        if sim.world.entity(r.0).is_some() || sim.remembers(r.0) || !visible.get() || local.scale == Vec3::ZERO {
-            continue;
-        }
-        let crushed = hits.0.iter().any(|s| matches!(s, crate::sim::Shot::RunOver { man, .. } if *man == r.0));
-        // The model's frame in the world: the part's global placement without its own.
-        let model = global.affine() * local.compute_affine().inverse();
-        // Each falls his own way, mostly backwards, by his place in the squad and his squad's
-        // phase.
-        let a = std::f32::consts::PI + (k as f32 - 1.0) * 0.8 + (d.phase.fract() - 0.5) * 0.6;
-        let away = model.transform_vector3(Vec3::new(a.sin(), 0.0, a.cos())).with_y(0.0).normalize_or(Vec3::NEG_Z);
-        commands.entity(e).remove::<(ChildOf, Moving)>().insert((
-            crate::menu::MatchEntity,
-            global.compute_transform(),
-            Fallen {
-                since: now,
-                rest: global.compute_transform(),
-                feet: model.transform_point3(feet),
-                axis: Vec3::Y.cross(away),
-                crushed,
-            },
-        ));
-    }
-}
-
-/// Tips each fallen soldier's parts over, as a body falls: slowly, then all at once; then they
-/// lie, sink and go.
-pub fn lay_bodies(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    fixed: Res<Time<Fixed>>,
-    mut bodies: Query<(Entity, &Fallen, &mut Transform)>,
-) {
-    let now = crate::rig::sim_seconds(&sim, &fixed);
-    for (e, f, mut tf) in &mut bodies {
-        let age = now - f.since;
-        if !(0.0..crate::rig::BODY_SECS).contains(&age) {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let secs = if f.crushed { CRUSH_SECS } else { FALL_SECS };
-        let fallen = (age / secs).clamp(0.0, 1.0).powi(2);
-        let mut at = turn(&f.rest, f.feet, Quat::from_axis_angle(f.axis, FALL * fallen));
-        if f.crushed {
-            // What was his front to his back is up and down now.
-            at.scale.z *= 1.0 - (1.0 - CRUSHED) * fallen;
-        }
-        let sunk = ((age - (crate::rig::BODY_SECS - crate::rig::SINK_SECS)) / crate::rig::SINK_SECS).clamp(0.0, 1.0);
-        at.translation.y -= sunk * 1.2;
-        tf.set_if_neq(at);
-    }
 }
 
 #[cfg(test)]
@@ -1302,7 +1286,7 @@ mod tests {
                     assert!(off < 0.09 && aimed.rotation.angle_between(rest.rotation) < 0.06, "{p:?}: {aimed:?}");
                 }
                 // It has nothing with it, but would show it in its place.
-                Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Haul(Gear::Load { .. } | Gear::Slung { .. } | Gear::Held(_)) => {
                     assert_eq!(at.scale, Vec3::ZERO, "{p:?} shows")
                 }
