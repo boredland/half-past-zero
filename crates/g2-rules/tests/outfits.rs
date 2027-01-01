@@ -172,19 +172,36 @@ fn battle_plans() {
     let whole = hp(w, lab);
     assert_eq!(does(w, P0, lab, "Bombardment", Aim::Here), vec![]);
     assert_eq!(w.plans(P0), [false; 3]);
-    run(w, 8 * S);
+    let parts = |w: &World| w.entity(lab).unwrap().plan_parts(w.tick());
+    run(w, 3 * S);
+    assert!(parts(w)[0].abs_diff(3 * S) <= 6 && parts(w)[1..] == [0; 2], "{:?}", parts(w));
+    run(w, 5 * S);
     assert_eq!(w.plans(P0), [true, false, false]);
+    assert_eq!(parts(w), [7 * S, 0, 0], "the gun is out");
     let before = hp(w, foe);
     until(w, 20 * S, "the lab's gun", |w| hp(w, foe) < before);
     assert_eq!(does(w, P0, lab, "Hold the Line", Aim::Here), vec![]);
     assert!(w.entity(tank).unwrap().stunned(), "told of the new plan");
-    run(w, 15 * S);
+    run(w, 3 * S);
+    assert!(parts(w)[0].abs_diff(4 * S) <= 6 && parts(w)[1..] == [0; 2], "it goes in first: {:?}", parts(w));
+    run(w, 6 * S);
+    assert!(parts(w)[1].abs_diff(2 * S) <= 6 && parts(w)[0] == 0, "then the plates come: {:?}", parts(w));
+    run(w, 6 * S);
+    assert_eq!(parts(w), [0, 7 * S, 0]);
     assert!(!w.entity(tank).unwrap().stunned());
     assert_eq!((w.plan_at(w.entity(lab).unwrap()), hp(w, lab)), (Some(Plan::Hold), 2 * whole));
     assert_eq!(does(w, P0, lab, "Search and Destroy", Aim::Here), vec![]);
     assert_eq!(hp(w, lab), whole);
+    // Changing its mind on the way, it starts from where the parts are.
+    run(w, 2 * S);
+    assert_eq!(does(w, P0, lab, "Bombardment", Aim::Here), vec![]);
+    assert!(parts(w)[1].abs_diff(5 * S) <= 6 && parts(w)[0] == 0, "{:?}", parts(w));
+    run(w, 3 * S);
+    assert_eq!(does(w, P0, lab, "Search and Destroy", Aim::Here), vec![]);
+    let was = parts(w);
     run(w, 15 * S);
-    assert_eq!(w.plans(P0), [false, false, true]);
+    assert!(was[1].abs_diff(2 * S) <= 10 && was[2] == 0, "{was:?}");
+    assert_eq!((w.plans(P0), parts(w)), ([false, false, true], [0, 0, 7 * S]));
     s.replays();
 }
 

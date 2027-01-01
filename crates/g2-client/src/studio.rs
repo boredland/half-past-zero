@@ -50,12 +50,25 @@ pub struct Sheet {
     pub built: Vec<f32>,
     /// Show buildings with their doors open, once at each of these shares of the way.
     pub doors: Vec<f32>,
+    /// Show a lab with its battle plans on: each of the three at each of these shares of the work.
+    pub plans: Vec<f32>,
 }
 
 impl Sheet {
     /// The stages each model is shown at; none for its front and its back.
     fn stages(&self) -> &[f32] {
-        if self.built.is_empty() { &self.doors } else { &self.built }
+        [&self.built, &self.doors, &self.plans].into_iter().find(|s| !s.is_empty()).map_or(&[], |s| s)
+    }
+
+    /// How far each battle plan is set up on `copy` of a model.
+    fn plan(&self, copy: usize) -> [f32; 3] {
+        let n = self.plans.len().max(1);
+        std::array::from_fn(|k| if k == copy / n { self.plans.get(copy % n).copied().unwrap_or(0.0) } else { 0.0 })
+    }
+
+    /// Whether `p` is to be seen on this sheet.
+    fn shows(&self, p: &Part) -> bool {
+        !p.motion.out_of_sight() || !self.plans.is_empty() && matches!(p.motion, crate::models::Motion::Plan(_))
     }
 
     /// How many of each model stand there.
@@ -63,7 +76,8 @@ impl Sheet {
         match self.stages().len() {
             0 if self.sides => 4,
             0 => 2,
-            n => n,
+            n if self.plans.is_empty() => n,
+            n => 3 * n,
         }
     }
 
@@ -75,6 +89,9 @@ impl Sheet {
         } else if !self.doors.is_empty() {
             let door = |p: &Part| matches!(p.motion, crate::models::Motion::Door { .. });
             def.is_some_and(|d| crate::models::parts_for(d).iter().any(door))
+        } else if !self.plans.is_empty() {
+            let gear = |p: &Part| matches!(p.motion, crate::models::Motion::Plan(_));
+            def.is_some_and(|d| crate::models::parts_for(d).iter().any(gear))
         } else {
             !self.snow || crate::sculpt::model_of(name).is_some_and(crate::sculpt::holds_snow)
         }
@@ -240,7 +257,7 @@ fn room(sheet: &Sheet, name: &str) -> [f32; 2] {
         (None, Some(model)) => own_parts(name, model),
         _ => Vec::new(),
     };
-    let seen = || parts.iter().filter(|p| !p.motion.out_of_sight());
+    let seen = || parts.iter().filter(|p| sheet.shows(p));
     let low = seen().map(|p| p.at.y - p.size.y / 2.0).fold(f32::MAX, f32::min).max(0.0);
     let wide = seen().map(|p| (p.at.xz().abs() + p.size.xz() / 2.0).length()).fold(0.1, f32::max);
     let top = seen().map(|p| p.at.y + p.size.y / 2.0 - low).fold(0.1, f32::max);
@@ -386,12 +403,19 @@ fn stand(
         let faction = def.faction;
         let team = faction.map_or(0, |f| f as usize);
         let snow = crate::sculpt::snow_for(def.name, def.radius.to_f32()).filter(|_| sheet.snow);
-        let mut model = crate::view::still_model(&assets, def, faction, team);
+        let vehicle = def.is_unit() && def.armour != g2_sim::Armour::Infantry;
+        let shown: Vec<Part> = crate::models::parts_for(def).into_iter().filter(|p| sheet.shows(p)).collect();
+        let part = |p| crate::view::part_bundle(&assets, faction, team, vehicle, p);
+        let mut model: Vec<_> = shown.iter().map(part).collect();
         let open = sheet.doors.get(copy).copied();
-        let pose = crate::procanim::Pose { doors: [open.unwrap_or(0.0); 4], ..default() };
-        let shown = crate::models::parts_for(def).into_iter().filter(|p| !p.motion.out_of_sight());
-        for (part, (.., tf)) in shown.zip(&mut model) {
-            if matches!(part.motion, crate::models::Motion::Door { .. }) {
+        let pose = crate::procanim::Pose {
+            doors: [open.unwrap_or(0.0); 4],
+            plans: sheet.plan(copy),
+            elevation: crate::procanim::PLAN_GUN_REST,
+            ..default()
+        };
+        for (part, (.., tf)) in shown.iter().zip(&mut model) {
+            if matches!(part.motion, crate::models::Motion::Door { .. } | crate::models::Motion::Plan(_)) {
                 *tf = crate::procanim::place(part.motion, tf, &pose);
             }
         }

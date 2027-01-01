@@ -1,7 +1,7 @@
 //! What there is to hear: the kinds of sound, how each takes its place among the others, and
 //! what the sim's events call for.
 
-use g2_sim::defs::DamageKind;
+use g2_sim::defs::{DamageKind, PLAN_TICKS};
 use g2_sim::world::Event;
 use g2_sim::{Armour, Def};
 
@@ -420,6 +420,14 @@ pub fn sim_cues(sim: &Sim) -> Vec<(Cue, Option<g2_sim::Vec2>)> {
             _ => {}
         }
     }
+    // A lab puts the gear of one battle plan away and brings out another's: a heavy motor each time,
+    // whosever it is, for those who see it.
+    let moves = |e: &&g2_sim::Entity| {
+        let starts = |holds: u32, before: u32| holds == world.tick() + before - 1;
+        e.plan.is_some_and(|(_, holds)| starts(holds, PLAN_TICKS) || starts(holds, 2 * PLAN_TICKS))
+    };
+    let labs = world.entities().filter(moves).filter(|e| sim.sees(e));
+    out.extend(labs.map(|e| (Cue::Off(Engine::Tracks), Some(e.pos))));
     out.extend(crate::trains::knocks(sim).into_iter().map(|at| (Cue::Rails, Some(at))));
     out
 }
