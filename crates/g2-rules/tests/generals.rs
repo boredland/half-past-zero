@@ -112,6 +112,46 @@ fn a_general_builds_and_trains_their_own() {
     assert_eq!(hp(&w, gunner), 144);
 }
 
+/// Skyhammer's supply center makes two Harvesters, the better of them only once there is a War Factory; men
+/// fire out of that one alone. Nobody else has it.
+#[test]
+fn skyhammer_has_two_harvesters() {
+    let r = rules();
+    let combat = r.find("EU Combat Harvester").unwrap();
+    let plain = r.own(Some(SKYHAMMER), EU_HARVESTER);
+    assert_eq!([plain, combat].map(|d| r.def(d).cost.credits), [950, 1_200]);
+    for g in (0..r.generals.len() as u16).map(|i| Some(GeneralId(i))).chain([None]) {
+        let sold = r.offers_for(g, r.own(g, EU_SUPPLY)).contains(&combat);
+        assert_eq!(sold, g == Some(SKYHAMMER), "{g:?}");
+    }
+    let forces = || {
+        vec![
+            Force::new(0, EU_SUPPLY, 120, 330),
+            Force::new(0, EU_HARVESTER, 150, 200),
+            Force::new(0, combat, 150, 240),
+            Force::new(0, EU_ROCKETS, 165, 200).times(2),
+            Force::new(0, EU_ROCKETS, 165, 240).times(2),
+            Force::new(1, APA_CRANE, 186, 220),
+        ]
+    };
+    let mut w = scene(SKYHAMMER, Faction::Apa, forces());
+    let producer = the(&w, P0, EU_SUPPLY);
+    assert_ne!(order(&mut w, P0, CommandKind::Train { producer, def: combat }), vec![], "without a War Factory");
+    let men = all(&w, P0, EU_ROCKETS);
+    let (a, b) = (the(&w, P0, EU_HARVESTER), w.entities().find(|e| e.def == combat).unwrap().id);
+    for (units, container) in [(men[..2].to_vec(), a), (men[2..].to_vec(), b)] {
+        order(&mut w, P0, CommandKind::Garrison { units, container });
+    }
+    until(&mut w, 30 * S, "all to get in", |w| men.iter().all(|&m| w.entity(m).unwrap().inside.is_some()));
+    let mut shots = [0, 0];
+    for _ in 0..10 * S {
+        w.step();
+        shots[0] += men[..2].iter().map(|&m| hits(&w, m)).sum::<usize>();
+        shots[1] += men[2..].iter().map(|&m| hits(&w, m)).sum::<usize>();
+    }
+    assert!(shots[0] == 0 && shots[1] > 0, "{shots:?}");
+}
+
 /// What comes with something, rides in it or falls from a plane is the general's own too, and a
 /// science that trains a unit trains theirs, on top of what they are trained to anyway.
 #[test]

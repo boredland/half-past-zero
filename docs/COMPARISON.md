@@ -201,6 +201,9 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
 | EU Harvester | Carries eight, drops men by rope | **Done** (`ropes.rs`): eight places, three for a vehicle, and its Recon Troopers come down on four ropes, to the ground or into a held house, where each takes on two. It hovers to take people in and doesn't land; stop it first, as it won't wait for them while it collects |
+| EU Fox | Five men ride in it and fire out; they die with it | **Done** (`garrison` in `units.toml`) |
+| Skyhammer's two Harvesters | A plain one for $950, and one for $1,200 with more armour, once there is a War Factory, whose eight passengers fire out | **Done** (`eu_combat_harvester`) |
+| Men ride to the attack | The USA's and the Superweapon General's computer loads its men before each attack on a base, and lets them out of what is nearly destroyed | **Done** (`loads` in `opponent.toml`), Normal and Hard |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
 
 ### Different, and it shows

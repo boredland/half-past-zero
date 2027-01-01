@@ -1413,6 +1413,8 @@ pub struct Waves {
     /// How many units it keeps beside its squads, picked against what the enemy has; they leave with the next that
     /// attacks.
     pub extra: usize,
+    /// The men of a squad that attacks get into its vehicles with room for them before it sets out.
+    pub loads: bool,
     /// Money it is given, and when.
     pub gifts: &'static [(u32, i64)],
     /// Money towards its first, second, ... of a building, as it comes to build it.

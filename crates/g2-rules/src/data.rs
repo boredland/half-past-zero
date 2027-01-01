@@ -1905,6 +1905,7 @@ fn waves(
             n if (0..=100).contains(&n) => Ok(n as usize),
             _ => Err(v.err("a number of units from 0 to 100")),
         })?,
+        loads: t.or("loads", false, Val::bool)?,
         gifts: t.or("gifts", &[][..], |v| {
             let gift = |v: &Val| match &v.array()?[..] {
                 [at, credits] => Ok((at.time()?, credits.int()?)),

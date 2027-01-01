@@ -21,6 +21,8 @@ use crate::world::{TICKS_PER_SECOND, World};
 const GATHER: u32 = 10 * TICKS_PER_SECOND;
 /// How close to an enemy a carrier lets its men out.
 const UNLOAD: Fx = Fx::from_int(45);
+/// How long a squad waits at most for its men to get into its vehicles.
+const BOARD: u32 = 60 * TICKS_PER_SECOND;
 
 /// A squad there is, or that is being trained.
 #[derive(Clone, Debug)]
@@ -461,6 +463,14 @@ impl Ai {
                     .copied()
                     .filter(|e| b.units.contains(&e.id))
                     .collect();
+                if waves.loads && s.task == Task::Attack {
+                    self.leave_wrecks(world, &units, out);
+                    let since = waits.unwrap_or(world.tick());
+                    if leg == 0 && world.tick() < since + BOARD && self.board(world, &units, out) {
+                        b.stage = Stage::Away(0, Some(since));
+                        continue;
+                    }
+                }
                 // Who has men along lets them out where the enemy is; they are of the squad then.
                 for &c in units.iter().filter(|e| carries(world, e) && !world.rules.def(e.def).fights()) {
                     let near = |e: &&&Entity| e.pos.distance(c.pos) - world.rules.def(e.def).radius <= UNLOAD;
@@ -507,6 +517,40 @@ impl Ai {
         }
         let idle: Vec<&Entity> = guards.iter().copied().filter(|e| spare.contains(&e.id)).collect();
         self.occupy(world, mine, &idle, home, out);
+    }
+
+    /// The men among `units` get into the vehicles among them, as many as there is room for; whether
+    /// anybody is still on the way in.
+    ///
+    /// src: `TEAM_LOAD_TRANSPORTS`, with which Zero Hour's "USA Attack Enemy Base" scripts begin.
+    fn board(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) -> bool {
+        let bound = |e: &Entity| match e.order {
+            Order::Garrison { container } => units.iter().any(|c| c.id == container).then_some(container),
+            _ => None,
+        };
+        let mut boards = units.iter().any(|e| bound(e).is_some());
+        let mut men = units.iter().filter(|e| world.rules.def(e.def).can_garrison() && bound(e).is_none());
+        for c in units.iter().filter(|c| world.rules.def(c.def).is_unit() && !failing(world, c)) {
+            let Some(room) = world.garrison_room(self.player, c.id) else { continue };
+            let coming = units.iter().filter(|e| bound(e) == Some(c.id)).count();
+            let on: Vec<EntityId> = men.by_ref().take((room as usize).saturating_sub(coming)).map(|e| e.id).collect();
+            if !on.is_empty() {
+                boards = true;
+                out.push(CommandKind::Garrison { units: on, container: c.id });
+            }
+        }
+        boards
+    }
+
+    /// Men get out of a vehicle that is nearly done for, and go on with the squad.
+    ///
+    /// src: Zero Hour's "USA Leave Transports": with less than a quarter of its health.
+    fn leave_wrecks(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) {
+        for c in units.iter().filter(|c| failing(world, c)) {
+            if !world.occupants(c.id).is_empty() {
+                out.push(CommandKind::Evacuate { container: c.id });
+            }
+        }
     }
 
     /// Takes a squad on along its way once those who go before have waited a little for the rest, and
@@ -697,6 +741,11 @@ fn prize(rules: &Rules, def: DefId) -> i64 {
 fn posted(world: &World, e: &Entity) -> bool {
     let Order::Garrison { container } = e.order else { return false };
     world.entity(container).is_some_and(|c| base::takes_men(world.rules.def(c.def)))
+}
+
+/// Whether it has less than a quarter of its health left.
+fn failing(world: &World, e: &Entity) -> bool {
+    e.hp as i64 * 4 < world.max_hp(e) as i64
 }
 
 /// Whether there is somebody inside `e`, or it is one they shoot from.

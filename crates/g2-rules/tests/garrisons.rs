@@ -321,6 +321,33 @@ fn vehicles_get_into_a_wagon_from_any_side() {
     }
 }
 
+/// Five men ride in a Fox and fire out of it at what it is sent for; a sixth stays out, and they die with it.
+#[test]
+fn men_fire_out_of_a_fox() {
+    let forces = [
+        Force::new(0, EU_FOX, 150, 120),
+        Force::new(0, EU_ROCKETS, 140, 110).times(6),
+        Force::new(1, APA_POWER, 220, 120),
+        Force::new(1, APA_WARLORD, 300, 300).times(9),
+    ];
+    let mut w = town([Faction::Eu, Faction::Apa], &forces).w;
+    let (fox, squad, plant) = (first(&w, P0, EU_FOX), all(&w, P0, EU_ROCKETS), first(&w, P1, APA_POWER));
+    w.submit(P0, CommandKind::Garrison { units: squad.clone(), container: fox });
+    run(&mut w, 15 * S);
+    let inside = w.occupants(fox);
+    assert_eq!(inside.len(), 5, "a sixth got in, or one of the five didn't");
+    order(&mut w, P0, CommandKind::Attack { units: vec![fox], target: plant });
+    let mut fired = Vec::new();
+    until(&mut w, 30 * S, "all five to fire", |w| {
+        fired.extend(inside.iter().copied().filter(|&m| hit(w, m, plant)));
+        inside.iter().all(|m| fired.contains(m))
+    });
+    let tanks = all(&w, P1, APA_WARLORD);
+    order(&mut w, P1, CommandKind::Attack { units: tanks, target: fox });
+    until(&mut w, 120 * S, "the Fox's end", |w| w.entity(fox).is_none());
+    assert!(inside.iter().all(|&m| w.entity(m).is_none()), "somebody got out of the wreck");
+}
+
 /// A player defeated while holding a civilian building leaves it standing and neutral, and
 /// holding one doesn't keep them in.
 #[test]

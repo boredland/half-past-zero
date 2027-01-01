@@ -41,7 +41,7 @@
 
 # On the ground.
 "Bulldozer" = "Puts up all your buildings, repairs them and clears mines. Keep at least two, in case one is lost."
-"Fox LRV" = "A fast, light vehicle for scouting and for chasing soldiers. With research it gets a missile for bigger targets."
+"Fox LRV" = "A fast, light vehicle for scouting and for chasing soldiers. Five soldiers fit in and fire out of it, and with research it gets a missile for bigger targets."
 "APC" = "Goes along with your army and mends the soldiers and vehicles around it. Where it stands, it also washes poison and radiation away."
 "Aegis Tank" = "Your standard battle tank, for fights with other vehicles. Leave soldiers and aircraft to somebody else."
 "Laser Tank" = "Your battle tank, with a laser in place of a cannon. It runs on your base's power, so build plants along with your army."
@@ -53,6 +53,7 @@
 
 # In the air.
 "Harvester" = "Flies supplies from the piles on the map to your Supply Center, which makes money of them. It can also carry soldiers and vehicles."
+"Combat Harvester" = "A tougher Harvester with open doors, from which the soldiers in it fire as it flies. It brings in supplies as well."
 "Longbow" = "An attack helicopter that hunts vehicles with missiles and soldiers with its gun. Watch out for anything that shoots upwards."
 "Fighter" = "A fast jet that strikes one target at a time, in the air or on the ground, and flies home to reload. It is your best answer to enemy aircraft."
 "Storm Fighter" = "A tougher jet with more missiles than most, for targets in the air or on the ground. Its lasers shoot down missiles that come after it."

@@ -201,6 +201,8 @@ turret = { rate = 180, rests = 5 }
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 weapon = { damage = 10, kind = "vulcan", range = 150, cooldown = 0.2 }
+# src: AmericaVehicleHumvee, TransportContain: five slots, PassengersAllowedToFire.
+garrison = { capacity = 5, fires = true }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
 
 [[unit]]
@@ -1321,6 +1323,22 @@ name = "APA Air Transport (Bunker)"
 like = "apa_transport"
 abilities = ["napalm_bomb"]
 garrison = { capacity = 5, fires = true, fort = true, vehicles = 3, exit = 0.1 }
+
+# Skyhammer's other Chinook, from whose doors those in it fire.
+# src: AirF_AmericaVehicleChinook (AirforceGeneral.ini): eight slots, PassengersAllowedToFire, 1.25 s a box and 3 s
+# to unload.
+[[unit]]
+id = "eu_combat_harvester"
+name = "EU Combat Harvester"
+like = "eu_harvester"
+cost = 1200
+build_time = 25
+hp = 350
+experience = 60
+needs = ["eu_factory"]
+collector = { capacity = 600, load_time = 11.25, unload_time = 3, lines_up = 4.2 }
+garrison = { capacity = 8, vehicles = 3, fires = true }
+guard = { range = 65, every = 0.25 }
 
 # The bomb truck's two other bombs.
 [[unit]]

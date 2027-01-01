@@ -63,7 +63,9 @@ change.eu_fighter = { name = "EU Storm Fighter", body = [29, 40], cost = 1100, h
 change.eu_stealth = { cost = 1250, hp = 180, guard = { range = 65, every = 0.25 }, drop = ["science"] }
 change.eu_bomber = { cost = 2000, hp = 120, guard = { range = 65, every = 0.25 }, weapon = { damage = 1000, kind = "explosion", splash = 100, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
 change.eu_longbow = { cost = 1200, guard = { range = 65, every = 0.25 }, stealth_by = "stealth_longbow" }
-change.eu_harvester = { build_time = 25, hp = 350, guard = { range = 65, every = 0.25 } }
+# AFG_AmericaVehicleChinook; the one whose passengers fire is the `eu_combat_harvester`.
+change.eu_harvester = { cost = 950, guard = { range = 65, every = 0.25 } }
+change.eu_supply = { produces = ["eu_harvester", "eu_combat_harvester"] }
 change.eu_fox = { cost = 800 }
 change.eu_apc = { cost = 700 }
 change.eu_sentry = { cost = 850 }
