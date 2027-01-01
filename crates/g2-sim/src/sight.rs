@@ -348,7 +348,7 @@ impl World {
         self.cover_between(from, to, [None; 3])
     }
 
-    fn cover_between(&self, from: Vec2, to: Vec2, but: [Option<EntityId>; 3]) -> bool {
+    pub(crate) fn cover_between(&self, from: Vec2, to: Vec2, but: [Option<EntityId>; 3]) -> bool {
         self.cover.iter().any(|c| {
             !but.contains(&Some(c.id)) && c.cuts(from, to) && !c.holds(to, HALF_CELL) && !c.holds(from, Fx::ZERO)
         })

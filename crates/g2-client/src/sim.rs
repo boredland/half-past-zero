@@ -259,7 +259,10 @@ impl Sim {
         }
         self.answering = match &kind {
             CommandKind::Move { units, .. } => units.first().map(|&u| (u, false)),
-            CommandKind::Attack { units, .. } | CommandKind::AttackMove { units, .. } => {
+            CommandKind::Attack { units, .. }
+            | CommandKind::AttackMove { units, .. }
+            | CommandKind::AttackGround { units, .. }
+            | CommandKind::ForceAttack { units, .. } => {
                 units.first().map(|&u| (u, true))
             }
             _ => self.answering,

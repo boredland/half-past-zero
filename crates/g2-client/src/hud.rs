@@ -1492,7 +1492,7 @@ fn grid_faces(
             continue;
         };
         let picture = match (slot, thumbs.as_deref_mut()) {
-            (Slot::Def(d), Some(t)) => t.get(crate::thumbs::Key::of(&sim, d, Some(sim.local))),
+            (Slot::Def(d) | Slot::Out(_, d), Some(t)) => t.get(crate::thumbs::Key::of(&sim, d, Some(sim.local))),
             (_, Some(t)) => {
                 slot.ability_icon(world.rules).and_then(|i| t.get(crate::thumbs::Key::of(&sim, i.1?, Some(sim.local))))
             }
@@ -1516,6 +1516,7 @@ fn grid_faces(
                 Slot::Def(d) => Icon::of_def(world.rules.def(d)),
                 Slot::Upgrade(_) => Icon::Upgrade,
                 Slot::Ability(..) => slot.ability_icon(world.rules).map_or(Icon::Upgrade, |i| i.0),
+                Slot::Out(_, d) => Icon::of_def(world.rules.def(d)),
                 Slot::Cancel | Slot::Sell => Icon::Building,
             })
         });
@@ -1693,6 +1694,8 @@ pub(crate) enum Slot {
     Cancel,
     /// What the selected do on command, by the slot of `Def::abilities`.
     Ability(g2_sim::DefId, u8),
+    /// One of those inside what is selected: he gets out.
+    Out(g2_sim::EntityId, g2_sim::DefId),
     /// Selling the building, always the last cell of the grid's rows in use; asks for a second click.
     Sell,
 }
@@ -1700,7 +1703,7 @@ pub(crate) enum Slot {
 impl Slot {
     pub(crate) fn name(self, rules: &g2_sim::Rules) -> &'static str {
         match self {
-            Slot::Def(d) => rules.def(d).name,
+            Slot::Def(d) | Slot::Out(_, d) => rules.def(d).name,
             Slot::Upgrade(u) => rules.upgrade(u).name,
             Slot::Ability(d, n) => rules.def(d).abilities[n as usize].name,
             Slot::Cancel => "Cancel construction",
@@ -1711,7 +1714,9 @@ impl Slot {
     /// The alpha's icon for the slot, under `ui/images/`.
     fn icon(self, rules: &g2_sim::Rules) -> Option<&'static str> {
         match self {
-            Slot::Def(d) => crate::alpha_hud::icon_for(rules.def(d).name).map(|(icon, _)| icon),
+            Slot::Def(d) | Slot::Out(_, d) => {
+                crate::alpha_hud::icon_for(rules.def(d).name).map(|(icon, _)| icon)
+            }
             Slot::Upgrade(u) => crate::alpha_hud::upgrade_icon(rules.upgrade(u).name),
             Slot::Ability(..) => Some("AbilitiesUpgrades/AdvancedOrdinance"),
             Slot::Cancel | Slot::Sell => None,
@@ -1732,7 +1737,7 @@ impl Slot {
         match self {
             Slot::Def(d) => Some(Product::Unit(d)),
             Slot::Upgrade(u) => Some(Product::Upgrade(u)),
-            Slot::Ability(..) | Slot::Cancel | Slot::Sell => None,
+            Slot::Ability(..) | Slot::Out(..) | Slot::Cancel | Slot::Sell => None,
         }
     }
 
@@ -1829,9 +1834,17 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     let mut menu: Vec<Option<Slot>> =
         world.offers_of(sim.local, e.def).into_iter().map(|d| Some(Slot::Def(d))).collect();
     let can = (0..d.abilities.len() as u8).map(|n| Some(Slot::Ability(e.def, n)));
+    // Whoever is inside has a cell each, as far as there are any left (src: `Command_TransportExit`).
+    let inside = || {
+        let men = if ours && d.garrison.is_some() { world.occupants(e.id) } else { Vec::new() };
+        let man = |id| world.entity(id).filter(|m| m.leaves.is_none()).map(|m| Some(Slot::Out(id, m.def)));
+        men.into_iter().filter_map(man).collect::<Vec<_>>()
+    };
     if d.is_unit() {
         if ours {
             menu.extend(can);
+            let free = GRID_CELLS.saturating_sub(menu.len());
+            menu.extend(inside().into_iter().take(free));
         }
         return menu;
     }
@@ -1839,6 +1852,8 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     menu.extend(d.researches.iter().filter(|&&u| open(u)).map(|&u| Some(Slot::Upgrade(u))));
     if ours {
         menu.extend(can);
+        let free = (GRID_CELLS - 1).saturating_sub(menu.len());
+        menu.extend(inside().into_iter().take(free));
     }
     if ours && world.sale_price(e.id).is_some() {
         // Always the last cell, so it is never where a thing to build was.
@@ -1896,7 +1911,7 @@ fn slot_cost(sim: &Sim, slot: Slot) -> i64 {
         Slot::Def(d) => sim.world.price(sim.local, d),
         Slot::Upgrade(u) => sim.world.rules.upgrade(u).cost.credits,
         Slot::Ability(d, n) => sim.world.rules.def(d).abilities[n as usize].kind.price(),
-        Slot::Cancel | Slot::Sell => 0,
+        Slot::Out(..) | Slot::Cancel | Slot::Sell => 0,
     }
 }
 
@@ -1974,8 +1989,13 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
     use g2_sim::defs::AbilityAim;
     let world = &sim.world;
     let defs = || sel.0.iter().filter_map(|&id| world.entity(id)).map(|e| world.rules.def(e.def));
-    if aim == crate::input::GUARD {
-        return Some("Guard: click a spot, or who to go along with".to_owned());
+    match aim {
+        crate::input::GUARD => return Some("Guard: click a spot, or who to go along with".to_owned()),
+        crate::input::GUARD_AIR => {
+            return Some("Guard against aircraft: click a spot, or who to go along with".to_owned());
+        }
+        crate::input::ATTACK_MOVE => return Some("Attack-move: click where to".to_owned()),
+        _ => {}
     }
     let slot = aim.checked_sub(crate::input::ABILITY)? as usize;
     let a = defs().find_map(|d| d.abilities.get(slot))?;
@@ -2048,7 +2068,7 @@ fn update_fields(
             Field::Aim => {
                 let power = |slot: u8| sim.powers().get(slot as usize).copied().flatten();
                 t.0 = match aim {
-                    Some(a) if a >= crate::input::GUARD => aim_label(&sim, &sel, a).unwrap_or_default(),
+                    Some(a) if a >= crate::input::ATTACK_MOVE => aim_label(&sim, &sel, a).unwrap_or_default(),
                     Some(slot) => power(slot).map_or(String::new(), |p| format!("{}: click to aim", p.name)),
                     None => String::new(),
                 }
@@ -2147,7 +2167,7 @@ fn update_fields(
                         let n = world.occupants(e.id).len();
                         s += &format!("  ·  garrison {n}/{}", g.capacity);
                         if n > 0 && e.owner == Some(sim.local) {
-                            s += " (E: evacuate)";
+                            s += &format!(" ({}: everyone out)", settings.keys.shown(crate::keys::Action::Unload));
                         }
                     }
                     if d.stealth {
@@ -2171,7 +2191,7 @@ fn update_fields(
                 t.0 = menu.get(*i).and_then(Option::as_ref).map_or(String::new(), |&slot| {
                     let name = slot.name(rules);
                     match slot {
-                        Slot::Def(_) => name.split_once(' ').map_or(name, |(_, rest)| rest),
+                        Slot::Def(_) | Slot::Out(..) => name.split_once(' ').map_or(name, |(_, rest)| rest),
                         Slot::Upgrade(_) | Slot::Ability(..) => name,
                         Slot::Cancel => "Cancel",
                         Slot::Sell if sim.selling == focus.map(|e| e.id) => "Sure?",
@@ -2182,7 +2202,10 @@ fn update_fields(
             }
             Field::GridCost(i) => {
                 let slot = menu.get(*i).copied().flatten();
-                if matches!(slot, Some(Slot::Cancel | Slot::Sell)) {
+                if matches!(slot, Some(Slot::Out(..))) {
+                    t.0 = "Out".into();
+                    color.set_if_neq(TextColor(MUTED));
+                } else if matches!(slot, Some(Slot::Cancel | Slot::Sell)) {
                     t.0 = refund(&sim, &sel).map_or(String::new(), |c| format!("+${}", thousands(c)));
                     color.set_if_neq(TextColor(GOOD));
                 } else if let Some(Slot::Def(d)) = slot
