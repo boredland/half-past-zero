@@ -121,6 +121,9 @@ after a change, lists those that differ and makes before/after pictures of them.
 the CPU, `--help` tells the rest. It keeps the base commit's checkout, build and pictures in `~/.cache/half-past-zero/models`,
 which can be deleted at any time.
 
+**Flicker in the browser.** `scripts/flicker.mjs` plays a saved match in a browser build with the page's clock held, moves the
+camera by less than a pixel a frame and counts the pixels that jump and jump back. Two builds see the same frames. Its head says how.
+
 ## Layout
 
 ```
