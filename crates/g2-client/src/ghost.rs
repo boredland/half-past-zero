@@ -89,7 +89,8 @@ fn hold(
     let spot = to_sim(ground);
     let facing = d.faces(turning.map_or(Angle(0), |t| t.facing));
     let turned = if d.shore { sim.quay(d, spot) } else { Quat::from_rotation_y(radians(facing)) };
-    let at = sim.to_world(spot);
+    // As high as the ground will be levelled under it.
+    let at = sim.to_world(spot).with_y(sim.floor(d, spot, facing));
     let builder = sel.and_then(|s| crate::input::selected_constructor(&sim, &s));
     let ok = world.may_build(sim.local, builder, def, spot, facing).is_ok();
     let color = if ok { GOOD } else { BAD };

@@ -47,6 +47,7 @@ mod challenge;
 mod contact;
 mod crew;
 mod curtain;
+mod death;
 mod dossier;
 mod feedback;
 mod film;
@@ -103,6 +104,7 @@ mod utfwin;
 mod view;
 mod voice;
 mod wire;
+mod work;
 mod worn;
 
 use bevy::prelude::*;
@@ -151,6 +153,9 @@ struct Args {
     built: Vec<f32>,
     /// How far open their doors are, 0 to 1.
     doors: Vec<f32>,
+    /// How they die, and how long ago they were killed.
+    dying: Vec<(death::Death, f32)>,
+    working: Vec<(work::Job, f32)>,
     /// How far each of their battle plans is set up, 0 to 1.
     plans: Vec<f32>,
     pitch: f32,
@@ -213,6 +218,8 @@ fn parse_args() -> Result<Args, String> {
         sides: false,
         built: Vec::new(),
         doors: Vec::new(),
+        dying: Vec::new(),
+        working: Vec::new(),
         plans: Vec::new(),
         pitch: 40.0,
         zoom: 1.0,
@@ -359,6 +366,24 @@ fn parse_args() -> Result<Args, String> {
                     |s: &str| s.trim().parse().map_err(|_| format!("--doors needs numbers from 0 to 1, got {v:?}"));
                 a.doors = v.split(',').map(share).collect::<Result<_, _>>()?;
             }
+            "--working" => {
+                let v = it.next().ok_or("--working needs jobs like flag@10, separated by commas")?;
+                let one = |s: &str| {
+                    let (job, t) = s.trim().split_once('@')?;
+                    Some((work::Job::named(job)?, t.parse().ok()?))
+                };
+                let all = v.split(',').map(one).collect::<Option<_>>();
+                a.working = all.ok_or(format!("--working needs jobs like flag@10, got {v:?}"))?;
+            }
+            "--dying" => {
+                let v = it.next().ok_or("--dying needs deaths like burnt@1.5, separated by commas")?;
+                let one = |s: &str| {
+                    let (how, age) = s.trim().split_once('@')?;
+                    Some((death::Death::named(how)?, age.parse().ok()?))
+                };
+                let all = v.split(',').map(one).collect::<Option<_>>();
+                a.dying = all.ok_or(format!("--dying needs deaths like burnt@1.5, got {v:?}"))?;
+            }
             "--plans" => {
                 let v = it.next().ok_or("--plans needs shares of the way out, separated by commas")?;
                 let share =
@@ -478,6 +503,8 @@ fn main() -> AppExit {
                 snow: args.snow,
                 built: args.built,
                 doors: args.doors,
+                dying: args.dying,
+                working: args.working,
                 plans: args.plans,
             },
             path,
@@ -837,7 +864,8 @@ mod headless {
                 crate::sim::Shot::Blast { at, .. }
                 | crate::sim::Shot::Struck { at, .. }
                 | crate::sim::Shot::DigIn { at }
-                | crate::sim::Shot::RunOver { at, .. }
+                | crate::sim::Shot::RunOver { at }
+                | crate::sim::Shot::Left { at, .. }
                 | crate::sim::Shot::Field { at, .. } => (at, at),
             })
             .collect();

@@ -18,6 +18,8 @@ use super::kit::*;
 use super::tanks::{turn, v};
 use super::*;
 use crate::models::Limb;
+use crate::procanim::POLE;
+use crate::work::Tool;
 
 /// The height of the hips and the shoulders.
 const HIP: f32 = 1.22;
@@ -349,6 +351,54 @@ fn launcher(c: &mut Clay, w: Sleeve, f: impl FnOnce(&mut Clay)) {
     c.bevel = 0.02;
     c.matte(steel());
     c.set(v(-0.37, 2.2, 0.0), FLAT, f);
+}
+
+/// Arms at the rope of a flag, its pole and, in the owner's colour, its cloth as it is once up; `facing`
+/// is how his chest is turned.
+fn flag(c: &mut Clay, facing: Quat, w: Sleeve) {
+    c.moving(on(Limb::Tool(Tool::Rope, SHOULDER)));
+    reach(c, facing, w, v(-0.05, 1.66, POLE - 0.07), v(0.05, 2.0, POLE - 0.07));
+    c.moving(on(Limb::Tool(Tool::Pole, SHOULDER)));
+    c.matte(rgb(0.46, 0.45, 0.42)).rod(v(0.0, 0.0, POLE), v(0.0, 4.1, POLE), 0.032, 7);
+    c.matte(brass()).lump(v(0.0, 4.13, POLE), FLAT, v(0.1, 0.1, 0.1), 7);
+    c.moving(on(Limb::Tool(Tool::Cloth, SHOULDER)));
+    c.team();
+    c.sheet((9, 4), 0.025, |u, t| {
+        let wave = 0.11 * u * (u * 7.5 + t * 1.2).sin();
+        v(0.03 + 1.3 * u, 4.02 - 0.85 * t - 0.06 * u, POLE + wave)
+    });
+}
+
+/// Arms that press a charge to what is in front of him.
+fn charge(c: &mut Clay, facing: Quat, w: Sleeve) {
+    c.moving(on(Limb::Tool(Tool::Charge, SHOULDER)));
+    let at = v(0.0, 1.66, 0.78);
+    reach(c, facing, w, at + v(-0.22, -0.02, -0.06), at + v(0.22, -0.02, -0.06));
+    c.bevel = 0.02;
+    for (k, y) in [-0.09, 0.09].into_iter().enumerate() {
+        c.matte(rgb(0.66, 0.60, 0.42) * [0.92, 1.05][k]).cuboid(at + Vec3::Y * y, v(0.38, 0.16, 0.14));
+    }
+    c.matte(black()).cuboid(at, v(0.05, 0.36, 0.155));
+    c.cuboid(at - Vec3::Z * 0.09, v(0.15, 0.1, 0.05));
+    c.matte(rgb(0.8, 0.1, 0.06)).cuboid(at - Vec3::Z * 0.118, v(0.09, 0.04, 0.01));
+}
+
+/// A computer open at `at`, its screen away from who sits at it.
+fn computer(c: &mut Clay, at: Vec3) {
+    c.set(at, turn(0.0, 0.08, 0.0), |c| {
+        c.bevel = 0.012;
+        c.matte(rgb(0.20, 0.21, 0.22)).cuboid(Vec3::ZERO, v(0.56, 0.045, 0.38));
+        c.matte(black());
+        for z in [-0.12, -0.06, 0.0, 0.06] {
+            c.cuboid(v(0.0, 0.026, z), v(0.46, 0.012, 0.045));
+        }
+        c.matte(rgb(0.20, 0.21, 0.22));
+        c.set(v(0.0, 0.19, 0.24), turn(0.0, 0.3, 0.0), |c| {
+            c.cuboid(Vec3::ZERO, v(0.56, 0.38, 0.03));
+            c.glow();
+            c.cuboid(v(0.0, 0.0, -0.018), v(0.48, 0.3, 0.012));
+        });
+    });
 }
 
 /// Hips in `cloth` and a buckled belt over them, in the body's piece.

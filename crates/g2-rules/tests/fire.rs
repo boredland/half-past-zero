@@ -49,8 +49,18 @@ fn poison_works_on_in_a_soldier() {
     assert_eq!(sick.damage, 10 * HP_SCALE);
     // The chemist is called off, and the poison kills him for it all the same.
     order(w, P0, CommandKind::Move { units: vec![chemist], target: Vec2::from_int(120, 60) });
-    until(w, 3 * S + 1, "his death", |w| w.entity(man).is_none());
+    let mut kind = None;
+    until(w, 3 * S + 1, "his death", |w| {
+        let died = |e: &Event| match *e {
+            Event::Hit { target, kind, killed: true, .. } if target == man => Some(kind),
+            _ => None,
+        };
+        kind = kind.or(w.events().iter().find_map(died));
+        w.entity(man).is_none()
+    });
     assert_eq!(w.stats(P0).kills, 1);
+    // And so he is seen to die of it.
+    assert_eq!(kind, Some(DamageKind::Poison));
     stage.replays();
 }
 

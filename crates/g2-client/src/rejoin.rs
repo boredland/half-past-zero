@@ -172,9 +172,14 @@ impl Return {
                 Ok(None)
             }
             Stage::Playing { sim, until, hashes } => {
-                let Sim { world, setup, online, .. } = &mut **sim;
+                let Sim { world, setup, online, land, source, local, fog, .. } = &mut **sim;
                 let net = online.as_mut().expect("an online match");
-                if !net.catch_up(world, setup, *until, hashes, SLICE)? {
+                // The ground is levelled as it was the first time (`Sim::level`).
+                let mut step = |world: &mut g2_sim::World| {
+                    world.step();
+                    land.follow(world, source.as_ref(), *local, *fog);
+                };
+                if !net.catch_up(world, setup, *until, hashes, SLICE, &mut step)? {
                     return Ok(None);
                 }
                 let Stage::Playing { sim, .. } = std::mem::replace(&mut self.stage, Stage::Over) else {

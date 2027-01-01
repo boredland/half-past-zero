@@ -357,6 +357,7 @@ impl Motion {
                     Limb::Arms(y) => Limb::Arms(y * s),
                     Limb::Hold(y) => Limb::Hold(y * s),
                     Limb::Parcel(y) => Limb::Parcel(y * s),
+                    Limb::Tool(tool, y) => Limb::Tool(tool, y * s),
                     l => l,
                 };
                 Motion::Soldier { k, feet: feet * s, hip: hip * s, limb }
@@ -410,7 +411,7 @@ impl Motion {
         matches!(
             self,
             Motion::Haul(Gear::Load { .. } | Gear::Slung { .. } | Gear::Held(_))
-                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Door { .. }
                 | Motion::Plan(Stage { out: true, .. })
         )
@@ -421,7 +422,7 @@ impl Motion {
         matches!(
             self,
             Motion::Haul(Gear::Held(_))
-                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Plan(Stage { out: true, .. })
         )
     }
@@ -439,6 +440,8 @@ pub enum Limb {
     /// A worker's arms round a box, instead of `Arms` while he has one or bends for one, and the box.
     Hold(f32),
     Parcel(f32),
+    /// Arms with what he works with in them, instead of `Arms` while he does (`work.rs`).
+    Tool(crate::work::Tool, f32),
     LeftLeg,
     RightLeg,
 }
@@ -672,7 +675,7 @@ mod tests {
     fn vehicles_are_drawn_as_large_as_their_hulls() {
         for def in g2_rules::rules().defs.iter().filter(|d| d.faction.is_some()) {
             let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
-            for p in parts_for(def) {
+            for p in parts_for(def).into_iter().filter(|p| !p.motion.out_of_sight()) {
                 (lo, hi) = (lo.min(p.at - p.size / 2.0), hi.max(p.at + p.size / 2.0));
             }
             let s = (hi - lo) * 4.0;

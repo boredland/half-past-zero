@@ -267,6 +267,11 @@ impl Stand {
         self.size[2]
     }
 
+    /// Whether it belongs inside a slope: a railway tunnel's mouth.
+    pub fn in_a_hill(&self) -> bool {
+        self.name() == "Tunnel Mouth"
+    }
+
     /// Half its length and depth.
     pub fn half(&self) -> Vec2 {
         Vec2::new(self.size[0], self.size[1])
