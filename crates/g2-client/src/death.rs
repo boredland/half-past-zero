@@ -419,6 +419,7 @@ pub(crate) fn skin(how: Death, assets: &crate::view::Assets3d) -> Option<&Handle
 
 /// Part `motion` at `rest` of the `nth` man on a model sheet, `age` seconds after he was killed; he
 /// stays where he is but for the height.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn posed(how: Death, age: f32, nth: u32, motion: Motion, rest: &Transform) -> Transform {
     let luck = (nth as f32 * 0.618_034 + 0.3).fract();
     let pose = Pose { fired: 1e3, unit: true, ..default() };
