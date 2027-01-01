@@ -358,6 +358,8 @@ impl Motion {
                     Limb::Hold(y) => Limb::Hold(y * s),
                     Limb::Parcel(y) => Limb::Parcel(y * s),
                     Limb::Tool(tool, y) => Limb::Tool(tool, y * s),
+                    Limb::LeftShin(knee) => Limb::LeftShin(knee * s),
+                    Limb::RightShin(knee) => Limb::RightShin(knee * s),
                     l => l,
                 };
                 Motion::Soldier { k, feet: feet * s, hip: hip * s, limb }
@@ -442,8 +444,11 @@ pub enum Limb {
     Parcel(f32),
     /// Arms with what he works with in them, instead of `Arms` while he does (`work.rs`).
     Tool(crate::work::Tool, f32),
+    /// His thighs, and what is below the knee, which turns about that point.
     LeftLeg,
     RightLeg,
+    LeftShin(Vec3),
+    RightShin(Vec3),
 }
 
 /// Radians a second a rotor turns.
