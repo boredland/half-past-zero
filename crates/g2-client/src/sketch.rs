@@ -1,13 +1,14 @@
-//! Pictures of random maps for the menus. Such a map has to be made before anyone can see it, which takes
+//! Random maps for the menus and for games online, and their pictures. Such a map has to be made before anyone can see it, which takes
 //! up to a second or more, so that is done behind the page: on a thread of its own, or in a browser an
 //! attempt a frame, once the page that says so is on the screen.
 
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use bevy::prelude::*;
 use g2_maps::MapFile;
-use g2_maps::random::{Making, PREFIX, Recipe};
+use g2_maps::random::{Made, Making, PREFIX, Recipe};
 
+use crate::lobby::Net;
 use crate::menu::{Screen, Ui};
 
 /// Whether `map` is the name of a random map, of this version or another.
@@ -29,26 +30,121 @@ impl Sketch {
     }
 }
 
-type Done = Result<Sketch, String>;
+/// The maps made last, newest last: what the menu shows needn't be made again when the match starts, when
+/// it is saved and loaded, or for the next one on it.
+static MADE: Mutex<Vec<(String, Arc<MapFile>)>> = Mutex::new(Vec::new());
+const KEPT: usize = 3;
+
+/// The map of this name if it was made lately.
+pub fn made(name: &str) -> Option<Arc<MapFile>> {
+    let made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    made.iter().find(|(n, _)| n == name).map(|(_, file)| file.clone())
+}
+
+fn keep(name: &str, file: MapFile) -> Arc<MapFile> {
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    made.retain(|(n, _)| n != name);
+    if made.len() == KEPT {
+        made.remove(0);
+    }
+    let file = Arc::new(file);
+    made.push((name.to_owned(), file.clone()));
+    file
+}
+
+/// As if the page had just been opened.
+#[cfg(test)]
+pub fn forget() {
+    MADE.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
+/// The random map `name`, made here and now if it has to be.
+pub fn file(name: &str) -> Result<Arc<MapFile>, String> {
+    made(name).map_or_else(|| Ok(keep(name, Recipe::named(name)?.make()?.into_file())), Ok)
+}
 
 /// How many frames the page shows that a map is being made before a browser stops to make it.
 const SHOWN: u32 = 3;
 
 enum Job {
     /// Made on a thread.
-    Away(Mutex<mpsc::Receiver<Done>>),
+    Away(Mutex<mpsc::Receiver<Result<MapFile, String>>>),
     /// Made here, in steps, after this many frames more.
     Here(u32, Box<Making>),
 }
 
-/// The random map the setup page shows, as far as it is made.
+/// Makes one random map at a time without holding up the page: whoever asks for new ones faster than they
+/// are made gets the last.
+#[derive(Default)]
+pub struct Maker {
+    /// The one being made; not the wanted one while an older one still has to end.
+    job: Option<(String, Job)>,
+    failed: Option<(String, String)>,
+}
+
+impl Maker {
+    /// The map `wanted`, or why there is none, once that is known. To be asked every frame.
+    pub fn poll(&mut self, wanted: &str) -> Option<Result<Arc<MapFile>, String>> {
+        if let Some(file) = made(wanted) {
+            return Some(Ok(file));
+        }
+        if let Some((_, why)) = self.failed.as_ref().filter(|(name, _)| name == wanted) {
+            return Some(Err(why.clone()));
+        }
+        // In a browser an older one is given up between two steps; a thread can't be stopped.
+        if self.job.as_ref().is_some_and(|(name, job)| name != wanted && matches!(job, Job::Here(..))) {
+            self.job = None;
+        }
+        if self.job.is_none() {
+            match begin(wanted) {
+                Ok(job) => self.job = Some((wanted.to_owned(), job)),
+                Err(why) => {
+                    self.failed = Some((wanted.to_owned(), why.clone()));
+                    return Some(Err(why));
+                }
+            }
+        }
+        let (_, job) = self.job.as_mut()?;
+        let done = match job {
+            Job::Away(rx) => match rx.get_mut().unwrap_or_else(PoisonError::into_inner).try_recv() {
+                Ok(done) => done,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => Err("This map can't be made.".to_owned()),
+            },
+            Job::Here(0, making) => making.step()?.map(Made::into_file),
+            Job::Here(frames, _) => {
+                *frames -= 1;
+                return None;
+            }
+        };
+        let (name, _) = self.job.take()?;
+        let done = done.map(|file| keep(&name, file));
+        if let Err(why) = &done {
+            self.failed = Some((name.clone(), why.clone()));
+        }
+        (name == wanted).then_some(done)
+    }
+}
+
+fn begin(name: &str) -> Result<Job, String> {
+    let recipe = Recipe::named(name)?;
+    if crate::platform::WEB {
+        return Ok(Job::Here(SHOWN, Box::new(Making::new(recipe))));
+    }
+    let (tx, rx) = mpsc::channel();
+    crate::platform::background(move || {
+        let _ = tx.send(recipe.make().map(Made::into_file));
+    });
+    Ok(Job::Away(Mutex::new(rx)))
+}
+
+/// The random map the setup page or the game lobby shows, as far as it is made.
 #[derive(Resource, Default)]
 pub struct Sketches {
     /// Made before the next frame (headless pictures, tests).
     blocking: bool,
     wanted: Option<String>,
-    /// The one being made; not the wanted one while an older one still has to end.
-    job: Option<(String, Job)>,
+    maker: Maker,
     done: Option<(Handle<Image>, Vec<Vec2>)>,
     failed: Option<String>,
 }
@@ -69,84 +165,51 @@ impl Sketches {
     }
 }
 
-fn begin(name: &str, blocking: bool) -> Result<Job, String> {
-    let recipe = Recipe::named(name)?;
-    if crate::platform::WEB {
-        return Ok(Job::Here(SHOWN, Box::new(Making::new(recipe))));
-    }
-    let (tx, rx) = mpsc::channel();
-    let make = move || {
-        let _ = tx.send(recipe.make().map(|made| Sketch::of(&made.into_file())));
-    };
-    if blocking {
-        make();
-    } else {
-        crate::platform::background(make);
-    }
-    Ok(Job::Away(Mutex::new(rx)))
-}
-
-/// Has the picture of the setup page's map made if it is a random one. One at a time: whoever asks for
-/// new ones faster than they are made gets the last.
-pub fn draw(mut ui: ResMut<Ui>, mut all: ResMut<Sketches>, images: Option<ResMut<Assets<Image>>>) {
-    if ui.screen != Screen::Setup || !is_random(&ui.config.map) {
-        return;
-    }
+/// Has the picture of the map the page shows made if it is a random one.
+pub fn draw(mut ui: ResMut<Ui>, mut all: ResMut<Sketches>, net: Res<Net>, images: Option<ResMut<Assets<Image>>>) {
+    let Some(wanted) = shown_map(&ui, &net).filter(|m| is_random(m)) else { return };
     let all = &mut *all;
-    if all.wanted.as_ref() != Some(&ui.config.map) {
-        (all.wanted, all.done, all.failed) = (Some(ui.config.map.clone()), None, None);
+    if all.wanted.as_ref() != Some(&wanted) {
+        (all.wanted, all.done, all.failed) = (Some(wanted.clone()), None, None);
     }
-    let Some(wanted) = all.wanted.clone().filter(|_| all.done.is_none() && all.failed.is_none()) else { return };
-    // In a browser an older one is given up between two steps; a thread can't be stopped.
-    if all.job.as_ref().is_some_and(|(name, job)| *name != wanted && matches!(job, Job::Here(..))) {
-        all.job = None;
-    }
-    if all.job.is_none() {
-        match begin(&wanted, all.blocking) {
-            Ok(job) => all.job = Some((wanted.clone(), job)),
-            Err(why) => {
-                all.failed = Some(why);
-                ui.set_changed();
-                return;
-            }
-        }
-    }
-    let Some((name, job)) = &mut all.job else { return };
-    let done = match job {
-        Job::Away(rx) => match rx.get_mut().unwrap().try_recv() {
-            Ok(done) => Some(done),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err("This map can't be made.".to_owned())),
-        },
-        Job::Here(0, making) => making.step().map(|made| made.map(|made| Sketch::of(&made.into_file()))),
-        Job::Here(frames, _) => {
-            *frames -= 1;
-            None
-        }
-    };
-    let Some(done) = done else { return };
-    let current = *name == wanted;
-    all.job = None;
-    if !current {
+    if all.done.is_some() || all.failed.is_some() {
         return;
     }
+    // A game online makes its own map (`lobby.rs`); one the host only looks at is made here.
+    let theirs = ui.screen == Screen::NetGame && net.offered_map().as_ref() == Some(&wanted);
+    let done = match made(&wanted) {
+        Some(file) => Some(Ok(file)),
+        None if theirs => net.map_trouble().map(Err),
+        None if all.blocking => Some(file(&wanted)),
+        None => all.maker.poll(&wanted),
+    };
     match done {
-        Ok(Sketch { image, starts }) => {
+        None => return,
+        Some(Ok(file)) => {
+            let Sketch { image, starts } = Sketch::of(&file);
             all.done = Some((images.map(|mut i| i.add(image)).unwrap_or_default(), starts));
         }
-        Err(why) => all.failed = Some(why),
+        Some(Err(why)) => all.failed = Some(why),
     }
     ui.set_changed();
 }
 
+/// The map whose picture the page shows, if it lets one choose or see a map to play on.
+pub fn shown_map(ui: &Ui, net: &Net) -> Option<String> {
+    match ui.screen {
+        Screen::Setup => Some(ui.config.map.clone()),
+        Screen::NetGame => ui.map_draft.clone().or_else(|| net.offered_map()),
+        _ => None,
+    }
+}
+
 /// A random map for who wants a new one: not one with the same scene as `now`, or it looks as if nothing
 /// had happened. Its seed is short enough to read out to somebody.
-pub fn new_map(now: &str) -> Recipe {
-    let before = Recipe::named(now).ok();
+pub fn new_map(now: Option<Recipe>) -> Recipe {
     let mut dice = crate::lots::dice();
     loop {
         let recipe = Recipe::new(u64::from(dice.below(99_999)) + 1);
-        if before.is_none_or(|b| b.scene() != recipe.scene()) {
+        if now.is_none_or(|b| b.scene() != recipe.scene()) {
             return recipe;
         }
     }
@@ -158,12 +221,12 @@ mod tests {
 
     #[test]
     fn a_new_map_is_another_one() {
-        let mut map = "Crater Ridge".to_owned();
+        let mut map = None;
         for _ in 0..50 {
-            let next = new_map(&map);
+            let next = new_map(map);
             assert!((1..=99_999).contains(&next.seed));
-            assert!(Recipe::named(&map).ok().map(Recipe::scene) != Some(next.scene()), "{map}");
-            map = next.name();
+            assert!(map.map(Recipe::scene) != Some(next.scene()), "{map:?}");
+            map = Some(next);
         }
     }
 

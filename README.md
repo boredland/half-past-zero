@@ -84,7 +84,8 @@ what does another job than in Zero Hour, unit by unit.
   One half is the other turned round, to the last bit, and a seed gives the same map natively and in WebAssembly.
   The map code under the preview (`2-48213`: the generator's version, then the seed) can be copied and typed in, so two
   people can talk about the same map; on the command line it is `--map random:2:48213:400:2`. A changed generator gets a new
-  version, and codes, saves and replays of the old one are then refused with a message. Online games don't offer them yet.
+  version, and codes, saves and replays of the old one are then refused with a message. Online only the name is sent: each
+  player's game makes the map, and the host's starts the match only once all have the same fingerprint.
 
 Not yet: recorded music and voices (what is there is synthesized).
 
@@ -116,6 +117,9 @@ The discrete GPU of the build host hangs whatever opens it: every GPU command th
 after a change, lists those that differ and makes before/after pictures of them. It wraps `run.sh` itself; `--software` draws on
 the CPU, `--help` tells the rest. It keeps the base commit's checkout, build and pictures in `~/.cache/half-past-zero/models`,
 which can be deleted at any time.
+
+**Flicker in the browser.** `scripts/flicker.mjs` plays a saved match in a browser build with the page's clock held, moves the
+camera by less than a pixel a frame and counts the pixels that jump and jump back. Two builds see the same frames. Its head says how.
 
 ## Layout
 

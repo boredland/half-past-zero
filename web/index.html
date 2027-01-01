@@ -36,17 +36,17 @@
   #credit a { color: inherit; }
   #note { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 10px 18px;
     color: #f0f4f7; background: #151c24; border: 1px solid #ffffff2b; border-radius: 10px; }
-  /* Folded, the player keeps its size and plays on, cut off below its title bar. */
+  /* Folded, the player keeps its size and plays on, cut off around its title bar. */
   #tube { position: fixed; top: calc(56px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 240px;
     overflow: hidden; background: #151c24; border: 1px solid #ffffff2b; border-radius: 10px; }
-  #tube header { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; font-size: 13px;
+  #tube header { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; font-size: 13px;
     color: #a4b0bb; cursor: move; touch-action: none; }
-  #tube.folded { height: 32px; }
+  #tube.folded { width: 158px; height: 32px; }
   /* The menus keep the right end of their title line free for it. */
   #tube.menu { top: calc(10px + env(safe-area-inset-top)); }
   #tube header { height: 32px; }
-  #tube header span { flex: 1; }
   #tube svg { display: block; width: 14px; height: 14px; fill: currentColor; }
+  #tube .grip { margin-right: auto; width: 8px; }
   #tube:not(.folded) .media, #pause.playing .play, #pause:not(.playing) .stop { display: none; }
   #tube button { padding: 4px 10px; color: #f0f4f7; background: none; border: 0; }
   #tube iframe { display: block; width: 240px; height: 200px; border: 0; }
@@ -56,14 +56,18 @@
   #film p { position: absolute; right: calc(100px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); max-width: 24em; padding: 4px 10px; font-size: 12px; background: #000a; border-radius: 6px; }
   #skip { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); padding: 8px 20px; font-size: 14px;
     color: #f0f4f7; background: #151c24cc; border-color: #ffffff2b; }
-  /* Between Start and the match. Only `transform` moves: browsers animate that while the game holds the thread. */
+  /* While the game starts, and between Start and the match. Only `transform` moves: browsers animate that while the game
+     holds the thread, but Firefox only if the bar is in sight as it starts: hence not from the beginning. */
   #wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
     text-align: center; background: #0a0e13; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
   #wait.up { opacity: 1; visibility: visible; transition: none; }
   #wait h2 { margin: 0; font-size: clamp(22px, 5vh, 54px); line-height: 1.3; }
-  #wait div { width: 25vw; min-width: 200px; height: 6px; margin-top: 22px; border-radius: 3px; overflow: hidden; background: #ffffff1a; }
-  #wait.up i { display: block; width: 30%; height: 100%; border-radius: 3px; background: #c8f356;
-    will-change: transform; animation: run 1.3s linear infinite; }
+  .run { width: 25vw; min-width: 200px; height: 6px; border-radius: 3px; overflow: hidden; background: #ffffff1a; }
+  #wait .run { margin-top: 22px; }
+  #wait.up i, #cover i { display: block; width: 30%; height: 100%; border-radius: 3px; background: #c8f356;
+    will-change: transform; animation: run 1.3s -.5s linear infinite; }
+  /* As high as the button whose place it takes. */
+  #cover .run { margin: 22px 0 23px; }
   @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
   [hidden] { display: none !important; }
   @media (orientation: portrait) and (pointer: coarse) { #turn.ready { display: flex; } }
@@ -76,16 +80,17 @@
   <p id="how">Tap to select and to give orders, drag to look around, hold and drag to select many, pinch to zoom.</p>
   <progress id="bar" max="1" value="0"></progress>
   <button id="play" disabled>Play</button>
+  <div id="starting" class="run" hidden><i></i></div>
   <p id="said">Loading the game…</p>
   <p id="detail"></p>
   <p id="credit">The music plays from <a href="https://www.youtube.com/playlist?list=PLamnoxId_aK0yKiJGl7Q6Z7h8F73LId_Z" target="_blank" rel="noopener">YouTube</a>, which sees that you listen and may show ads. To play without it, close its player.</p>
 </div>
-<div id="tube" hidden><header><span>Soundtrack</span>
+<div id="tube" role="group" aria-label="Soundtrack" hidden><header title="Soundtrack from YouTube: drag to move"><svg class="grip" viewBox="0 0 8 14" aria-hidden="true"><path d="M0 1h3v3H0zM5 1h3v3H5zM0 6h3v3H0zM5 6h3v3H5zM0 11h3v3H0zM5 11h3v3H5z"/></svg>
   <button id="pause" class="media" aria-label="Play"><svg viewBox="0 0 14 14"><path class="play" d="M3 1l10 6-10 6z"/><path class="stop" d="M2 1h4v12H2zM8 1h4v12H8z"/></svg></button>
-  <button id="next" class="media" aria-label="Next piece"><svg viewBox="0 0 14 14"><path d="M1 1l8 6-8 6zM10 1h3v12h-3z"/></svg></button>
-  <button id="fold" aria-controls="video"></button><button id="untube" aria-label="Close the YouTube player">✕</button></header><div id="video"></div></div>
+  <button id="next" class="media" title="Next piece" aria-label="Next piece"><svg viewBox="0 0 14 14"><path d="M1 1l8 6-8 6zM10 1h3v12h-3z"/></svg></button>
+  <button id="fold" aria-controls="video"></button><button id="untube" title="Close" aria-label="Close the YouTube player">✕</button></header><div id="video"></div></div>
 <div id="film" hidden><video playsinline></video><p>Everybody in this film is made up, and so are the pictures and voices: computers drew and spoke them.</p><button id="skip">Skip</button></div>
-<div id="wait" role="status"><h2></h2><p>Preparing the battlefield</p><div><i></i></div></div>
+<div id="wait" role="status"><h2></h2><p>Preparing the battlefield</p><div class="run"><i></i></div></div>
 <p id="note" hidden></p>
 <div id="turn"><h1>Half Past Zero</h1><p>Turn your device sideways to play.</p>
   <button onclick="this.parentNode.remove()">Play like this</button></div>
@@ -116,6 +121,11 @@
   window.pace = () => paces.length < 20 ? 0 : paces.sort((a, b) => a - b)[paces.length >> 2];
   window.unseen = () => document.hidden;
   window.handheld = () => touch;
+  // Closed or reloaded: the game ends with the page, but leaves no online match, whose seat is kept.
+  let going = false;
+  addEventListener('pagehide', () => { going = true; }, true);
+  addEventListener('pageshow', () => { going = false; });
+  window.going = () => going;
 
   // A browser starts sound only on a click or key; whatever audio the game opens is woken by the next one.
   const sounds = [];
@@ -306,7 +316,8 @@
     $('fold').textContent = folded ? '▾' : '▴';
     $('fold').ariaLabel = folded ? 'Unfold the YouTube player' : 'Fold the YouTube player; it plays on';
     $('fold').ariaExpanded = !folded;
-    // Unfolded at the bottom of the window, it moves up to fit.
+    // Unfolded at the bottom or the left of the window, it moves to fit.
+    if (box.style.right) box.style.right = `${Math.max(0, Math.min(innerWidth - box.offsetWidth, parseFloat(box.style.right)))}px`;
     if (box.style.top) box.style.top = `${Math.max(0, Math.min(innerHeight - box.offsetHeight, box.offsetTop))}px`;
   };
   const keptFolded = () => { try { return localStorage.getItem('youtube-folded') === 'yes'; } catch { return false; } };
@@ -316,9 +327,8 @@
   const tubePlace = (menu) => {
     if (menu === tube.menu) return;
     const { style } = $('tube'), spot = tube.spot;
-    tube.spot = [style.left, style.top];
-    [style.left, style.top] = spot;
-    style.right = spot[0] && 'auto';
+    tube.spot = [style.right, style.top];
+    [style.right, style.top] = spot;
     tube.menu = menu;
     $('tube').classList.toggle('menu', menu);
     fold(menu || tube.resting || keptFolded());
@@ -339,12 +349,12 @@
   $('untube').onclick = () => { tubeOff(); if (started) $('game').focus(); };
   $('tube').querySelector('header').onpointerdown = (e) => {
     if (e.target.closest('button')) return;
-    const box = $('tube'), at = box.getBoundingClientRect(), [dx, dy] = [e.clientX - at.left, e.clientY - at.top];
+    const box = $('tube'), at = box.getBoundingClientRect(), [dx, dy] = [at.right - e.clientX, e.clientY - at.top];
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.onpointermove = (m) => {
       if (!m.buttons) return;
-      box.style.right = 'auto';
-      box.style.left = `${Math.max(0, Math.min(innerWidth - at.width, m.clientX - dx))}px`;
+      // By its right end, which stays where it is when the player folds.
+      box.style.right = `${Math.max(0, Math.min(innerWidth - at.width, innerWidth - m.clientX - dx))}px`;
       box.style.top = `${Math.max(0, Math.min(innerHeight - at.height, m.clientY - dy))}px`;
     };
   };
@@ -354,10 +364,12 @@
     return tube.on && (!!tube.player || volume > 0) && (side in SONGS ? tubeMusic(side, volume) : tubeRest(volume));
   };
   // What stopped the game goes on the page: a phone has no console to look in.
+  let failed = false;
   const fail = (why, detail = '') => {
+    failed = true;
     window.curtain('');
     $('cover').style.display = 'flex'; $('turn').classList.remove('ready');
-    $('bar').hidden = true; $('play').hidden = $('credit').hidden = true;
+    $('bar').hidden = $('starting').hidden = true; $('play').hidden = $('credit').hidden = true;
     $('said').textContent = why; $('detail').textContent = detail && `${detail.slice(0, 400)} (${navigator.userAgent})`;
   };
   // A panic's message goes to the console, and then the game stops with a bare "unreachable".
@@ -380,7 +392,7 @@
     const [{ default: init }, module] = await Promise.all([import('./g2-client.js'), download('./g2-client_bg.wasm.gz')]);
     $('bar').hidden = true; $('said').textContent = ''; $('play').disabled = false;
     $('play').onclick = async () => {
-      $('play').disabled = true; $('said').textContent = 'Starting…';
+      $('play').hidden = true; $('starting').hidden = false; $('said').textContent = 'Starting…';
       // As the browser likes: the game starts either way, and never waits for the answer, which
       // some browsers don't give.
       if (touch) (async () => {
@@ -395,7 +407,9 @@
       try { await init({ module_or_path: module }); } catch (e) {
         if (!String(e).includes('control flow')) return fail('The game could not start in this browser.', panic || String(e));
       }
-      $('cover').style.display = 'none'; $('game').focus();
+      // The game's first frames make everything and are black; the menu is whole in the fourth.
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      if (!failed) { $('cover').style.display = 'none'; $('game').focus(); }
     };
   } catch (e) { fail('The game could not be loaded.', e.message || String(e)); }
 

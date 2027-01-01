@@ -38,8 +38,8 @@ const ENEMY_TEAM: u8 = 1;
 /// A patrol or route leg some unit can't finish (stuck, or fighting on and on) is given up
 /// after this long, and the squad moves on without waiting for it.
 const LEG_TICKS: u32 = 90 * TICKS_PER_SECOND;
-/// A guard chasing an enemy keeps at it while the enemy is this close to the guarded area's
-/// edge; beyond, it walks back.
+/// A guard chasing an enemy keeps at it until it is this far beyond the guarded area's edge itself;
+/// then it walks back.
 const LEASH: Fx = Fx::from_int(20);
 /// A convoy has come to a point when all of it stands this near, and three times its own radius
 /// for each: large ships need the room. `LEG_TICKS` after it set out it goes on regardless.
@@ -145,7 +145,7 @@ pub enum Script {
     /// Attack-moves along the points once, as a patrol's legs, then holds (`Hold`).
     Route(&'static [(i64, i64)]),
     /// Holds the area: fights what comes near, and a unit drawn out of it (idle out there, or
-    /// chasing an enemy more than `LEASH` beyond its edge) walks back in.
+    /// more than `LEASH` beyond its edge in a chase) walks back in.
     Guard(Area),
     /// Drives along the points without stopping to fight, together: the next leg starts once all
     /// that are left have come to the point. The player's convoys follow it, armed or not. The
@@ -728,11 +728,13 @@ impl World {
                     let e = self.entities.get(u).unwrap();
                     match e.order {
                         Order::Idle if !area.contains(e.pos) => back.push(u),
-                        Order::AttackMove { engaged: Some(t), .. } | Order::Attack { target: t } => {
-                            let far = self.entities.get(t).is_none_or(|t| t.pos.distance(area.centre()) > reach);
-                            if far {
-                                walk.push(u);
-                            }
+                        // By where it is itself, and further out than it goes for what it sees from inside
+                        // (`world::ACQUIRE`): measured at its target, it turned back from one who waits out
+                        // there, saw him again from the middle, and so on for ever.
+                        Order::AttackMove { engaged: Some(_), .. } | Order::Attack { .. }
+                            if e.pos.distance(area.centre()) > reach =>
+                        {
+                            walk.push(u)
                         }
                         _ => {}
                     }

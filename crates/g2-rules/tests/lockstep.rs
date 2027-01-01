@@ -590,6 +590,8 @@ fn messages_round_trip_and_garbage_is_refused() {
             revision: 4,
         },
         Message::Seat(g2_sim::net::Seat {
+            seen: 9,
+            ground: g2_sim::net::Ground::Made(0x1234_5678_9abc_def0),
             random: false,
             start: None,
             colour: Some(3),
@@ -599,6 +601,8 @@ fn messages_round_trip_and_garbage_is_refused() {
             ready: Some(4),
         }),
         Message::Seat(g2_sim::net::Seat {
+            seen: 0,
+            ground: g2_sim::net::Ground::Impossible,
             random: true,
             start: Some(1),
             colour: None,

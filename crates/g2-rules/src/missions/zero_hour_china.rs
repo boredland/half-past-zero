@@ -1749,6 +1749,6 @@ pub(super) const HANDS_OFF: Mission = Mission {
             when: When::Every { from: 600 * S, every: 300 * S, times: 10, while_alive: Some(4) },
             then: &[Action::Spawn { forces: &[f(EU, EU_LONGBOW, 200, 176).times(2)], route: OVER_THE_BRIDGE }],
         },
-        Trigger { when: When::At(240 * S), then: &[Action::Wake { player: SHOP, level: Normal }] },
+        Trigger { when: When::At(300 * S), then: &[Action::Wake { player: SHOP, level: Normal }] },
     ],
 };

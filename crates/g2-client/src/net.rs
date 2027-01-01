@@ -256,7 +256,10 @@ impl Link {
                     Ok(m) if self.in_match => return word(Word::Message(PlayerId(from), m)),
                     Ok(m) => return Ok(Some(Heard::Message(from, m))),
                     Err(e) if self.in_match => return Err(format!("bad message from another player: {e:?}")),
-                    Err(e) => return Ok(Some(self.gone(from, format!("sent a bad message ({e:?})")))),
+                    Err(_) => {
+                        let why = "sent something this game can't read; most likely it has another version";
+                        return Ok(Some(self.gone(from, why.into())));
+                    }
                 },
             }
         }
@@ -322,8 +325,14 @@ pub fn waves(faction: Faction) -> PlayerSetup {
 /// The original map files or the built-in map by name, as a match on it needs: the sim's map
 /// and the parsed source for drawing (`None` for the built-in map).
 pub fn resolve_map(name: &str) -> Result<(g2_sim::MapDef, Option<g2_maps::MapFile>), String> {
-    let source =
-        if name.contains(':') { Some(g2_maps::load_file_named(&g2_maps::vendored_root(), name)?) } else { None };
+    let source = if crate::sketch::is_random(name) {
+        // Most often the one the menu has just made.
+        Some((*crate::sketch::file(name)?).clone())
+    } else if name.contains(':') {
+        Some(g2_maps::load_file_named(&g2_maps::vendored_root(), name)?)
+    } else {
+        None
+    };
     let map = match &source {
         Some(file) => file.to_map_def(name),
         None => g2_maps::resolve(name)?,
@@ -347,18 +356,10 @@ pub fn check_shape(setup: &Replay) -> Result<(), String> {
     }
 }
 
-/// `resolve_map` for a game online, where random maps are left out for now.
-pub fn online_map(name: &str) -> Result<(g2_sim::MapDef, Option<g2_maps::MapFile>), String> {
-    if crate::sketch::is_random(name) {
-        return Err("Random maps can't be played online yet.".to_owned());
-    }
-    resolve_map(name)
-}
-
 /// The match `setup` offers, played as `me`: on a map this build has, unchanged, with generals
 /// this build knows, of a shape to play online.
 pub fn match_sim(setup: &Replay, me: PlayerId) -> Result<crate::sim::Sim, String> {
-    let (map, source) = online_map(&setup.map)?;
+    let (map, source) = resolve_map(&setup.map)?;
     setup.check(&map, g2_rules::rules())?;
     check_shape(setup)?;
     let (seed, players) = (setup.seed, setup.players.clone());
@@ -671,7 +672,7 @@ impl Online {
 impl Drop for Online {
     /// Leaving a match is for good. A page that is closed says nothing, and may come back.
     fn drop(&mut self) {
-        if self.playing {
+        if self.playing && !crate::platform::going() {
             self.link.tell("leave");
             crate::rejoin::forget();
         }
