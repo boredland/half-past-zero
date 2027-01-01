@@ -3,7 +3,7 @@
 //!   g2-client [--map NAME] [--faction eu|apa|gla|aoc] [--enemy eu|apa|gla|aoc] [--general NAME]
 //!             [--enemy-general NAME] [--seed N] [--spectate] [--reveal] [--record FILE]
 //!   g2-client [match flags] --teams 1122                    a team game: a team digit (0-4) per player
-//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far] [--select DEF] [--hover-slot N] [--hover-power N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [--quality LEVEL] [...]
+//!   g2-client --screenshot out.png [--ticks N] [--view base|map|battle|selected|at:X,Z] [--camera closest|close|medium|far|widest] [--select DEF] [--hover-slot N] [--hover-power N] [--place DEF[@DEGREES]] [--aim N] [--movie-frame N] [--frames N] [--no-hud] [--points] [--quality LEVEL] [...]
 //!             headless: simulate N ticks, render one frame (or, with --frames, a clip of frames
 //!             to a path holding {}, e.g. clip/{}.png); `--hover-slot N` shows the tooltip of
 //!             build-grid button N (from 0) as if hovered, for the `--select`ed building,
@@ -38,6 +38,7 @@ mod about;
 mod alerts;
 mod alpha;
 mod alpha_hud;
+mod arms;
 mod audio;
 mod behind;
 mod birds;
@@ -88,6 +89,7 @@ mod site;
 mod sketch;
 mod sky;
 mod skyfall;
+mod stance;
 #[cfg(not(target_arch = "wasm32"))]
 mod studio;
 mod surface;
@@ -154,7 +156,7 @@ struct Args {
     doors: Vec<f32>,
     /// How they die, and how long ago they were killed.
     dying: Vec<(death::Death, f32)>,
-    working: Vec<(work::Job, f32)>,
+    working: Vec<procanim::Pose>,
     /// How far each of their battle plans is set up, 0 to 1.
     plans: Vec<f32>,
     pitch: f32,
@@ -163,10 +165,11 @@ struct Args {
     /// `--snow`: the models of `--models` as they stand in winter.
     snow: bool,
     /// Headless only: the battlefield camera the views use (else Close, whatever the player
-    /// saved, so shots are the same on every machine), and whether to zoom in as far as the
-    /// wheel goes (`--camera closest`: half of Close, where infantry poses can be read).
+    /// saved, so shots are the same on every machine), and how far off it is where the wheel has
+    /// gone all the way: in (`--camera closest`: half of Close, where infantry poses can be read)
+    /// or out (`--camera widest`).
     battlefield: settings::Battlefield,
-    closest: bool,
+    wheeled: Option<f32>,
     /// Headless only: the picture quality.
     quality: settings::Quality,
     screenshot: Option<String>,
@@ -225,7 +228,7 @@ fn parse_args() -> Result<Args, String> {
         far: false,
         snow: false,
         battlefield: settings::Battlefield::Close,
-        closest: false,
+        wheeled: None,
         quality: settings::Quality::High,
         screenshot: None,
         record: None,
@@ -368,8 +371,9 @@ fn parse_args() -> Result<Args, String> {
             "--working" => {
                 let v = it.next().ok_or("--working needs jobs like flag@10, separated by commas")?;
                 let one = |s: &str| {
-                    let (job, t) = s.trim().split_once('@')?;
-                    Some((work::Job::named(job)?, t.parse().ok()?))
+                    let (what, t) = s.trim().split_once('@')?;
+                    let t = t.parse().ok()?;
+                    work::Job::named(what).map(|job| work::posed(job, t)).or_else(|| stance::posed(what, t))
                 };
                 let all = v.split(',').map(one).collect::<Option<_>>();
                 a.working = all.ok_or(format!("--working needs jobs like flag@10, got {v:?}"))?;
@@ -404,12 +408,16 @@ fn parse_args() -> Result<Args, String> {
                 a.battlefield = match it.next().as_deref() {
                     Some("close") => settings::Battlefield::Close,
                     Some("closest") => {
-                        a.closest = true;
+                        a.wheeled = Some(settings::Battlefield::Close.distance() * 0.5);
                         settings::Battlefield::Close
+                    }
+                    Some("widest") => {
+                        a.wheeled = Some(camera::DEFAULT_DISTANCE * 4.0);
+                        settings::Battlefield::Far
                     }
                     Some("medium") => settings::Battlefield::Medium,
                     Some("far") => settings::Battlefield::Far,
-                    other => return Err(format!("--camera expects closest|close|medium|far, got {other:?}")),
+                    other => return Err(format!("--camera expects closest|close|medium|far|widest, got {other:?}")),
                 }
             }
             "--quality" => {
@@ -565,7 +573,7 @@ fn main() -> AppExit {
                 frames: args.frames,
                 no_hud: args.no_hud,
                 battlefield: args.battlefield,
-                closest: args.closest,
+                wheeled: args.wheeled,
                 quality: args.quality,
                 orders: args.orders,
             };
@@ -768,7 +776,7 @@ mod headless {
         pub frames: Option<u32>,
         pub no_hud: bool,
         pub battlefield: crate::settings::Battlefield,
-        pub closest: bool,
+        pub wheeled: Option<f32>,
         pub quality: crate::settings::Quality,
         pub orders: Vec<crate::scene::Order>,
     }
@@ -788,12 +796,11 @@ mod headless {
             frames,
             no_hud,
             battlefield,
-            closest,
+            wheeled,
             quality,
             orders,
         } = capture;
-        // The wheel zooms in to half the default view (`camera.rs`).
-        let distance = battlefield.distance() * if closest { 0.5 } else { 1.0 };
+        let distance = wheeled.unwrap_or(battlefield.distance());
         sim.speed = 0;
         if frames.is_some() && !path.contains("{}") {
             eprintln!("--frames needs a --screenshot path with {{}} for the frame number");

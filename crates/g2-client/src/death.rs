@@ -207,12 +207,18 @@ impl Fall {
         let sunk = ((age - down - rest).max(0.0) * SINK_RATE).min(1.2);
         let over = |far: f32| Quat::from_axis_angle(Vec3::Y.cross(self.away()), far);
         // He no longer fires, nor walks unless he runs; otherwise he falls as he was.
-        let still = Pose { fired: 1e3, joints: Joints::default(), work: None, ..self.pose };
+        let still = Pose {
+            fired: 1e3,
+            joints: Joints::default(),
+            work: None,
+            idle: 0.0,
+            hurt: false,
+            cheer: None,
+            ..self.pose
+        };
         let haul = |gone: f32| crate::haul::Haul { stoop: self.pose.haul.stoop * (1.0 - gone), ..self.pose.haul };
         let m = Moment { off: Vec3::ZERO, turned: Quat::IDENTITY, about: 0.0, pose: still, thick: 1.0, flames: 0.0 };
         let mut m = match self.how {
-            // On his belly already, he only stops.
-            Death::Shot | Death::RunOver if still.prone => m,
             Death::Shot => {
                 let t = (age / FALL_SECS).clamp(0.0, 1.0);
                 let forward = self.away().dot(self.ahead) > 0.0;
@@ -245,7 +251,7 @@ impl Fall {
                     arms: (LOWERED + 1.0 + 0.7 * (beat * 0.8).sin()) * (1.0 - limp) + 0.4 * limp,
                     ..default()
                 };
-                let pose = Pose { pace: 0.0, aiming: false, prone: false, haul: haul(1.0), joints, ..still };
+                let pose = Pose { pace: 0.0, aiming: false, haul: haul(1.0), joints, ..still };
                 let off = self.away() * (along * t + slide) + Vec3::Y * high;
                 Moment { off, turned: over(far), about: MIDDLE, pose, ..m }
             }
@@ -265,15 +271,8 @@ impl Fall {
                     ..default()
                 };
                 let pace = if drops > 0.0 { 0.0 } else { PANIC };
-                let pose = Pose {
-                    t: self.pose.t + t,
-                    pace,
-                    aiming: false,
-                    prone: false,
-                    haul: haul((age * 4.0).min(1.0)),
-                    joints,
-                    ..still
-                };
+                let pose =
+                    Pose { t: self.pose.t + t, pace, aiming: false, haul: haul((age * 4.0).min(1.0)), joints, ..still };
                 let turned = Quat::from_rotation_y(yaw);
                 let tip = Quat::from_axis_angle(Vec3::Y.cross(self.ahead), FALL * drops * drops);
                 let roll = Quat::from_axis_angle(self.ahead, roll);
@@ -294,7 +293,7 @@ impl Fall {
                     ..default()
                 };
                 let aside = Quat::from_axis_angle(self.ahead, 0.14 * beat.cos() * sways);
-                let pose = Pose { pace: 0.0, aiming: false, prone: false, haul: haul(bent), joints, ..still };
+                let pose = Pose { pace: 0.0, aiming: false, haul: haul(bent), joints, ..still };
                 Moment { turned: over(FALL * drops * drops) * aside, pose, ..m }
             }
         };
@@ -323,6 +322,8 @@ pub struct Fallen {
     model: Transform,
     motion: Motion,
     rest: Transform,
+    /// How high the ground was there; it may be levelled under him.
+    ground: f32,
 }
 
 /// How far a burning man may run about: as wide as a turn of his is, and how near a wall he comes.
@@ -397,11 +398,13 @@ pub fn leave_bodies(
             fall
         });
         last = Some((m.owner, k, fall));
+        let stood = model.transform_point(feet);
+        let ground = sim.ground_y(stood.x, stood.z);
         let mut part = commands.entity(e);
         part.remove::<(ChildOf, Moving)>().insert((
             crate::menu::MatchEntity,
             global.compute_transform(),
-            Fallen { since: now, fall, model, motion: m.motion, rest: m.rest },
+            Fallen { since: now, fall, model, motion: m.motion, rest: m.rest, ground },
         ));
         if let Some(skin) = assets.as_ref().and_then(|a| skin(fall.how, a)) {
             part.insert(MeshMaterial3d(skin.clone()));
@@ -455,6 +458,8 @@ pub fn lay_bodies(
     let now = crate::rig::sim_seconds(&sim, &fixed);
     let then = std::mem::replace(&mut *before, now);
     let mut throes = Vec::new();
+    // All of a man's parts are over one spot.
+    let mut spot = (Vec2::NAN, 0.0);
     for (e, f, mut tf) in &mut bodies {
         let age = now - f.since;
         if !(0.0..f.fall.over()).contains(&age) {
@@ -465,8 +470,10 @@ pub fn lay_bodies(
         let Motion::Soldier { feet, limb, .. } = f.motion else { continue };
         let feet = f.model.transform_point(feet);
         let at = feet + m.off;
-        let ground =
-            if m.off.with_y(0.0) == Vec3::ZERO { 0.0 } else { sim.ground_y(at.x, at.z) - sim.ground_y(feet.x, feet.z) };
+        if spot.0 != at.xz() {
+            spot = (at.xz(), sim.ground_y(at.x, at.z));
+        }
+        let ground = spot.1 - f.ground;
         tf.set_if_neq(f.fall.part(&m, &f.model, f.motion, &f.rest, ground));
         if limb != Limb::Body {
             continue;
@@ -589,5 +596,45 @@ mod tests {
         for how in [Death::Shot, Death::Poisoned, Death::RunOver] {
             assert_eq!(farthest(how).x, 0.0, "{how:?}");
         }
+    }
+
+    /// A body lies as low or high as the ground does now, when that has been levelled for a building since
+    /// he fell.
+    #[test]
+    fn a_body_goes_with_the_ground() {
+        let name = "random:2:7:400:2";
+        let file = g2_maps::load_file_named(&g2_maps::vendored_root(), name).unwrap();
+        let players = Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Gla], true);
+        let mut sim = Sim::new(file.to_map_def(name), Some(file), 1, players);
+        sim.fog = false;
+        let base = sim.to_world(sim.world.map.spawns[0]);
+        let spots: Vec<Vec3> = (0..1600)
+            .map(|k| base + Vec3::new((k % 40) as f32 * 2.0 - 40.0, 0.0, (k / 40) as f32 * 2.0 - 40.0))
+            .map(|p| p.with_y(sim.ground_y(p.x, p.z)))
+            .collect();
+        let moved = |sim: &Sim| spots.iter().copied().find(|p| (sim.ground_y(p.x, p.z) - p.y).abs() > 0.3);
+        let fell = loop {
+            sim.step();
+            assert!(sim.world.tick() < 4 * 60 * g2_sim::TICKS_PER_SECOND, "nothing was levelled");
+            if let Some(at) = moved(&sim) {
+                break at;
+            }
+        };
+        let now = sim.ground_y(fell.x, fell.z);
+        let mut app = App::new();
+        app.insert_resource(sim).init_resource::<Time<Fixed>>().add_systems(Update, lay_bodies);
+        let since = crate::rig::sim_seconds(app.world().resource::<Sim>(), app.world().resource::<Time<Fixed>>()) - 3.0;
+        let parts = parts_for(def("EU Recon Trooper"));
+        let body = parts.iter().find(|p| matches!(p.motion, Motion::Soldier { limb: Limb::Body, .. })).unwrap();
+        let mut lies = |ground: f32| {
+            let model = Transform::from_translation(fell.with_y(ground));
+            let (motion, rest) = (body.motion, body.transform());
+            let fallen = Fallen { since, fall: fall(Death::Shot, 0.3), model, motion, rest, ground };
+            let e = app.world_mut().spawn((fallen, Transform::default())).id();
+            app.update();
+            app.world().get::<Transform>(e).unwrap().translation
+        };
+        let (before, after) = (lies(fell.y), lies(now));
+        assert!(before.distance(after) < 1e-3, "{before} is not {after}");
     }
 }

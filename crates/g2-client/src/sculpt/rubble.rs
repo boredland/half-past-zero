@@ -80,6 +80,8 @@ struct Cut {
     thick: Option<f32>,
     /// It is a gun on a ring about this, and goes from the way it last aimed.
     aims: Option<Vec3>,
+    /// When it is there, as in `Chunk::when`.
+    when: u8,
 }
 
 /// The side of a plane where `normal · p < at`.
@@ -137,7 +139,7 @@ pub struct Chunk {
     /// What it starts turned about, if it does the way the building's gun last aimed.
     pub aims: Option<Vec3>,
     /// Whether it was there when the building came down: a bit for each battle plan that was more
-    /// than half set up, and `NO_PLAN`.
+    /// than half set up, and `NO_PLAN`. A silo whose missile is up has the first.
     pub when: u8,
     /// Its meshes, near and far, and whether they are in the owner's colour.
     pub meshes: Vec<(bool, [Mesh; 2])>,
@@ -166,7 +168,8 @@ pub(super) async fn fall(
     let mut chunks: Vec<Chunk> = Vec::new();
     for ((k, near), far) in (0..).zip(near).zip(far) {
         pause().await;
-        chunks.extend(chunk(&plan, plan.cuts.get(k), ALWAYS, near, far));
+        let cut = plan.cuts.get(k);
+        chunks.extend(chunk(&plan, cut, cut.map_or(ALWAYS, |c| c.when), near, far));
     }
     for gear in &plan.gear {
         let parts = || built.near.iter().zip(&built.far).filter(|(p, _)| gear.takes(p.motion));

@@ -826,10 +826,8 @@ pub(in crate::sculpt) fn mob(c: &mut Clay) -> Finish {
         c.speck = 0.3;
         c.set(feet, turn(yaw, 0.0, 0.0), |c| {
             let step = if k % 2 == 0 { 0.17 } else { -0.12 };
-            c.moving(on(Limb::LeftLeg));
-            leg(c, 1.0, v(0.24, 0.0, step), wear);
-            c.moving(on(Limb::RightLeg));
-            leg(c, -1.0, v(-0.24, 0.0, -step), wear);
+            leg(c, 1.0, v(0.24, 0.0, step), wear, on);
+            leg(c, -1.0, v(-0.24, 0.0, -step), wear, on);
             c.moving(on(Limb::Body));
             townsman(c, k, cloth, facing);
             // The banner stays up whatever its bearer does.
