@@ -309,6 +309,20 @@ fn an_apc_carries_infantry() {
     }
 }
 
+/// What drives gets into a long wagon from whichever side it comes, its ends too, instead of driving round it.
+#[test]
+fn vehicles_get_into_a_wagon_from_any_side() {
+    let round = [(150, 120), (110, 120), (130, 140), (130, 100)];
+    let drones = round.map(|(x, y)| Force::new(0, EU_SENTRY, x, y));
+    let forces = [&[Force::new(0, EU_WAGON, 130, 120)][..], &drones].concat();
+    let mut w = town([Faction::Eu, Faction::Gla], &forces).w;
+    let (wagon, drones) = (first(&w, P0, EU_WAGON), all(&w, P0, EU_SENTRY));
+    for d in drones {
+        assert_eq!(order(&mut w, P0, CommandKind::Garrison { units: vec![d], container: wagon }), vec![]);
+        until(&mut w, 15 * S, "the drone inside", |w| w.entity(d).unwrap().inside == Some(wagon));
+    }
+}
+
 /// A player defeated while holding a civilian building leaves it standing and neutral, and
 /// holding one doesn't keep them in.
 #[test]
