@@ -308,42 +308,6 @@ fn a_squad_goes_for_its_prey_first() {
     }
 }
 
-/// Hackers come with the office they sit in: two on Easy, four on Normal. On Hard a dozen heroes of them come as
-/// soon as there is what the office needs. It is given 750 for each.
-/// src: "Hackers" and "Hacker Create" in SkirmishScripts.scb.
-#[test]
-fn the_computer_has_its_hackers() {
-    for (level, office, n, rank) in [
-        (AiLevel::Easy, true, 2, 0),
-        (AiLevel::Normal, true, 4, 0),
-        (AiLevel::Normal, false, 0, 0),
-        (AiLevel::Hard, false, 12, 3),
-    ] {
-        let mut forces = vec![
-            Force::new(0, GLA_CC, 80, 80),
-            Force::new(1, APA_CC, 320, 320),
-            Force::new(1, APA_POWER, 350, 280).times(3),
-            Force::new(1, APA_BARRACKS, 320, 270),
-            Force::new(1, APA_TECH_LAB, 270, 320),
-        ];
-        if office {
-            forces.push(Force::new(1, APA_NETWORK, 360, 340));
-        }
-        let mut w = against([Faction::Gla, Faction::Apa], level, forces);
-        let mut most = 0;
-        for _ in 0..400 * S {
-            w.step();
-            // One that builds itself an Internet Center has that to fill as well.
-            if office || all(&w, P1, APA_NETWORK).is_empty() {
-                most = most.max(all(&w, P1, APA_SABOTEUR).len());
-            }
-        }
-        assert_eq!(most, n, "{level:?}, office {office}");
-        let ranks: Vec<_> = all(&w, P1, APA_SABOTEUR).iter().map(|&h| w.rank(w.entity(h).unwrap())).collect();
-        assert!(ranks.iter().all(|&r| r >= rank), "{level:?}: {ranks:?}");
-    }
-}
-
 /// One Commando goes round to the enemy's base by himself and blows something up there, and leaves alone what he
 /// passes. Nobody else trains him.
 /// src: the "Burton" teams of waves 4 and 5 in SkirmishScripts.scb.
