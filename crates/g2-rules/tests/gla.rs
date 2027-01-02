@@ -37,6 +37,14 @@ fn hp(w: &World, id: EntityId) -> i32 {
     w.entity(id).map_or(0, |e| e.hp / HP_SCALE)
 }
 
+/// A scene with the first side under `general`.
+fn under(general: &str, sides: [Faction; 2], more: &[(u8, &str, i64, i64)]) -> World {
+    let g = rules().generals.iter().position(|g| g.name == general).unwrap() as u16;
+    let mut s = stage(&sides, forces(sides, more));
+    s.setup.players[0].general = Some(g2_sim::defs::GeneralId(g));
+    World::with_mission(&s.setup, s.rules, g2_sim::mission::MissionId(0), g2_sim::mission::Difficulty::Normal)
+}
+
 fn does(w: &mut World, unit: EntityId, name: &str, aim: Aim) -> Vec<g2_sim::command::Reject> {
     let d = rules().def(w.entity(unit).unwrap().def);
     let slot = d.abilities.iter().position(|a| a.name == name).unwrap_or_else(|| panic!("{} has no {name}", d.name));
@@ -383,7 +391,8 @@ fn anthrax_beta_makes_the_bio_bomb_worse() {
     assert_eq!(w.clouds()[0].damage, 5 * HP_SCALE / 2);
 }
 
-/// Green Wind's truck starts with the plain bomb, and can only have the other one with poison.
+/// Green Wind's truck starts with the plain bomb, and can only have the other one with poison, which Anthrax Beta
+/// makes worse from the start.
 #[test]
 fn green_winds_truck_starts_plain() {
     let r = rules();
@@ -393,7 +402,7 @@ fn green_winds_truck_starts_plain() {
     assert_eq!(truck.blast.unwrap().cloud, None);
     let names: Vec<_> = truck.abilities.iter().map(|a| a.name).collect();
     assert_eq!(names, ["Disguise", "Detonate Now", "Bio Bomb"]);
-    assert_eq!(own("GLA Bomb Truck (Bio)").blast.unwrap().cloud.unwrap().damage, 5 * HP_SCALE / 2);
+    assert_eq!(own("GLA Bomb Truck (Bio)").blast.unwrap().cloud.unwrap().damage, 2 * HP_SCALE);
 }
 
 /// A Mobile Chemist poisons the ground at a spot for as long as it is left to, 2 each fifth of a second
@@ -514,4 +523,193 @@ fn rebels_learn_and_lay_traps_as_there() {
     assert_eq!(learns, [12, 15, 4, 20]);
     let trap = r.def(def("GLA Rebel")).abilities.iter().find(|a| a.name == "Booby Trap").unwrap();
     assert_eq!(trap.cooldown_ticks, 15 * S / 2);
+}
+
+fn upgrade(name: &str) -> UpgradeId {
+    UpgradeId(rules().upgrades.iter().position(|u| u.name == name).unwrap() as u16)
+}
+
+fn learn(w: &mut World, producer: &str, name: &str) {
+    let (producer, upgrade) = (the(w, P0, producer), upgrade(name));
+    assert_eq!(order(w, P0, CommandKind::Research { producer, upgrade }), vec![], "{name}");
+    until(w, 90 * S, name, |w| w.player(P0).upgrades.contains(&upgrade));
+}
+
+/// What `unit`'s first weapon does to the ground and to aircraft.
+fn harm(w: &World, unit: EntityId) -> (i32, Option<i32>) {
+    let gun = w.weapon_of(w.entity(unit).unwrap()).unwrap();
+    (gun.damage, gun.air_damage)
+}
+
+/// AP Rockets better the Scorpion's rocket and not its gun.
+#[test]
+fn ap_rockets_better_the_scorpions_rocket() {
+    let near = [(0, "GLA Scorpion Tank", 200, 200), (0, "GLA War Factory", 60, 300), (0, "GLA Black Market", 130, 330)];
+    let mut w = scene([Gla, Eu], &near);
+    let tank = the(&w, P0, "GLA Scorpion Tank");
+    learn(&mut w, "GLA War Factory", "Scorpion Rocket");
+    let rocket = |w: &World| {
+        let e = w.entity(tank).unwrap();
+        w.second_of(e).map(|(g, _)| w.unit_weapon(e, g).damage / HP_SCALE)
+    };
+    assert_eq!((harm(&w, tank).0, rocket(&w)), (20 * HP_SCALE, Some(100)));
+    learn(&mut w, "GLA Black Market", "AP Rockets");
+    assert_eq!((harm(&w, tank).0, rocket(&w)), (20 * HP_SCALE, Some(125)));
+}
+
+/// What their command center grants in Zero Hour two of the generals have from the start: Green Wind the
+/// poison of the shells and the worse one of everything, Short Fuse the traps in buildings.
+#[test]
+fn some_research_is_the_generals_from_the_start() {
+    let near = [(0, "GLA Scorpion Tank", 200, 200), (0, "GLA Mobile Chemist", 230, 200)];
+    let w = under("Green Wind", [Gla, Eu], &near);
+    let tank = w.entity(the(&w, P0, "GLA Toxin Tank")).unwrap();
+    assert_eq!(w.second_of(tank), None, "its rocket is researched");
+    let pool = w.weapon_of(tank).unwrap().residue.expect("poison");
+    assert_eq!((pool.radius, pool.damage), (Fx::from_ratio(15, 8), 5 * HP_SCALE / 2));
+    let chemist = general_def("Green Wind", "GLA Mobile Chemist");
+    assert_eq!(harm(&w, first(&w, P0, chemist)).0, 25 * HP_SCALE / 2);
+
+    let w = under("Short Fuse", [Gla, Eu], &[]);
+    assert_eq!(w.player(P0).upgrades, [upgrade("Booby Trap")]);
+    assert!(scene([Gla, Eu], &[]).player(P0).upgrades.is_empty());
+}
+
+fn general_def(general: &str, name: &str) -> DefId {
+    let g = rules().generals.iter().position(|g| g.name == general).unwrap() as u16;
+    rules().own(Some(g2_sim::defs::GeneralId(g)), def(name))
+}
+
+/// Green Wind's strongest toxin: 40 a rocket on the ground, 50 in the air, and 20.5 from the chemist.
+#[test]
+fn the_strongest_toxin_is_as_there() {
+    let near = [
+        (0, "GLA Rocket Site", 200, 200),
+        (0, "GLA Mobile Chemist", 230, 240),
+        (0, "GLA RPG Trooper", 200, 240),
+        (0, "GLA Tech Lab", 60, 300),
+        (0, "GLA Black Market", 130, 330),
+    ];
+    let mut w = under("Green Wind", [Gla, Eu], &near);
+    let find = |w: &World, name| first(w, P0, general_def("Green Wind", name));
+    let (site, car, man) = (find(&w, "GLA Rocket Site"), find(&w, "GLA Mobile Chemist"), find(&w, "GLA RPG Trooper"));
+    let lab = find(&w, "GLA Tech Lab");
+    assert_eq!(harm(&w, site), (20 * HP_SCALE, Some(30 * HP_SCALE)));
+    let u = upgrade("Stronger Toxins");
+    assert_eq!(order(&mut w, P0, CommandKind::Research { producer: lab, upgrade: u }), vec![]);
+    until(&mut w, 90 * S, "research", |w| w.player(P0).upgrades.contains(&u));
+    assert_eq!(harm(&w, site), (40 * HP_SCALE, Some(50 * HP_SCALE)));
+    assert_eq!((harm(&w, car).0, harm(&w, man).0), (41 * HP_SCALE / 2, 52 * HP_SCALE));
+    learn(&mut w, "GLA Black Market", "AP Rockets");
+    assert_eq!((harm(&w, site), harm(&w, man).0), ((50 * HP_SCALE, Some(50 * HP_SCALE)), 65 * HP_SCALE));
+}
+
+/// Green Wind's Terrorist leaves poison whatever he dies of, and blows up as anybody's does.
+#[test]
+fn green_winds_terrorist_always_leaves_poison() {
+    for (killer, off, goes_off) in [("EU Recon Trooper", 26, false), ("EU Howitzer", 40, true)] {
+        let near = [(0, "GLA Terrorist", 200, 200), (0, "GLA Radar Van", 200, 212), (1, killer, 200, 200 + off)];
+        let mut w = under("Green Wind", [Gla, Eu], &near);
+        let man = first(&w, P0, general_def("Green Wind", "GLA Terrorist"));
+        let gun = the(&w, P1, killer);
+        order(&mut w, P0, CommandKind::Hold { units: vec![man] });
+        order(&mut w, P1, CommandKind::Attack { units: vec![gun], target: man });
+        until(&mut w, 60 * S, "his end", |w| w.entity(man).is_none());
+        let blasts = w.blasts().iter().filter(|b| b.shooter == man).count();
+        assert_eq!(blasts, 1 + goes_off as usize, "{killer}");
+        run(&mut w, 2);
+        let pool = w.clouds()[0];
+        assert_eq!((pool.radius, pool.damage), (Fx::from_ratio(15, 8), 5 * HP_SCALE / 2));
+    }
+}
+
+/// Short Fuse's own, as their command sets have them: who has a button to go up with, and what goes off when
+/// they are merely destroyed. The bus leaves its wreck first, which has the button too.
+#[test]
+fn who_of_short_fuses_goes_up() {
+    let own = |name: &str| rules().def(general_def("Short Fuse", name));
+    let button = |name: &str| {
+        let a = own(name).abilities.iter().find(|a| a.name == "Self-destruct")?;
+        let AbilityKind::Detonate { blast } = a.kind else { panic!() };
+        Some(blast.map_or(0, |b| b.damage / HP_SCALE))
+    };
+    let shot = |name: &str| own(name).blast_by.and_then(|_| own(name).blast).map_or(0, |b| b.damage / HP_SCALE);
+    for (name, on_command, destroyed) in [
+        ("GLA Worker", Some(500), 50),
+        ("GLA Rebel", Some(500), 50),
+        ("GLA Agent", Some(500), 50),
+        ("GLA Scorpion Tank", Some(500), 50),
+        ("GLA Tunnel Network", Some(500), 50),
+        ("GLA Rocket Artillery", Some(500), 500),
+        ("GLA Rocket Site", Some(1400), 500),
+        ("GLA Battle Bus", Some(0), 0),
+        ("GLA Battle Bus Wreck", Some(500), 50),
+        ("GLA Combat Cycle", None, 500),
+        ("GLA Angry Mob", None, 0),
+        ("GLA Command Center", None, 0),
+        ("GLA Terrorist", None, 0),
+    ] {
+        assert_eq!((button(name), shot(name)), (on_command, destroyed), "{name}");
+    }
+}
+
+/// On command it goes up once, not as if shot besides.
+#[test]
+fn self_destruction_is_one_blast() {
+    let near = [(0, "GLA Tunnel Network", 200, 200), (0, "GLA Tech Lab", 60, 300)];
+    let mut w = under("Short Fuse", [Gla, Eu], &near);
+    let of = |w: &World, name| first(w, P0, general_def("Short Fuse", name));
+    let (producer, u) = (of(&w, "GLA Tech Lab"), upgrade("Demolitions"));
+    assert_eq!(order(&mut w, P0, CommandKind::Research { producer, upgrade: u }), vec![]);
+    until(&mut w, 90 * S, "research", |w| w.player(P0).upgrades.contains(&u));
+    let tunnel = of(&w, "GLA Tunnel Network");
+    assert_eq!(does(&mut w, tunnel, "Self-destruct", Aim::Here), vec![]);
+    until(&mut w, S, "its end", |w| w.entity(tunnel).is_none());
+    let blasts: Vec<_> = w.blasts().iter().map(|b| b.blast.damage / HP_SCALE).collect();
+    assert_eq!(blasts, [500]);
+}
+
+/// Short Fuse's Agent lays charges of both sorts, one to a building, and sets off those without a clock.
+#[test]
+fn short_fuses_agent_lays_charges() {
+    let near = [(0, "GLA Agent", 200, 200), (1, "EU Barracks", 200, 250), (1, "EU Power Plant", 260, 200)];
+    let mut w = under("Short Fuse", [Gla, Eu], &near);
+    let (man, house, plant) = (
+        first(&w, P0, general_def("Short Fuse", "GLA Agent")),
+        the(&w, P1, "EU Barracks"),
+        the(&w, P1, "EU Power Plant"),
+    );
+    let set = |w: &World| w.blasts().iter().filter(|b| b.on.is_some()).count();
+    assert_eq!(does(&mut w, man, "Remote Charge", Aim::Unit(house)), vec![]);
+    until(&mut w, 60 * S, "the first", |w| set(w) == 1);
+    for again in ["Remote Charge", "Timed Charge"] {
+        assert_ne!(does(&mut w, man, again, Aim::Unit(house)), vec![], "{again}: it has one");
+    }
+    assert_eq!(does(&mut w, man, "Remote Charge", Aim::Unit(plant)), vec![]);
+    until(&mut w, 60 * S, "the second", |w| set(w) == 2);
+    run(&mut w, 30 * S);
+    assert_eq!(set(&w), 2, "they wait");
+    order(&mut w, P0, CommandKind::Move { units: vec![man], target: Vec2::from_int(330, 300) });
+    run(&mut w, 15 * S);
+    let whole = hp(&w, house);
+    assert_eq!(does(&mut w, man, "Detonate Charges", Aim::Here), vec![]);
+    run(&mut w, 3);
+    assert!(hp(&w, house) < whole && set(&w) == 0);
+}
+
+/// Mirage's Hijacker stays hidden on the move, anybody else's only standing still.
+#[test]
+fn mirages_hijacker_walks_unseen() {
+    for (general, unseen) in [("Mirage", true), ("Short Fuse", false)] {
+        // Short Fuse has none to train: one of the side's own.
+        let d = general_def(general, "GLA Hijacker");
+        let near = [(0, "GLA Hijacker", 200, 200)];
+        let mut w = under(general, [Gla, Eu], &near);
+        let man = first(&w, P0, d);
+        run(&mut w, S);
+        assert!(w.hidden(w.entity(man).unwrap()));
+        order(&mut w, P0, CommandKind::Move { units: vec![man], target: Vec2::from_int(300, 200) });
+        run(&mut w, S);
+        assert_eq!(w.hidden(w.entity(man).unwrap()), unseen, "{general}");
+    }
 }

@@ -8,9 +8,11 @@ use crate::rng::Pcg32;
 use crate::world::World;
 
 impl World {
-    fn gains(&self, e: &Entity) -> impl Iterator<Item = Effect> + '_ {
+    pub(crate) fn gains(&self, e: &Entity) -> impl Iterator<Item = Effect> + '_ {
         let def = e.def;
-        e.owner.into_iter().flat_map(move |o| self.effects(o, def))
+        let mastered = self.mastered(e).into_iter().flat_map(|u| self.rules.upgrade(u).effects.iter());
+        let mastered = mastered.filter(move |&&(d, _)| self.rules.counts_as(def, d)).map(|&(_, x)| x);
+        e.owner.into_iter().flat_map(move |o| self.effects(o, def)).chain(mastered)
     }
 
     /// What share of each kind of damage `e` takes.
@@ -104,7 +106,7 @@ impl World {
     /// What a `def` of `player`'s leaves on the ground harms, in percent of normal (`Effect::Clouds`).
     pub(crate) fn hotter(&self, player: PlayerId, def: crate::DefId) -> i32 {
         let more =
-            self.effects(player, def).map(|x| if let Effect::Clouds { percent } = x { percent - 100 } else { 0 });
+            self.effects(player, def).map(|x| if let Effect::Clouds { percent, .. } = x { percent - 100 } else { 0 });
         100 + more.sum::<i32>()
     }
 

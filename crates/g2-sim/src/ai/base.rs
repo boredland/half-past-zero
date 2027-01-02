@@ -430,35 +430,28 @@ impl Ai {
         at_it
     }
 
-    /// Research that hides the base itself comes before all but the first few fighters: nobody
-    /// attacks what they can't see. (Mirage, Hard against each side on 16 maps: from 12-79 to 21-57
-    /// with the enemy bringing `finders`, and to 15-20 without, the rest without an end.) Returns
-    /// what it sets aside for it.
+    /// Nets that hide the base itself come before all but the first few fighters: nobody attacks what
+    /// they can't see. (Mirage, Hard against each side on 16 maps, when one research hid all of it: from 12-79
+    /// to 21-57 with the enemy bringing `finders`, and to 15-20 without, the rest without an end.) What is
+    /// dearest gets its net first. Returns what it sets aside for the next.
     fn hide_base(&self, look: &Look, out: &mut Vec<CommandKind>) -> i64 {
         let (world, me, rules) = (look.world, self.player, look.world.rules);
         if self.level == AiLevel::Easy || look.army < 2 {
             return 0;
         }
-        for f in look.mine.iter().filter(|e| e.is_complete()) {
-            let hides = |u: UpgradeId| {
-                look.mine
-                    .iter()
-                    .filter(|e| rules.def(e.def).is_building() && rules.def(e.def).stealth_by == Some(u))
-                    .count()
-                    >= 3
-            };
-            let Some(&upgrade) =
-                rules.def(f.def).researches.iter().find(|&&u| !world.researched_or_queued(me, u) && hides(u))
-            else {
-                continue;
-            };
-            let price = rules.upgrade(upgrade).cost.credits;
-            if world.player(me).credits >= price && f.queue.is_empty() {
-                out.push(CommandKind::Research { producer: f.id, upgrade });
-            }
-            return price;
+        let bare = |e: &&&Entity| e.is_complete() && e.hp > 0 && !e.stunned() && is_base(rules.def(e.def));
+        let next = look.mine.iter().filter(bare).filter_map(|e| {
+            let slot = rules.def(e.def).abilities.iter().position(|a| {
+                matches!(a.kind, AbilityKind::Fit { what: Fitting::Netting, .. }) && world.fit_for(e, a.kind)
+            })?;
+            Some((rules.def(e.def).cost.credits, std::cmp::Reverse(e.id), slot))
+        });
+        let Some((_, std::cmp::Reverse(building), slot)) = next.max() else { return 0 };
+        let price = rules.def(world.entity(building).unwrap().def).abilities[slot].kind.price();
+        if world.player(me).credits >= price {
+            out.push(crate::ability::in_place(vec![building], slot as u8));
         }
-        0
+        price
     }
 
     /// Spends a general's point: on what hits the enemy first, then on what makes one of those
@@ -1376,7 +1369,12 @@ impl Ai {
                                 }
                                 // She sees more than she breaks.
                                 Act::Sabotage { .. } if roles::points(d) => false,
-                                Act::Charge { .. } => rules.def(t.def).is_building(),
+                                // It has nobody who sees to those set off by hand.
+                                Act::Charge { fuse, .. } => {
+                                    fuse.is_some()
+                                        && rules.def(t.def).is_building()
+                                        && world.may_charge(u.id, act, t.id)
+                                }
                                 Act::Disable { vehicle: true, .. } | Act::Hijack | Act::Unman => {
                                     rules.def(t.def).cost.credits >= 800
                                 }
@@ -1559,6 +1557,8 @@ impl Ai {
                             *credits -= price;
                             Aim::Here
                         }
+                        // The base has its nets from `hide_base`.
+                        AbilityKind::Fit { what: Fitting::Netting, .. } if is_base(rules.def(u.def)) => return None,
                         AbilityKind::Fit { what: Fitting::Mines { .. } | Fitting::Netting, credits: price, .. }
                             if *credits >= price + 4 * RESERVE =>
                         {
@@ -1737,4 +1737,9 @@ impl Ai {
             _ => None,
         }
     }
+}
+
+/// A building that neither shoots nor is a way in: what the enemy comes for.
+fn is_base(d: &Def) -> bool {
+    d.is_building() && d.weapon().is_none() && d.role() != Some(BuildingRole::Tunnel)
 }

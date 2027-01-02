@@ -821,7 +821,11 @@ impl World {
                     .iter()
                     .map(|pw| pw.filter(|pw| pw.requires.is_none()).map(|pw| pw.first_ticks))
                     .collect(),
-                upgrades: Vec::new(),
+                upgrades: {
+                    let mut own = p.general.map_or(Vec::new(), |g| rules.general(g).starts_with.to_vec());
+                    own.sort_unstable();
+                    own
+                },
                 hit_by_stealth: false,
                 spy_until: 0,
                 forgiving: false,
@@ -1274,7 +1278,7 @@ impl World {
     /// one sort (its owner's upgrades, its rank, a damage status)
     /// adds up, then damage and range are multiplied by theirs and the times between
     /// shots divided by the rate.
-    pub(crate) fn unit_weapon(&self, e: &Entity, w: crate::defs::Weapon) -> crate::defs::Weapon {
+    pub fn unit_weapon(&self, e: &Entity, w: crate::defs::Weapon) -> crate::defs::Weapon {
         self.bettered(e, w, false)
     }
 
@@ -1295,7 +1299,7 @@ impl World {
         let (mut damage, mut rate, mut range) = (100, 100, 100);
         // How much of `damage` aircraft get nothing of.
         let mut grounded = 0;
-        let (mut leaves, mut hotter) = (None, 100);
+        let (mut leaves, mut hotter, mut narrow) = (None, 100, None);
         // Of a crowd only those still standing fire.
         let (crowd, max) = (self.rules.def(e.def).crowd as i64, self.max_hp(e).max(1) as i64);
         if crowd > 0 {
@@ -1309,19 +1313,20 @@ impl World {
         let horde = self.rules.def(e.def).horde.filter(|_| e.massed);
         rate += horde.map_or(0, |h| h.rate - 100);
         if let Some(owner) = e.owner {
-            let mastered = self.mastered(e).into_iter().flat_map(|u| self.rules.upgrade(u).effects.iter());
-            let mastered = mastered.filter(|&&(d, _)| self.rules.counts_as(e.def, d)).map(|&(_, x)| x);
-            for x in self.effects(owner, e.def).chain(mastered) {
+            for x in self.gains(e) {
                 match x {
                     Effect::Horde { percent } if horde.is_some() => rate += percent - 100,
-                    Effect::Damage { percent, top, ground } if top == on_top => {
+                    Effect::Damage { percent, top, ground, missiles } if top == on_top && (!missiles || w.missile) => {
                         damage += percent - 100;
                         grounded += if ground { percent - 100 } else { 0 };
                     }
                     Effect::Rate { percent } => rate += percent - 100,
                     Effect::Range { percent } => range += percent - 100,
                     Effect::Leaves(cloud) => leaves = Some(cloud),
-                    Effect::Clouds { percent } => hotter += percent - 100,
+                    Effect::Clouds { percent, narrow: to } => {
+                        hotter += percent - 100;
+                        narrow = narrow.or(to);
+                    }
                     _ => {}
                 }
             }
@@ -1363,7 +1368,7 @@ impl World {
         if hotter != 100 {
             let shell = w.shell.as_mut().and_then(|s| s.residue.as_mut());
             for c in shell.into_iter().chain(&mut w.residue).chain(w.storm.as_mut().map(|s| &mut s.cloud)) {
-                c.damage = c.damage * hotter / 100;
+                *c = c.hotter(hotter, narrow);
             }
         }
         w
@@ -5658,7 +5663,7 @@ impl World {
             }
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;
-            if killed && self.rules.def(t.def).disarmed && !shot.kind.sets_off() {
+            if killed && self.rules.def(t.def).disarmed.is_some_and(|d| d.by(shot.kind)) {
                 self.disarmed.push(target);
             }
             // What a weapon has sent is no unit: nobody has built, lost or beaten one.
@@ -6427,6 +6432,26 @@ impl World {
                 let better = d.better_blast.filter(|b| e.owner.is_some_and(|o| self.player(o).upgrades.contains(&b.0)));
                 let own = better.map(|b| b.1).or(d.blast).filter(|_| !self.made_safe(e) && !disarmed.contains(&id));
                 let own = own.map(|b| self.heated(e, b));
+                let parting = d.parting.map(|(plain, better)| {
+                    let has = |u| e.owner.is_some_and(|o| self.has(o, u)) || self.mastered(e) == Some(u);
+                    self.heated(e, better.filter(|b| has(b.0)).map_or(plain, |b| b.1))
+                });
+                if let (Some(blast), Some(owner), false) = (parting, e.owner, owner_out)
+                    && e.hp <= 0
+                    && e.is_complete()
+                {
+                    let (at, source, lands) = (e.pos, ShellSource::Blast { def: e.def }, self.tick + 1);
+                    self.blasts.push(PendingBlast {
+                        shooter: id,
+                        owner,
+                        source,
+                        at,
+                        lands,
+                        blast,
+                        on: None,
+                        launch: None,
+                    });
+                }
                 if let (Some(blast), Some(owner), false) = (e.rigged.or(own), e.owner, owner_out)
                     && (e.rigged.is_some() || d.blast_by.is_none_or(|u| self.player(owner).upgrades.contains(&u)))
                     && e.hp <= 0
@@ -6462,10 +6487,10 @@ impl World {
 
     /// `blast` of `e`, its cloud as bad as its owner's research makes it (`Effect::Clouds`).
     fn heated(&self, e: &Entity, mut blast: crate::defs::Blast) -> crate::defs::Blast {
-        if let (Some(c), Some(owner)) = (&mut blast.cloud, e.owner) {
-            for x in self.effects(owner, e.def) {
-                if let Effect::Clouds { percent } = x {
-                    c.damage = c.damage * percent / 100;
+        if let Some(c) = &mut blast.cloud {
+            for x in self.gains(e) {
+                if let Effect::Clouds { percent, narrow } = x {
+                    *c = c.hotter(percent, narrow);
                 }
             }
         }

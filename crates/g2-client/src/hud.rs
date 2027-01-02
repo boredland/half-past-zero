@@ -1874,9 +1874,10 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     }
     menu.extend(way_out((GRID_CELLS - 1).saturating_sub(menu.len())));
     if ours && world.sale_price(e.id).is_some() {
-        // Always the last cell, so it is never where a thing to build was.
+        // Always the grid's last cell, so it is never where a thing to build was: what has no room before it
+        // comes after, in the selection's card.
         menu.resize(menu.len().max(GRID_CELLS - 1), None);
-        menu.push(Some(Slot::Sell));
+        menu.insert(GRID_CELLS - 1, Some(Slot::Sell));
     }
     menu
 }
@@ -1884,7 +1885,7 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
 /// Cells in the build grid: two rows of six, a phone's four of three.
 pub(crate) const GRID_CELLS: usize = 12;
 /// Those and the ones in the selection's card, for what is left over: a constructor's last
-/// abilities. They stay out of the grid, so that every cell there keeps its place.
+/// abilities, or the War Factory's research. They stay out of the grid, so that every cell there keeps its place.
 pub(crate) const SLOTS: usize = GRID_CELLS + 2;
 
 /// Why `player` can't have a `def` yet, whatever their money: in a word for its button, and in
@@ -2748,8 +2749,8 @@ mod tests {
         assert_eq!(super::cargo_pips(40, 40), 5, "a GLA worker's full 40-credit load");
     }
 
-    /// Every building's units and upgrades leave the last cell of the build grid free for Sell,
-    /// whichever general the player has.
+    /// Every building's units and upgrades fit beside Sell, which has the last cell of the build grid, whichever
+    /// general the player has.
     #[test]
     fn sell_always_has_the_last_cell_to_itself() {
         for rules in [g2_rules::rules(), g2_rules::rules()] {
@@ -2761,7 +2762,7 @@ mod tests {
                     let offers = rules.offers_for(general, maker).len();
                     // A constructor has nothing to sell.
                     let entries = offers + if d.is_building() { d.researches.len() + d.abilities.len() + 1 } else { 0 };
-                    assert!(entries <= super::GRID_CELLS, "{}: {entries} entries", d.name);
+                    assert!(entries <= super::SLOTS, "{}: {entries} entries", d.name);
                 }
             }
         }

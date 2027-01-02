@@ -190,6 +190,13 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
     } else if let Some(c) = def.blast.and_then(|b| b.cloud) {
         out.push(format!("Leaves {} when destroyed", lies(c)));
     }
+    if let Some((b, _)) = def.parting {
+        let also =
+            if out.iter().any(|s| s.contains("when destroyed")) { "However it ends, also" } else { "Destroyed," };
+        let cloud = b.cloud.map(|c| format!("leaves {}", lies(c)));
+        let harm = (b.damage > 0).then(|| format!("does {} within {}", shown(b.damage), b.radius.to_f32().round()));
+        out.push(format!("{also} {}", harm.into_iter().chain(cloud).collect::<Vec<_>>().join(" and ")));
+    }
     out
 }
 

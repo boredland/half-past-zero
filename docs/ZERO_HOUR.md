@@ -149,9 +149,7 @@ In the order they were built.
    Colossus has its tower already and takes the gun beside it, Ten Thousand's Strongholds come with
    mines. For the GLA: the Scorpion's rocket, Toxin Shells, Arm the Mob, Camouflage, Fortified Structures,
    Junk Repair, Buggy Ammo, Worker Shoes, the Rebels' Booby Trap, and netting for a tunnel or rocket site.
-   Ours: Chain Guns are at the tech lab and the Scorpion's rocket at the GLA's, since a building's menu has
-   twelve places; what Zero Hour sells vehicle by vehicle for the Air Transport's bomb and Mirage's netting is
-   researched once for all. `g2-rules/tests/upgrades.rs` checks what each of them does.
+   Mirage's buildings each have a net of their own. Ours: Chain Guns are at the tech lab; what Zero Hour sells vehicle by vehicle for the Air Transport's bomb is researched once for all. `g2-rules/tests/upgrades.rs` checks what each of them does.
    Still missing: the GLA's fake buildings. Left out on purpose: China's radar upgrade, since the minimap is always
    on here, for every side.
 
@@ -309,8 +307,8 @@ What is ours:
   the barracks no longer spends the war factory's money.
 - It puts control rods in when short of power, mines and netting when rich, and fits Heavy Tanks with guns
   and loudspeakers in turn. It lays no booby traps, fills no Heavy Tank's bunker and fires no neutron shells.
-- Once it can pay for a few fighters, a side whose research hides its buildings (Mirage's netting) saves for
-  that before anything else it trains.
+- Once it can pay for a few fighters, a side whose buildings can have nets (Mirage) saves for those before
+  anything else it trains, the dearest building first.
 - Once somebody unseen has shot at it, it makes two of those who find what hides (Sentry Drone, Listening Post,
   Radar Van) and sends them along with whoever is furthest out. That shows up the GLA's Rebels as well, which
   helps the EU against it most. Easy does neither.

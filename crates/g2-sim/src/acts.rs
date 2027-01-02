@@ -104,6 +104,17 @@ impl World {
         self.gain_experience(id, 1);
     }
 
+    /// Whether unit `u` may set `act` on `t`, as far as it is a charge: it carries so many, and sets no second
+    /// one on the same thing.
+    ///
+    /// src: Zero Hour's `ActionManager`, and `MaxSpecialObjects` of its timed and its remote charges.
+    pub fn may_charge(&self, u: EntityId, act: Act, t: EntityId) -> bool {
+        let Act::Charge { fuse, .. } = act else { return true };
+        let most = if fuse.is_some() { 10 } else { 8 };
+        let set = || self.blasts.iter().filter(|b| b.shooter == u && b.on.is_some());
+        set().all(|b| b.on != Some(t)) && set().filter(|b| (b.lands == u32::MAX) == fuse.is_none()).count() < most
+    }
+
     /// Charges stuck to something go where it is and are lost with it; those waiting for the
     /// word are lost with who set them.
     pub(crate) fn carry_charges(&mut self) {

@@ -677,6 +677,8 @@ name = "GLA War Factory"
 faction = "gla"
 role = "factory"
 produces = ["gla_technical", "gla_cycle", "gla_scorpion", "gla_gun_truck", "gla_rocket_buggy", "gla_mobile_chemist", "gla_shrapnel_tank", "gla_radar_van", "gla_battle_bus", "gla_bomb_truck", "gla_artillery"]
+# src: `GLAArmsDealerCommandSet`.
+researches = ["scorpion_rocket"]
 door = { opens = 2, stays = 3, closes = 2 }
 hp = 2000
 resists = "structure"
@@ -706,7 +708,7 @@ sight = 300
 body = [116, 100]
 experience = 300
 needs = ["gla_factory"]
-researches = ["anthrax_beta", "toxin_shells", "scorpion_rocket", "arm_the_mob", "camouflage", "fortified_structures"]
+researches = ["anthrax_beta", "toxin_shells", "arm_the_mob", "camouflage", "fortified_structures"]
 # Those inside fire out, and nothing gets them out but bringing it down.
 garrison = { capacity = 5, fires = true, fort = true, harm = 0, proof = true }
 

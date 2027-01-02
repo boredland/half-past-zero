@@ -794,7 +794,7 @@ experience = 20
 weapon = { damage = 500, kind = "explosion", range = 12, cooldown = 1, suicidal = true }
 blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "kin" }
 # src: the `DeathTypes` his blast needs.
-disarmed = true
+disarmed = "hurt"
 abilities = ["car_bomb"]
 
 # Ten people in one unit: fewer as it is hurt, and one more joins every half minute or so. Its
@@ -1016,7 +1016,7 @@ abilities = ["contaminate"]
 # src: `WeaponSetUpgrade`, `TriggeredBy = ... Upgrade_Veterancy_HEROIC`.
 masters = "anthrax_beta"
 # What is in the tank runs out: `ToxinShellWeapon`, which leaves `PoisonFieldSmall`.
-blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 12, damage = 2, every = 0.5, kind = "poison", duration = 10 } }
+parting = { blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 12, damage = 2, every = 0.5, kind = "poison", duration = 10 } } }
 
 [[unit]]
 id = "gla_gun_truck"

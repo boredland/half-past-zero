@@ -138,7 +138,8 @@ impl Look {
             ShellSource::Blast { def } => {
                 let d = world.rules.def(def);
                 let name = d.name;
-                if d.blast.is_some_and(|b| b.damage == 0 && b.cloud.is_some()) {
+                let toxin = |b: g2_sim::defs::Blast| b.damage == 0 && b.cloud.is_some();
+                if d.blast.or(d.parting.map(|p| p.0)).is_some_and(toxin) {
                     // All that is left of a Scud Storm is its poison.
                     Look::Strike { toxic: true, nuke: false, missile: false }
                 } else if d.role() == Some(g2_sim::defs::BuildingRole::Tunnel) {

@@ -198,7 +198,6 @@ fn easy_and_normal_give_a_new_player_time() {
 fn hard_hides_and_finds_what_hides() {
     let r = rules();
     let mirage = g2_sim::defs::GeneralId(r.generals.iter().position(|g| g.name == "Mirage").unwrap() as u16);
-    let netting = r.upgrades.iter().position(|u| u.name == "Camouflage Netting").unwrap() as u16;
     let seen = share(&Faction::ALL, |&f| {
         // Far enough apart that it gets that old.
         let mut s = setup(MAPS[2], [(Faction::Gla, AiLevel::Hard), (f, AiLevel::Hard)]);
@@ -207,7 +206,8 @@ fn hard_hides_and_finds_what_hides() {
         let (mut hid, mut found) = (None, false);
         while w.winner().is_none() && w.tick() < 20 * 60 * S {
             w.step();
-            if hid.is_none() && w.player(PlayerId(0)).upgrades.contains(&g2_sim::defs::UpgradeId(netting)) {
+            let nets = || w.entities().filter(|e| e.owner == Some(PlayerId(0)) && e.fitted).count();
+            if hid.is_none() && nets() >= 4 {
                 hid = Some(w.tick() / S);
             }
             found |= w.entities().any(|e| {

@@ -147,6 +147,25 @@ pub enum DamageKind {
     Molotov,
 }
 
+/// What keeps the `blast` of whoever is destroyed from going off (`Def::disarmed`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Disarmed {
+    /// Being shot, poisoned or stabbed: all but what blows up, burns or crushes it.
+    Hurt,
+    /// Poison only.
+    Poisoned,
+}
+
+impl Disarmed {
+    /// Whether who dies of `kind` is disarmed by it.
+    pub fn by(self, kind: DamageKind) -> bool {
+        match self {
+            Disarmed::Hurt => !kind.sets_off(),
+            Disarmed::Poisoned => kind == DamageKind::Poison,
+        }
+    }
+}
+
 impl DamageKind {
     /// Whether who dies of it takes what they carry along (`Def::disarmed`).
     ///
@@ -410,6 +429,19 @@ pub struct Residue {
     pub swells: u32,
 }
 
+impl Residue {
+    /// It with `percent` of its damage, and `narrow` if it is one of the small ones: Zero Hour's small field of
+    /// anthrax is narrower than that of plain toxin, the others are as wide.
+    pub fn hotter(self, percent: i32, narrow: Option<Fx>) -> Residue {
+        let small = self.radius <= SMALL_CLOUD;
+        let radius = narrow.filter(|_| small).unwrap_or(self.radius);
+        Residue { radius, damage: self.damage * percent / 100, ..self }
+    }
+}
+
+/// Zero Hour's `SmallPoisonFieldWeapon`: 12 of its units.
+const SMALL_CLOUD: Fx = Fx::from_int(3);
+
 /// What shots of the same weapon set off together: the last of `count` of them that land `within` of each
 /// other in `ticks` leaves `cloud` as well (Zero Hour's `HistoricBonus`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -647,7 +679,7 @@ pub struct Ability {
 }
 
 /// The most abilities one unit has.
-pub const MAX_ABILITIES: usize = 4;
+pub const MAX_ABILITIES: usize = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AbilityKind {
@@ -1150,9 +1182,11 @@ pub struct Def {
     pub blast_by: Option<UpgradeId>,
     /// How long after it is gone its `blast` goes off: at once without it.
     pub blast_delay: u32,
-    /// Whoever shoots, poisons or stabs it has disarmed it: its `blast` goes off only by its own doing, or
-    /// with what blows up, burns or crushes it (`DamageKind::sets_off`).
-    pub disarmed: bool,
+    /// What keeps its `blast` from going off when it is destroyed by it.
+    pub disarmed: Option<Disarmed>,
+    /// What goes off besides its `blast`, however it is destroyed, and what does in its place once its player
+    /// has researched something.
+    pub parting: Option<(Blast, Option<(UpgradeId, Blast)>)>,
     /// At the top rank it has what this research does for it, researched or not.
     pub masters: Option<UpgradeId>,
     /// What it learns from a building captured and from money stolen (Zero Hour's `AwardXPForTriggering`).
@@ -1450,6 +1484,8 @@ pub struct General {
     pub shut: &'static [ScienceId],
     /// Sciences they get at another rank than their side.
     pub ranks: &'static [(ScienceId, u8)],
+    /// Research that is theirs from the start, for nothing.
+    pub starts_with: &'static [UpgradeId],
     /// What a reinforcement pad brings them in place of what it brings their side.
     pub flown_in: Option<Flown>,
 }
@@ -1746,8 +1782,9 @@ pub struct Upgrade {
 pub enum Effect {
     /// Weapon damage, in percent of normal.
     /// Of `top`, the guns on top of it (`Def::guns`), else all the others. With `ground`, what it does
-    /// to aircraft stays what it is if that is another figure (`Weapon::air_damage`).
-    Damage { percent: i32, top: bool, ground: bool },
+    /// to aircraft stays what it is if that is another figure (`Weapon::air_damage`). With `missiles`, only
+    /// that of what it fires as such.
+    Damage { percent: i32, top: bool, ground: bool, missiles: bool },
     /// Rate of fire, in percent of normal (Zero Hour's `RATE_OF_FIRE`): the time between shots
     /// and a clip's reload are divided by it.
     Rate { percent: i32 },
@@ -1776,8 +1813,9 @@ pub enum Effect {
     Second { weapon: &'static Weapon, leads: bool },
     /// What its shots leave where they hit.
     Leaves(Residue),
-    /// What its shots leave (`Residue`, `Storm`) harms so much more, in percent.
-    Clouds { percent: i32 },
+    /// What its shots leave (`Residue`, `Storm`) harms so much more, in percent. Small ones, up to
+    /// `SMALL_CLOUD` wide, are `narrow` then.
+    Clouds { percent: i32, narrow: Option<Fx> },
     /// Its aura mends this percent of what it does, and speeds its side's fire up by so many more.
     Aura { share: i32, rate: i32 },
     /// It no longer goes up when destroyed (`Def::blast`).

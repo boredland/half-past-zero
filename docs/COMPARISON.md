@@ -230,6 +230,12 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Terrorist | Goes off by himself, or when blown up, burnt, lasered or run over; shot or poisoned he just dies | **Done** (`disarmed`) |
 | Booby trap, capturing | 7.5 s between two traps; a building taken teaches a Rebel 12, a Ranger 15, a Red Guard 4, Black Lotus 20 | **Done** |
 | Car bombs | Only out of civilian cars, which stand about on the maps | Out of any vehicle without a crew: our maps have no cars yet, and by the original's rule nobody could ever make one |
+| AP Rockets | Better the Scorpion's rocket too, which its arms dealer sells | **Done** (`missiles`) |
+| Anthrax Beta | Also makes the poison of tank shells worse: 2.5 within 7.5 in place of 2 within 12 | **Done** (`narrow`) |
+| Toxin General | Has Toxin Shells and Anthrax Beta from the start; the Scorpion's rocket is bought. Bus $1100; no booby traps, no netting. His Terrorist leaves poison and does 200 within 10 more, whatever he dies of. Anthrax Gamma: 40 a missile of the Stinger Site on the ground and 50 in the air | **Done** (`starts_with`, `parting`) |
+| Stealth General | A net for every building, $500 and 5 s each; the Hijacker is hidden on the move; no booby traps | **Done** (`netting`). The data also hide Workers for 20 s as they leave the stash, but those have nothing that could hide them: in the original it does nothing |
+| Demolition General | Booby traps from the start, no Anthrax Beta, the Scud Launcher explosive only, the truck high explosive only. Jarmen Kell lays timed charges (10) and remote ones (8), one to a thing | **Done** (`may_charge`), the same for the EU's Commando |
+| Suicide bombs | On command 500 within 18 and 300 within 50, for who is merely shot 50 within 60. Workers, tunnel and Battle Bus too; the Stinger Site 1,400 on command and 500 destroyed, the Combat Cycle and Scud Launcher 500 destroyed. Command center, palace, black market and cycle have the button, but no weapon to it, so that it does nothing | **Done**; there is no button where it would do nothing. The bus becomes its wreck first, which can go off in turn |
 
 ### Different, and it shows
 

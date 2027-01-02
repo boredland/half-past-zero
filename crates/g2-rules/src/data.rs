@@ -13,11 +13,11 @@ use std::path::Path;
 
 use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
-    CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
-    Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer,
-    Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin, Squad,
-    StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked, Upgrade,
-    UpgradeId, Veterancy, Waves, Weapon,
+    CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Disarmed, Door, Effect, Faction, Field, Fitting, Flown,
+    Gains, Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
+    Outer, Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin,
+    Squad, StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked,
+    Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -1572,7 +1572,21 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
             .or("ignores", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| v.upgrade(ids)).collect::<Res<_>>()?)))?,
         blast_by: t.get("blast_by", |v| v.upgrade(ids))?,
         blast_delay: t.or("blast_delay", 0, Val::time)?,
-        disarmed: t.or("disarmed", false, Val::bool)?,
+        disarmed: t.get("disarmed", |v| v.pick(&[("hurt", Disarmed::Hurt), ("poisoned", Disarmed::Poisoned)]))?,
+        parting: t.get("parting", |v| {
+            let mut p = v.table()?;
+            let parting = (
+                p.need("blast", blast)?,
+                p.get("better", |v| {
+                    let mut b = v.table()?;
+                    let better = (b.need("upgrade", |v| v.upgrade(ids))?, b.need("blast", blast)?);
+                    b.done()?;
+                    Ok(better)
+                })?,
+            );
+            p.done()?;
+            Ok(parting)
+        })?,
         masters: t.get("masters", |v| v.upgrade(ids))?,
         learns: t.or("learns", 20, Val::int)?,
         better_blast: t.get("better_blast", |v| {
@@ -1714,6 +1728,7 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
                 percent: t.need("percent", Val::int)?,
                 top: t.or("top", false, Val::bool)?,
                 ground: t.or("ground", false, Val::bool)?,
+                missiles: t.or("missiles", false, Val::bool)?,
             },
             1 => Effect::Health { add: t.need("add", Val::points)? },
             2 => Effect::Rate { percent: t.need("percent", Val::int)? },
@@ -1737,7 +1752,7 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
             14 => Effect::Aura { share: t.need("share", Val::int)?, rate: t.need("rate", Val::int)? },
             15 => Effect::Safe,
             17 => Effect::Wired,
-            18 => Effect::Clouds { percent: t.need("percent", Val::int)? },
+            18 => Effect::Clouds { percent: t.need("percent", Val::int)?, narrow: t.get("narrow", Val::dist)? },
             _ => Effect::Busts { damage: t.need("damage", Val::points)? },
         };
         t.done()?;
@@ -1806,6 +1821,8 @@ fn general<'a>(mut t: Entry<'a>, ids: &Ids, bases: &[(&str, bool, Fields<'a>)], 
             };
             Ok(leak(table.fields.into_iter().map(rank).collect::<Res<_>>()?))
         })?,
+        starts_with: t
+            .or("starts_with", &[][..], |v| Ok(leak(v.array()?.iter().map(|u| u.upgrade(ids)).collect::<Res<_>>()?)))?,
         flown_in: t.get("flown_in", |v| by_plane(v, ids))?,
     };
     t.done()?;

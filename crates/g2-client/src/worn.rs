@@ -41,18 +41,17 @@ const ALL: &[(&str, By, &str)] = &[
     ("GLA War Factory", By::Bought(FORT), "GLA War Factory +Fort"),
     ("GLA Tech Lab", By::Bought(FORT), "GLA Tech Lab +Fort"),
     ("GLA Black Market", By::Bought(FORT), "GLA Black Market +Fort"),
-    ("GLA Command Center", By::Bought(NETS), "GLA Command Center +Nets"),
-    ("GLA Supply Stash", By::Bought(NETS), "GLA Supply Stash +Nets"),
-    ("GLA Barracks", By::Bought(NETS), "GLA Barracks +Nets"),
-    ("GLA War Factory", By::Bought(NETS), "GLA War Factory +Nets"),
-    ("GLA Tech Lab", By::Bought(NETS), "GLA Tech Lab +Nets"),
-    ("GLA Black Market", By::Bought(NETS), "GLA Black Market +Nets"),
-    ("GLA Scud Storm", By::Bought(NETS), "GLA Scud Storm +Nets"),
+    ("GLA Command Center", By::Fitted, "GLA Command Center +Nets"),
+    ("GLA Supply Stash", By::Fitted, "GLA Supply Stash +Nets"),
+    ("GLA Barracks", By::Fitted, "GLA Barracks +Nets"),
+    ("GLA War Factory", By::Fitted, "GLA War Factory +Nets"),
+    ("GLA Tech Lab", By::Fitted, "GLA Tech Lab +Nets"),
+    ("GLA Black Market", By::Fitted, "GLA Black Market +Nets"),
+    ("GLA Scud Storm", By::Fitted, "GLA Scud Storm +Nets"),
     ("GLA Tunnel Network", By::Fitted, "GLA Tunnel Network +Nets"),
     ("GLA Rocket Site", By::Fitted, "GLA Rocket Site +Nets"),
 ];
 const FORT: &str = "Fortified Structures";
-const NETS: &str = "Camouflage Netting";
 
 /// What the technical comes on: the first is its plain model.
 const CHASSIS: [&str; 3] = ["GLA Technical", "GLA Technical +Open", "GLA Technical +Lorry"];
@@ -184,7 +183,9 @@ mod tests {
             if *by == By::Fitted {
                 use g2_sim::defs::AbilityKind;
                 let fits = |a: &g2_sim::defs::Ability| matches!(a.kind, AbilityKind::Fit { .. });
-                assert!(rules.defs[d].abilities.iter().any(fits), "{def} can't be fitted");
+                // Perhaps only a general's own.
+                let mut own = rules.defs.iter().filter(|d| d.name == *def);
+                assert!(own.any(|d| d.abilities.iter().any(fits)), "{def} can't be fitted");
             }
         }
     }

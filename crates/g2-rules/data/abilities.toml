@@ -172,13 +172,28 @@ range = 225
 act = { do = "unman" }
 cooldown = 30
 
-# What all of Short Fuse's can do once "Demolitions" is researched: far more than what goes up when
-# they are merely shot.
+# What Short Fuse's can do once "Demolitions" is researched: far more than what goes up when they are merely
+# shot, and in place of that. src: `Demo_SuicideDynamitePackPlusFire`.
 [self_destruct]
 name = "Self-destruct"
 kind = "detonate"
 needs = "demolitions"
-blast = { damage = 700, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 } }
+blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" }
+cooldown = 0
+
+# The Rocket Site has `Demo_SuicideDynamitePack` twice: one from the start, and one that the upgrade brings.
+[self_destruct_site]
+name = "Self-destruct"
+kind = "detonate"
+needs = "demolitions"
+blast = { damage = 1400, kind = "explosion", radius = 18, outer = { damage = 600, radius = 50 }, spares = "side" }
+cooldown = 0
+
+# The bus does no harm that way: it becomes the wreck it always leaves, and that can go off.
+[self_destruct_bus]
+name = "Self-destruct"
+kind = "detonate"
+needs = "demolitions"
 cooldown = 0
 
 # ---- What things are fitted out with, switched over to and told to do -------------------
@@ -371,15 +386,6 @@ cooldown = 0
 name = "Contaminate Ground"
 kind = "taint"
 weapon = { damage = 2, kind = "poison", splash = 75, range = 15, cooldown = 0.2, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } }
-stays = 10
-most = 180
-cooldown = 0
-
-# Green Wind's: src `ToxinTruckSprayerUpgraded` and `OCL_PoisonFieldUpgradedMedium`.
-[contaminate_strong]
-name = "Contaminate Ground"
-kind = "taint"
-weapon = { damage = 2.5, kind = "poison", splash = 75, range = 15, cooldown = 0.2, cloud = { radius = 80, damage = 2.5, every = 0.5, duration = 30, kind = "poison" } }
 stays = 10
 most = 180
 cooldown = 0

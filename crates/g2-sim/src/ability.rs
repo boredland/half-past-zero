@@ -99,7 +99,9 @@ impl World {
                     let seen = w.entity(t).is_some_and(|t| t.id != u && (knows || w.sees(player, t)));
                     seen && w.can_do(act, t) && w.open_to(act, player, t)
                 }
-                (AbilityAim::Do(_, act), Aim::Unit(t)) => w.attackable(player, t) && w.can_do(act, t),
+                (AbilityAim::Do(_, act), Aim::Unit(t)) => {
+                    w.attackable(player, t) && w.can_do(act, t) && w.may_charge(u, act, t)
+                }
                 (AbilityAim::At(_) | AbilityAim::Down, Aim::Point(p)) => w.map.contains(p),
                 (AbilityAim::Down, Aim::Unit(t)) => w.entity(t).is_some_and(|t| w.sees(player, t) && w.drops_into(t)),
                 _ => false,
@@ -250,7 +252,10 @@ impl World {
                         launch: None,
                     });
                 }
-                // Its blast goes off as it is swept away (`cleanup`).
+                // Its blast goes off as it is swept away (`cleanup`), if this isn't another in place of it.
+                if blast.is_some() {
+                    self.disarmed.push(id);
+                }
                 self.go_off(id);
             }
             AbilityKind::Act { act, .. } => {
