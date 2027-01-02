@@ -65,7 +65,7 @@ fn every_side_can_train_its_squads() {
 }
 
 /// Nobody comes before the first signal after the first wave has begun, at three minutes on Normal;
-/// then they do, and an idle player is beaten though nobody ever went looking for them.
+/// then they do (the GLA's last, as its first Scorpion gets its rocket before the squads get theirs), and an idle player is beaten though nobody ever went looking for them.
 #[test]
 fn normal_comes_at_the_signal_and_finishes_it() {
     let finish = |f: Faction| {
@@ -79,7 +79,7 @@ fn normal_comes_at_the_signal_and_finishes_it() {
         }
         let first = first.unwrap();
         println!("{f:?}: first hit at {first} s, won by {:?} at {} s", w.winner(), w.tick() / S);
-        assert!((180..300).contains(&first), "{f:?} first hit at {first} s");
+        assert!((180..330).contains(&first), "{f:?} first hit at {first} s");
         assert_eq!(w.winner(), Some(FOE), "{f:?}");
     };
     std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || finish(f))).map(|t| t.join().unwrap()));

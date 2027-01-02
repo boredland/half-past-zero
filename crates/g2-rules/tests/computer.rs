@@ -479,9 +479,9 @@ fn a_skirmish_begins_with_money() {
 fn bought(faction: Faction, level: AiLevel, credits: i64, forces: Vec<Force>) -> Vec<&'static str> {
     let mut s = seated(crater_ridge(), &[(Faction::Apa, None), (faction, Some(level))], forces);
     s.setup.players[1].starting_credits = credits;
-    // Nothing is given to it on top: not at the start, nor for the next building.
+    // Nothing is given to it on top: not at the start, nor for the next building or supply center.
     let waves = s.rules.waves.map(|(timing, waves)| {
-        let none = waves.iter().map(|w| Waves { pays: &[], ..*w }).collect::<Vec<_>>();
+        let none = waves.iter().map(|w| Waves { pays: &[], expansion: 0, ..*w }).collect::<Vec<_>>();
         (timing, &*none.leak())
     });
     let rules: &'static Rules = Box::leak(Box::new(Rules { start: &[], waves, ..*s.rules }));
