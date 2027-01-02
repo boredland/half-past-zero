@@ -107,7 +107,7 @@ mod tests {
                     }
                 }
                 open.extend(r.offers_for(general, id));
-                open.extend(d.comes_with.into_iter().chain(d.wreck).map(|c| r.own(general, c)));
+                open.extend(d.comes_with.into_iter().chain(d.wreck).chain(d.pilot).map(|c| r.own(general, c)));
             }
             for p in powers {
                 all.insert(("powers", p.name, find(Some(side), "powers", p.name)));

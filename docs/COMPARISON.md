@@ -70,7 +70,8 @@ writing the same thing and need a check, not a fix:
 - Howitzer and Rocket Artillery: the wait between shots is written as a cooldown, in the original as a reload
 - Terrorist, Bomb Truck: our own blast figures instead of the original's "kill itself" weapon
 - Angry Mob: one body with 500 hit points, against a nexus with separate people
-- **EU Spy Drone: 200 hit points against 100**. This one was a real difference. **Fixed**
+- **EU Spy Drone: 200 hit points against 100.** It is the Spy Drone of the power that has 200 and sees 250; for a while
+  ours had another drone's 100 and 500. **Fixed**
 
 ### Sight was wrong for most units
 
@@ -90,7 +91,7 @@ added unit radius:
 | EU Commando | 185 | 500 | | GLA Rocket Artillery | 410 | 300 |
 | EU Harvester | 300 | 600 | | APA Bunker | 300 | 200 |
 | EU Tech Lab | 120 | 400 | | APA Fighter | 380 | 300 |
-| EU Spy Drone | 250 | 500 | | APA Thunderfist, GLA Rocket Buggy, EU Assault APC | 360 | 300 |
+| EU Scout Drone | 250 | 500 | | APA Thunderfist, GLA Rocket Buggy, EU Assault APC | 360 | 300 |
 | EU Recon Trooper | 160 | 400 | | APA Sunstorm | 410 | 350 |
 | APA Crane and Harvester | 100 | 300 | | APA Heavy Tank | 235 | 200 |
 | Command centers | 120 | 300 | | | | |
@@ -209,6 +210,20 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
 | EU Harvester | Carries eight, drops men by rope | **Done** (`ropes.rs`): eight places, three for a vehicle, and its Recon Troopers come down on four ropes, to the ground or into a held house, where each takes on two. It hovers to take people in and doesn't land; stop it first, as it won't wait for them while it collects |
+| EU Fox | Five men ride in it and fire out; they die with it | **Done** (`garrison` in `units.toml`) |
+| Skyhammer's two Harvesters | A plain one for $950, and one for $1,200 with more armour, once there is a War Factory, whose eight passengers fire out | **Done** (`eu_combat_harvester`) |
+| Men ride to the attack | The USA's and the Superweapon General's computer loads its men before each attack on a base, and lets them out of what is nearly destroyed | **Done** (`loads` in `opponent.toml`), Normal and Hard |
+| EU Battle Drone | Comes down to its vehicle, welds at once below 60% and up to the full while that neither fights nor drives | **Done** (`World::welds`), and the drones fly at Zero Hour's 40 and 60 |
+| EU Cannon Turret | Lobs its shells, slower the nearer the target (75 to 300 a second); they follow it, as a tank's do | **Done** (`near` in `speed`) |
+| Skyhammer's carpet bombing | Costs a point, from the first rank on | **Done** |
+| Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
+| Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
+| Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
+| EU Rocket Trooper | Guided missiles: within 200 of a vehicle or aircraft and after a second's aim, 40 twice a second until it is destroyed or 250 away; the computer's use them | **Done** (`lock` in `abilities.toml`) |
+| EU Sentry Drone | Sets up for a second before it fires, packs up for one before it drives, and gains no rank | **Done** (`deploy`) |
+| EU Heavy Assault Laser | While no missile comes its point laser burns soldiers within 65, 100 a second | **Done** (`burns` in `guard`) |
+| EU Commando's charges | 8 remote and 10 timed at most, one of them on a target, whichever kind; he walks 100 away from each | **Done** (`most`, `flees`) |
+| EU APC | Can be sent to clean an area, 300 around a spot | **Done** (`wash`) |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | **Done** |
 
 ### The GLA's own
@@ -315,6 +330,7 @@ Read again in January 2027, each against the 1.04 data.
 | A building site | Starts at one hit point and gains as it is built | **Done.** Nor does anybody learn from knocking one down |
 | Building without a power plant | Half speed, the GLA all game (measured) | **Done** |
 | Short of power | What Zero Hour marks `POWERED` stops: Patriots and Gattling Cannons neither fire nor find who hides, Speaker Towers help nobody, superweapons neither charge nor fire and the particle beam goes out. All else works on, and everything still sees | **Done** (`needs_power`), the Eavesdropper too. The Gattling Cannon finds who hides within 200, ours as well |
+| Shock waves | Some explosions throw the units near them through the air: the bombs of two generals' Auroras, the Demolition General's trap, bunker busters, the largest powers. They fly off at the wave's force over their mass, tumble, and bounce; the drowned and the overturned die only if a second wave catches them in the air | **Done** (`thrown.rs`) for the bombs of Zenith and Skyhammer, the Blast Trap and Bunker Busters. Ours hold their fire meanwhile, and parked planes stay where they are |
 | Selling | About 6 s, the money at the end | **Done:** it can be shot down meanwhile, and then pays nothing |
 | Idle bulldozers | Repair what is damaged within 150 (the computer's 300) after 5 s, or clear mines there | **Done**, the GLA's workers too. Told to hold their position they stay |
 | Shut down | Microwave, interference, pulse bomb, hacker, saboteur, leaflets, a change of battle plan, a crew that is gone: the engine skips every update of what is disabled, unless it is only being carried (`GameLogic::update`, `getDisabledTypesToProcess`). So units and buildings find nobody who hides (`StealthDetectorUpdate`), though they still see, superweapons neither charge nor fire (`SpecialPowerModule`), the particle beam goes out and a Scud Storm's next rockets wait, as the building fires them itself. A nuclear missile that is off is off | **Done**, one rule for all (`Entity::works`). There a disabled command center can't call its powers either; ours only stops charging them |
@@ -338,6 +354,7 @@ The original's is a set of scripts, which we read from the game's own file.
 | Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | **Done:** teams of the original's make-up, five waves on Hard and four on Normal, at its times. Missions keep the old army |
 | Artillery that sets up | Nuke Cannons go to the front with the fourth and fifth wave's teams ("China H 4TH Wave Artillery F" and its like) | **Done:** the APA's Sunstorms leave with their squads. They were trained for them and then stood at home, where they also kept their squads from being made again |
 | Orders of a team | What it can't go without first (`AIPlayer::buildSpecificAITeam`) | **Done**, over all squads that are being trained. A Battle Bus used to come after every tank the others would have liked, and its eight men waited for good |
+| China's Hackers | One at a time, before every other team (priority 1000, the waves' 100 to 140): two on Easy and four on Normal as soon as it has an Internet Center, twelve on Hard from its Propaganda Center on; on the last two not while its base is attacked. $750 for each, but not for the Tank and the Nuke General ("China N Hackers", "China Build Condition - Hackers N", "China Behavior - Hacker Enter IC" and their like) | **Done** (`[hackers]` in `opponent.toml`). Before, only with $2,000 to spare and sent at enemy buildings first, so that in a poor match the center stood empty. Hard's teams also say `teamVeterancy` 3; the engine reads that (Team.cpp:760) and never uses it, so they start without a rank here too |
 | Where China's reactors stand | 127 or more from the other buildings but Speaker Towers (`SkirmishBuildList` in AIData.ini), so that one going up takes nothing along | **Done** for the APA's power plants and silo, as far as there is room |
 | Ways in | Middle, flank and back, by team | **Done**, along the paths the maps' authors drew (all 85 of the original's skirmish maps have them) |
 | Harassing | Hard sends teams after supply trucks | **Done** |
@@ -356,7 +373,7 @@ Each step is its own change, with the AI surveys run again after it.
 2. **Done. Easy:** small attacks at the original's times, no generals' powers, no handicap, and its buildings by the
    original's clock: a turret at 3:20, technology at 13:20, a superweapon at an hour. Its teams are in `opponent.toml`.
    Two differences are left: ours replaces each loss at once where the original waits until the whole team is dead,
-   and ours has to find the enemy first. China's two Hackers are left out.
+   and ours has to find the enemy first.
 3. **Done. How units behave:** a person's units take only targets in range and in view, leave plain buildings alone
    until told, and strike back together (`avenge.rs`). The computer's are as they were, but for one thing: turrets and
    houses with riflemen in them now count as much to them as units do.
@@ -373,6 +390,9 @@ Each step is its own change, with the AI surveys run again after it.
    Buildings block shots since (`sight.rs`), the EU Harvester carries men (`ropes.rs`), a house whose last man was
    killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
-   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out: China's Hackers,
-   teams of one specialist (Burton, Jarmen Kell, saboteurs), tunnels and demo traps out in the field, and bunkers and
-   loudspeakers for Overlords.
+   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out:
+   teams of one specialist (Burton, Jarmen Kell, saboteurs), and tunnels and demo traps out in the field.
+   **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
+   wave leaves, Overlords and Helixes are fitted out against what the enemy has, squads go for power or supplies first
+   where the original's do, empty vehicles get a crew and the EU's hurt go to the barracks. Its Hackers only
+   bring in money; they no longer walk off to switch buildings off, which no script of the original has them do.

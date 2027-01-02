@@ -10,8 +10,10 @@
 
 use super::base::{Look, is_supply};
 use super::{Ai, THINK_INTERVAL, base, near_base, other_starts, roles, stand_off, strength};
-use crate::command::CommandKind;
-use crate::defs::{Armour, BuildingRole, Cause, Class, DefId, Rules, Sort, Squad, Task, Timing, Waves};
+use crate::command::{Aim, CommandKind};
+use crate::defs::{
+    AbilityKind, Armour, BuildingRole, Cause, Class, Def, DefId, Faction, Prey, Rules, Sort, Squad, Task, Timing, Waves,
+};
 use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
 use crate::map::{AiLevel, Side};
@@ -22,6 +24,8 @@ use std::collections::BTreeMap;
 const GATHER: u32 = 10 * TICKS_PER_SECOND;
 /// How close to an enemy a carrier lets its men out.
 const UNLOAD: Fx = Fx::from_int(45);
+/// How long a squad waits at most for its men to get into its vehicles.
+const BOARD: u32 = 60 * TICKS_PER_SECOND;
 
 /// A squad there is, or that is being trained.
 #[derive(Clone, Debug)]
@@ -54,8 +58,12 @@ pub(super) struct Campaign {
     /// How many of its gifts it has had, and of a building's money.
     gifts: u8,
     paid: Vec<(DefId, u8)>,
+    /// Who it has been given money for that hack for it (`Ai::pay_hackers`).
+    pub(super) hackers: Vec<EntityId>,
     /// Money it is to be given this second.
     pub(super) grant: i64,
+    /// What the enemy has much of: soldiers, aircraft, tanks (`MUCH`).
+    much: [bool; 3],
     /// Where it is about to build another supply center, and when it may look for the next place.
     pub(super) site: Option<Vec2>,
     next_site: u32,
@@ -73,7 +81,12 @@ impl Campaign {
             put(b.squad as u64);
             b.units.iter().for_each(|&e| put(id(e)));
         }
-        put(self.tech as u64 | (self.weapon as u64) << 1 | (self.gifts as u64) << 8 | (self.next_site as u64) << 16);
+        let much = self.much.iter().enumerate().fold(0, |n, (i, &m)| n | (m as u64) << (i + 2));
+        put(self.tech as u64
+            | (self.weapon as u64) << 1
+            | much
+            | (self.gifts as u64) << 8
+            | (self.next_site as u64) << 16);
         put(self.due);
         for &(d, n) in &self.paid {
             put((d.0 as u64) << 8 | n as u64);
@@ -89,6 +102,10 @@ impl Campaign {
         self.bands.iter().any(|b| matches!(b.stage, Stage::Away(..)) && b.units.contains(&e))
     }
 }
+
+/// From how many on of its soldiers, aircraft and tanks the enemy has much of them, and under how many no longer.
+/// src: "China CT - WATCH Infantry", "Air" and "Tank" in Zero Hour's SkirmishScripts.scb.
+const MUCH: [(Sort, usize, usize); 3] = [(Sort::Soldiers, 25, 10), (Sort::Aircraft, 5, 4), (Sort::Tanks, 15, 8)];
 
 /// A clock's time for the waves, and which one is on.
 struct Now {
@@ -150,6 +167,13 @@ impl Ai {
             self.campaign.grant += gift.1 * self.income(world) / 100;
             self.campaign.gifts += 1;
         }
+        let enemy = self.enemy(world, look.home);
+        for (i, &(sort, many, few)) in MUCH.iter().enumerate() {
+            let has = world.entities().filter(|e| enemy.is_some() && e.owner == enemy && e.hp > 0);
+            let n = has.filter(|e| is_of(rules, e.def, sort)).count();
+            let much = &mut self.campaign.much[i];
+            *much = n >= if *much { few } else { many };
+        }
         self.come_due(look, now.clock);
         self.expand(look, waves, now.clock);
         if let Some(def) = self.plan(look).want
@@ -173,6 +197,20 @@ impl Ai {
         self.enlist(look, &timing, waves, &now);
     }
 
+    /// In a skirmish it is given money for each new hacker (`defs::Hackers`).
+    pub(super) fn pay_hackers(&mut self, look: &Look) {
+        let (world, rules) = (look.world, look.world.rules);
+        if !self.waves && !self.teams {
+            return;
+        }
+        let paid = world.player(self.player).general.is_none_or(|g| !rules.hackers.unpaid.contains(&g));
+        let gift = if paid { rules.hackers.gift * self.income(world) / 100 } else { 0 };
+        let now: Vec<_> = look.mine.iter().filter(|e| base::hacks(rules.def(e.def))).map(|e| e.id).collect();
+        let new = now.iter().filter(|e| !self.campaign.hackers.contains(e)).count();
+        self.campaign.grant += new as i64 * gift;
+        self.campaign.hackers = now;
+    }
+
     /// Notes which buildings' time has come (`Ai::wave_goals`). They are wanted from then on, whatever
     /// becomes of the money: Zero Hour's scripts put a building on the list once and for all.
     fn come_due(&mut self, look: &Look, clock: u32) {
@@ -185,6 +223,43 @@ impl Ai {
                 self.campaign.due |= 1 << i;
             }
         }
+    }
+
+    /// Whether this is when the squads leave that wait for the signal.
+    pub(super) fn sets_out(&self, world: &World) -> bool {
+        self.orders(world).is_some_and(|(timing, waves)| {
+            let wave = self.now(world, &timing).wave;
+            wave.is_some_and(|w| world.tick() % waves.every[w as usize] < THINK_INTERVAL)
+        })
+    }
+
+    /// What `u` is to be refitted as, of what it can: `Some(None)` for nothing. `None` where no script says, as for
+    /// who attacks by no clock.
+    ///
+    /// Half of the big tanks get a gatling gun once the enemy has many soldiers or aircraft, and half a speaker
+    /// once it has many tanks. `ordered`: what others have been told to become just now. src: "China CT - Overlords Build Gattlings" and "Build Prop". (There only those of a team that
+    /// something else has joined, and with the Nuke general all of it.)
+    pub(super) fn refit(&self, look: &Look, u: &Entity, into: &[DefId], ordered: &[DefId]) -> Option<Option<DefId>> {
+        let (world, rules) = (look.world, look.world.rules);
+        let (_, waves) = self.orders(world)?;
+        let band = self.campaign.bands.iter().find(|b| b.units.contains(&u.id));
+        if let Some(fitted) = band.and_then(|b| waves.squads[b.squad as usize].fitted) {
+            return Some(into.iter().copied().find(|&i| rules.counts_as(i, fitted)));
+        }
+        if rules.def(u.def).armour != Armour::Heavy {
+            return None;
+        }
+        let [soldiers, aircraft, tanks] = self.campaign.much;
+        let all = look.mine.iter().filter(|e| rules.kind(e.def) == rules.kind(u.def)).count();
+        let half = |i: DefId| {
+            let worn = look.mine.iter().filter(|e| e.def == i || e.fitting.is_some_and(|f| f.0 == i)).count();
+            (worn + ordered.iter().filter(|&&o| o == i).count()) * 2 < all
+        };
+        let armed = |i: DefId| rules.def(i).guns.iter().any(|g| g.is_some());
+        let of = |gun: bool| into.iter().copied().find(|&i| armed(i) == gun && half(i));
+        let gatling = || (soldiers || aircraft).then(|| of(true)).flatten();
+        let speaker = || tanks.then(|| of(false)).flatten();
+        Some(gatling().or_else(speaker))
     }
 
     /// How many of its army belong to no squad.
@@ -213,10 +288,7 @@ impl Ai {
         let credits = world.player(me).credits;
         let enemy = self.enemy(world, look.home);
         // Whatever goes on earning counts.
-        let line = |e: &Entity| {
-            let d = rules.def(e.def);
-            is_supply(d) || d.income.is_some() || d.garrison.is_some_and(|g| g.earn.is_some())
-        };
+        let line = |e: &Entity| earns_there(rules.def(e.def));
         let theirs = world.entities().filter(|e| e.owner == enemy && line(e)).count();
         let lines = look.mine.iter().filter(|e| line(e)).count();
         let more = (theirs >= 2 && lines <= 1)
@@ -273,6 +345,7 @@ impl Ai {
         let wanted = |s: &Squad| {
             let w = match s.cause {
                 Cause::Wave(w) => w as usize,
+                Cause::Crewless => return world.entities().any(|e| world.crewless(e.id)),
                 Cause::Has(sort, n) => return theirs().filter(|e| is_of(rules, e.def, sort)).count() >= n as usize,
                 Cause::Invaded(sort, n) => {
                     let inside = |e: &&Entity| is_of(rules, e.def, sort) && near_base(world, look.mine, e.pos);
@@ -430,7 +503,7 @@ impl Ai {
             self.leave_houses(world, mine, out);
             return;
         }
-        let signal = now.wave.is_some_and(|w| world.tick() % waves.every[w as usize] < THINK_INTERVAL);
+        let signal = self.sets_out(world);
         let mut bands = std::mem::take(&mut self.campaign.bands);
         // Those of no squad stay, unless one that is being trained takes them on or they are its `extra`.
         let spare: Vec<EntityId> = army
@@ -454,7 +527,7 @@ impl Ai {
             let task = waves.squads[b.squad as usize].task;
             let leaves = match task {
                 Task::Guard | Task::Join => false,
-                Task::Rush => b.stage == Stage::Ready,
+                Task::Rush | Task::Board => b.stage == Stage::Ready,
                 Task::Attack | Task::Raid => b.stage == Stage::Ready && signal,
             };
             if leaves {
@@ -474,6 +547,14 @@ impl Ai {
                     .copied()
                     .filter(|e| b.units.contains(&e.id))
                     .collect();
+                if waves.loads && s.task == Task::Attack {
+                    self.leave_wrecks(world, &units, out);
+                    let since = waits.unwrap_or(world.tick());
+                    if leg == 0 && world.tick() < since + BOARD && self.load_up(world, &units, out) {
+                        b.stage = Stage::Away(0, Some(since));
+                        continue;
+                    }
+                }
                 // Who has men along lets them out where the enemy is; they are of the squad then.
                 for &c in units.iter().filter(|e| carries(world, e) && !world.rules.def(e.def).fights()) {
                     let near = |e: &&&Entity| e.pos.distance(c.pos) - world.rules.def(e.def).radius <= UNLOAD;
@@ -498,7 +579,7 @@ impl Ai {
         if broke {
             // Nothing left to wait for.
             let idle: Vec<&Entity> = guards.iter().copied().filter(|e| e.order == Order::Idle).collect();
-            self.hunt(world, &idle, home, out);
+            self.hunt(world, &idle, Prey::Dear, home, out);
             return;
         }
         let threat = seen.iter().filter(|e| strength(world, e) > 0 && !world.rules.def(e.def).floats);
@@ -522,6 +603,40 @@ impl Ai {
         self.occupy(world, mine, &idle, home, out);
     }
 
+    /// The men among `units` get into the vehicles among them, as many as there is room for; whether
+    /// anybody is still on the way in.
+    ///
+    /// src: `TEAM_LOAD_TRANSPORTS`, with which Zero Hour's "USA Attack Enemy Base" scripts begin.
+    fn load_up(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) -> bool {
+        let bound = |e: &Entity| match e.order {
+            Order::Garrison { container } => units.iter().any(|c| c.id == container).then_some(container),
+            _ => None,
+        };
+        let mut boards = units.iter().any(|e| bound(e).is_some());
+        let mut men = units.iter().filter(|e| world.rules.def(e.def).can_garrison() && bound(e).is_none());
+        for c in units.iter().filter(|c| world.rules.def(c.def).is_unit() && !failing(world, c)) {
+            let Some(room) = world.garrison_room(self.player, c.id) else { continue };
+            let coming = units.iter().filter(|e| bound(e) == Some(c.id)).count();
+            let on: Vec<EntityId> = men.by_ref().take((room as usize).saturating_sub(coming)).map(|e| e.id).collect();
+            if !on.is_empty() {
+                boards = true;
+                out.push(CommandKind::Garrison { units: on, container: c.id });
+            }
+        }
+        boards
+    }
+
+    /// Men get out of a vehicle that is nearly done for, and go on with the squad.
+    ///
+    /// src: Zero Hour's "USA Leave Transports": with less than a quarter of its health.
+    fn leave_wrecks(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) {
+        for c in units.iter().filter(|c| failing(world, c)) {
+            if !world.occupants(c.id).is_empty() {
+                out.push(CommandKind::Evacuate { container: c.id });
+            }
+        }
+    }
+
     /// Takes a squad on along its way once those who go before have waited a little for the rest, and
     /// after that sends it hunting. Returns where on its way it is now, and since when somebody waits.
     fn march(
@@ -536,8 +651,14 @@ impl Ai {
         let tick = world.tick();
         let idle: Vec<&Entity> = units.iter().copied().filter(|e| e.order == Order::Idle).collect();
         let way = squad.side.and_then(|side| self.way(world, home, side)).unwrap_or(&[]);
-        if leg as usize > way.len() && squad.task != Task::Raid {
-            self.hunt(world, units, home, out);
+        let prey = if squad.task == Task::Raid { Prey::Supply } else { squad.prey };
+        if squad.task == Task::Board {
+            let rest = self.board(world, units, out);
+            self.hunt(world, &rest, prey, home, out);
+            return (1, None);
+        }
+        if leg as usize > way.len() {
+            self.hunt(world, units, prey, home, out);
             return (leg, None);
         }
         if idle.is_empty() {
@@ -565,9 +686,7 @@ impl Ai {
                 return (leg + 1, None);
             }
         }
-        if squad.task != Task::Raid || !self.raid(world, &idle, out) {
-            self.hunt(world, &idle, home, out);
-        }
+        self.hunt(world, &idle, prey, home, out);
         (way.len() as u16 + 1, None)
     }
 
@@ -577,28 +696,48 @@ impl Ai {
         world.map.ways.iter().find(|w| w.to == enemy.0 && w.side == side).map(|w| &w.points[..])
     }
 
-    /// `units` go for the enemy's collectors and where those unload; whether there are any.
-    fn raid(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) -> bool {
-        let at = middle(units);
-        let prey = world.entities().filter(|e| {
-            let d = world.rules.def(e.def);
-            world.known_foe(self.player, e)
-                && e.hp > 0
-                && e.inside.is_none()
-                && (is_supply(d) || d.collector().is_some() && !d.is_constructor())
-        });
-        let Some(prey) = prey.min_by_key(|e| (e.pos.distance(at), e.id)) else { return false };
-        if world.attackable(self.player, prey.id) {
-            out.push(CommandKind::Attack { units: units.iter().map(|e| e.id).collect(), target: prey.id });
-        } else {
-            send(world, units.iter().copied(), stand_off(prey.pos, world.rules.def(prey.def).radius, at), out);
+    /// Each of `units` gets into the nearest thing on the map with nobody in it, one into each; returns those for
+    /// whom there is none.
+    fn board<'a>(&self, world: &World, units: &[&'a Entity], out: &mut Vec<CommandKind>) -> Vec<&'a Entity> {
+        let bound = |e: &&Entity| match e.order {
+            Order::Garrison { container } if world.crewless(container) => Some(container),
+            _ => None,
+        };
+        let mut taken: Vec<EntityId> = units.iter().filter_map(bound).collect();
+        let mut rest = Vec::new();
+        for &u in units.iter().filter(|e| bound(e).is_none()) {
+            let free = world.entities().filter(|v| world.crewless(v.id) && !taken.contains(&v.id));
+            let free = free.filter(|v| {
+                world.admits(v.id, u.id)
+                    && world.nav.same_area(world.nav.free_point(v.pos), world.nav.free_point(u.pos))
+            });
+            match free.min_by_key(|v| (v.pos.distance(u.pos), v.id)) {
+                Some(v) => {
+                    taken.push(v.id);
+                    out.push(CommandKind::Garrison { units: vec![u.id], container: v.id });
+                }
+                None => rest.push(u),
+            }
         }
-        true
+        rest
+    }
+
+    /// What `u` lets fall on whom it is over, if it is one who flies and that is ready: its slot.
+    fn bomb(&self, world: &World, u: &Entity) -> Option<u8> {
+        let d = world.rules.def(u.def);
+        let upgrades = &world.player(self.player).upgrades;
+        let ready = d.abilities.iter().enumerate().position(|(slot, a)| {
+            matches!(a.kind, AbilityKind::Salvo { .. })
+                && u.ability_at[slot] <= world.tick()
+                && a.needs.is_none_or(|n| upgrades.contains(&n))
+        });
+        ready.filter(|_| d.flies()).map(|slot| slot as u8)
     }
 
     /// Each of `units` goes for what is worth most to it (`prize`) and near: Zero Hour's hunt sees everything,
-    /// and looks for something better every second.
-    fn hunt(&self, world: &World, units: &[&Entity], home: Vec2, out: &mut Vec<CommandKind>) {
+    /// and looks for something better every second. Who has a bomb drops it there.
+    fn hunt(&self, world: &World, units: &[&Entity], first: Prey, home: Vec2, out: &mut Vec<CommandKind>) {
+        let side = world.player(self.player).faction;
         let there = |e: &&Entity| {
             let d = world.rules.def(e.def);
             world.known_foe(self.player, e)
@@ -609,7 +748,7 @@ impl Ai {
                 && !d.floats
         };
         let prey: Vec<(i64, &Entity)> =
-            world.entities().filter(there).map(|e| (prize(world.rules, e.def), e)).collect();
+            world.entities().filter(there).map(|e| (prize(world.rules, e.def, first, side), e)).collect();
         // Who goes for the same one goes together.
         let mut after: Vec<(EntityId, Vec<&Entity>)> = Vec::new();
         let mut lost: Vec<&Entity> = Vec::new();
@@ -633,6 +772,14 @@ impl Ai {
         for (target, units) in after {
             let t = world.entity(target).unwrap();
             if world.attackable(self.player, target) {
+                let mut units = units;
+                units.retain(|u| {
+                    let bomb = self.bomb(world, u);
+                    if let Some(slot) = bomb {
+                        out.push(CommandKind::Ability { units: vec![u.id], slot, aim: Aim::Point(t.pos) });
+                    }
+                    bomb.is_none()
+                });
                 let (armed, others): (Vec<&Entity>, Vec<&Entity>) =
                     units.into_iter().partition(|e| world.rules.def(e.def).fights());
                 let units: Vec<EntityId> =
@@ -663,6 +810,11 @@ impl Ai {
     }
 }
 
+/// Whether money comes in at the building `d`.
+fn earns_there(d: &Def) -> bool {
+    d.is_building() && (is_supply(d) || d.income.is_some() || d.garrison.is_some_and(|g| g.earn.is_some()))
+}
+
 /// Whether `def` is one of a sort. What Zero Hour's lists name one by one is told by armour and guns here.
 fn is_of(rules: &Rules, def: DefId, sort: Sort) -> bool {
     let d = rules.def(def);
@@ -681,11 +833,43 @@ fn is_of(rules: &Rules, def: DefId, sort: Sort) -> bool {
 /// (100 of its units).
 const FARTHER: i64 = 25;
 
-/// What a squad on the hunt goes for first. Where the money comes in is last of all.
-/// src: the "Tank Priority" sets in Zero Hour's SkirmishScripts.scb, which Normal's and Hard's teams go by; what
-/// they don't name counts for 1.
-fn prize(rules: &Rules, def: DefId) -> i64 {
+/// What a squad of `side` on the hunt goes for first. Where the money comes in is last of all, but for who hunts
+/// just that.
+/// src: the "Tank Priority" sets in Zero Hour's SkirmishScripts.scb, which Normal's and Hard's teams go by, "Supply Lines
+/// Priority" and "Power Priority"; what they don't name counts for 1.
+fn prize(rules: &Rules, def: DefId, first: Prey, side: Faction) -> i64 {
     let d = rules.def(def);
+    let role = d.role();
+    let works = [BuildingRole::Factory, BuildingRole::Superweapon];
+    let works = role.is_some_and(|r| works.contains(&r));
+    match first {
+        Prey::Dear => {}
+        Prey::Supply => {
+            let earns = d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }));
+            return match role {
+                _ if d.collector().is_some() || earns => 150,
+                _ if earns_there(d) => 148,
+                None => 1,
+                Some(BuildingRole::PowerPlant) => 35,
+                _ if works => 27,
+                _ => 26,
+            };
+        }
+        Prey::Power => {
+            return match role {
+                _ if d.is_constructor() && d.collector().is_none() || d.is_unit() && base::finds(d) => 27,
+                None => 1,
+                Some(BuildingRole::PowerPlant) if side == Faction::Apa => 32,
+                Some(BuildingRole::PowerPlant) => 150,
+                Some(BuildingRole::Tunnel) => 29,
+                _ if d.is_battery() && d.blast.is_none() => 29,
+                Some(BuildingRole::Factory) => 28,
+                Some(BuildingRole::Superweapon) => 27,
+                Some(BuildingRole::Lab) if base::is_tech(rules, def) => 27,
+                _ => 26,
+            };
+        }
+    }
     match d.class {
         Class::Unit { constructor, collector, .. } => match d.armour {
             _ if d.unique || base::finds(d) => 30,
@@ -710,6 +894,11 @@ fn prize(rules: &Rules, def: DefId) -> i64 {
 fn posted(world: &World, e: &Entity) -> bool {
     let Order::Garrison { container } = e.order else { return false };
     world.entity(container).is_some_and(|c| base::takes_men(world.rules.def(c.def)))
+}
+
+/// Whether it has less than a quarter of its health left.
+fn failing(world: &World, e: &Entity) -> bool {
+    e.hp as i64 * 4 < world.max_hp(e) as i64
 }
 
 /// Whether there is somebody inside `e`, or it is one they shoot from.

@@ -74,10 +74,11 @@ fn what_is_on_the_line_is_destroyed() {
         }));
     }
     hit.sort_unstable();
-    assert_eq!(hit, ["EU Aegis Tank", "EU Power Plant", "GLA Rebel"]);
+    // And one of the two men who run out of the power plant.
+    assert_eq!(hit, ["EU Aegis Tank", "EU Power Plant", "EU Recon Trooper", "GLA Rebel"]);
     assert!(has(&s.w, "EU Supply Center") && has(&s.w, "EU Bulldozer") && !has(&s.w, "EU Power Plant"));
     let (me, foe) = (s.w.stats(P0), s.w.stats(P1));
-    assert_eq!((me.units_lost, me.buildings_lost, me.kills), (1, 1, 0));
+    assert_eq!((me.units_lost, me.buildings_lost, me.kills), (2, 1, 0));
     assert_eq!((foe.units_lost, foe.kills), (1, 0));
 }
 

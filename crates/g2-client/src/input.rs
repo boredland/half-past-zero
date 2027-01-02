@@ -454,15 +454,25 @@ fn ability_ready(sim: &Sim, sel: &[EntityId], slot: u8) -> (Vec<EntityId>, bool)
 
 /// Those of `units` who can capture a building now, and in which slot they have it.
 fn captors(sim: &Sim, units: &[EntityId]) -> Option<(u8, Vec<EntityId>)> {
-    use g2_sim::defs::{AbilityAim, Act};
+    able(sim, units, g2_sim::defs::Act::Capture)
+}
+
+/// Those of `units` who can get into `vehicle` and bring it their rank, and in which slot they have that.
+fn pilots(sim: &Sim, units: &[EntityId], vehicle: EntityId) -> Option<(u8, Vec<EntityId>)> {
+    let act = g2_sim::defs::Act::Crew;
+    able(sim, units, act).filter(|_| sim.world.would_do(act, sim.local, vehicle))
+}
+
+fn able(sim: &Sim, units: &[EntityId], act: g2_sim::defs::Act) -> Option<(u8, Vec<EntityId>)> {
+    use g2_sim::defs::AbilityAim;
     let known = &sim.world.player(sim.local).upgrades;
-    let captures = |a: &g2_sim::defs::Ability| {
-        matches!(a.kind.aim(), AbilityAim::Do(_, Act::Capture)) && a.needs.is_none_or(|n| known.contains(&n))
+    let does = |a: &g2_sim::defs::Ability| {
+        matches!(a.kind.aim(), AbilityAim::Do(_, what) if what == act) && a.needs.is_none_or(|n| known.contains(&n))
     };
     (0..g2_sim::defs::MAX_ABILITIES as u8).find_map(|slot| {
         let can = |id: &EntityId| {
             let a = sim.world.entity(*id).and_then(|e| sim.world.rules.def(e.def).abilities.get(slot as usize));
-            a.is_some_and(captures) && ability_ready(sim, &[*id], slot).1
+            a.is_some_and(does) && ability_ready(sim, &[*id], slot).1
         };
         let who: Vec<EntityId> = units.iter().copied().filter(can).collect();
         (!who.is_empty()).then_some((slot, who))
@@ -1020,6 +1030,14 @@ fn give_orders(
         Some(t) if t.owner == Some(me) && t.construction.is_some() && t.hole.is_none() => {
             [Some(CommandKind::Construct { units, site: t.id }), None]
         }
+        // A pilot takes the wheel; the rest move there.
+        Some(t) if !attack_move && let Some((slot, who)) = pilots(sim, &units, t.id) => {
+            let others: Vec<_> = units.into_iter().filter(|u| !who.contains(u)).collect();
+            [
+                Some(CommandKind::Ability { units: who, slot, aim: g2_sim::command::Aim::Unit(t.id) }),
+                (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
+            ]
+        }
         // Constructors mend a damaged building of our side's, damaged units have themselves mended
         // at one for their sort; the rest move there.
         Some(t) if units.iter().any(|&u| sim.world.repairs_at(u, t.id)) => {
@@ -1131,6 +1149,7 @@ fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool 
     let infantry = sel.0.iter().any(|&id| sim.world.admits(own.id, id));
     let mends = sel.0.iter().any(|&id| sim.world.repairs_at(id, own.id));
     own.owner == Some(me) && own.construction.is_some() && own.hole.is_none()
+        || pilots(sim, &sel.0, own.id).is_some()
         || mends
         || (infantry && sim.world.garrison_room(me, own.id).is_some_and(|room| room > 0))
 }

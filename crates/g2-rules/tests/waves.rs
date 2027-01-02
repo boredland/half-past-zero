@@ -1,11 +1,13 @@
 //! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
 
+use g2_rules::generals::{PRISM, ZENITH};
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
-use g2_sim::defs::{Cause, GeneralId, Squad, Task, Timing, Waves};
+use g2_sim::command::Aim;
+use g2_sim::defs::{Cause, GeneralId, Prey, Squad, Task, Timing, Waves};
 use g2_sim::map::{Side, Way};
 use g2_sim::world::Event;
-use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Rules, Vec2, World};
+use g2_sim::{AiLevel, DefId, EntityId, Faction, Fx, MatchSetup, Order, PlayerId, PlayerSetup, Rules, Vec2, World};
 
 const S: u32 = g2_sim::TICKS_PER_SECOND;
 const US: PlayerId = PlayerId(0);
@@ -81,6 +83,35 @@ fn normal_comes_at_the_signal_and_finishes_it() {
         assert_eq!(w.winner(), Some(FOE), "{f:?}");
     };
     std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || finish(f))).map(|t| t.join().unwrap()));
+}
+
+/// The EU's computer has its men ride to the attack, and so has Zenith's; Prism's walk, as the scripts of
+/// Zero Hour's Laser General never load anybody.
+#[test]
+fn the_eus_men_ride_to_the_attack() {
+    // With a few starts, as in one of them they may fall before they are in.
+    let rides = |general, more: i64| {
+        // Against somebody who lasts until its men attack, with the second wave.
+        let mut s = setup(Faction::Eu, general, AiLevel::Normal);
+        s.players[0].ai = Some(AiLevel::Normal);
+        s.players.iter_mut().for_each(|p| p.starting_credits += more);
+        let mut w = World::new(&s, rules());
+        let mut most = 0;
+        while w.winner().is_none() && w.tick() < 10 * 60 * S {
+            w.step();
+            let aboard = |e: &&g2_sim::Entity| {
+                e.owner == Some(FOE)
+                    && e.inside.and_then(|c| w.entity(c)).is_some_and(|c| rules().kind(c.def) == EU_FOX)
+            };
+            most = most.max(w.entities().filter(aboard).count());
+        }
+        most
+    };
+    for (general, ride) in [(None, true), (Some(ZENITH), true), (Some(PRISM), false)] {
+        let n: Vec<_> = (0..4).map(|k| rides(general, 200 * k)).collect();
+        println!("{general:?}: {n:?}");
+        assert_eq!(n.iter().any(|&n| n > 0), ride, "{general:?}: {n:?}");
+    }
 }
 
 /// Hard is given its money at Zero Hour's times, the GLA half of it at first and of all that only its share
@@ -247,7 +278,16 @@ fn reaches_us(r: &'static Rules, faction: Faction, def: DefId) -> bool {
 #[test]
 fn artillery_that_sets_up_goes_along() {
     let units = &[(APA_SUNSTORM, 1, 1)];
-    let squad = Squad { cause: Cause::Wave(0), task: Task::Attack, side: None, wait: 0, refills: false, units };
+    let squad = Squad {
+        cause: Cause::Wave(0),
+        task: Task::Attack,
+        side: None,
+        wait: 0,
+        refills: false,
+        units,
+        fitted: None,
+        prey: Prey::Dear,
+    };
     let r = only(Faction::Apa, &[squad], APA_SUNSTORM);
     assert!(reaches_us(r, Faction::Apa, APA_SUNSTORM));
 }
@@ -256,7 +296,16 @@ fn artillery_that_sets_up_goes_along() {
 /// the eight men who were to ride in it waited for good.
 #[test]
 fn the_fewest_come_first() {
-    let squad = |units| Squad { cause: Cause::Wave(0), task: Task::Guard, side: None, wait: 0, refills: false, units };
+    let squad = |units| Squad {
+        cause: Cause::Wave(0),
+        task: Task::Guard,
+        side: None,
+        wait: 0,
+        refills: false,
+        units,
+        fitted: None,
+        prey: Prey::Dear,
+    };
     let squads = [squad(&[(GLA_SCORPION, 1, 40)]), squad(&[(GLA_BATTLE_BUS, 1, 1)])];
     let mut w = World::new(&setup(Faction::Gla, None, AiLevel::Hard), only(Faction::Gla, &squads, GLA_BATTLE_BUS));
     let count = |w: &World, def| w.entities().filter(|e| e.def == def).count();
@@ -309,6 +358,75 @@ fn an_alarm_is_answered() {
     let seen = starts.map(|credits| hunters(Some(AiLevel::Hard), credits));
     println!("{seen:?}");
     assert!(seen.iter().any(|s| s.is_some()));
+}
+
+/// The APA's computer trains Saboteurs before its squads: two on Easy and four on Normal once it has a Network Center,
+/// twelve on Hard once it has a Tech Lab. They work at home, and it is given $750 for each, but for two of its generals.
+#[test]
+fn hackers_come_before_the_squads() {
+    /// Since when it might train them, when the first came, the most at a time, how many in all, how often it was given
+    /// that much, and whether one ever went for anything.
+    #[derive(Debug, Default)]
+    struct Seen {
+        ready: Option<u32>,
+        first: Option<u32>,
+        most: usize,
+        all: Vec<EntityId>,
+        paid: usize,
+        strayed: bool,
+    }
+    let play = |level, general, credits| {
+        let mut s = setup(Faction::Apa, general, level);
+        s.players[0].ai = Some(level);
+        // Easy's center comes so late that the EU's Easy has lost by then.
+        s.players[0].faction = if level == AiLevel::Easy { Faction::Apa } else { Faction::Eu };
+        s.players.iter_mut().for_each(|p| p.starting_credits = credits);
+        let mut w = World::new(&s, rules());
+        let (mut seen, needs) = (Seen::default(), if level == AiLevel::Hard { APA_TECH_LAB } else { APA_NETWORK });
+        while w.winner().is_none() && seen.ready.is_none_or(|t| w.tick() < t + 300 * S) && w.tick() < 30 * 60 * S {
+            let before = w.stats(FOE).given;
+            w.step();
+            seen.paid += (w.stats(FOE).given - before == 750) as usize;
+            let ours = || w.entities().filter(|e| e.owner == Some(FOE) && e.hp > 0);
+            if ours().any(|e| e.is_complete() && rules().kind(e.def) == needs) {
+                seen.ready = seen.ready.or(Some(w.tick()));
+            }
+            let now: Vec<_> = ours().filter(|e| rules().kind(e.def) == APA_SABOTEUR).collect();
+            seen.first = seen.first.or((!now.is_empty()).then_some(w.tick()));
+            seen.most = seen.most.max(now.len());
+            seen.strayed |= now.iter().any(|e| matches!(e.order, Order::Cast { aim: Aim::Unit(_), .. }));
+            let new: Vec<_> = now.iter().map(|e| e.id).filter(|e| !seen.all.contains(e)).collect();
+            seen.all.extend(new);
+        }
+        seen
+    };
+    let general = |name| rules().generals.iter().position(|g| g.name == name).map(|i| GeneralId(i as u16));
+    let cases = [
+        (AiLevel::Easy, None, 2, true),
+        (AiLevel::Normal, None, 4, true),
+        (AiLevel::Hard, None, 12, true),
+        (AiLevel::Normal, general("Ten Thousand"), 4, true),
+        (AiLevel::Normal, general("Iron Tide"), 4, false),
+        (AiLevel::Normal, general("Critical Mass"), 4, false),
+    ];
+    std::thread::scope(|s| {
+        for (level, general, most, paid) in cases {
+            let all = [6_000, 9_000, 12_000].map(|c| s.spawn(move || play(level, general, c)));
+            s.spawn(move || {
+                let seen = all.map(|h| h.join().unwrap());
+                let what = format!("{level:?} {general:?}: {seen:#?}");
+                println!("{what}");
+                assert!(seen.iter().any(|s| s.most == most), "{what}");
+                for s in &seen {
+                    assert!(s.most <= most && !s.strayed, "{what}");
+                    assert!(s.first.is_none_or(|t| s.ready.is_some_and(|r| r < t)), "{what}");
+                    // Now and then another gift falls on the same second.
+                    let n = s.all.len();
+                    assert!(if paid { s.paid <= n && s.paid + 1 >= n } else { s.paid == 0 }, "{what}");
+                }
+            });
+        }
+    });
 }
 
 /// In a skirmish Hard has its bunkers early and its cannon turrets after the money at 6:30, and

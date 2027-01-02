@@ -4,10 +4,12 @@
 mod common;
 
 use common::*;
+use g2_rules::generals::SHORT_FUSE;
 use g2_rules::ids::*;
-use g2_sim::mission::{Difficulty, Force, MissionId};
+use g2_rules::rules;
+use g2_sim::mission::{Campaign, Difficulty, Force, Mission, MissionId, Side};
 use g2_sim::world::Event;
-use g2_sim::{CommandKind, EntityId, Faction, Fx, Order, Vec2, World};
+use g2_sim::{CommandKind, EntityId, Faction, Fx, Order, Rules, Vec2, World};
 
 /// An EU tank and dozer west of the river.
 fn west(more: &[Force]) -> Stage {
@@ -286,4 +288,39 @@ fn who_stands_on_a_bridge_does_not_close_it() {
     w.submit(P0, CommandKind::Move { units: vec![goes], target: Vec2::from_int(260, 200) });
     until(&mut w, 60 * S, "the other over", |w| w.entity(goes).unwrap().pos.x > Fx::from_int(230));
     assert!(stand.iter().all(|&u| w.entity(u).unwrap().pos.distance(Vec2::from_int(200, 200)) < Fx::from_int(9)));
+}
+
+/// A shock wave throws who stands at the edge of a deck over its railing, down to the ground beside it.
+#[test]
+fn who_is_thrown_off_a_deck_lies_beside_it() {
+    let forces = vec![
+        Force::new(0, GLA_CC, 60, 60),
+        Force::new(1, APA_CC, 350, 60),
+        Force::new(0, GLA_DEMO_TRAP, 200, 189),
+        Force::new(1, APA_HEAVY_TANK, 200, 202),
+    ];
+    let side = |faction, general| Side { faction, credits: 0, ai: None, general, builds: None };
+    let mission = Mission {
+        campaign: Campaign::HalfPastZero,
+        key: "test",
+        name: "Test",
+        map: "Crater Ridge",
+        briefing: "",
+        sides: Box::leak(Box::new([side(Faction::Gla, Some(SHORT_FUSE)), side(Faction::Apa, None)])),
+        forces: Box::leak(forces.into_boxed_slice()),
+        objectives: &[],
+        triggers: &[],
+    };
+    let rules: &'static Rules = Box::leak(Box::new(Rules { missions: Box::leak(Box::new([mission])), ..*rules() }));
+    let mut w =
+        World::with_mission(&rules.missions[0].setup(valley(), 1, None), rules, MissionId(0), Difficulty::Normal);
+    let tank = first(&w, P1, APA_HEAVY_TANK);
+    let e = w.entity(tank).unwrap();
+    assert_eq!(w.bridge_of(e), Some(0), "{:?}", e.pos);
+    let trap = w.entities().find(|e| w.rules.def(e.def).name == "GLA Blast Trap").unwrap().id;
+    w.submit(P0, CommandKind::Ability { units: vec![trap], slot: 0, aim: g2_sim::command::Aim::Here });
+    until(&mut w, 3 * S, "the blast", |w| w.entity(tank).unwrap().thrown.is_some());
+    until(&mut w, 10 * S, "it lies still", |w| w.entity(tank).unwrap().thrown.is_none());
+    let e = w.entity(tank).unwrap();
+    assert!(w.bridge_of(e).is_none() && e.pos.y > Fx::from_int(205), "{:?} on {:?}", e.pos, w.bridge_of(e));
 }

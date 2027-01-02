@@ -171,6 +171,7 @@ impl World {
                         kind: DamageKind::Mine,
                         outer: None,
                         spares: Spares::Side,
+                        shock: None,
                     };
                     let spot = self.nav.level(at, Side::Ground);
                     self.burst(POWER_SOURCE, f.owner, None, spot, burst, [None, None]);
