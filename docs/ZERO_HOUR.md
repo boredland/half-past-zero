@@ -289,8 +289,8 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
 - On Hard Burton, Black Lotus, Jarmen Kell and the Saboteur come as teams of one. They do nothing on the way and do what they
   are for at the enemy's base. A Rebel sent alone has a worker follow who builds a tunnel between the bases (`zone`,
   the map's own "CombatZone") and one at the enemy's, and demo traps in between (`builds`).
-- Hackers: two on Easy and four on Normal once the Internet Center stands, twelve heroes on Hard once the Propaganda Center
-  does. The computer is given $750 for each, as in the original.
+- Hackers: two on Easy and four on Normal once the Internet Center stands, twelve on Hard once the Propaganda Center
+  does. The computer is given $750 for each, but not as the Tank or the Nuke General, as in the original.
 - Comanches and the two sides' anti-aircraft vehicles that guard on Hard go out between the bases for good once the enemy has
   artillery there (`sallies`).
 - A building is wanted from its time in the scripts on, once there was the money to spare the scripts ask for.
