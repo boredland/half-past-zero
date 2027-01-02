@@ -296,6 +296,11 @@ pub enum Event {
         at: Vec2,
         found: crate::salvage::Find,
     },
+    /// `unit` got out of something of its owner's that was destroyed (`Def::pilot`, `Def::survivors`), so nobody
+    /// trained it. Output only.
+    GotOut {
+        unit: EntityId,
+    },
     /// `player`'s unit of def `from` at `at` was destroyed and left an `into` standing (the
     /// Battle Bus its wreck). Output only.
     Transformed {
@@ -424,6 +429,7 @@ pub struct ShellInFlight {
     pub kind: crate::defs::DamageKind,
     pub outer: Option<crate::defs::Outer>,
     pub spares: crate::defs::Spares,
+    pub shock: Option<crate::defs::Shock>,
     /// What it leaves (`Shell::residue`), and how far its neutrons reach (`Weapon::neutron`).
     pub residue: Option<crate::defs::Residue>,
     pub neutron: Fx,
@@ -443,6 +449,7 @@ impl ShellInFlight {
             kind: self.kind,
             outer: self.outer,
             spares: self.spares,
+            shock: self.shock,
         }
     }
 }
@@ -564,6 +571,8 @@ pub struct World {
     /// by `resolve_shots`. The owner travels with the shot because a shell's gun may be gone
     /// by the time it lands. Empty between ticks, so it needs no hash.
     pub(crate) shots: Vec<Shot>,
+    /// Who was run over this tick, for `cleanup`.
+    pub(crate) crushed: Vec<EntityId>,
     /// Interference and marks dealt this tick, applied with the shots. Empty between ticks.
     pub(crate) touches: Vec<(EntityId, Touch)>,
     /// What units have done with their hands this tick (`Act`): who, to what.
@@ -755,6 +764,7 @@ impl World {
             nav_key: u64::MAX,
             roads: Default::default(),
             shots: Vec::new(),
+            crushed: Vec::new(),
             touches: Vec::new(),
             acts: Vec::new(),
             shells: Vec::new(),
@@ -895,6 +905,7 @@ impl World {
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
+            thrown: None,
             statuses: Vec::new(),
             subdued: 0,
             guard_at: 0,
@@ -1318,6 +1329,7 @@ impl World {
                     Effect::Range { percent } => range += percent - 100,
                     Effect::Leaves(cloud) => leaves = Some(cloud),
                     Effect::Clouds { percent } => hotter += percent - 100,
+                    Effect::Busts { wave, .. } => w.wave = wave,
                     _ => {}
                 }
             }
@@ -1662,6 +1674,7 @@ impl World {
         self.spring_mines();
         self.step_minefields();
         self.radiate();
+        self.scorch();
         self.hurt_crews();
         self.run_over();
         self.resolve_shots();
@@ -1834,7 +1847,8 @@ impl World {
         let vehicle = d.is_unit() && !d.flies() && d.armour != crate::defs::Armour::Infantry && !d.is_constructor();
         let fits = g.is_some_and(|g| g.vehicles == 1 || g.vehicles > 1 && d.radius <= LOADABLE);
         let rides = vehicle && container != unit && fits && self.occupants(unit).is_empty();
-        (d.can_garrison() || rides) && (only.is_empty() || self.rules.names(only, u.def))
+        let outside = d.outdoors && self.rules.def(c.def).is_building();
+        (d.can_garrison() && !outside || rides) && (only.is_empty() || self.rules.names(only, u.def))
     }
 
     pub(crate) fn enterable(&self, player: PlayerId, container: EntityId, unit: EntityId) -> bool {
@@ -3732,6 +3746,9 @@ impl World {
     }
 
     fn update_unit(&mut self, id: EntityId) {
+        if self.tumble(id) {
+            return;
+        }
         let e = self.entities.get(id).unwrap();
         // One with its crew dead stands where it is.
         if e.owner.is_none() {
@@ -3776,7 +3793,8 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let d = self.rules.def(e.def);
         let (pos, speed, radius, owner, order) = (e.pos, self.speed_of(e), d.radius, e.owner.unwrap(), e.order);
-        let deploy = d.deploy.map(|mut dep| {
+        let armed = d.armed_by.is_none_or(|u| self.player(owner).upgrades.contains(&u)) && (d.drain == 0 || e.powered);
+        let deploy = d.deploy.filter(|_| armed).map(|mut dep| {
             // Switched over, it sets up its other gun.
             dep.weapon = d.other.filter(|_| e.switched).unwrap_or(dep.weapon);
             dep.weapon = self.unit_weapon(e, dep.weapon);
@@ -3852,7 +3870,6 @@ impl World {
         );
         let swoops = attacks || matches!(order, Order::Guard { engaged: Some(_), .. });
         let speed = self.jet_speeds(e).filter(|_| swoops).map_or(speed, |s| s[0]);
-        let armed = d.armed_by.is_none_or(|u| self.player(owner).upgrades.contains(&u)) && (d.drain == 0 || e.powered);
         let weapon =
             self.first_weapon(e).filter(|_| armed && !self.spent(e)).map(|w| from_edge(self.unit_weapon(e, w)));
         // One that only fires set up: on the move it has the gun, with no reach at all.
@@ -4935,6 +4952,7 @@ impl World {
                     kind: w.kind,
                     outer: w.outer,
                     spares: w.spares,
+                    shock: w.shock,
                     residue: s.residue,
                     neutron: w.neutron,
                     storm: w.storm,
@@ -5051,6 +5069,9 @@ impl World {
         if w.splash > Fx::ZERO || w.outer.is_some() {
             self.burst(shooter, owner, Some(def), at, w.burst(), [Some(shooter), target]);
         }
+        if let Some(wave) = w.wave.filter(|_| !flying) {
+            self.burst(shooter, owner, Some(def), at, wave, [target, None]);
+        }
         if w.neutron > Fx::ZERO {
             self.neutron_blast(shooter, owner, at, w.neutron, false);
         }
@@ -5111,6 +5132,7 @@ impl World {
         except: [Option<EntityId>; 2],
     ) {
         use crate::defs::Spares;
+        let mut thrown = Vec::new();
         for e in self.entities.iter() {
             if !self.hurts(e) || e.inside.is_some() || except.contains(&Some(e.id)) || self.aloft(e) {
                 continue;
@@ -5133,6 +5155,14 @@ impl World {
             }
             if let Some(damage) = burst.damage_to(self.resists_of(e), gap) {
                 self.shots.push(Shot::spread(burst.kind, shooter, owner, e.id, damage));
+            }
+            if burst.shock.is_some() && gap <= burst.reach() {
+                thrown.push(e.id);
+            }
+        }
+        if let Some(shock) = burst.shock {
+            for id in thrown {
+                self.throw(id, at, shock);
             }
         }
     }
@@ -5186,6 +5216,34 @@ impl World {
         self.entities.get_mut(by).unwrap().guard_at = tick + ticks;
         self.events.push(Event::Intercepted { by, from, at });
         true
+    }
+
+    /// Point defences whose laser has nothing else to do turn it on the nearest enemy soldier in reach.
+    ///
+    /// src: Zero Hour's `PointDefenseLaserUpdate`, its `SecondaryTargetTypes`.
+    fn scorch(&mut self) {
+        let tick = self.tick;
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            let Some(g) = self.rules.def(e.def).guard.filter(|g| g.burns > 0 && e.guard_at <= tick) else { continue };
+            let Some(owner) = e.owner.filter(|_| e.hp > 0 && e.inside.is_none() && !e.stunned()) else { continue };
+            let near = self
+                .entities
+                .iter()
+                .filter(|t| {
+                    self.rules.def(t.def).is_unit() && self.rules.def(t.def).armour == crate::defs::Armour::Infantry
+                })
+                .filter(|t| t.hp > 0 && t.inside.is_none() && self.hostile(owner, t.owner))
+                .filter(|t| t.pos.distance(e.pos) <= g.range && self.sees(owner, t))
+                .min_by_key(|t| (t.pos.distance(e.pos), t.id));
+            let Some(t) = near else { continue };
+            let (from, at, target) = (e.pos, t.pos, t.id);
+            let kind = crate::defs::DamageKind::Laser;
+            let damage = crate::defs::resisted(g.burns, kind, self.resists_of(t));
+            self.entities.get_mut(id).unwrap().guard_at = tick + g.ticks;
+            self.shots.push(Shot::spread(kind, id, owner, target, damage));
+            self.events.push(Event::Intercepted { by: id, from, at });
+        }
     }
 
     /// Every second, units that burn what is near them (`Def::aura`) do.
@@ -5329,7 +5387,7 @@ impl World {
 
     /// Unit `id` gains `ranks` veterancy ranks, as far as rank 3: its experience rises to the
     /// new rank's threshold.
-    pub(crate) fn promote(&mut self, id: EntityId, ranks: u8) {
+    pub fn promote(&mut self, id: EntityId, ranks: u8) {
         let e = self.entities.get(id).unwrap();
         let Some(v) = self.rules.def(e.def).veterancy.filter(|_| ranks > 0) else { return };
         let before = self.rank(e);
@@ -5570,7 +5628,7 @@ impl World {
         // A soldier counts as this wide, so that he has to be under it, not beside it.
         let man_wide = Fx::from_ratio(1, 4);
         let (mut heavy, mut men) = (Vec::new(), Vec::new());
-        for e in self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none()) {
+        for e in self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none() && e.thrown.is_none()) {
             let d = self.rules.def(e.def);
             if d.crusher > 0 && d.is_unit() && !d.flies() && e.vel != Vec2::ZERO {
                 heavy.push(e.id);
@@ -5625,7 +5683,7 @@ impl World {
     fn resolve_shots(&mut self) {
         for shot in core::mem::take(&mut self.shots) {
             let Shot { shooter, by, target, damage, kind, splash, after, .. } = shot;
-            let Some(t) = self.entities.get(target) else { continue };
+            let Some(t) = self.entities.get(target).filter(|t| !t.unharmed()) else { continue };
             let held = t.owner.is_some_and(|o| self.plans(o)[1]) && crate::outfit::drilled(self.rules.def(t.def));
             let damage = if held && !after { (damage as i64 * crate::defs::PLAN_TAKEN / 100) as i32 } else { damage };
             let tick = self.tick;
@@ -5644,6 +5702,9 @@ impl World {
             }
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;
+            if killed && shot.kind == crate::defs::DamageKind::Crush {
+                self.crushed.push(target);
+            }
             // What a weapon has sent is no unit: nobody has built, lost or beaten one.
             // Nor is what goes up again in a hole a building, until it stands.
             let counts = t.sent.is_none() && t.hole.is_none();
@@ -5923,7 +5984,8 @@ impl World {
         let mut walls: Vec<Hull> = Vec::new();
         for e in self.entities.iter() {
             let d = self.rules.def(e.def);
-            if e.hp <= 0 || e.inside.is_some() || e.flight.is_some_and(|f| !f.aloft()) || d.is_support_jet() {
+            let up = e.thrown.is_some() || e.flight.is_some_and(|f| !f.aloft());
+            if e.hp <= 0 || e.inside.is_some() || up || d.is_support_jet() {
                 continue;
             }
             let mut hull = Hull {
@@ -6169,7 +6231,8 @@ impl World {
             .copied()
             .filter(|&id| {
                 let e = self.entities.get(id).unwrap();
-                self.rules.def(e.def).is_unit() && e.inside.is_none() && e.flight.is_none_or(|f| f.aloft())
+                let up = e.thrown.is_some() || e.flight.is_some_and(|f| !f.aloft());
+                self.rules.def(e.def).is_unit() && e.inside.is_none() && !up
             })
             .collect();
         let statics: Vec<(Vec2, Fx)> = ids
@@ -6335,6 +6398,8 @@ impl World {
             }
         }
         self.wreck_parked();
+        let crushed = core::mem::take(&mut self.crushed);
+        let mut out = Vec::new();
         // Units inside a destroyed building or vehicle take their share of it (`Garrison::harm`), and who
         // lives gets out; in a tunnel network they move to another standing tunnel of it, and die with
         // the last (Zero Hour's `TunnelContain`).
@@ -6404,8 +6469,14 @@ impl World {
                         launch: None,
                     });
                 }
+                if !owner_out {
+                    out.extend(self.gets_out(id, crushed.contains(&id)));
+                }
                 self.entities.despawn(id);
             }
+        }
+        for o in out {
+            self.get_out(o);
         }
         // A house whose last man was killed in it is anybody's again.
         let held: std::collections::BTreeSet<EntityId> = self.entities.iter().filter_map(|e| e.inside).collect();
