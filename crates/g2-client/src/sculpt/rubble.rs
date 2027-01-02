@@ -80,6 +80,8 @@ struct Cut {
     thick: Option<f32>,
     /// It is a gun on a ring about this, and goes from the way it last aimed.
     aims: Option<Vec3>,
+    /// When it is there, as in `Chunk::when`.
+    when: u8,
 }
 
 /// The side of a plane where `normal · p < at`.
@@ -137,7 +139,7 @@ pub struct Chunk {
     /// What it starts turned about, if it does the way the building's gun last aimed.
     pub aims: Option<Vec3>,
     /// Whether it was there when the building came down: a bit for each battle plan that was more
-    /// than half set up, and `NO_PLAN`.
+    /// than half set up, and `NO_PLAN`. A silo whose missile is up has the first.
     pub when: u8,
     /// Its meshes, near and far, and whether they are in the owner's colour.
     pub meshes: Vec<(bool, [Mesh; 2])>,
@@ -158,18 +160,21 @@ pub(super) fn fall(name: &str, faction: Option<Faction>, built: &Built, snow: Op
         carve(&plan, faction, near, false, stored(which, false)),
         carve(&plan, faction, far, true, stored(which, true)),
     );
-    let chunks = |cuts: &[Cut], when: u8, near: Vec<Sheets>, far: Vec<Sheets>| -> Vec<Chunk> {
+    let chunks = |cuts: &[Cut], when: Option<u8>, near: Vec<Sheets>, far: Vec<Sheets>| -> Vec<Chunk> {
         let all = (0..).zip(near).zip(far);
-        all.filter_map(|((k, n), f)| chunk(&plan, cuts.get(k), when, n, f)).collect()
+        all.filter_map(|((k, n), f)| {
+            chunk(&plan, cuts.get(k), when.unwrap_or(cuts.get(k).map_or(ALWAYS, |c| c.when)), n, f)
+        })
+        .collect()
     };
-    let mut all = chunks(&plan.cuts, ALWAYS, near, far);
+    let mut all = chunks(&plan.cuts, None, near, far);
     for gear in &plan.gear {
         let parts = || built.near.iter().zip(&built.far).filter(|(p, _)| gear.takes(p.motion));
         let near: Vec<(Slot, Shape)> = parts().map(|(p, _)| (p.slot, raised(&p.shape, p.motion))).collect();
         let far: Vec<(Slot, Shape)> = parts().map(|(p, s)| (p.slot, raised(s, p.motion))).collect();
         let [near, far] = [(near, false), (far, true)]
             .map(|(s, far)| carve_by(&plan, &gear.cuts, faction, s.iter().map(|(slot, s)| (*slot, s)), far, &[]));
-        all.extend(chunks(&gear.cuts, gear.when, near, far));
+        all.extend(chunks(&gear.cuts, Some(gear.when), near, far));
     }
     all.push(heap(&plan));
     let chunks = all;
@@ -730,14 +735,14 @@ mod tests {
             let tall = built.near.iter().flat_map(|p| &p.shape.pos).map(|p| p.y).fold(0.0, f32::max);
             let whole: f32 = plan.stands(&built).map(|(p, _)| p.shape.area()).sum();
             let stands = plan.stands(&built).map(|(p, _)| (p.slot, &p.shape));
-            let cut = carve(&plan, faction(k as u8), stands, false, &[]);
+            let cut = carve(&plan, faction(k as u16), stands, false, &[]);
             let dealt: f32 = cut.iter().map(|s| s.plain.area() + s.team.area()).sum();
             check((dealt / whole - 1.0).abs() < 0.01, format!("{dealt} of {whole} square metres"));
             // A strip here and there has nothing left to take where two halls meet.
             let empty = |s: &&Sheets| s.plain.pos.is_empty() && s.team.pos.is_empty();
             let missing = cut.iter().filter(empty).count();
             check(missing <= 2, format!("{missing} cuts come out empty"));
-            let fall = fall(name, faction(k as u8), &built, None).unwrap();
+            let fall = fall(name, faction(k as u16), &built, None).unwrap();
             let count = |far: usize| -> usize {
                 let mesh = |m: &(bool, [Mesh; 2])| m.1[far].indices().map_or(0, |i| i.len() / 3);
                 fall.chunks.iter().flat_map(|c| &c.meshes).map(mesh).sum()
@@ -823,7 +828,7 @@ mod tests {
         }
     }
 
-    fn k_of(name: &str) -> u8 {
+    fn k_of(name: &str) -> u16 {
         model_of(name).unwrap()
     }
 }
