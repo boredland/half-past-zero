@@ -235,6 +235,49 @@ fn bunker_busters_empty_a_building() {
     assert!(hp(&w, man) <= 20, "{}", hp(&w, man));
 }
 
+/// Every hit with them sets off a shock wave as well: who stands near flies off, away from it, and
+/// can do nothing until they lie still. Without them nobody does.
+#[test]
+fn bunker_busters_throw_who_stands_near() {
+    for bought in [false, true] {
+        let mut w = scene(
+            [Eu, Apa],
+            &[
+                (0, "EU Airfield", 60, 300),
+                (0, "EU Stealth Helicopter", 60, 300),
+                (0, "EU Fox LRV", 200, 250),
+                (1, "APA Bunker", 200, 200),
+                (1, "APA Warlord Tank", 200, 190),
+            ],
+        );
+        if bought {
+            research(&mut w, P0, "EU Airfield", "Bunker Busters");
+        }
+        let (bunker, tank) = (the(&w, P1, "APA Bunker"), the(&w, P1, "APA Warlord Tank"));
+        let at = w.entity(tank).unwrap().pos;
+        let plane = the(&w, P0, "EU Stealth Helicopter");
+        attack(&mut w, P0, plane, bunker);
+        until(&mut w, 60 * S, "a hit", |w| hp(w, bunker) < w.max_hp(w.entity(bunker).unwrap()) / 100);
+        run(&mut w, 1);
+        assert_eq!(w.entity(tank).unwrap().thrown.is_some(), bought);
+        if !bought {
+            continue;
+        }
+        w.submit(P1, CommandKind::Move { units: vec![tank], target: Vec2::from_int(240, 190) });
+        let mut top = Fx::ZERO;
+        let flies = until(&mut w, 20 * S, "it lies still", |w| {
+            let t = w.entity(tank).unwrap().thrown;
+            top = top.max(t.map_or(Fx::ZERO, |t| t.height));
+            t.is_none()
+        });
+        let e = w.entity(tank).unwrap();
+        assert!(flies > S / 2 && top > Fx::ONE, "{flies} ticks, {top:?} high");
+        assert!(e.pos.y < at.y - Fx::from_int(3), "away from the bunker: {:?}", e.pos);
+        run(&mut w, 2 * S);
+        assert!(w.entity(tank).unwrap().pos.x > at.x + Fx::ONE, "then it drives on");
+    }
+}
+
 /// Nuclear tanks are faster and go up when destroyed; before the research they do neither.
 #[test]
 fn nuclear_tanks_drive_faster_and_blow_up() {

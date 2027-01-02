@@ -120,7 +120,9 @@ impl Lines {
     /// What the unit called `def` answers with; a general's own version speaks as the unit it
     /// stands in for.
     pub fn unit(&self, def: &str, r: Response, turn: usize) -> Option<Sound> {
-        self.say(&format!("{}/{}", crate::alpha::stands_for(def), r.suffix()), turn)
+        // A pilot on foot talks as he did in the air.
+        let who = if def == "EU Pilot" { "EU Fighter" } else { crate::alpha::stands_for(def) };
+        self.say(&format!("{who}/{}", r.suffix()), turn)
     }
 
     pub fn announcer(&self, side: Faction, kind: Kind) -> Option<Sound> {

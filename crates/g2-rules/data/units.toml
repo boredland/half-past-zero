@@ -60,6 +60,7 @@ body = [19, 32]
 speed = 30
 damaged_speed = 25
 momentum = { gain = 30, damaged = 8, brakes = 50 }
+mass = 75
 sight = 200
 constructor = true
 experience = 0
@@ -131,6 +132,7 @@ sight = 400
 experience = [20, 20, 40, 60]
 ranks = { at = [100, 200, 400] }
 weapon = "infantry_rocket"
+abilities = ["guided_missiles"]
 
 [[unit]]
 id = "eu_sniper"
@@ -203,7 +205,10 @@ turret = { rate = 180, rests = 5 }
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 weapon = { damage = 10, kind = "vulcan", range = 150, cooldown = 0.2 }
+# src: AmericaVehicleHumvee, TransportContain: five slots, PassengersAllowedToFire.
+garrison = { capacity = 5, fires = true }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_aegis"
@@ -225,6 +230,7 @@ experience = [100, 100, 200, 400]
 ranks = { at = [200, 300, 600] }
 weapon = "tank_gun"
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_howitzer"
@@ -250,6 +256,7 @@ ranks = { at = [200, 400, 800] }
 weapon = { damage = 150, kind = "explosion", outer = { damage = 50, radius = 25 }, range = 350, min_range = 100, cooldown = 7, aim = 0.25, scatter_infantry = 20, spares = "kin", shell = { radius = 10, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 }, missile = true }
 needs = ["eu_tech_lab"]
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_apc"
@@ -272,7 +279,7 @@ cleans = 100
 aura = { radius = 100, infantry = 4, vehicles = 5 }
 garrison = { capacity = 3, heal_time = 4, harm = 10, exit = 0.25 }
 sight = 400
-abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+abilities = ["battle_drone", "scout_drone", "hellfire_drone", "clean_area"]
 
 [[unit]]
 id = "eu_laser"
@@ -294,8 +301,10 @@ turret = 180
 experience = [100, 100, 200, 400]
 ranks = { at = [200, 300, 600] }
 weapon = { damage = 60, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, cooldown = 2, speed = 300 }
-guard = { range = 65, every = 1 }
+# src: PaladinPointDefenseLaser; SecondaryTargetTypes = INFANTRY.
+guard = { range = 65, every = 1, burns = 100 }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_assault_apc"
@@ -321,6 +330,7 @@ weapon = { damage = 20, kind = "small_arms", range = 300, cooldown = 0.2, target
 second_weapon = { damage = 0, kind = "laser", range = 200, cooldown = 0.2, mark = { status = "marked", percent = 150, duration = 0.25 } }
 guard = { range = 100, every = 0.25 }
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_railgun"
@@ -346,6 +356,7 @@ weapon = { damage = 50, kind = "subdual_building", range = 200, cooldown = 0.1, 
 aura = { radius = 100, damage = 32, kind = "microwave" }
 needs = ["eu_tech_lab"]
 abilities = ["battle_drone", "scout_drone", "hellfire_drone"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_sentry"
@@ -365,8 +376,8 @@ damaged_speed = 50
 momentum = { gain = 60, brakes = 60 }
 turret = { rate = 180, rests = 1 }
 experience = [50, 50, 100, 150]
-ranks = { at = [100, 150, 300] }
-weapon = { damage = 8, kind = "vulcan", range = 150, cooldown = 0.2 }
+# src: AmericaVehicleSentryDrone: DeployStyleAIUpdate with PackTime and UnpackTime 1000, IsTrainable = No.
+deploy = { time = 1, weapon = { damage = 8, kind = "vulcan", range = 150, cooldown = 0.2 } }
 armed_by = "sentry_gun"
 stealth = true
 still = true
@@ -391,6 +402,7 @@ body = [18, 39]
 speed = 30
 damaged_speed = 25
 momentum = { gain = 30, damaged = 8, brakes = 50 }
+mass = 75
 sight = 300
 constructor = true
 experience = 0
@@ -412,6 +424,7 @@ body = [15, 32]
 speed = 40
 damaged_speed = 20
 momentum = { gain = 240, damaged = 180, brakes = 50 }
+mass = 5
 sight = 300
 experience = 50
 collector = { capacity = 300, load_time = 5, unload_time = 0.4, lines_up = 5.7 }
@@ -511,6 +524,7 @@ radius = 14
 hull = [26, 18]
 body = [18, 30]
 speed = 25
+mass = 40
 sight = 300
 turret = 120
 experience = [100, 100, 200, 400]
@@ -560,6 +574,7 @@ radius = 14
 hull = [30, 20]
 body = [19, 32]
 speed = 40
+mass = 40
 sight = 360
 turret = 180
 experience = [50, 50, 100, 150]
@@ -626,6 +641,7 @@ radius = 14
 hull = [30, 20]
 body = [19, 32]
 speed = 40
+mass = 40
 sight = 360
 strikes_back = "never"
 unasked = "never"
@@ -902,6 +918,7 @@ body = [14, 36]
 speed = 90
 damaged_speed = 80
 momentum = { gain = 100, brakes = 50 }
+mass = 40
 sight = 300
 turret = 240
 experience = [25, 25, 50, 100]
@@ -1032,6 +1049,7 @@ hull = [36, 14]
 body = [15, 36]
 speed = 40
 damaged_speed = 25
+mass = 40
 sight = 300
 unasked = "hidden"
 turret = 360
@@ -1060,6 +1078,7 @@ body = [6, 19]
 speed = 120
 damaged_speed = 90
 momentum = { gain = 90, damaged = 80, brakes = 60 }
+mass = 15
 sight = 300
 watch = 180
 unasked = "never"
@@ -1103,6 +1122,7 @@ hull = [38, 16]
 body = [17, 36]
 speed = 70
 damaged_speed = 50
+mass = 40
 sight = 200
 experience = 50
 garrison = { capacity = 8, fires = true, exit = 0.25 }
@@ -1128,6 +1148,7 @@ body = [15, 37]
 speed = 50
 turns = 90
 experience = 50
+mass = 40
 sight = 200
 strikes_back = "never"
 # It goes off beside what it was sent at, and wherever it is destroyed.
@@ -1153,6 +1174,7 @@ body = [13, 30]
 speed = 20
 damaged_speed = 15
 momentum = { gain = 160, damaged = 120, brakes = 50 }
+mass = 40
 sight = 300
 watch = 180
 unasked = "never"
@@ -1199,6 +1221,7 @@ second_weapon = { damage = 50, kind = "jet_missile", splash = 5, outer = { damag
 second_leads = true
 hides_after = 1.5
 abilities = ["rocket_pods"]
+pilot = "eu_pilot"
 
 [[unit]]
 id = "eu_fighter"
@@ -1221,6 +1244,7 @@ jet = {}
 experience = [50, 50, 100, 150]
 ranks = { at = [100, 200, 400] }
 weapon = { damage = 100, kind = "jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 100, targets = "both", cooldown = 0.15, clip = { shots = 4, reload = 8 }, missile = true }
+pilot = "eu_pilot"
 
 # Seen only while it fires.
 [[unit]]
@@ -1246,6 +1270,7 @@ hides_after = 1.5
 experience = [100, 100, 200, 300]
 ranks = { at = [200, 300, 600] }
 weapon = { damage = 100, kind = "stealth_jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 220, speed = { from = 75, to = 300, gain = 900 }, min_range = 60, cooldown = 0.2, clip = { shots = 2, reload = 8 }, missile = true }
+pilot = "eu_pilot"
 
 # One bomb, brought in faster than anything can follow; slow and frail on the way home.
 [[unit]]
@@ -1269,6 +1294,7 @@ experience = [200, 200, 400, 400]
 ranks = { at = [200, 400, 800] }
 weapon = { damage = 400, kind = "bomb", splash = 20, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } }
 needs = ["eu_tech_lab"]
+pilot = "eu_pilot"
 
 # Its missiles set fire to what is around them in Zero Hour; here the outer blast stands for it.
 [[unit]]
@@ -1342,6 +1368,42 @@ like = "apa_transport"
 abilities = ["napalm_bomb"]
 garrison = { capacity = 5, fires = true, fort = true, vehicles = 3, exit = 0.1 }
 
+# Skyhammer's other Chinook, from whose doors those in it fire.
+# src: AirF_AmericaVehicleChinook (AirforceGeneral.ini): eight slots, PassengersAllowedToFire, 1.25 s a box and 3 s
+# to unload.
+[[unit]]
+id = "eu_combat_harvester"
+name = "EU Combat Harvester"
+like = "eu_harvester"
+cost = 1200
+build_time = 25
+hp = 350
+experience = 60
+needs = ["eu_factory"]
+collector = { capacity = 600, load_time = 11.25, unload_time = 3, lines_up = 4.2 }
+garrison = { capacity = 8, vehicles = 3, fires = true }
+guard = { range = 65, every = 0.25 }
+
+# Whoever drove or flew something with a rank gets out of it, and brings his rank to another vehicle.
+# src: AmericaInfantryPilot, BasicHumanLocomotorPlus25; on the ground and in the air EjectPilotDie.
+[[unit]]
+id = "eu_pilot"
+name = "EU Pilot"
+faction = "eu"
+hp = 100
+armour = "infantry"
+resists = "infantry"
+radius = 7
+speed = 30
+damaged_speed = 20
+turns = 500
+sight = 300
+watch = 150
+experience = 10
+ranks = { at = [1, 2, 3] }
+abilities = ["crew"]
+outdoors = true
+
 # The bomb truck's two other bombs, and both in one.
 # src: the `FireWeaponWhenDeadBehavior`s of `GLAVehicleBombTruck`; the bio bomb leaves `PoisonFieldMedium`.
 [[unit]]
@@ -1377,12 +1439,13 @@ armour = "light"
 resists = "tank_drone"
 radius = 5
 body = [13, 12]
-speed = 90
+speed = 40
+damaged_speed = 20
 sight = 150
 strikes_back = "drone"
 turret = 360
 flies = true
-experience = 5
+experience = 10
 weapon = { damage = 1, kind = "small_arms", range = 110, cooldown = 0.1 }
 mends = 10
 
@@ -1395,7 +1458,8 @@ armour = "light"
 resists = "tank_drone"
 radius = 5
 body = [10, 10]
-speed = 90
+speed = 60
+damaged_speed = 30
 flies = true
 experience = 5
 sight = 500
@@ -1411,7 +1475,8 @@ armour = "light"
 resists = "tank_drone"
 radius = 5
 body = [16, 13]
-speed = 90
+speed = 60
+damaged_speed = 30
 sight = 500
 strikes_back = "drone"
 turret = 360
@@ -1421,12 +1486,12 @@ weapon = { damage = 40, kind = "explosion", splash = 5, scatter_infantry = 10, r
 
 # What powers send (powers.toml): never built, and beyond anyone's orders.
 
-# It hovers where it was sent.
+# It hovers where it was sent. src: AmericaVehicleSpyDrone, MaxHealth 200, FinalVision 250.
 [[unit]]
 id = "eu_spy_drone"
 name = "EU Spy Drone"
 faction = "eu"
-hp = 100
+hp = 200
 armour = "light"
 resists = "plane"
 radius = 5
@@ -1435,7 +1500,7 @@ speed = 0
 flies = true
 stealth = true
 detection = 250
-sight = 500
+sight = 250
 strikes_back = "drone"
 experience = 0
 

@@ -170,13 +170,13 @@ impl Ai {
             .collect();
         let army: Vec<&&Entity> = mine
             .iter()
-            .filter(|e| world.rules.def(e.def).is_unit() && world.rules.def(e.def).weapon().is_some())
+            .filter(|e| world.rules.def(e.def).is_unit() && world.rules.def(e.def).is_armed())
             .filter(|e| e.inside.is_none() && !world.rules.def(e.def).flies())
             .collect();
         let points: Vec<Vec2> = army.iter().map(|e| e.pos).collect();
         let near = |p: Vec2| army.iter().filter(move |e| e.pos.distance(p) <= f.radius);
         let fight = |p: Vec2| {
-            enemies.iter().any(|e| world.rules.def(e.def).weapon().is_some() && e.pos.distance(p) <= Fx::from_int(40))
+            enemies.iter().any(|e| world.rules.def(e.def).is_armed() && e.pos.distance(p) <= Fx::from_int(40))
         };
         let hurt = |p: Vec2| near(p).map(|e| (world.max_hp(e) - e.hp).max(0) as i64).sum::<i64>();
         let weight = |p: Vec2| {
@@ -262,7 +262,7 @@ impl Ai {
             .iter()
             .copied()
             .filter(|e| rules.def(e.def).is_unit() && e.inside.is_none() && !world.scripted(e.id))
-            .filter(|e| rules.def(e.def).weapon().is_some() || squads && rules.def(e.def).fights())
+            .filter(|e| rules.def(e.def).is_armed() || squads && rules.def(e.def).fights())
             .filter(|e| rules.def(e.def).jet.is_none() && !busy.contains(&e.id))
             .filter(|e| !matches!(e.order, Order::Cast { .. } | Order::Escort { .. } | Order::Strike { .. }))
             .collect();
@@ -271,7 +271,7 @@ impl Ai {
         let army: Vec<_> = army.into_iter().filter(|e| !placed.contains(&e.id) && !posted.contains(&e.id)).collect();
         let siege = |e: &&&Entity| {
             let d = rules.def(e.def);
-            !squads && d.weapon().is_none() && d.deploy.is_some() && e.inside.is_none() && !world.scripted(e.id)
+            !squads && !d.is_armed() && d.deploy.is_some() && e.inside.is_none() && !world.scripted(e.id)
         };
         let waiting: Vec<_> = army.iter().copied().chain(mine.iter().filter(siege).copied()).collect();
         self.give_the_word(world, &waiting, out);
@@ -537,7 +537,7 @@ impl Ai {
         let intruder = world.entities().find(|e| {
             world.known_foe(me, e)
                 && rules.def(e.def).is_unit()
-                && rules.def(e.def).weapon().is_some()
+                && rules.def(e.def).is_armed()
                 && !rules.def(e.def).floats
                 && world.sees(me, e)
                 && near_base(world, mine, e.pos)
@@ -591,7 +591,7 @@ impl Ai {
                 e.owner == Some(me)
                     && e.order == Order::Idle
                     && rules.def(e.def).is_unit()
-                    && rules.def(e.def).weapon().is_some()
+                    && rules.def(e.def).is_armed()
                     && e.inside.is_none()
             })
             .map(|e| e.id)
@@ -755,8 +755,7 @@ impl Ai {
         let idle: Vec<&&Entity> = army.iter().filter(|e| e.order == Order::Idle).collect();
         let ready = sum(&mut idle.iter().copied());
         // An army that isn't growing (its side saves up, or can't pay) gains nothing by waiting.
-        let growing =
-            mine.iter().flat_map(|e| &e.queue).filter_map(|p| p.unit()).any(|u| rules.def(u).weapon().is_some());
+        let growing = mine.iter().flat_map(|e| &e.queue).filter_map(|p| p.unit()).any(|u| rules.def(u).is_armed());
         // Nor does one that has waited this long: two sides who each want an edge over the other
         // would sit at home for good once the money has run out.
         let waited = world.tick() - self.last_wave.max(FIRST_WAVE).min(world.tick());
