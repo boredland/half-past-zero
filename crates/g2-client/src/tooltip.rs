@@ -163,6 +163,9 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
         if a.cooldown_ticks > 0 {
             s += &format!(", every {}", seconds(a.cooldown_ticks));
         }
+        if let Some((credits, _)) = a.bought {
+            s += &format!(", bought for each at ${credits}");
+        }
         out.push(s);
     }
     if let Some(b) = def.blast.filter(|b| b.damage > 0) {
@@ -247,6 +250,7 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                 Fitting::Rods { power } => format!("{power} more power for good"),
                 Fitting::Netting => "hides it until it shoots or somebody comes close".to_owned(),
                 Fitting::Mines { .. } => "a ring of mines around it, which grows back".to_owned(),
+                Fitting::Bought => "takes it aboard, to use again and again".to_owned(),
             };
             format!("{does}, takes {}", seconds(ticks))
         }
@@ -423,7 +427,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
         Slot::Def(d) => (world.price(me, d), world.build_ticks_of(d)),
         Slot::Upgrade(u) => (rules.upgrade(u).cost.credits, rules.upgrade(u).research_ticks.max(1)),
         Slot::Ability(d, n) => {
-            let a = rules.def(d).abilities[n as usize];
+            let a = focus.and_then(|e| world.ability(e, n)).unwrap_or(rules.def(d).abilities[n as usize]);
             if a.kind.price() > 0 {
                 out.push(Line::Info(format!("${}", crate::hud::thousands(a.kind.price()))));
             }
