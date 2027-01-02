@@ -103,7 +103,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 282] = [
+static MODELS: [Model; 284] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -380,6 +380,8 @@ static MODELS: [Model; 282] = [
     model("GLA Rocket Site +Nets", 5.62, extras::nets_site),
     model("GLA Technical +Open", 2.76, gla_vehicles::technical_open),
     model("GLA Technical +Lorry", 2.76, gla_vehicles::technical_lorry),
+    model("EU Combat Harvester", 3.5, outfits::combat_harvester),
+    model("EU Pilot", 1.5, infantry::eu_pilot),
     model(RIDERLESS, 1.98, gla_vehicles::cycle_alone),
     model("GLA Combat Cycle (Worker)", 1.98, gla_vehicles::cycle_worker),
     model("GLA Combat Cycle (RPG Trooper)", 1.98, gla_vehicles::cycle_rpg),

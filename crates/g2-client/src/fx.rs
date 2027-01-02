@@ -3393,6 +3393,7 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
             (StatusKind::Damage, false) => "damage down",
             (StatusKind::Stun, _) => "stunned",
             (StatusKind::Marked, _) => "marked",
+            (StatusKind::Unharmed, _) => "can't be harmed",
             (StatusKind::Rate, true) => "firing faster",
             (StatusKind::Rate, false) => "firing slower",
         };
@@ -3463,7 +3464,7 @@ fn sources(
         if building && running && !alpha(def.name) && (e.fitted || e.switched) {
             emitters.extend(crate::sculpt::arcs(def.name, r).into_iter().map(|p| (Emitter::Sparks, p)));
         }
-        if crate::view::mends(world, e) {
+        if world.welds(e) {
             emitters.push((Emitter::Weld, Vec3::new(0.0, -0.7, 0.3)));
         }
         let gait = (!building).then(|| Gait::of(def)).filter(|&g| g != Gait::Airborne);

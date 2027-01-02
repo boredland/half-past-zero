@@ -100,7 +100,7 @@ impl World {
                     seen && w.can_do(act, t) && w.open_to(act, player, t)
                 }
                 (AbilityAim::Do(_, act), Aim::Unit(t)) => {
-                    w.attackable(player, t) && w.can_do(act, t) && w.may_charge(u, act, t)
+                    w.attackable(player, t) && w.can_do(act, t) && w.may_lay(u, act, t)
                 }
                 (AbilityAim::At(_) | AbilityAim::Down, Aim::Point(p)) => w.map.contains(p),
                 (AbilityAim::Down, Aim::Unit(t)) => w.entity(t).is_some_and(|t| w.sees(player, t) && w.drops_into(t)),
@@ -155,6 +155,10 @@ impl World {
             let (p, done) = self.clear_step(id, at, radius, ticks, speed);
             return (p, if done { Order::Idle } else { order });
         }
+        if let (AbilityKind::Wash { radius }, Aim::Point(at)) = (a.kind, aim) {
+            let (p, done) = self.wash_step(id, at, radius, speed);
+            return (p, if done { Order::Idle } else { order });
+        }
         if let (AbilityKind::Wall { weapon, sweep, creeps }, Aim::Point(at)) = (a.kind, aim) {
             return (self.spray(id, slot, at, *weapon, [sweep.0 as i64, creeps.0], speed), order);
         }
@@ -185,6 +189,17 @@ impl World {
             }
             _ => return (pos, Order::Idle),
         };
+        // Once locked on, it lets go only further off.
+        let locked = self.entities.get(id).unwrap().busy_until > 0;
+        let reach = match a.kind {
+            AbilityKind::Act { act: Act::Lock { lost, .. }, .. } if locked => {
+                if at.distance(pos) - edge > lost {
+                    return (pos, Order::Idle);
+                }
+                lost
+            }
+            _ => reach,
+        };
         if at.distance(pos) - edge > reach {
             // Just inside reach, so separation can't push it back out.
             let contact = (edge + reach - SLACK).max(Fx::ZERO);
@@ -195,6 +210,16 @@ impl World {
             // Until it is destroyed (`live_enemy`).
             self.entities.get_mut(id).unwrap().route = crate::entity::Route::default();
             self.storm(id, t);
+            return (pos, order);
+        }
+        if let (AbilityKind::Act { ticks, act: Act::Lock { weapon, .. }, .. }, Aim::Unit(t)) = (a.kind, aim) {
+            if !self.face(id, at) || !self.busy(id, ticks) {
+                return (pos, order);
+            }
+            let e = self.entities.get(id).unwrap();
+            let w = self.unit_weapon(e, *weapon);
+            let w = crate::defs::Weapon { range: w.range + self.rules.def(e.def).radius, ..w };
+            self.engage(id, t, w, Fx::ZERO);
             return (pos, order);
         }
         if let (AbilityKind::Act { ticks, act, .. }, Aim::Unit(t)) = (a.kind, aim) {
@@ -270,6 +295,7 @@ impl World {
             }
             AbilityKind::Earn { .. }
             | AbilityKind::Clear { .. }
+            | AbilityKind::Wash { .. }
             | AbilityKind::Wall { .. }
             | AbilityKind::Taint { .. }
             | AbilityKind::Drop => unreachable!("done step by step"),

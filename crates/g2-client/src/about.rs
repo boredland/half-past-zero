@@ -110,7 +110,7 @@ mod tests {
                 // A cycle with each who can ride it.
                 let has = |who: DefId| general.is_none_or(|g| !r.general(g).without.contains(&who));
                 open.extend(d.riders.iter().filter(|x| has(x.0)).map(|x| r.own(general, x.1)));
-                open.extend(d.comes_with.into_iter().chain(d.wreck).map(|c| r.own(general, c)));
+                open.extend(d.comes_with.into_iter().chain(d.wreck).chain(d.pilot).map(|c| r.own(general, c)));
             }
             for p in powers {
                 all.insert(("powers", p.name, find(Some(side), "powers", p.name)));
