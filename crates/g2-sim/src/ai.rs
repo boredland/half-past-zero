@@ -260,21 +260,22 @@ impl Ai {
         out: &mut Vec<CommandKind>,
     ) {
         let rules = world.rules;
+        // One that fires only set up (the Sunstorm) goes with its squad; without squads it guards the base.
+        let squads = self.orders(world).is_some();
         let army: Vec<_> = mine
             .iter()
             .copied()
-            .filter(|e| rules.def(e.def).is_unit() && rules.def(e.def).weapon().is_some() && e.inside.is_none())
-            .filter(|e| !world.scripted(e.id))
+            .filter(|e| rules.def(e.def).is_unit() && e.inside.is_none() && !world.scripted(e.id))
+            .filter(|e| rules.def(e.def).weapon().is_some() || squads && rules.def(e.def).fights())
             .filter(|e| rules.def(e.def).jet.is_none() && !busy.contains(&e.id))
             .filter(|e| !matches!(e.order, Order::Cast { .. } | Order::Escort { .. } | Order::Strike { .. }))
             .collect();
         let placed = self.place_guns(world, &army, home, out);
         let posted = self.man_turrets(world, mine, &army, out);
         let army: Vec<_> = army.into_iter().filter(|e| !placed.contains(&e.id) && !posted.contains(&e.id)).collect();
-        // One that fires only set up (the Sunstorm) has no place in the army: it guards the base.
         let siege = |e: &&&Entity| {
             let d = rules.def(e.def);
-            d.weapon().is_none() && d.deploy.is_some() && e.inside.is_none() && !world.scripted(e.id)
+            !squads && d.weapon().is_none() && d.deploy.is_some() && e.inside.is_none() && !world.scripted(e.id)
         };
         let waiting: Vec<_> = army.iter().copied().chain(mine.iter().filter(siege).copied()).collect();
         self.give_the_word(world, &waiting, out);
@@ -1084,13 +1085,37 @@ fn suits(world: &World, me: PlayerId, def: crate::defs::DefId, pos: Vec2, anyhow
         && lasts(world, me, def, pos)
 }
 
+/// Whether a building that takes what is around it along when it goes up, the APA's power plants and silos,
+/// has nothing of `me`'s base in the heart of its blast at `pos`, nor `def` there any such one.
+///
+/// src: China's `SkirmishBuildList` in AIData.ini has every power plant and silo 127 or more from the rest but
+/// Speaker Towers, edges over 50 apart.
+fn spaced(world: &World, me: PlayerId, def: DefId, pos: Vec2) -> bool {
+    let d = world.rules.def(def);
+    let bursts = |d: &Def| {
+        let plant = matches!(d.role(), Some(BuildingRole::PowerPlant | BuildingRole::Superweapon));
+        d.blast.filter(|_| plant).map(|b| b.radius)
+    };
+    let own = bursts(d);
+    !world.entities().any(|e| {
+        let b = world.rules.def(e.def);
+        let heart = own.max(bursts(b));
+        e.owner == Some(me) && b.is_base() && heart.is_some_and(|h| e.pos.distance(pos) - b.radius - d.radius <= h)
+    })
+}
+
 /// Spiral search outward from `around` for the first valid foundation spot: level ground as far as Zero Hour's
 /// computer looks for it, with a closer look where the ground is broken, and else, as that does, any.
 pub(crate) fn find_spot(world: &World, me: PlayerId, def: crate::defs::DefId, around: Vec2) -> Option<Vec2> {
+    find_apart(world, me, def, around, true).or_else(|| find_apart(world, me, def, around, false))
+}
+
+/// `find_spot`, and if `apart` only where nothing of its own blows up with it (`spaced`).
+fn find_apart(world: &World, me: PlayerId, def: DefId, around: Vec2, apart: bool) -> Option<Vec2> {
     let step = world.rules.def(def).radius * Fx::from_int(2) + Fx::from_int(4);
     let on = |ring: i64, step: Fx, anyhow: bool| {
         let cells = (0..8 * ring).map(move |k| spiral_cell(world, around, step, ring, k));
-        cells.into_iter().find(|&pos| suits(world, me, def, pos, anyhow))
+        cells.into_iter().find(|&pos| (!apart || spaced(world, me, def, pos)) && suits(world, me, def, pos, anyhow))
     };
     // src: `AIPlayer::buildStructureNow`, whose `limit` is 120 cells across, half of them to each side.
     let rings = (Fx::from_int(150) / step).floor_int().max(1);
