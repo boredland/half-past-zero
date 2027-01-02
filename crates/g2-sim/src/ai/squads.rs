@@ -58,6 +58,8 @@ pub(super) struct Campaign {
     /// How many of its gifts it has had, and of a building's money.
     gifts: u8,
     paid: Vec<(DefId, u8)>,
+    /// Who it has been given money for that hack for it (`Ai::pay_hackers`).
+    pub(super) hackers: Vec<EntityId>,
     /// Money it is to be given this second.
     pub(super) grant: i64,
     /// What the enemy has much of: soldiers, aircraft, tanks (`MUCH`).
@@ -193,6 +195,20 @@ impl Ai {
             }
         }
         self.enlist(look, &timing, waves, &now);
+    }
+
+    /// In a skirmish it is given money for each new hacker (`defs::Hackers`).
+    pub(super) fn pay_hackers(&mut self, look: &Look) {
+        let (world, rules) = (look.world, look.world.rules);
+        if !self.waves && !self.teams {
+            return;
+        }
+        let paid = world.player(self.player).general.is_none_or(|g| !rules.hackers.unpaid.contains(&g));
+        let gift = if paid { rules.hackers.gift * self.income(world) / 100 } else { 0 };
+        let now: Vec<_> = look.mine.iter().filter(|e| base::hacks(rules.def(e.def))).map(|e| e.id).collect();
+        let new = now.iter().filter(|e| !self.campaign.hackers.contains(e)).count();
+        self.campaign.grant += new as i64 * gift;
+        self.campaign.hackers = now;
     }
 
     /// Notes which buildings' time has come (`Ai::wave_goals`). They are wanted from then on, whatever
@@ -534,7 +550,7 @@ impl Ai {
                 if waves.loads && s.task == Task::Attack {
                     self.leave_wrecks(world, &units, out);
                     let since = waits.unwrap_or(world.tick());
-                    if leg == 0 && world.tick() < since + BOARD && self.board(world, &units, out) {
+                    if leg == 0 && world.tick() < since + BOARD && self.load_up(world, &units, out) {
                         b.stage = Stage::Away(0, Some(since));
                         continue;
                     }
@@ -591,7 +607,7 @@ impl Ai {
     /// anybody is still on the way in.
     ///
     /// src: `TEAM_LOAD_TRANSPORTS`, with which Zero Hour's "USA Attack Enemy Base" scripts begin.
-    fn board(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) -> bool {
+    fn load_up(&self, world: &World, units: &[&Entity], out: &mut Vec<CommandKind>) -> bool {
         let bound = |e: &Entity| match e.order {
             Order::Garrison { container } => units.iter().any(|c| c.id == container).then_some(container),
             _ => None,

@@ -15,6 +15,16 @@
 normal = { trains = [40, 190, 490, 790], leaves = [140, 490, 740, 990], tech = 200, weapon = 300 }
 hard = { trains = [0, 140, 240, 390, 590], leaves = [0, 140, 240, 390, 590], strict = true, tech = 300, weapon = 500 }
 
+# China's hackers come one at a time and before every team: how many at `most` on Easy, Normal and Hard, and the
+# money given for each (`gift`), which two of China's generals do not get (`unpaid`). Easy and Normal want an
+# Internet Center first, Hard a Propaganda Center; on Normal and Hard none are trained while the base is attacked.
+# src: "China E Hackers", "China N Hackers" and "China H Hackers" in SkirmishScripts.scb (priority 1000, the
+# waves' 100 to 140; teamMaxInstances), "China Build Condition - Hackers E" (N, H), "China Behavior - Hacker Enter IC".
+[hackers]
+most = [2, 4, 12]
+gift = 750
+unpaid = ["iron_tide", "critical_mass"]
+
 # Easy's few small teams, each trained from `from` seconds on and again once it has losses. The signal comes
 # every `every` seconds, the first time at seven or eight minutes. An enemy with a technology building brings
 # `from` forward by 200. Zero Hour trains a team again only once all of it is dead. Its Air Force
