@@ -131,6 +131,9 @@ impl Ai {
         if self.waves {
             self.campaign.hash_into(&mut put);
         }
+        for e in &self.campaign.hackers {
+            put((e.index as u64) << 32 | e.generation as u64);
+        }
         for e in &self.sent {
             put((e.index as u64) << 32 | e.generation as u64);
         }

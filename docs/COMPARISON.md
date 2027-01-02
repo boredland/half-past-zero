@@ -324,6 +324,7 @@ The original's is a set of scripts, which we read from the game's own file.
 | Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | **Done:** teams of the original's make-up, five waves on Hard and four on Normal, at its times. Missions keep the old army |
 | Artillery that sets up | Nuke Cannons go to the front with the fourth and fifth wave's teams ("China H 4TH Wave Artillery F" and its like) | **Done:** the APA's Sunstorms leave with their squads. They were trained for them and then stood at home, where they also kept their squads from being made again |
 | Orders of a team | What it can't go without first (`AIPlayer::buildSpecificAITeam`) | **Done**, over all squads that are being trained. A Battle Bus used to come after every tank the others would have liked, and its eight men waited for good |
+| China's Hackers | One at a time, before every other team (priority 1000, the waves' 100 to 140): two on Easy and four on Normal as soon as it has an Internet Center, twelve on Hard from its Propaganda Center on; on the last two not while its base is attacked. $750 for each, but not for the Tank and the Nuke General ("China N Hackers", "China Build Condition - Hackers N", "China Behavior - Hacker Enter IC" and their like) | **Done** (`[hackers]` in `opponent.toml`). Before, only with $2,000 to spare and sent at enemy buildings first, so that in a poor match the center stood empty. Hard's teams also say `teamVeterancy` 3; the engine reads that (Team.cpp:760) and never uses it, so they start without a rank here too |
 | Where China's reactors stand | 127 or more from the other buildings but Speaker Towers (`SkirmishBuildList` in AIData.ini), so that one going up takes nothing along | **Done** for the APA's power plants and silo, as far as there is room |
 | Ways in | Middle, flank and back, by team | **Done**, along the paths the maps' authors drew (all 85 of the original's skirmish maps have them) |
 | Harassing | Hard sends teams after supply trucks | **Done** |
@@ -342,7 +343,7 @@ Each step is its own change, with the AI surveys run again after it.
 2. **Done. Easy:** small attacks at the original's times, no generals' powers, no handicap, and its buildings by the
    original's clock: a turret at 3:20, technology at 13:20, a superweapon at an hour. Its teams are in `opponent.toml`.
    Two differences are left: ours replaces each loss at once where the original waits until the whole team is dead,
-   and ours has to find the enemy first. China's two Hackers are left out.
+   and ours has to find the enemy first.
 3. **Done. How units behave:** a person's units take only targets in range and in view, leave plain buildings alone
    until told, and strike back together (`avenge.rs`). The computer's are as they were, but for one thing: turrets and
    houses with riflemen in them now count as much to them as units do.
@@ -359,6 +360,6 @@ Each step is its own change, with the AI surveys run again after it.
    Buildings block shots since (`sight.rs`), the EU Harvester carries men (`ropes.rs`), a house whose last man was
    killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
-   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out: China's Hackers,
+   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out:
    teams of one specialist (Burton, Jarmen Kell, saboteurs), tunnels and demo traps out in the field, and bunkers and
    loudspeakers for Overlords.
