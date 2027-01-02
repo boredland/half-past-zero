@@ -277,6 +277,15 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
 - Teams answer what the enemy does (`[[answers]]`): some are trained once so many of its tanks, soldiers or lighter
   vehicles are in the base, others once it has many soldiers, tanks, aircraft or guns, and those go along with the
   next that attacks.
+- Its points go by one of two lists its side or general has (`[[sciences]]`), drawn when the match starts. Hard keeps
+  the powers that strike the enemy for the second a wave leaves and uses all that are ready at once; the others use each
+  as it is ready.
+- A squad sent for the power or the supplies (`prey`) goes past the guns to those first. A Helix that attacks drops its
+  napalm bomb on what it is after.
+- A vehicle without a crew near its army gets one: a soldier or two of its simplest kind are trained for it and get in.
+- Half of its Overlords get a Gatling gun once the enemy has 25 soldiers or 5 aircraft, half a speaker tower once it has 15
+  tanks, until it has fewer than 10, 4 and 8. Its Helixes get what their squad is to have (`fitted`).
+- As the EU its hurt soldiers walk to a barracks within 75 and heal there.
 - A building is wanted from its time in the scripts on, once there was the money to spare the scripts ask for.
 - Hard is given money: $10,000 at 0:40 (the GLA and two of the EU's generals 5,000) and at 3:10, 15,000 at 6:30, 20,000 at 12:20,
   and some towards its laboratories. Both get about 4,000 for each new supply center.

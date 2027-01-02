@@ -12,7 +12,7 @@ The game's units, buildings, weapons, armour, abilities, upgrades, generals, sci
 | `powers.toml` | `[[science]]`, `[[support]]` (powers and superweapons), and `ranks`, a player's ranks within a match |
 | `upgrades.toml` | `[[upgrade]]` |
 | `generals.toml` | `[[general]]`: the twelve generals and their own versions of their side's units and buildings |
-| `opponent.toml` | `[[easy]]`, `[[normal]]`, `[[hard]]`: the teams each computer opponent trains and sends; `[timing]`: when the last two do |
+| `opponent.toml` | `[[easy]]`, `[[normal]]`, `[[hard]]`: the teams each computer opponent trains and sends; `[[answers]]`: those it trains for something the enemy does or has; `[timing]`: when the last two do; `[[sciences]]`: the lists its points go by |
 
 Comments (`#`) say where a number comes from: `src:` marks one read from Zero Hour 1.04 ([ZERO_HOUR.md](ZERO_HOUR.md) says how), "ours" one that isn't.
 

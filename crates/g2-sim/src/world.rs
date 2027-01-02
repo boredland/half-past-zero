@@ -827,7 +827,7 @@ impl World {
                 points: rules.ranks.iter().filter(|r| r.0 == 0).map(|r| r.1).sum(),
                 sciences: Vec::new(),
             });
-            world.ai.push(p.ai.map(|level| Ai::new(owner, level, mission.is_some())));
+            world.ai.push(p.ai.map(|level| Ai::new(owner, level, mission.is_some(), setup.seed)));
             // The onslaught has no base: its waves are all there is of it. A mission places
             // every side's forces itself.
             if p.ai == Some(AiLevel::Onslaught) || mission.is_some() {
@@ -1054,6 +1054,14 @@ impl World {
     /// The newest hash checkpoint, `(tick, hash)`: taken before that tick was stepped.
     pub fn last_checkpoint(&self) -> Option<(u32, u64)> {
         self.checkpoints.last().copied()
+    }
+
+    /// For tests: the computer's players go on as in a skirmish on `level`, whoever placed what they have.
+    #[doc(hidden)]
+    pub fn as_in_a_skirmish(&mut self, level: AiLevel) {
+        for ai in self.ai.iter_mut().flatten() {
+            *ai = Ai::new(ai.player(), level, false, 1);
+        }
     }
 
     pub fn is_ai(&self, player: PlayerId) -> bool {
