@@ -1836,7 +1836,9 @@ impl Ai {
                 .find_map(|(slot, a)| {
                     let aim = match a.kind {
                         // src: "USA Use Battle Plans" in SkirmishScripts.scb, each of its generals' too.
-                        AbilityKind::Plan(crate::defs::Plan::Hold) if u.plan.is_none() => Aim::Here,
+                        AbilityKind::Plan(plan) if u.plan.is_none() && (!waves || plan == crate::defs::Plan::Hold) => {
+ Aim::Here
+ }
                         AbilityKind::Spy { .. } if tick >= self.first => Aim::Here,
                         AbilityKind::Switch if rules.def(u.def).overcharge.is_some() => {
                             let whole = world.max_hp(u) as i64;

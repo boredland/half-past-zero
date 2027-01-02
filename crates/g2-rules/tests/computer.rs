@@ -480,8 +480,8 @@ fn bought(faction: Faction, level: AiLevel, credits: i64, forces: Vec<Force>) ->
     let mut s = seated(crater_ridge(), &[(Faction::Apa, None), (faction, Some(level))], forces);
     s.setup.players[1].starting_credits = credits;
     // Nothing is given to it on top: not at the start, nor for the next building.
-    let waves = s.rules.waves.clone().map(|(timing, waves)| {
-        let none = waves.iter().map(|w| Waves { pays: &[], ..w.clone() }).collect::<Vec<_>>();
+    let waves = s.rules.waves.map(|(timing, waves)| {
+        let none = waves.iter().map(|w| Waves { pays: &[], ..*w }).collect::<Vec<_>>();
         (timing, &*none.leak())
     });
     let rules: &'static Rules = Box::leak(Box::new(Rules { start: &[], waves, ..*s.rules }));
