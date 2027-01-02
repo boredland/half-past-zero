@@ -918,6 +918,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
                 _ => Ok([v.int()?; 4]),
             })?,
             every: t.need("every", Val::time)?,
+            packs: t.or("packs", 0, Val::time)?,
         },
         4 => AbilityKind::Switch,
         5 => AbilityKind::Refit {
@@ -1017,7 +1018,11 @@ fn act(v: &Val) -> Res<Act> {
         14 => Act::Tow,
         15 => Act::Crew,
         12 => Act::Trap { blast: t.need("blast", blast)? },
-        _ => Act::Charge { fuse: t.get("fuse", Val::time)?, blast: t.need("blast", blast)? },
+        _ => Act::Charge {
+            fuse: t.get("fuse", Val::time)?,
+            blast: t.need("blast", blast)?,
+            flees: t.or("flees", Fx::ZERO, Val::dist)?,
+        },
     };
     t.done()?;
     Ok(a)

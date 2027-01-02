@@ -197,7 +197,7 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                 Act::Sabotage { ticks, credits } => {
                     format!("goes into a building: ${credits} from a supply center, others stop for {}", seconds(ticks))
                 }
-                Act::Charge { fuse: Some(f), blast } => {
+                Act::Charge { fuse: Some(f), blast, .. } => {
                     format!("charge of {} on a {} fuse", shown(blast.damage), seconds(f))
                 }
                 Act::Charge { blast, .. } => format!("charge of {}, set off by hand", shown(blast.damage)),

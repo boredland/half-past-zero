@@ -34,6 +34,18 @@ name = "Detonate Charges"
 kind = "touch_off"
 cooldown = 0
 
+# ---- APA Tank Hunter --------------------------------------------------------------------
+# They run off once it is planted. It doesn't choose between friend and enemy. src: `SpecialAbilityTankHunterTNTAttack`,
+# `TNTStickyBomb` and `TNTDetonationWeapon`. Its limits of eight out and one a target come to nothing there either: a
+# charge is gone after 10 s and the next ready after 7.5, and no code reads `UniqueSpecialObjectTargets`.
+[tnt]
+name = "TNT"
+kind = "act"
+range = 5
+takes = 0
+act = { do = "charge", fuse = 10, flees = 100, blast = { damage = 500, kind = "explosion", radius = 10, outer = { damage = 150, radius = 50 } } }
+cooldown = 7.5
+
 # ---- APA Saboteur (the Hacker) ----------------------------------------------------------
 [hack_building]
 name = "Disable Building"
@@ -43,13 +55,15 @@ takes = 10.3
 act = { do = "disable_building", lasts = 2, hold = true }
 cooldown = 0
 
-# By rank, from recruit to heroic.
+# By rank, from recruit to heroic. `packs`: how long it takes to pack up before they can leave, give or take half.
+# src: `HackInternetAIUpdate`.
 [hack_money]
 name = "Hack for Cash"
 kind = "earn"
 takes = 7.3
 credits = [5, 6, 8, 10]
 every = 2
+packs = 5.133
 cooldown = 0
 
 # ---- APA Commando (Black Lotus) ---------------------------------------------------------

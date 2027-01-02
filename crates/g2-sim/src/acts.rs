@@ -3,8 +3,9 @@
 //! while it is busy (`Entity::busy_until`) this keeps the time, and what everyone finished in a
 //! tick is done together after the shots (`World::resolve_acts`).
 
-use crate::defs::{Act, BuildingRole, StatusEffect, StatusKind};
+use crate::defs::{AbilityKind, Act, BuildingRole, StatusEffect, StatusKind};
 use crate::entity::{EntityId, Order, PlayerId, Route};
+use crate::fixed::Fx;
 use crate::world::{Event, PendingBlast, ShellSource, World};
 
 /// src: Zero Hour's `AwardXPForTriggering` for a building captured and for money stolen.
@@ -67,6 +68,36 @@ impl World {
             e.busy_until = tick + ticks;
         }
         tick >= e.busy_until
+    }
+
+    /// Whether unit `id` is packing up what it worked with, which comes before whatever it has been told since.
+    ///
+    /// src: Zero Hour's `HackInternetAIUpdate::aiDoCommand`, which keeps an order back until then, and only the last.
+    pub(crate) fn packs_up(&mut self, id: EntityId) -> bool {
+        let e = self.entities.get(id).unwrap();
+        if e.packing == 0 {
+            return false;
+        }
+        let (tick, abilities) = (self.tick, self.rules.def(e.def).abilities);
+        let packs = |a: &crate::defs::Ability| match a.kind {
+            AbilityKind::Earn { packs, .. } => Some(packs),
+            _ => None,
+        };
+        if e.packing == u32::MAX {
+            if matches!(e.order, Order::Cast { slot, .. } if abilities.get(slot as usize).and_then(packs).is_some()) {
+                return false;
+            }
+            let ticks = abilities.iter().find_map(packs).unwrap_or(0);
+            let until = tick + ticks / 2 + self.rng.below(ticks + 1);
+            self.entities.get_mut(id).unwrap().packing = until;
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        if tick < e.packing {
+            e.route = Route::default();
+            return true;
+        }
+        e.packing = 0;
+        false
     }
 
     /// One tick of `AbilityKind::Earn`.
@@ -193,7 +224,7 @@ impl World {
                 }
                 self.spend(unit);
             }
-            Act::Charge { fuse, blast } => {
+            Act::Charge { fuse, blast, flees } => {
                 let lands = fuse.map_or(u32::MAX, |f| tick + f);
                 let source = ShellSource::Blast { def: self.entities.get(unit).unwrap().def };
                 self.blasts.push(PendingBlast {
@@ -206,6 +237,13 @@ impl World {
                     on: Some(target),
                     launch: None,
                 });
+                let e = self.entities.get(unit).unwrap();
+                if flees > Fx::ZERO && e.steps.is_empty() {
+                    let far = at.distance(e.pos) + flees;
+                    let target = self.map.clamp(crate::powers::beyond(at, e.pos, far));
+                    let pace = self.speed_of(e);
+                    self.give(unit, Order::Move { target, pace });
+                }
             }
         }
         self.events.push(Event::Done { player, unit, target, at, act });

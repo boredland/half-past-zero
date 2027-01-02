@@ -460,6 +460,7 @@ experience = [20, 20, 40, 60]
 ranks = { at = [100, 200, 400] }
 weapon = "infantry_rocket"
 horde = { count = 5, radius = 30, rub_off = 60, rate = 150 }
+abilities = ["tnt"]
 
 [[unit]]
 id = "apa_saboteur"
