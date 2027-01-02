@@ -626,7 +626,7 @@ impl World {
         let reach = b.width(self.tick);
         self.leave(b.owner, b.foot, leaves, None);
         for e in self.entities.iter() {
-            if self.hurts(e) && e.inside.is_none() && e.pos.distance(b.foot) <= reach {
+            if self.hurts(e) && e.about() && e.pos.distance(b.foot) <= reach {
                 let damage = crate::defs::resisted(damage, kind, self.resists_of(e));
                 if damage > 0 {
                     self.shots.push(Shot::spread(kind, POWER_SOURCE, b.owner, e.id, damage));
@@ -691,7 +691,7 @@ impl World {
                         let td = self.rules.def(t.def);
                         self.hostile(owner, t.owner)
                             && t.hp > 0
-                            && t.inside.is_none()
+                            && t.about()
                             && !self.aloft(t)
                             && gatling.harms(td)
                             && t.pos.distance(to) - td.radius <= within
@@ -736,7 +736,7 @@ impl World {
                 self.events.push(Event::Fired { shooter: id, from: pos, at: to, lands, source });
             }
         }
-        let on = prey.and_then(|t| self.entities.get(t)).filter(|t| t.hp > 0 && t.inside.is_none());
+        let on = prey.and_then(|t| self.entities.get(t)).filter(|t| t.hp > 0 && t.about());
         // Between two looks it has nothing to fire at once its prey is dead.
         if prey.is_none() || on.is_some() {
             if let Some(t) = on

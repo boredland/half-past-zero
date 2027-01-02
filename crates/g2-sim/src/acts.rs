@@ -8,13 +8,17 @@ use crate::entity::{EntityId, Order, PlayerId, Route};
 use crate::fixed::{Fx, Vec2};
 use crate::world::{Event, PendingBlast, ShellSource, World};
 
-/// src: Zero Hour's `AwardXPForTriggering` for a building captured and for money stolen.
-const EXPERIENCE: u32 = 20;
-
 impl World {
     /// Whether `act` can be done to `target` as it stands.
     pub(crate) fn can_do(&self, act: Act, target: EntityId) -> bool {
-        self.entities.get(target).is_some_and(|t| t.hp > 0 && t.is_complete() && act.takes(self.rules.def(t.def)))
+        self.entities.get(target).is_some_and(|t| {
+            // Nobody makes off with a vehicle twice, nor with one that has passengers.
+            // src: `ConvertToHijackedVehicleCrateCollide::isValidToExecute`.
+            // A cycle's rider is no passenger.
+            let full = || !self.ridden(t) && !self.occupants(target).is_empty();
+            let shut = act == Act::Hijack && (t.thief.is_some() || full());
+            t.hp > 0 && t.is_complete() && act.takes(self.rules.def(t.def)) && !shut
+        })
     }
 
     /// Whether one of `player`'s can do `act` to `target`, which is no enemy's.
@@ -25,7 +29,9 @@ impl World {
     /// Whether `vehicle` stands about with its crew dead (`Act::Unman`), for any infantry to get
     /// into (`CommandKind::Garrison`).
     pub fn crewless(&self, vehicle: EntityId) -> bool {
-        self.entities.get(vehicle).is_some_and(|v| v.owner.is_none() && v.hp > 0 && self.rules.def(v.def).is_unit())
+        let left = |v: &crate::Entity| v.owner.is_none() && v.hp > 0 && self.rules.def(v.def).is_unit();
+        // One without its rider is about to fall over.
+        self.entities.get(vehicle).is_some_and(|v| left(v) && !self.ridden(v))
     }
 
     /// Whether one of `player`'s can do `act`, for which the target need not be an enemy's
@@ -162,19 +168,35 @@ impl World {
             let t = self.entities.get(target).unwrap();
             (t.pos, t.def)
         };
+        let learns = self.rules.def(self.entities.get(unit).unwrap().def).learns;
         match act {
             Act::Trap { blast } => self.entities.get_mut(target).unwrap().trap = Some((player, blast)),
             Act::Capture if self.spring_trap(target, Some(unit)) => return,
             Act::Capture => {
                 self.hand_over(target, Some(player));
                 self.took(target, player);
-                self.gain_experience(unit, EXPERIENCE);
+                self.gain_experience(unit, learns);
             }
             Act::Hijack => {
+                let crewless = victim.is_none();
                 self.hand_over(target, Some(player));
+                // He and the vehicle both have the higher of their ranks from now on.
+                // src: `ConvertToHijackedVehicleCrateCollide::executeCrateBehavior`.
+                let (thief, t) = (self.entities.get(unit).unwrap(), self.entities.get(target).unwrap());
+                let (who, ranks) = (thief.def, self.rank(thief).saturating_sub(self.rank(t)));
+                if !crewless {
+                    self.entities.get_mut(target).unwrap().thief = Some(who);
+                    self.promote(target, ranks);
+                }
                 self.spend(unit);
             }
-            Act::Unman => self.hand_over(target, None),
+            Act::Unman if self.ridden(self.entities.get(target).unwrap()) => {
+                self.unseat(target, player, unit, crate::defs::DamageKind::Sniper)
+            }
+            Act::Unman => {
+                self.hand_over(target, None);
+                self.entities.get_mut(target).unwrap().thief = None;
+            }
             Act::Tow => self.hand_over(target, Some(player)),
             Act::Crew => {
                 let ranks = self.rank(self.entities.get(unit).unwrap());
@@ -193,7 +215,7 @@ impl World {
             Act::Disable { ticks, .. } => self.stun(target, ticks),
             Act::Steal { credits } => {
                 self.steal(player, victim, credits);
-                self.gain_experience(unit, EXPERIENCE);
+                self.gain_experience(unit, learns);
             }
             Act::Sabotage { ticks, network, credits } => {
                 use crate::defs::Sabotaged;
@@ -219,6 +241,8 @@ impl World {
                         }
                     }
                     Some(Sabotaged::Stops) => self.stun(target, ticks),
+                    // src: Zero Hour's `SabotageFakeBuilding`.
+                    Some(Sabotaged::Destroyed) => self.go_off(target),
                     None => {}
                 }
                 self.spend(unit);
@@ -326,7 +350,11 @@ impl World {
 
     /// `id` changes sides: whoever is in it gets out, what it was making or doing is dropped.
     pub(crate) fn hand_over(&mut self, id: EntityId, to: Option<PlayerId>) {
-        self.evacuate(id);
+        // Whoever rides it goes along.
+        match to.and_then(|_| self.rider_of(id)).filter(|_| self.ridden(self.entities.get(id).unwrap())) {
+            Some(rider) => self.entities.get_mut(rider).unwrap().owner = to,
+            None => self.evacuate(id),
+        }
         if to.is_none() {
             self.abandon(id);
         }
@@ -338,5 +366,6 @@ impl World {
         e.queue.clear();
         e.route = Route::default();
         e.busy_until = 0;
+        e.fitting = None;
     }
 }

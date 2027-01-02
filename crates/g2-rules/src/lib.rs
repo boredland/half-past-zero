@@ -363,9 +363,10 @@ mod tests {
                 let made = r.defs.iter().enumerate().filter(|(_, m)| m.faction == Some(g.faction) && m.like.is_none());
                 let mut makers = made.map(|(m, _)| r.own(me, g2_sim::DefId(m as u16)));
                 let had = makers.any(|m| {
-                    let brings = r.def(m).comes_with == Some(base) || r.def(m).payload.is_some_and(|p| p.0 == base);
+                    let brings = r.def(m).comes_with == Some(base) || r.def(m).wreck == Some(base) || r.def(m).payload.is_some_and(|p| p.0 == base);
                     let into = |a: &g2_sim::defs::Ability| matches!(a.kind, g2_sim::defs::AbilityKind::Refit { into, .. } if into == base);
-                    r.offers_for(me, m).contains(&own) || brings || r.def(m).abilities.iter().any(into)
+                    let rides = r.def(m).riders.iter().any(|x| x.1 == base);
+                    r.offers_for(me, m).contains(&own) || brings || rides || r.def(m).abilities.iter().any(into)
                 });
                 assert!(had, "{}: nothing makes the {}", g.name, o.name);
             }
@@ -374,7 +375,7 @@ mod tests {
                 assert!(!g.changes.iter().any(|c| c.0 == w));
             }
         }
-        assert_eq!(versions, r.defs.len() - ids::KEYS.len());
+        assert_eq!(versions, r.defs.iter().filter(|d| d.version_of.is_some()).count());
     }
 
     /// A general is never left with a science that brings them nothing, nor with a unit, a

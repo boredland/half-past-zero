@@ -309,7 +309,7 @@ impl World {
             let e = self.entities.get(id).unwrap();
             let Some((what, _)) = e.fitting.filter(|f| f.1 <= tick && e.hp > 0) else { continue };
             let Some(player) = e.owner else { continue };
-            let (at, max) = (e.pos, self.max_hp(e));
+            let (at, max, fake) = (e.pos, self.max_hp(e), self.rules.def(e.def).fakes.is_some());
             let all = (0..crate::defs::MAX_ABILITIES as u8).filter_map(|n| self.ability(e, n));
             let fits = all.filter(|_| what == e.def).find_map(|a| match a.kind {
                 AbilityKind::Fit { what, .. } => Some(what),
@@ -325,6 +325,9 @@ impl World {
             if self.rules.def(what).is_support_jet() {
                 let drone = self.spawn_owned(what, player, at);
                 self.entities.get_mut(drone).unwrap().order = Order::Escort { leader: id };
+            } else if fake {
+                self.become_real(id, player, what);
+                continue;
             } else {
                 let what = self.rules.own(self.player(player).general, what);
                 let e = self.entities.get_mut(id).unwrap();
@@ -334,6 +337,34 @@ impl World {
             }
             self.events.push(Event::Fitted { player, unit: id, what, at });
         }
+    }
+
+    /// The fake `id` of `player`'s is the building `real` from now on, as if it had just been built.
+    ///
+    /// src: Zero Hour's `ReplaceObjectUpgrade`, which puts a new one there and calls its `onBuildComplete`.
+    fn become_real(&mut self, id: EntityId, player: PlayerId, real: DefId) {
+        let def = self.rules.own(self.player(player).general, real);
+        let e = self.entities.get_mut(id).unwrap();
+        (e.def, e.experience, e.income_ticks) = (def, 0, 0);
+        e.ability_at = [0; crate::defs::MAX_ABILITIES];
+        let at = e.pos;
+        let whole = self.max_hp(self.entities.get(id).unwrap());
+        self.entities.get_mut(id).unwrap().hp = whole;
+        self.stats[player.0 as usize].buildings_built += 1;
+        self.events.push(Event::Completed { player, def, at });
+        self.bring_along(id, false);
+    }
+
+    /// What `e` is to whoever doesn't know better: the building a fake is one of, as its player would have
+    /// it.
+    pub fn passes_for(&self, e: &Entity) -> DefId {
+        self.def_passes_for(e.def, e.owner)
+    }
+
+    /// `passes_for` of a `def` of `owner`'s.
+    pub fn def_passes_for(&self, def: DefId, owner: Option<PlayerId>) -> DefId {
+        let general = owner.and_then(|o| self.player(o).general);
+        self.rules.def(def).fakes.map_or(def, |real| self.rules.own(general, real))
     }
 
     /// Takes `hp` from `id`, whoever it is, for tests.

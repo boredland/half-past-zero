@@ -199,13 +199,28 @@ range = 225
 act = { do = "unman" }
 cooldown = 30
 
-# What all of Short Fuse's can do once "Demolitions" is researched: far more than what goes up when
-# they are merely shot.
+# What Short Fuse's can do once "Demolitions" is researched: far more than what goes up when they are merely
+# shot, and in place of that. src: `Demo_SuicideDynamitePackPlusFire`.
 [self_destruct]
 name = "Self-destruct"
 kind = "detonate"
 needs = "demolitions"
-blast = { damage = 700, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 } }
+blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" }
+cooldown = 0
+
+# The Rocket Site has `Demo_SuicideDynamitePack` twice: one from the start, and one that the upgrade brings.
+[self_destruct_site]
+name = "Self-destruct"
+kind = "detonate"
+needs = "demolitions"
+blast = { damage = 1400, kind = "explosion", radius = 18, outer = { damage = 600, radius = 50 }, spares = "side" }
+cooldown = 0
+
+# The bus does no harm that way: it becomes the wreck it always leaves, and that can go off.
+[self_destruct_bus]
+name = "Self-destruct"
+kind = "detonate"
+needs = "demolitions"
 cooldown = 0
 
 # ---- What things are fitted out with, switched over to and told to do -------------------
@@ -369,6 +384,88 @@ range = 5
 act = { do = "rig", blast = { damage = 700, kind = "explosion", radius = 20, outer = { damage = 100, radius = 50 } } }
 cooldown = 0
 
+# src: `Command_BombTruckDetonateNow`.
+[detonate_now]
+name = "Detonate Now"
+kind = "detonate"
+cooldown = 0
+
+# A fake building is made the one it looks like.
+# src: `Upgrade_BecomeReal*`, `Upgrade.ini`.
+[real_cc]
+name = "Become Real"
+kind = "refit"
+into = "gla_cc"
+cost = 1500
+takes = 30
+cooldown = 0
+
+[real_barracks]
+name = "Become Real"
+kind = "refit"
+into = "gla_barracks"
+cost = 375
+takes = 10
+cooldown = 0
+
+[real_stash]
+name = "Become Real"
+kind = "refit"
+into = "gla_stash"
+cost = 1125
+takes = 10
+cooldown = 0
+
+[real_factory]
+name = "Become Real"
+kind = "refit"
+into = "gla_factory"
+cost = 1875
+takes = 10
+cooldown = 0
+
+[real_black_market]
+name = "Become Real"
+kind = "refit"
+into = "gla_black_market"
+cost = 1875
+takes = 20
+cooldown = 0
+
+# src: `Command_DetonateFakeBuilding`.
+[blow_up_fake]
+name = "Blow Up"
+kind = "detonate"
+cooldown = 0
+
+# The other one on top of the first.
+[high_explosive_too]
+name = "High Explosive Bomb"
+kind = "refit"
+into = "gla_bomb_truck_both"
+cost = 500
+takes = 5
+cooldown = 0
+
+[bio_bomb_too]
+name = "Bio Bomb"
+kind = "refit"
+into = "gla_bomb_truck_both"
+cost = 500
+takes = 5
+cooldown = 0
+
+# A `taint`: it fires `weapon` at a spot until it is told something else, and then leaves the weapon's `cloud`
+# where it stands, for `stays` times as long as it was at it and `most` at most.
+# src: `ToxinTruckSprayer` and the two `FireOCLAfterWeaponCooldownUpdate` of `GLAVehicleToxinTruck`.
+[contaminate]
+name = "Contaminate Ground"
+kind = "taint"
+weapon = { damage = 2, kind = "poison", splash = 75, range = 15, cooldown = 0.2, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } }
+stays = 10
+most = 180
+cooldown = 0
+
 [radar_scan]
 name = "Radar Scan"
 kind = "scan"
@@ -501,7 +598,8 @@ name = "Booby Trap"
 kind = "act"
 range = 5
 act = { do = "trap", blast = { damage = 200, kind = "explosion", radius = 5, outer = { damage = 50, radius = 15 }, spares = "side" } }
-cooldown = 0
+# src: `ReloadTime` of `SpecialAbilityBoobyTrap`.
+cooldown = 7.5
 needs = "booby_trap"
 
 # ---- Ours, of the AntiOrcCoalition (docs/AOC.md) ---------------------------------------------

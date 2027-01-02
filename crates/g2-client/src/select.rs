@@ -188,7 +188,8 @@ pub(crate) fn on_screen(
         .collect()
 }
 
-/// Every own entity that `keep` accepts, the selectable ones only, in entity order.
+/// Every own entity that `keep` accepts, the selectable ones only, in entity order: of a mob its middle, which
+/// stands for them all.
 fn own(sim: &Sim, keep: impl Fn(&g2_sim::Entity) -> bool) -> Vec<EntityId> {
     let rules = sim.world.rules;
     sim.world
@@ -197,6 +198,7 @@ fn own(sim: &Sim, keep: impl Fn(&g2_sim::Entity) -> bool) -> Vec<EntityId> {
             e.owner == Some(sim.local)
                 && e.inside.is_none()
                 && e.sent.is_none()
+                && sim.world.mob_of(e).is_none()
                 && !e.bound
                 && !rules.def(e.def).is_support_jet()
                 && keep(e)

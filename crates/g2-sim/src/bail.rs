@@ -27,6 +27,8 @@ pub(crate) struct Out {
     off: crate::Fx,
     rank: u8,
     aloft: bool,
+    /// Can't be harmed at first.
+    pilot: bool,
 }
 
 impl World {
@@ -40,12 +42,17 @@ impl World {
         let (rank, at, aloft) = (self.rank(e), e.pos, self.aloft(e));
         // Who has made off with a vehicle is no pilot.
         let theirs = d.faction == Some(self.player(owner).faction);
+        // He is there again, run over or not.
+        // src: Zero Hour's `HijackerUpdate`; he is used up in what has no `EjectPilotDie`.
+        if let Some(who) = e.thief.filter(|_| d.pilot.is_some()) {
+            return Some(Out { owner, who, count: 1, at, off: crate::Fx::ZERO, rank, aloft, pilot: false });
+        }
         if let Some(who) = d.pilot.filter(|_| rank > 0 && !crushed && theirs) {
-            return Some(Out { owner, who, count: 1, at, off: crate::Fx::ZERO, rank, aloft });
+            return Some(Out { owner, who, count: 1, at, off: crate::Fx::ZERO, rank, aloft, pilot: true });
         }
         let (who, count) = d.survivors?;
         let off = d.radius / crate::Fx::from_int(2);
-        Some(Out { owner, who, count, at, off, rank: 0, aloft: false })
+        Some(Out { owner, who, count, at, off, rank: 0, aloft: false, pilot: false })
     }
 
     pub(crate) fn get_out(&mut self, o: Out) {
@@ -60,7 +67,7 @@ impl World {
             let id = self.spawn_owned(o.who, o.owner, at);
             self.events.push(Event::GotOut { unit: id });
             self.promote(id, o.rank);
-            if o.rank > 0 {
+            if o.pilot {
                 let unharmed = StatusEffect { kind: StatusKind::Unharmed, percent: 100, ticks: UNHARMED };
                 let tick = self.tick;
                 self.entities.get_mut(id).unwrap().add_status(unharmed, tick);

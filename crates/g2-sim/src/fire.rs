@@ -7,7 +7,7 @@
 //! for the houses. There nobody gets anything for whom poison or fire kills later on; that is an
 //! oversight TheSuperHackers have since mended, and here it is the kill of whoever it came from.
 
-use crate::defs::{Armour, BuildingRole, DamageKind, HP_SCALE, Residue, Storm, Weapon, resisted};
+use crate::defs::{AbilityKind, Armour, BuildingRole, DamageKind, HP_SCALE, Residue, Storm, Weapon, resisted};
 use crate::entity::{Entity, EntityId, PlayerId, Route};
 use crate::fixed::{Angle, Fx, Vec2};
 use crate::world::{Cloud, Event, POWER_SOURCE, SLACK, TICKS_PER_SECOND, World};
@@ -225,6 +225,60 @@ impl World {
         let drift = ahead.scale(Fx(creeps));
         self.clouds.extend(w.residue.map(|r| Cloud { drift, ..Cloud::of(r, owner, at, tick) }));
         pos
+    }
+
+    /// One tick of unit `id` poisoning the ground at `aim` (`AbilityKind::Taint`): it drives to within reach
+    /// of it and fires `w` there without end.
+    ///
+    /// src: Zero Hour's `ToxinTruckSprayer`.
+    pub(crate) fn soak(&mut self, id: EntityId, slot: u8, aim: Vec2, w: Weapon, speed: Fx) -> Vec2 {
+        let tick = self.tick();
+        let e = self.entities.get(id).unwrap();
+        let (pos, owner, def) = (e.pos, e.owner.unwrap(), e.def);
+        let w = self.unit_weapon(e, w);
+        let d = self.rules.def(def);
+        if aim.distance(pos) > w.range + d.radius {
+            return self.approach(id, aim, w.range + d.radius - SLACK, speed).0;
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        e.route = Route::default();
+        if e.soaking.is_none() {
+            self.events.push(Event::AbilityUsed { player: owner, unit: id, def, slot, at: aim });
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        let (since, shots, _) = e.soaking.unwrap_or((tick, 0, tick));
+        let fires = e.cooldown == 0;
+        e.soaking = Some((since, shots + fires as u32, tick));
+        if fires {
+            e.cooldown = e.shot(w, tick);
+            self.events.push(Event::Sprayed { shooter: id, from: pos, at: aim });
+            self.strike(id, owner, def, None, Weapon { residue: None, ..w }, aim, None, false);
+        }
+        pos
+    }
+
+    /// Where somebody has just left off poisoning the ground (`soak`) it stays poisoned, if they were at it for
+    /// more than a moment.
+    ///
+    /// src: Zero Hour's `FireOCLAfterWeaponCooldownUpdate`, `MinShotsToCreateOCL = 4`.
+    pub(crate) fn let_soak(&mut self) {
+        const SHOTS: u32 = 4;
+        let tick = self.tick();
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            let Some((since, shots, last)) = e.soaking.filter(|s| s.2 < tick) else { continue };
+            let taint = self.rules.def(e.def).abilities.iter().find_map(|a| match a.kind {
+                AbilityKind::Taint { weapon, stays, most } => Some((*weapon, stays, most)),
+                _ => None,
+            });
+            if let (Some((w, stays, most)), Some(owner)) = (taint, e.owner)
+                && let Some(residue) = self.unit_weapon(e, w).residue.filter(|_| shots >= SHOTS && e.hp > 0)
+            {
+                let ticks = ((last - since) * stays).min(most);
+                self.clouds.push(Cloud::of(Residue { ticks, ..residue }, owner, e.pos, tick));
+            }
+            self.entities.get_mut(id).unwrap().soaking = None;
+        }
     }
 
     /// The poisoned and what burns lose some more.

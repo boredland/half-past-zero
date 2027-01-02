@@ -95,10 +95,13 @@ const RUN_OVER_SECONDS: i64 = 6;
 /// The damage a second `a` does to `b` with the gun that suits best, or by driving over it, and
 /// how far that reaches.
 fn hurts_from(a: &Def, b: &Def) -> (i64, i64) {
-    let shots = guns(a).filter(|w| w.harms(b)).map(|w| (per_second(a, &w, w.damage_to(b)), w.range.floor_int()));
+    // All of a mob fire, and it is run over man by man.
+    let many = |d: &Def| d.people.map_or(1, |p| p.count as i64);
+    let dealt = |w: &Weapon| per_second(a, w, w.damage_to(b)) * many(a);
+    let shots = guns(a).filter(|w| w.harms(b)).map(|w| (dealt(&w), w.range.floor_int()));
     let shot = shots.max().unwrap_or((0, 0));
     let drives = a.fires_driving() && !a.wary && b.is_unit() && !b.flies() && a.crusher > b.crushable;
-    let man = b.hp as i64 / b.crowd.max(1) as i64;
+    let man = b.hp as i64 / many(b);
     if drives && man / RUN_OVER_SECONDS > shot.0 { (man / RUN_OVER_SECONDS, shot.1) } else { shot }
 }
 
@@ -470,35 +473,28 @@ impl Ai {
         at_it
     }
 
-    /// Research that hides the base itself comes before all but the first few fighters: nobody
-    /// attacks what they can't see. (Mirage, Hard against each side on 16 maps: from 12-79 to 21-57
-    /// with the enemy bringing `finders`, and to 15-20 without, the rest without an end.) Returns
-    /// what it sets aside for it.
+    /// Nets that hide the base itself come before all but the first few fighters: nobody attacks what
+    /// they can't see. (Mirage, Hard against each side on 16 maps, when one research hid all of it: from 12-79
+    /// to 21-57 with the enemy bringing `finders`, and to 15-20 without, the rest without an end.) What is
+    /// dearest gets its net first. Returns what it sets aside for the next.
     fn hide_base(&self, look: &Look, out: &mut Vec<CommandKind>) -> i64 {
         let (world, me, rules) = (look.world, self.player, look.world.rules);
         if self.level == AiLevel::Easy || look.army < 2 {
             return 0;
         }
-        for f in look.mine.iter().filter(|e| e.is_complete()) {
-            let hides = |u: UpgradeId| {
-                look.mine
-                    .iter()
-                    .filter(|e| rules.def(e.def).is_building() && rules.def(e.def).stealth_by == Some(u))
-                    .count()
-                    >= 3
-            };
-            let Some(&upgrade) =
-                rules.def(f.def).researches.iter().find(|&&u| !world.researched_or_queued(me, u) && hides(u))
-            else {
-                continue;
-            };
-            let price = rules.upgrade(upgrade).cost.credits;
-            if world.player(me).credits >= price && f.queue.is_empty() {
-                out.push(CommandKind::Research { producer: f.id, upgrade });
-            }
-            return price;
+        let bare = |e: &&&Entity| e.is_complete() && e.hp > 0 && !e.stunned() && is_base(rules.def(e.def));
+        let next = look.mine.iter().filter(bare).filter_map(|e| {
+            let slot = rules.def(e.def).abilities.iter().position(|a| {
+                matches!(a.kind, AbilityKind::Fit { what: Fitting::Netting, .. }) && world.fit_for(e, a.kind)
+            })?;
+            Some((rules.def(e.def).cost.credits, std::cmp::Reverse(e.id), slot))
+        });
+        let Some((_, std::cmp::Reverse(building), slot)) = next.max() else { return 0 };
+        let price = rules.def(world.entity(building).unwrap().def).abilities[slot].kind.price();
+        if world.player(me).credits >= price {
+            out.push(crate::ability::in_place(vec![building], slot as u8));
         }
-        0
+        price
     }
 
     /// The list it spends its points by, if it has one.
@@ -1155,7 +1151,7 @@ impl Ai {
         let most = |level: usize| rules.hackers.most[level] as usize;
         let invaded = || {
             world.entities().any(|e| {
-                let foe = world.hostile(self.player, e.owner) && e.hp > 0 && world.sees(self.player, e);
+                let foe = world.known_foe(self.player, e) && e.hp > 0 && world.sees(self.player, e);
                 foe && strength(world, e) > 0 && near_base(world, look.mine, e.pos)
             })
         };
@@ -1534,7 +1530,8 @@ impl Ai {
                                 }
                                 // She sees more than she breaks.
                                 Act::Sabotage { .. } if roles::points(d) => false,
-                                Act::Charge { .. } => rules.def(t.def).is_building(),
+                                // It has nobody who sees to those set off by hand.
+                                Act::Charge { fuse, .. } => fuse.is_some() && rules.def(t.def).is_building(),
                                 Act::Lock { .. } => world.sees(me, t),
                                 Act::Disable { vehicle: true, .. } | Act::Hijack | Act::Unman => {
                                     rules.def(t.def).cost.credits >= 800
@@ -1750,6 +1747,8 @@ impl Ai {
                             *credits -= price;
                             Aim::Here
                         }
+                        // The base has its nets from `hide_base`.
+                        AbilityKind::Fit { what: Fitting::Netting, .. } if is_base(rules.def(u.def)) => return None,
                         AbilityKind::Fit { what: Fitting::Mines { .. } | Fitting::Netting, credits: price, .. }
                             if *credits >= price + 4 * RESERVE =>
                         {
@@ -1864,11 +1863,11 @@ impl Ai {
             .memory
             .values()
             .filter(|s| world.hostile(me, Some(s.owner)))
-            .map(|s| (s.pos, rules.def(s.def).cost.credits))
+            .map(|s| (s.pos, rules.def(world.def_passes_for(s.def, Some(s.owner))).cost.credits))
             .collect();
         // What of its own side stands near `p`: a bomb doesn't choose.
         let own = |p: Vec2, radius: Fx| {
-            let near = |e: &&Entity| e.pos.distance(p) <= radius && e.hp > 0 && e.inside.is_none() && !world.aloft(e);
+            let near = |e: &&Entity| e.pos.distance(p) <= radius && e.hp > 0 && e.about() && !world.aloft(e);
             let ours = world.entities().filter(|e| e.owner.is_some_and(|o| !world.hostile(me, Some(o))));
             ours.filter(near).map(|e| rules.def(e.def).cost.credits).sum::<i64>()
         };
@@ -1937,4 +1936,9 @@ impl Ai {
             _ => None,
         }
     }
+}
+
+/// A building that neither shoots nor is a way in: what the enemy comes for.
+fn is_base(d: &Def) -> bool {
+    d.is_building() && d.weapon().is_none() && d.role() != Some(BuildingRole::Tunnel)
 }

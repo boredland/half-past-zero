@@ -342,7 +342,8 @@ fn fingers(
 
 /// The local player's units that fight.
 fn army(sim: &Sim) -> Vec<g2_sim::EntityId> {
-    let mine = sim.world.entities().filter(|e| e.owner == Some(sim.local) && e.inside.is_none());
+    let own = |e: &&g2_sim::Entity| e.owner == Some(sim.local) && e.inside.is_none() && sim.world.mob_of(e).is_none();
+    let mine = sim.world.entities().filter(own);
     mine.filter(|e| crate::select::fights(sim.world.rules.def(e.def))).map(|e| e.id).collect()
 }
 
