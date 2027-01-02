@@ -453,3 +453,165 @@ fn hackers_only_bring_in_money() {
         }
     }
 }
+
+/// Every opponent is given its side's money as a skirmish begins, on any level, a person nothing; the GLA on Hard only
+/// its share of it.
+/// src: "USA Give AI money to cover bug", "China ..." and "GLA ..." in SkirmishScripts.scb.
+#[test]
+fn a_skirmish_begins_with_money() {
+    let given = |faction, level, foe| {
+        let mut setup = skirmish([foe, faction], 10_000);
+        setup.players[1].ai = Some(level);
+        let mut w = World::new(&setup, rules());
+        run(&mut w, 2 * S);
+        assert_eq!(w.stats(P0).given, 0);
+        w.stats(P1).given
+    };
+    for level in [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard] {
+        assert_eq!(given(Faction::Eu, level, Faction::Apa), 2_200);
+        assert_eq!(given(Faction::Apa, level, Faction::Eu), 1_600);
+        assert_eq!(given(Faction::Gla, level, Faction::Gla), 200);
+    }
+    assert!(given(Faction::Gla, AiLevel::Hard, Faction::Eu) < 200);
+}
+
+/// What the computer's P1 researches within ten seconds, before any Harvester is back, with `forces` and `credits` in hand.
+fn bought(faction: Faction, level: AiLevel, credits: i64, forces: Vec<Force>) -> Vec<&'static str> {
+    let mut s = seated(crater_ridge(), &[(Faction::Apa, None), (faction, Some(level))], forces);
+    s.setup.players[1].starting_credits = credits;
+    // Nothing is given to it on top: not at the start, nor for the next building.
+    let waves = s.rules.waves.clone().map(|(timing, waves)| {
+        let none = waves.iter().map(|w| Waves { pays: &[], ..w.clone() }).collect::<Vec<_>>();
+        (timing, &*none.leak())
+    });
+    let rules: &'static Rules = Box::leak(Box::new(Rules { start: &[], waves, ..*s.rules }));
+    let mut w =
+        World::with_mission(&s.setup, rules, g2_sim::mission::MissionId(0), g2_sim::mission::Difficulty::Normal);
+    w.as_in_a_skirmish(level);
+    let mut seen = Vec::new();
+    while w.tick() < 10 * S {
+        w.step();
+        for (i, u) in rules.upgrades.iter().enumerate() {
+            if !seen.contains(&u.name) && w.researched_or_queued(P1, g2_sim::defs::UpgradeId(i as u16)) {
+                seen.push(u.name);
+            }
+        }
+    }
+    seen
+}
+
+/// What it researches goes by Zero Hour's lists: with two Foxes and 1,500 in hand the TOW Missile, with one it waits; what
+/// is only on Hard's list is never bought on Normal.
+/// src: "USA Upgrade to TOW" and "China Upgrade Nuke Tanks" in SkirmishScripts.scb.
+#[test]
+fn upgrades_are_bought_by_a_list() {
+    let base = |foxes: i64| {
+        let mut forces = vec![
+            Force::new(0, APA_CC, 80, 80),
+            Force::new(1, EU_CC, 320, 320),
+            Force::new(1, EU_POWER, 350, 320),
+            Force::new(1, EU_FACTORY, 320, 280),
+            // Nothing else to spend it on first.
+            Force::new(1, EU_BARRACKS, 280, 320),
+            Force::new(1, EU_SUPPLY, 350, 360),
+            Force::new(1, EU_DOZER, 300, 350).times(2),
+            Force::new(1, EU_HARVESTER, 330, 360).times(3),
+        ];
+        forces.extend((0..foxes).map(|i| Force::new(1, EU_FOX, 340 + 10 * i, 290)));
+        forces
+    };
+    assert!(!bought(Faction::Eu, AiLevel::Normal, 1_600, base(1)).contains(&"TOW Missile"));
+    assert!(!bought(Faction::Eu, AiLevel::Normal, 1_400, base(2)).contains(&"TOW Missile"));
+    assert!(bought(Faction::Eu, AiLevel::Normal, 1_600, base(2)).contains(&"TOW Missile"));
+
+    let heavy = || {
+        let mut forces = vec![
+            Force::new(0, APA_CC, 80, 80),
+            Force::new(1, APA_CC, 320, 320),
+            Force::new(1, APA_POWER, 350, 320),
+            Force::new(1, APA_POWER, 350, 350),
+            Force::new(1, APA_TECH_LAB, 320, 280),
+            Force::new(1, APA_SILO, 280, 320),
+        ];
+        forces.extend((0..3).map(|i| Force::new(1, APA_HEAVY_TANK, 340 + 15 * i, 290)));
+        forces
+    };
+    let on = |level| bought(Faction::Apa, level, 20_000, heavy());
+    assert!(!on(AiLevel::Normal).contains(&"Nuclear Tanks"));
+    assert!(on(AiLevel::Hard).contains(&"Nuclear Tanks"));
+}
+
+/// Its Strategy Center holds the line, and nothing else.
+/// src: "USA Use Battle Plans" in SkirmishScripts.scb (`Command_InitiateBattlePlanHoldTheLine`).
+#[test]
+fn the_computer_holds_the_line() {
+    let forces = vec![
+        Force::new(0, GLA_CC, 80, 80),
+        Force::new(1, EU_CC, 320, 320),
+        Force::new(1, EU_POWER, 350, 320),
+        Force::new(1, EU_TECH_LAB, 320, 280),
+    ];
+    let mut w = against([Faction::Gla, Faction::Eu], AiLevel::Normal, forces);
+    let lab = first(&w, P1, EU_TECH_LAB);
+    until(&mut w, 20 * S, "a plan", |w| w.entity(lab).unwrap().plan.is_some());
+    assert_eq!(w.entity(lab).unwrap().plan.unwrap().0, g2_sim::defs::Plan::Hold);
+}
+
+/// Its first Cold Fusion Reactor gets its rods at once, whether it is short of power or not.
+/// src: "USA Upgrade Power Plant - N" in SkirmishScripts.scb.
+#[test]
+fn the_first_plant_gets_its_rods() {
+    let forces = vec![Force::new(0, GLA_CC, 80, 80), Force::new(1, EU_CC, 320, 320), Force::new(1, EU_POWER, 350, 320)];
+    let mut w = against([Faction::Gla, Faction::Eu], AiLevel::Normal, forces);
+    let plant = first(&w, P1, EU_POWER);
+    until(&mut w, 40 * S, "rods", |w| w.entity(plant).unwrap().fitted);
+}
+
+/// The computer's Normal trains no Black Lotus, whatever it has in hand: in Zero Hour only Hard's fourth and fifth
+/// waves bring one.
+/// src: "China H 4TH Wave Lotus" and "China H 5TH Wave Lotus" in SkirmishScripts.scb.
+#[test]
+fn normal_trains_no_heroes() {
+    let forces = vec![
+        Force::new(0, EU_CC, 80, 80),
+        Force::new(1, APA_CC, 320, 320),
+        Force::new(1, APA_POWER, 350, 320),
+        Force::new(1, APA_POWER, 350, 350),
+        Force::new(1, APA_BARRACKS, 320, 280),
+        Force::new(1, APA_TECH_LAB, 280, 320),
+    ];
+    let mut s = seated(crater_ridge(), &[(Faction::Eu, None), (Faction::Apa, Some(AiLevel::Normal))], forces);
+    s.setup.players[1].starting_credits = 50_000;
+    let mut w =
+        World::with_mission(&s.setup, s.rules, g2_sim::mission::MissionId(0), g2_sim::mission::Difficulty::Normal);
+    w.as_in_a_skirmish(AiLevel::Normal);
+    while w.tick() < 180 * S {
+        w.step();
+        let hero = |e: &g2_sim::Entity| {
+            e.owner == Some(P1) && (e.def == APA_COMMANDO || e.queue.iter().any(|p| p.unit() == Some(APA_COMMANDO)))
+        };
+        assert!(!w.entities().any(hero), "at {}", w.tick() / S);
+    }
+}
+
+/// A building it has lost it replaces only after half a minute.
+/// src: `RebuildDelayTimeSeconds` in AIData.ini, `AISkirmishPlayer::processBaseBuilding`.
+#[test]
+fn a_lost_building_is_missed_for_half_a_minute() {
+    let forces = vec![
+        Force::new(0, GLA_CC, 80, 80),
+        Force::new(0, GLA_RPG, 290, 250).times(8),
+        Force::new(1, EU_CC, 320, 320),
+        Force::new(1, EU_POWER, 350, 320),
+        Force::new(1, EU_SUPPLY, 350, 350),
+        Force::new(1, EU_BARRACKS, 320, 280),
+        Force::new(1, EU_FACTORY, 280, 340),
+    ];
+    let mut w = against([Faction::Gla, Faction::Eu], AiLevel::Normal, forces);
+    let lost = first(&w, P1, EU_BARRACKS);
+    let men = all(&w, P0, GLA_RPG);
+    order(&mut w, P0, CommandKind::Attack { units: men, target: lost });
+    until(&mut w, 60 * S, "gone", |w| w.entity(lost).is_none_or(|e| e.hp <= 0));
+    let took = until(&mut w, 120 * S, "another", |w| !all(w, P1, EU_BARRACKS).is_empty());
+    assert!(took >= 30 * S, "{} s", took / S);
+}

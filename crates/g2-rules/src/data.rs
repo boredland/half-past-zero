@@ -12,11 +12,11 @@ use std::ops::Range;
 use std::path::Path;
 
 use g2_sim::defs::{
-    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Climb, Clip,
+    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Buy, Cargo, Cause, Class, Climb, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
     Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hackers, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
-    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Shock, Sort,
-    Spares, Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech,
+    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Shock, Shopping,
+    Sort, Spares, Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech,
     Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
@@ -180,34 +180,35 @@ pub fn parse(files: Files) -> Res<Rules> {
         .map(|mut e| Ok((e.need("faction", Val::faction)?, power(e, &ids)?)))
         .collect::<Res<Vec<_>>>()?;
 
-    let studies = list(opponent, d_opponent, "sciences", &["timing", "hackers", "easy", "normal", "hard", "answers"])?
-        .into_iter()
-        .map(|e| studies(e, &ids, &generals))
-        .collect::<Res<Vec<_>>>()?;
-    let easy = list(opponent, d_opponent, "easy", &["timing", "hackers", "normal", "hard", "answers", "sciences"])?
-        .into_iter()
-        .map(|e| easy_teams(e, &ids, &defs, &generals))
-        .collect::<Res<Vec<_>>>()?;
+    let table = |name: &'static str| {
+        let all = ["timing", "hackers", "start", "upgrades", "easy", "normal", "hard", "answers", "sciences"];
+        let others: Vec<&str> = all.into_iter().filter(|&n| n != name).collect();
+        list(opponent, d_opponent, name, &others)
+    };
+    let studies = table("sciences")?.into_iter().map(|e| studies(e, &ids, &generals)).collect::<Res<Vec<_>>>()?;
+    let easy = table("easy")?.into_iter().map(|e| easy_teams(e, &ids, &defs, &generals)).collect::<Res<Vec<_>>>()?;
     let timing = d_opponent.get("timing").ok_or_else(|| opponent.err(&(0..0), "timing", "missing"))?;
     let mut timing = Val { file: opponent, path: "timing".to_owned(), v: timing }.table()?;
-    let answers = list(opponent, d_opponent, "answers", &["timing", "hackers", "easy", "normal", "hard", "sciences"])?
-        .into_iter()
-        .map(|e| answers(e, &ids, &defs, &generals))
-        .collect::<Res<Vec<_>>>()?;
-    let mut level = |name: &'static str, others: [&'static str; 6]| {
+    let answers = table("answers")?.into_iter().map(|e| answers(e, &ids, &defs, &generals)).collect::<Res<Vec<_>>>()?;
+    let mut level = |name: &'static str| {
         let timing = timing.need(name, wave_timing)?;
-        let all = list(opponent, d_opponent, name, &others)?;
+        let all = table(name)?;
         let all =
             all.into_iter().map(|e| waves(e, &timing, &answers, &ids, &defs, &generals)).collect::<Res<Vec<_>>>()?;
         Ok((timing, leak(all)))
     };
-    let waves = [
-        level("normal", ["timing", "hackers", "easy", "hard", "answers", "sciences"])?,
-        level("hard", ["timing", "hackers", "easy", "normal", "answers", "sciences"])?,
-    ];
+    let waves = [level("normal")?, level("hard")?];
     timing.done()?;
     let hackers = d_opponent.get("hackers").ok_or_else(|| opponent.err(&(0..0), "hackers", "missing"))?;
     let hackers = hackers_table(Val { file: opponent, path: "hackers".to_owned(), v: hackers }, &ids)?;
+
+    let shopping =
+        table("upgrades")?.into_iter().map(|e| shopping(e, &ids, &defs, &generals)).collect::<Res<Vec<_>>>()?;
+    let start = d_opponent.get("start").ok_or_else(|| opponent.err(&(0..0), "start", "missing"))?;
+    let mut start = Val { file: opponent, path: "start".to_owned(), v: start }.table()?;
+    let sides = [("eu", Faction::Eu), ("apa", Faction::Apa), ("gla", Faction::Gla), ("aoc", Faction::Aoc)];
+    let money = sides.into_iter().map(|(key, f)| Ok((f, start.need(key, Val::int)?))).collect::<Res<Vec<_>>>()?;
+    start.done()?;
 
     Ok(Rules {
         defs: leak(defs),
@@ -219,6 +220,8 @@ pub fn parse(files: Files) -> Res<Rules> {
         easy: leak(easy),
         waves,
         hackers,
+        shopping: leak(shopping),
+        start: leak(money),
         studies: leak(studies),
         missions: &crate::missions::MISSIONS,
     })
@@ -1937,6 +1940,53 @@ fn studies(mut t: Entry, ids: &Ids, generals: &[General]) -> Res<Studies> {
     })?;
     t.done()?;
     Ok(Studies { faction, generals: whose, lists })
+}
+
+/// An entry of `[[upgrades]]`.
+fn shopping(mut t: Entry, ids: &Ids, defs: &[Def], generals: &[General]) -> Res<Shopping> {
+    let (faction, whose) = whose(&mut t, ids, generals)?;
+    let list = t.need("list", |v| {
+        let buy = |v: &Val| {
+            let mut b = v.table()?;
+            let sort = b.get("to", |v| {
+                v.pick(&[
+                    ("soldiers", Sort::Soldiers),
+                    ("tanks", Sort::Tanks),
+                    ("aircraft", Sort::Aircraft),
+                    ("defences", Sort::Defences),
+                ])
+            })?;
+            let has = match (sort, b.get("has", Val::int)?) {
+                (Some(sort), Some(n)) => Some((sort, n)),
+                (None, None) => None,
+                _ => return Err(v.err("needs both `to` and `has`, or neither")),
+            };
+            let buy = Buy {
+                upgrade: b.need("buy", |v| v.upgrade(ids))?,
+                own: b.get("own", |v| {
+                    let t = v.table()?;
+                    let (file, path) = (t.file, t.path.clone());
+                    let mut all = t.fields.into_iter();
+                    let (Some((key, n)), None) = (all.next(), all.next()) else {
+                        return Err(v.err("needs one unit or building"));
+                    };
+                    let n = Val { file, path: join(&path, key), v: n };
+                    Ok((own_def(&n, key, faction, ids, defs)?, n.int()?))
+                })?,
+                money: b.or("money", 0, Val::int)?,
+                has,
+                against: b.get("against", Val::faction)?,
+                after: b.get("after", |v| v.upgrade(ids))?,
+                science: b.get("science", |v| v.science(ids))?,
+                hard: b.or("hard", false, Val::bool)?,
+            };
+            b.done()?;
+            Ok(buy)
+        };
+        Ok(leak(v.array()?.iter().map(buy).collect::<Res<Vec<_>>>()?))
+    })?;
+    t.done()?;
+    Ok(Shopping { faction, generals: whose, list })
 }
 
 /// The squads of a side, or of some of its generals, that answer what the enemy does.

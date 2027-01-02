@@ -7,8 +7,8 @@ use super::squads::FARTHER;
 use super::{Ai, find_spot, find_spot_beside, find_spot_toward, near_base, other_starts, roles, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
-    AbilityKind, Act, Armour, Blast, BuildingRole, Cargo, Class, Def, DefId, Effect, Faction, Fitting, Origin, Power,
-    PowerKind, Rules, ScienceId, UpgradeId, Weapon,
+    AbilityKind, Act, Armour, Blast, BuildingRole, Buy, Cargo, Class, Def, DefId, Effect, Faction, Fitting, Origin,
+    Power, PowerKind, Rules, ScienceId, UpgradeId, Weapon,
 };
 use crate::entity::{Entity, EntityId, FlightPhase, GatherPhase, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
@@ -434,6 +434,7 @@ impl Ai {
             .collect();
         let price: i64 = fighters.iter().map(|d| d.cost.credits / d.batch.max(1) as i64).sum();
         let look = Look { world, mine, home, heads: fighters.len(), army: (price / FIGHTER) as usize };
+        self.start_money(world);
         self.pay_hackers(&look);
         self.muster(&look);
         self.learn(&look, out);
@@ -854,7 +855,7 @@ impl Ai {
         // A gun for each that lies away from home.
         if waves
             && credits >= 1_200
-            && let Some(gun) = gun
+            && let Some(gun) = gun.filter(|&g| !self.campaign.mourns(rules, g))
             && let Class::Building { power, .. } = rules.def(gun).class
             && look.spare_power() + power.min(0) >= 0
             && rules.def(gun).needs.iter().all(|g| look.mine.iter().any(|e| e.is_complete() && rules.names(g, e.def)))
@@ -905,6 +906,9 @@ impl Ai {
             {
                 // One already on its way will do.
                 want = plant;
+            }
+            if self.campaign.mourns(rules, want) {
+                continue;
             }
             return Plan { want: Some(want), pile: None, first: i < core || look.army >= army };
         }
@@ -1247,6 +1251,11 @@ impl Ai {
         if let Some((_, upgrade)) = school {
             credits -= rules.upgrade(upgrade).cost.credits;
         }
+        let p = world.player(me);
+        let list = rules.shopping_of(p.faction, p.general).filter(|_| waves);
+        if let Some(list) = list {
+            self.shop(look, list, &mut credits, out);
+        }
         for f in look.mine.iter().filter(|e| e.is_complete() && e.queue.is_empty()) {
             let fd = rules.def(f.def);
             if fd.researches.is_empty() && !matches!(fd.role(), Some(BuildingRole::Factory | BuildingRole::Lab)) {
@@ -1270,6 +1279,7 @@ impl Ai {
                 continue;
             }
             if self.level != AiLevel::Easy
+                && list.is_none()
                 && credits >= RESERVE
                 && let Some(&upgrade) =
                     fd.researches.iter().find(|&&u| !world.researched_or_queued(me, u) && self.has_use(look, u))
@@ -1329,7 +1339,8 @@ impl Ai {
                 }
                 let hands =
                     d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Act { act, .. } if act != Act::Storm));
-                let most = if earns { 4 } else { hands as usize };
+                // src: no team of SkirmishScripts.scb has a Black Lotus or a Saboteur but some of Hard's waves.
+                let most = if earns { 4 } else { (hands && !waves) as usize };
                 self.level != AiLevel::Easy
                     && d.weapon().is_none()
                     && !self.has_errand(world, u)
@@ -1708,6 +1719,44 @@ impl Ai {
         gone
     }
 
+    /// Researches what its list says it is time for (`Rules::shopping`), wherever the queue is shortest.
+    fn shop(&self, look: &Look, list: &[Buy], credits: &mut i64, out: &mut Vec<CommandKind>) {
+        let (world, me, rules) = (look.world, self.player, look.world.rules);
+        let p = world.player(me);
+        // Of all there is, what is put by for the next building too: theirs goes to whichever comes first.
+        let mut purse = p.credits;
+        let mut bought: Vec<UpgradeId> = Vec::new();
+        for b in list.iter().filter(|b| !b.hard || self.level == AiLevel::Hard) {
+            let price = rules.upgrade(b.upgrade).cost.credits;
+            let have = |def: DefId| {
+                let same = |e: &&&Entity| e.is_complete() && e.hp > 0 && rules.counts_as(e.def, def);
+                look.mine.iter().filter(same).count() as u32
+            };
+            let due = purse >= b.money.max(price)
+                && !bought.contains(&b.upgrade)
+                && !world.researched_or_queued(me, b.upgrade)
+                && b.after.is_none_or(|u| p.upgrades.contains(&u))
+                && b.science.is_none_or(|s| p.sciences.contains(&s))
+                && b.own.is_none_or(|(def, n)| have(def) >= n)
+                && (b.has.is_none() && b.against.is_none()
+                    || self.enemy(world, look.home).is_some_and(|foe| {
+                        b.against.is_none_or(|f| world.player(foe).faction == f)
+                            && b.has.is_none_or(|(sort, n)| self.has(world, foe, sort) >= n as usize)
+                    }));
+            let teaches = |e: &&&Entity| {
+                e.is_complete()
+                    && rules.def(e.def).researches.contains(&b.upgrade)
+                    && e.queue.len() < crate::defs::QUEUE
+            };
+            if due && let Some(lab) = look.mine.iter().filter(teaches).min_by_key(|e| (e.queue.len(), e.id)) {
+                purse -= price;
+                *credits = (*credits - price).max(0);
+                bought.push(b.upgrade);
+                out.push(CommandKind::Research { producer: lab.id, upgrade: b.upgrade });
+            }
+        }
+    }
+
     /// Whether it would make anything of `upgrade`: not of another weapon to switch to, nor of what
     /// only units it hasn't got can do.
     fn has_use(&self, look: &Look, upgrade: UpgradeId) -> bool {
@@ -1754,6 +1803,9 @@ impl Ai {
             ground.min_by_key(|e| (e.pos.distance(p), e.id)).map(|e| e.pos)
         };
         let short = look.spare_power() < 0;
+        let waves = self.orders(world).is_some();
+        let hard = self.level == AiLevel::Hard;
+        let lab = look.mine.iter().any(|e| e.is_complete() && is_tech(rules, e.def));
         // Of what a thing can be made into it takes what the scripts say, else the one it has fewest of; a
         // bunker is for people to fill.
         let next = |u: &Entity, ordered: &[DefId]| {
@@ -1777,7 +1829,8 @@ impl Ai {
                 })
                 .find_map(|(slot, a)| {
                     let aim = match a.kind {
-                        AbilityKind::Plan(_) if u.plan.is_none() => Aim::Here,
+                        // src: "USA Use Battle Plans" in SkirmishScripts.scb, each of its generals' too.
+                        AbilityKind::Plan(crate::defs::Plan::Hold) if u.plan.is_none() => Aim::Here,
                         AbilityKind::Spy { .. } if tick >= self.first => Aim::Here,
                         AbilityKind::Switch if rules.def(u.def).overcharge.is_some() => {
                             let whole = world.max_hp(u) as i64;
@@ -1787,14 +1840,31 @@ impl Ai {
                         }
                         AbilityKind::Refit { into, .. } if next(u, &ordered) != Some(into) => return None,
                         AbilityKind::Fit { what: Fitting::Rods { .. }, credits: price, .. }
-                            if short && *credits >= price =>
+                            // src: "USA Upgrade Power Plant - N", "- H": as soon as the first stands.
+                            if (short || waves) && *credits >= price =>
                         {
                             *credits -= price;
                             Aim::Here
                         }
-                        AbilityKind::Fit { what: Fitting::Mines { .. } | Fitting::Netting, credits: price, .. }
-                            if *credits >= price + 4 * RESERVE =>
+                        // src: "China Mines" and "GLA Camonetting Upgrade" (Hard's) in SkirmishScripts.scb.
+                        AbilityKind::Fit { what: Fitting::Mines { .. }, credits: price, .. }
+                            if *credits >= price
+                                && if waves { hard && lab && *credits > 10_000 } else { *credits >= price + 4 * RESERVE } =>
                         {
+                            *credits -= price;
+                            Aim::Here
+                        }
+                        AbilityKind::Fit { what: Fitting::Netting, credits: price, .. }
+                            if *credits >= price
+                                && if waves { hard && *credits >= 5_000 } else { *credits >= price + 4 * RESERVE } =>
+                        {
+                            *credits -= price;
+                            Aim::Here
+                        }
+                        AbilityKind::Drone { drone, credits: price, .. } if waves => {
+                            if *credits < price || !self.wants_drone(world, u.id, drone) {
+                                return None;
+                            }
                             *credits -= price;
                             Aim::Here
                         }

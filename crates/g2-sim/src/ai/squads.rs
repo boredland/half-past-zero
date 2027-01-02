@@ -65,6 +65,11 @@ pub(super) struct Campaign {
     pub(super) due: u64,
     /// How many of its gifts it has had, and of a building's money.
     gifts: u8,
+    /// Whether it has had what every opponent is given as a skirmish begins (`Rules::start`).
+    pub(super) started: bool,
+    /// How many of each building it had last, and until when it puts up no other for one it has lost (`REBUILD`).
+    had: Vec<(DefId, u16)>,
+    lost: Vec<(DefId, u32)>,
     paid: Vec<(DefId, u8)>,
     /// Who it has been given money for that hack for it (`Ai::pay_hackers`).
     pub(super) hackers: Vec<EntityId>,
@@ -81,7 +86,36 @@ pub(super) struct Campaign {
     trapped: Vec<EntityId>,
 }
 
+/// How long it waits before it replaces a building. src: `RebuildDelayTimeSeconds` in Zero Hour's AIData.ini.
+const REBUILD: u32 = 30 * TICKS_PER_SECOND;
+
 impl Campaign {
+    /// Notes which of its buildings, finished or not, are gone.
+    fn count_losses(&mut self, look: &Look) {
+        let (tick, rules) = (look.world.tick(), look.world.rules);
+        let mut now: Vec<(DefId, u16)> = Vec::new();
+        for def in look.mine.iter().filter(|e| rules.def(e.def).is_building()).map(|e| rules.kind(e.def)) {
+            match now.iter_mut().find(|n| n.0 == def) {
+                Some(n) => n.1 += 1,
+                None => now.push((def, 1)),
+            }
+        }
+        now.sort_unstable();
+        self.lost.retain(|l| l.1 > tick);
+        for &(def, n) in &self.had {
+            if now.iter().find(|m| m.0 == def).map_or(0, |m| m.1) < n {
+                self.lost.retain(|l| l.0 != def);
+                self.lost.push((def, tick + REBUILD));
+            }
+        }
+        self.had = now;
+    }
+
+    /// Whether it has just lost a building of `def`'s kind, and leaves that be for now.
+    pub(super) fn mourns(&self, rules: &Rules, def: DefId) -> bool {
+        self.lost.iter().any(|l| l.0 == rules.kind(def))
+    }
+
     pub(super) fn hash_into(&self, put: &mut impl FnMut(u64)) {
         let id = |e: EntityId| (e.index as u64) << 32 | e.generation as u64;
         for b in &self.bands {
@@ -108,6 +142,12 @@ impl Campaign {
             put(p.y.0 as u64);
         }
         put(self.due);
+        for &(d, until) in &self.lost {
+            put((d.0 as u64) << 32 | until as u64);
+        }
+        for &(d, n) in &self.had {
+            put((d.0 as u64) << 16 | n as u64);
+        }
         for &(d, n) in &self.paid {
             put((d.0 as u64) << 8 | n as u64);
         }
@@ -171,7 +211,7 @@ impl Ai {
     }
 
     /// The enemy it goes for: whoever still in the match started nearest.
-    fn enemy(&self, world: &World, home: Vec2) -> Option<PlayerId> {
+    pub(super) fn enemy(&self, world: &World, home: Vec2) -> Option<PlayerId> {
         (0..world.players().len() as u8)
             .map(PlayerId)
             .filter(|&p| world.hostile(self.player, Some(p)) && !world.player(p).defeated)
@@ -184,6 +224,7 @@ impl Ai {
         let world = look.world;
         let Some((timing, waves)) = self.orders(world) else { return };
         let (me, rules) = (self.player, world.rules);
+        self.campaign.count_losses(look);
         let theirs = |e: &&Entity| e.is_complete() && world.known_foe(me, e);
         self.campaign.tech |= world.entities().filter(theirs).any(|e| base::is_tech(rules, e.def));
         self.campaign.weapon |=
@@ -195,8 +236,7 @@ impl Ai {
         }
         let enemy = self.enemy(world, look.home);
         for (i, &(sort, many, few)) in MUCH.iter().enumerate() {
-            let has = world.entities().filter(|e| enemy.is_some() && e.owner == enemy && e.hp > 0);
-            let n = has.filter(|e| is_of(rules, e.def, sort)).count();
+            let n = enemy.map_or(0, |foe| self.has(world, foe, sort));
             let much = &mut self.campaign.much[i];
             *much = n >= if *much { few } else { many };
         }
@@ -222,6 +262,39 @@ impl Ai {
         }
         self.enlist(look, &timing, waves, &now);
         self.mark(look, waves);
+    }
+
+    /// How many of `sort` player `foe` has.
+    pub(super) fn has(&self, world: &World, foe: PlayerId, sort: Sort) -> usize {
+        world.entities().filter(|e| e.owner == Some(foe) && e.hp > 0 && is_of(world.rules, e.def, sort)).count()
+    }
+
+    /// Whether `unit` is to have `drone` with it in a skirmish: only who goes along to answer what the enemy has much of
+    /// does, one that shoots for many soldiers, one with missiles for many tanks, and one that looks about for what is
+    /// hidden.
+    /// src: "USA CT - Infantry Build BDrones", "Tank Build Hellfires" and "Stealth Build Scout Drones" in
+    /// SkirmishScripts.scb. ("USA Guard Base Outer wth Drones" asks for one in four of a team that never has four.)
+    pub(super) fn wants_drone(&self, world: &World, unit: EntityId, drone: DefId) -> bool {
+        let Some((_, waves)) = self.orders(world) else { return false };
+        let joins = |b: &&Band| waves.squads[b.squad as usize].task == Task::Join && b.units.contains(&unit);
+        let d = world.rules.def(drone);
+        let [soldiers, _, tanks] = self.campaign.much;
+        self.campaign.bands.iter().any(|b| joins(&b))
+            && match d.weapon() {
+                None => world.player(self.player).hit_by_stealth,
+                Some(w) if w.missile => tanks,
+                Some(_) => soldiers,
+            }
+    }
+
+    /// As a skirmish begins it is given money (`Rules::start`).
+    pub(super) fn start_money(&mut self, world: &World) {
+        if (self.waves || self.teams) && !self.campaign.started {
+            self.campaign.started = true;
+            let side = world.player(self.player).faction;
+            let gift = world.rules.start.iter().find(|s| s.0 == side).map_or(0, |s| s.1);
+            self.campaign.grant += gift * self.income(world) / 100;
+        }
     }
 
     /// In a skirmish it is given money for each new hacker (`defs::Hackers`).

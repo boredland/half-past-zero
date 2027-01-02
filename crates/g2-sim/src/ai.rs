@@ -139,6 +139,7 @@ impl Ai {
         if self.waves || self.teams {
             put(self.course as u64);
         }
+        put(self.campaign.started as u64);
         if self.waves {
             self.campaign.hash_into(&mut put);
         }

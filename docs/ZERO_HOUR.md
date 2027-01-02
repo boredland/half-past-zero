@@ -292,6 +292,9 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
   the map's own "CombatZone") and one at the enemy's, and demo traps in between (`builds`).
 - Hackers: two on Easy and four on Normal once the Internet Center stands, twelve on Hard once the Propaganda Center
   does. The computer is given $750 for each, but not as the Tank or the Nuke General, as in the original.
+- Every level is given money at the start (`[start]`), and Normal and Hard research what the original's lists say, when
+  they say it (`[[upgrades]]`). The Strategy Center holds the line, the reactors get their rods at once, and drones go
+  with the team that answers the enemy. Mines and netting are Hard's, the heroes' teams too: Normal trains none.
 - Comanches and the two sides' anti-aircraft vehicles that guard on Hard go out between the bases for good once the enemy has
   artillery there (`sallies`).
 - A building is wanted from its time in the scripts on, once there was the money to spare the scripts ask for.

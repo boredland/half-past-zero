@@ -25,6 +25,234 @@ most = [2, 4, 12]
 gift = 750
 unpaid = ["iron_tide", "critical_mass"]
 
+# Money every opponent is given as a skirmish begins, on any level. What its collectors are paid in share of holds for
+# this too (`income`). The AntiOrcCoalition's is the GLA's.
+# src: "USA Give AI money to cover bug" and the same of China's and the GLA's, and of each general's, in SkirmishScripts.scb.
+[start]
+eu = 2200
+apa = 1600
+gla = 200
+aoc = 200
+
+# What Normal and Hard research in a skirmish, and when: once they have so many of a unit or building (`own`; the one
+# that researches it has to stand anyway), so much `money` in hand, the enemy so many of a kind (`has`), or is of the side
+# `against`; `after` another upgrade, with a `science`; some only on Hard (`hard`). A second entry is another way to the
+# same. What isn't listed they never buy. Capture Building goes by the oil about (`Ai::train`).
+#
+# src: "USA Upgrade ...", "China Upgrade ...", "GLA ... Upgrade", "China Mines EMP" and "... CT - ... Upgrades" in SkirmishScripts.scb, those
+# of each general with him. Theirs try once and are done with it, paid or not; ours wait until the price is there. The
+# AntiOrcCoalition has no list and goes by what an upgrade is worth to it.
+
+[[upgrades]]
+faction = "eu"
+list = [
+    { buy = "flash_bangs", own = { eu_barracks = 1 }, to = "soldiers", has = 25 },
+    { buy = "tow_missile", own = { eu_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "tow_missile", own = { eu_fox = 2 }, money = 1500 },
+    { buy = "countermeasures", own = { eu_airfield = 1 }, to = "defences", has = 6 },
+    { buy = "supply_lines", own = { eu_tech_lab = 1 } },
+    { buy = "chemical_suits", own = { eu_tech_lab = 1 }, against = "gla", money = 2000 },
+    { buy = "composite_armour", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "sentry_gun", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "advanced_training", own = { eu_tech_lab = 1 }, after = "composite_armour", money = 2500 },
+    { buy = "laser_missiles", own = { eu_fighter = 3 }, money = 1500, hard = true },
+    { buy = "bunker_busters", own = { eu_stealth = 2 }, money = 1500, hard = true },
+    { buy = "moab", own = { eu_tech_lab = 1 }, science = "eu_fuel_air_bomb", money = 4000, hard = true },
+]
+
+[[upgrades]]
+faction = "eu"
+generals = ["zenith"]
+list = [
+    { buy = "flash_bangs", own = { eu_barracks = 1 }, to = "soldiers", has = 25 },
+    { buy = "tow_missile", own = { eu_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "tow_missile", own = { eu_fox = 2 }, money = 1500 },
+    { buy = "countermeasures", own = { eu_airfield = 1 }, to = "defences", has = 5 },
+    { buy = "supply_lines", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "chemical_suits", own = { eu_tech_lab = 1 }, against = "gla", money = 2000 },
+    { buy = "sentry_gun", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "moab", own = { eu_tech_lab = 1 }, science = "eu_fuel_air_bomb", money = 4000, hard = true },
+]
+
+[[upgrades]]
+faction = "eu"
+generals = ["prism"]
+list = [
+    { buy = "flash_bangs", own = { eu_barracks = 1 }, to = "soldiers", has = 25 },
+    { buy = "tow_missile", own = { eu_factory = 1 }, to = "aircraft", has = 4 },
+    { buy = "tow_missile", own = { eu_fox = 2 }, money = 1500 },
+    { buy = "countermeasures", own = { eu_airfield = 1 }, to = "defences", has = 5 },
+    { buy = "supply_lines", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "chemical_suits", own = { eu_tech_lab = 1 }, against = "gla", money = 2000 },
+    { buy = "composite_armour", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "sentry_gun", own = { eu_sentry = 3 }, money = 2000 },
+    { buy = "advanced_training", own = { eu_tech_lab = 1 }, after = "composite_armour", money = 2500 },
+    { buy = "laser_missiles", own = { eu_fighter = 3 }, money = 1500, hard = true },
+    { buy = "bunker_busters", own = { eu_stealth = 2 }, money = 1500, hard = true },
+    { buy = "moab", own = { eu_tech_lab = 1 }, science = "eu_fuel_air_bomb", money = 4000, hard = true },
+]
+
+[[upgrades]]
+faction = "eu"
+generals = ["skyhammer"]
+list = [
+    { buy = "flash_bangs", to = "soldiers", has = 50 },
+    { buy = "tow_missile", own = { eu_factory = 1 }, to = "aircraft", has = 12 },
+    { buy = "countermeasures", own = { eu_airfield = 2 }, money = 1500 },
+    { buy = "supply_lines", own = { eu_tech_lab = 1 }, money = 2000 },
+    { buy = "stealth_longbow", own = { eu_airfield = 1 }, money = 2500 },
+    { buy = "laser_missiles", own = { eu_fighter = 3 }, money = 1500, hard = true },
+    { buy = "bunker_busters", own = { eu_stealth = 2 }, money = 1500, hard = true },
+    { buy = "moab", own = { eu_tech_lab = 1 }, science = "eu_fuel_air_bomb", money = 4000, hard = true },
+]
+
+[[upgrades]]
+faction = "apa"
+list = [
+    { buy = "chain_guns", own = { apa_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "chain_guns", own = { apa_gatling = 8 }, money = 1500 },
+    { buy = "chain_guns", own = { apa_gatling_turret = 2 }, money = 1500 },
+    { buy = "black_napalm", own = { apa_dragon = 4 }, money = 2000 },
+    { buy = "black_napalm", own = { apa_fighter = 4 }, money = 2000 },
+    { buy = "aircraft_armour", own = { apa_airfield = 1 }, to = "defences", has = 5 },
+    { buy = "aircraft_armour", own = { apa_fighter = 4 }, money = 1000 },
+    { buy = "nationalism", own = { apa_tech_lab = 1 }, money = 2000 },
+    { buy = "neutron_mines", own = { apa_silo = 1 }, money = 15000, hard = true },
+    { buy = "subliminal", own = { apa_tower = 1 }, money = 2000 },
+    { buy = "neutron_shells", own = { apa_silo = 1 }, to = "aircraft", has = 5 },
+    { buy = "neutron_shells", own = { apa_sunstorm = 2 }, money = 2000, hard = true },
+    { buy = "uranium_shells", own = { apa_heavy_tank = 2 }, money = 2000, hard = true },
+    { buy = "nuclear_tanks", own = { apa_heavy_tank = 2 }, money = 2000, hard = true },
+]
+
+[[upgrades]]
+faction = "apa"
+generals = ["iron_tide"]
+list = [
+    { buy = "chain_guns", own = { apa_factory = 1 }, to = "aircraft", has = 4 },
+    { buy = "chain_guns", own = { apa_gatling = 8 }, money = 1500 },
+    { buy = "chain_guns", own = { apa_gatling_turret = 2 }, money = 1500 },
+    { buy = "black_napalm", own = { apa_dragon = 4 }, money = 2000 },
+    { buy = "autoloader", own = { apa_tech_lab = 1 } },
+    { buy = "nationalism", own = { apa_tech_lab = 1 }, money = 2000 },
+    { buy = "neutron_mines", own = { apa_silo = 1 }, money = 15000, hard = true },
+    { buy = "subliminal", own = { apa_tower = 1 }, money = 2000 },
+    { buy = "uranium_shells", own = { apa_silo = 1 }, money = 2000, hard = true },
+    { buy = "nuclear_tanks", own = { apa_silo = 1 }, money = 2000, hard = true },
+]
+
+[[upgrades]]
+faction = "apa"
+generals = ["critical_mass"]
+list = [
+    { buy = "chain_guns", own = { apa_factory = 1 }, to = "aircraft", has = 4 },
+    { buy = "chain_guns", own = { apa_gatling = 8 }, money = 1500 },
+    { buy = "chain_guns", own = { apa_gatling_turret = 2 }, money = 1500 },
+    { buy = "black_napalm", own = { apa_dragon = 4 }, money = 2000 },
+    { buy = "black_napalm", own = { apa_fighter = 4 }, money = 2000 },
+    { buy = "aircraft_armour", own = { apa_airfield = 1 }, to = "defences", has = 5 },
+    { buy = "aircraft_armour", own = { apa_fighter = 4 }, money = 1000 },
+    { buy = "isotope_stability", own = { apa_tech_lab = 1 }, money = 2000 },
+    { buy = "tactical_nukes", own = { apa_silo = 1 }, money = 2000 },
+    { buy = "nationalism", own = { apa_tech_lab = 1 }, money = 2000 },
+    { buy = "neutron_mines", own = { apa_silo = 1 }, money = 15000, hard = true },
+    { buy = "subliminal", own = { apa_tower = 1 }, money = 2000 },
+    { buy = "neutron_shells", own = { apa_silo = 1 }, to = "aircraft", has = 4 },
+    { buy = "neutron_shells", own = { apa_sunstorm = 2 }, money = 2000, hard = true },
+]
+
+[[upgrades]]
+faction = "apa"
+generals = ["ten_thousand"]
+list = [
+    { buy = "chain_guns", own = { apa_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "chain_guns", own = { apa_gatling_turret = 2 }, money = 1500 },
+    { buy = "black_napalm", own = { apa_dragon = 4 }, money = 2000 },
+    { buy = "black_napalm", own = { apa_fighter = 4 }, money = 2000 },
+    { buy = "aircraft_armour", own = { apa_airfield = 1 }, to = "defences", has = 5 },
+    { buy = "aircraft_armour", own = { apa_fighter = 4 }, money = 1000 },
+    { buy = "neutron_mines", own = { apa_silo = 1 }, money = 15000, hard = true },
+    { buy = "subliminal", own = { apa_tower = 1 }, money = 2000 },
+    { buy = "neutron_shells", own = { apa_silo = 1 }, to = "aircraft", has = 5 },
+    { buy = "neutron_shells", own = { apa_sunstorm = 2 }, money = 2000, hard = true },
+]
+
+[[upgrades]]
+faction = "gla"
+list = [
+    { buy = "anthrax_beta", own = { gla_tech_lab = 1 }, to = "soldiers", has = 25 },
+    { buy = "toxin_shells", own = { gla_tech_lab = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "tanks", has = 15 },
+    { buy = "scorpion_rocket", own = { gla_scorpion = 1 }, money = 1000 },
+    { buy = "worker_shoes", own = { gla_black_market = 1 }, money = 1100 },
+    { buy = "toxin_shells", own = { gla_tech_lab = 1 }, money = 1000 },
+    { buy = "anthrax_beta", own = { gla_tech_lab = 1 }, money = 3000 },
+    { buy = "camouflage", own = { gla_tech_lab = 1 }, money = 3000 },
+    { buy = "buggy_ammo", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "junk_repair", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "ap_rockets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "arm_the_mob", own = { gla_mob = 1 }, money = 1000 },
+    { buy = "fortified_structures", own = { gla_tech_lab = 1 }, money = 2000 },
+]
+
+[[upgrades]]
+faction = "gla"
+generals = ["green_wind"]
+list = [
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "tanks", has = 15 },
+    { buy = "worker_shoes", own = { gla_black_market = 1 }, money = 1100 },
+    { buy = "strong_toxins", own = { gla_tech_lab = 1 }, money = 3000 },
+    { buy = "buggy_ammo", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "junk_repair", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "ap_rockets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "arm_the_mob", own = { gla_mob = 1 }, money = 1000 },
+    { buy = "fortified_structures", own = { gla_tech_lab = 1 }, money = 2000 },
+]
+
+[[upgrades]]
+faction = "gla"
+generals = ["mirage"]
+list = [
+    { buy = "anthrax_beta", own = { gla_tech_lab = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "tanks", has = 15 },
+    { buy = "worker_shoes", own = { gla_black_market = 1 }, money = 1100 },
+    { buy = "anthrax_beta", own = { gla_tech_lab = 1 }, money = 3000 },
+    { buy = "buggy_ammo", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "junk_repair", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "ap_rockets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "arm_the_mob", own = { gla_mob = 1 }, money = 1000 },
+    { buy = "fortified_structures", own = { gla_tech_lab = 1 }, money = 2000 },
+]
+
+[[upgrades]]
+faction = "gla"
+generals = ["short_fuse"]
+list = [
+    { buy = "anthrax_beta", own = { gla_tech_lab = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, to = "soldiers", has = 25 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "aircraft", has = 5 },
+    { buy = "ap_rockets", own = { gla_factory = 1 }, to = "tanks", has = 15 },
+    { buy = "scorpion_rocket", own = { gla_scorpion = 3 }, money = 1000 },
+    { buy = "booby_trap", own = { gla_rebel = 2 }, money = 1000 },
+    { buy = "demolitions", own = { gla_tech_lab = 1 }, money = 1000 },
+    { buy = "worker_shoes", own = { gla_black_market = 1 }, money = 1100 },
+    { buy = "buggy_ammo", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "junk_repair", own = { gla_black_market = 1 }, money = 5000 },
+    { buy = "ap_rockets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "ap_bullets", own = { gla_black_market = 1 }, money = 3000 },
+    { buy = "arm_the_mob", own = { gla_mob = 1 }, money = 1000 },
+    { buy = "fortified_structures", own = { gla_tech_lab = 1 }, money = 2000 },
+]
+
 # Easy's few small teams, each trained from `from` seconds on and again once it has losses. The signal comes
 # every `every` seconds, the first time at seven or eight minutes. An enemy with a technology building brings
 # `from` forward by 200. Zero Hour trains a team again only once all of it is dead. Its Air Force
