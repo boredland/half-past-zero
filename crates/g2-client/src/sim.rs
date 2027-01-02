@@ -483,6 +483,9 @@ impl Fire {
             e.is_complete() && e.selling.is_none() && !e.is_hole() && falls()
         };
         let plans = |e: &g2_sim::Entity| {
+            if crate::arms::up(world, e) {
+                return 1;
+            }
             let out = e.plan_parts(tick).map(|t| u8::from(t * 2 > g2_sim::defs::PLAN_TICKS));
             let out = out[0] | out[1] << 1 | out[2] << 2;
             if out == 0 { crate::sculpt::rubble::NO_PLAN } else { out }

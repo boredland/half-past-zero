@@ -130,8 +130,8 @@ struct Falling {
     chute: bool,
     /// Crates, not a man, under the parachute.
     goods: bool,
-    /// The vehicle under it, and whose.
-    vehicle: Option<(g2_sim::DefId, g2_sim::PlayerId)>,
+    /// The unit under it, and whose.
+    unit: Option<(g2_sim::DefId, g2_sim::PlayerId)>,
 }
 
 /// How long a thing is seen falling.
@@ -159,15 +159,12 @@ fn in_the_air(sim: &Sim) -> Vec<Falling> {
         Cargo::Unit(def) if w.rules.def(def).is_building() => None,
         cargo => {
             let goods = matches!(cargo, Cargo::Supplies(_));
-            let vehicle = match cargo {
-                Cargo::Unit(def) => {
-                    let def = w.rules.own(w.player(d.owner).general, def);
-                    (w.rules.def(def).armour != g2_sim::Armour::Infantry).then_some((def, d.owner))
-                }
+            let unit = match cargo {
+                Cargo::Unit(def) => Some((w.rules.own(w.player(d.owner).general, def), d.owner)),
                 _ => None,
             };
             let chute = goods || matches!(cargo, Cargo::Unit(_));
-            Some(Falling { at: d.at, lands: d.lands, chute, goods, vehicle })
+            Some(Falling { at: d.at, lands: d.lands, chute, goods, unit })
         }
     });
     // A blast with a flight of its own is drawn as the shell it is (`Event::Fired`).
@@ -175,7 +172,7 @@ fn in_the_air(sim: &Sim) -> Vec<Falling> {
     let power = |s| matches!(s, g2_sim::world::ShellSource::Power { .. });
     let bombs = w.blasts().iter().filter(|b| b.launch.is_none() && power(b.source));
     let bombs = bombs.filter(|b| b.shooter == g2_sim::world::POWER_SOURCE);
-    let bombs = bombs.map(|b| Falling { at: b.at, lands: b.lands, chute: false, goods: false, vehicle: None });
+    let bombs = bombs.map(|b| Falling { at: b.at, lands: b.lands, chute: false, goods: false, unit: None });
     drops.chain(bombs).filter(near).collect()
 }
 
@@ -217,7 +214,8 @@ fn falling(
                 return;
             }
             // A vehicle hangs from the middle of its roof on one three times as wide.
-            let (wide, hook) = if f.vehicle.is_some() { (3.0, 2.4) } else { (1.0, 1.5) };
+            let man = |u: g2_sim::DefId| sim.world.rules.def(u).armour == g2_sim::Armour::Infantry;
+            let (wide, hook) = if f.unit.is_some_and(|(u, _)| !man(u)) { (3.0, 2.4) } else { (1.0, 1.5) };
             let over = hook + 2.1 * wide;
             c.spawn((
                 Mesh3d(kit.canopy.clone()),
@@ -236,9 +234,19 @@ fn falling(
                         .with_scale(Vec3::new(0.025, rim.distance(man), 0.025)),
                 ));
             }
-            if let Some((def, owner)) = f.vehicle {
+            if let Some((unit, owner)) = f.unit {
                 let Some(assets) = &assets else { return };
-                let (def, side) = (sim.world.rules.def(def), sim.world.player(owner).faction);
+                let (def, side) = (sim.world.rules.def(unit), sim.world.player(owner).faction);
+                if man(unit) {
+                    let mut parts = crate::models::parts_for(def);
+                    parts.retain(|p| crate::procanim::hanging(p).is_some());
+                    let team = sim.teams[owner.0 as usize];
+                    let drawn = crate::view::still_parts(assets, &parts, Some(side), team, false);
+                    for ((mesh, paint, _), p) in drawn.into_iter().zip(&parts) {
+                        c.spawn((mesh, paint, crate::procanim::hanging(p).unwrap()));
+                    }
+                    return;
+                }
                 for part in crate::view::still_model(assets, def, Some(side), sim.teams[owner.0 as usize]) {
                     c.spawn(part);
                 }
@@ -251,15 +259,6 @@ fn falling(
                     let strap = at.with_scale(wide);
                     c.spawn((Mesh3d(kit.goods.clone()), MeshMaterial3d(kit.dark.clone()), strap));
                 }
-                return;
-            }
-            // The man, small under it: a body, a head.
-            for (y, size) in [(1.05, Vec3::new(0.26, 0.95, 0.2)), (1.7, Vec3::new(0.17, 0.32, 0.17))] {
-                c.spawn((
-                    Mesh3d(kit.cylinder.clone()),
-                    MeshMaterial3d(kit.dark.clone()),
-                    Transform::from_xyz(0.0, y, 0.0).with_scale(size),
-                ));
             }
         });
     }
