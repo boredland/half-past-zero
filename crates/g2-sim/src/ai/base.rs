@@ -1182,9 +1182,8 @@ impl Ai {
         let stands = |f: &dyn Fn(DefId) -> bool| look.mine.iter().any(|e| e.is_complete() && f(e.def));
         let office = || stands(&|d| rules.def(d).garrison.is_some_and(|g| g.earn.is_some()));
         let invaded = || {
-            let armed = |e: &&Entity| {
-                world.hostile(self.player, e.owner) && strength(world, e) > 0 && world.sees(self.player, e)
-            };
+            let armed =
+                |e: &&Entity| world.known_foe(self.player, e) && strength(world, e) > 0 && world.sees(self.player, e);
             world.entities().filter(armed).any(|e| near_base(world, look.mine, e.pos))
         };
         match self.level {
