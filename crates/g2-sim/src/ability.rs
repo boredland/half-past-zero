@@ -7,7 +7,7 @@
 //! (`spring_mines`) and production (`has_or_trains`).
 
 use crate::command::{Aim, CommandKind, Reject};
-use crate::defs::{AbilityAim, AbilityKind, Act, Blast, DefId};
+use crate::defs::{Ability, AbilityAim, AbilityKind, Act, Blast, DefId, Fitting};
 use crate::entity::{EntityId, Order, PlayerId, Product};
 use crate::fixed::{Fx, Vec2};
 use crate::map::Superweapons;
@@ -30,6 +30,13 @@ impl World {
     /// The mines lying in wait, in order of setting. The client shows only its own player's.
     pub fn mines(&self) -> &[Mine] {
         &self.mines
+    }
+
+    /// What `e` does on command in `slot`: until it has been bought for it (`Ability::bought`), that.
+    pub fn ability(&self, e: &crate::Entity, slot: u8) -> Option<Ability> {
+        let a = *self.rules.def(e.def).abilities.get(slot as usize)?;
+        let Some((credits, ticks)) = a.bought.filter(|_| !e.fitted) else { return Some(a) };
+        Some(Ability { kind: AbilityKind::Fit { what: Fitting::Bought, credits, ticks }, cooldown_ticks: 0, ..a })
     }
 
     /// Ticks until unit `e`'s ability in `slot` is ready (0: now); `None` if it has none there.
@@ -77,19 +84,19 @@ impl World {
             .into_iter()
             .filter(|&u| {
                 let e = self.entities.get(u).unwrap();
-                let needs = self.rules.def(e.def).abilities[slot as usize].needs;
-                needs.is_none_or(|u| self.player(player).upgrades.contains(&u))
+                let a = self.ability(e, slot).unwrap();
+                a.needs.is_none_or(|u| self.player(player).upgrades.contains(&u))
                     && e.ability_at[slot as usize] <= tick
                     && e.inside.is_none()
                     && !e.stunned()
-                    && self.fit_for(e, self.rules.def(e.def).abilities[slot as usize].kind)
+                    && self.fit_for(e, a.kind)
             })
             .collect();
         if ready.is_empty() {
             return Err(Reject::AbilityNotReady);
         }
         let fits = |w: &World, u: EntityId| {
-            let kind = w.rules.def(w.entities.get(u).unwrap().def).abilities[slot as usize].kind;
+            let kind = w.ability(w.entities.get(u).unwrap(), slot).unwrap().kind;
             match (kind.aim(), aim) {
                 (AbilityAim::Here, Aim::Here) => true,
                 (AbilityAim::Do(_, act), Aim::Unit(t)) if w.unowned_too(act, t) => {
@@ -112,7 +119,7 @@ impl World {
             return Err(Reject::InvalidTarget);
         }
         for u in fitting {
-            let kind = self.rules.def(self.entities.get(u).unwrap().def).abilities[slot as usize].kind;
+            let kind = self.ability(self.entities.get(u).unwrap(), slot).unwrap().kind;
             // Of several, as many as there is money for.
             if self.player(player).credits < kind.price() {
                 return Err(Reject::InsufficientFunds);
@@ -139,7 +146,7 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let owner = e.owner.unwrap();
         let order = Order::Cast { slot, aim };
-        let Some(a) = self.rules.def(e.def).abilities.get(slot as usize).copied() else { return (pos, Order::Idle) };
+        let Some(a) = self.ability(e, slot) else { return (pos, Order::Idle) };
         if e.ability_at[slot as usize] > self.tick {
             return (pos, Order::Idle);
         }
@@ -252,7 +259,7 @@ impl World {
     pub(crate) fn use_ability(&mut self, id: EntityId, slot: u8, aim: Aim) {
         let tick = self.tick;
         let e = self.entities.get(id).unwrap();
-        let a = self.rules.def(e.def).abilities[slot as usize];
+        let a = self.ability(e, slot).unwrap();
         let (owner, def, pos) = (e.owner.unwrap(), e.def, e.pos);
         let target = match aim {
             Aim::Unit(t) => self.entities.get(t).map(|t| (t.id, t.pos)),

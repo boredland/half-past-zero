@@ -149,8 +149,8 @@ In the order they were built.
    Colossus has its tower already and takes the gun beside it, Ten Thousand's Strongholds come with
    mines. For the GLA: the Scorpion's rocket, Toxin Shells, Arm the Mob, Camouflage, Fortified Structures,
    Junk Repair, Buggy Ammo, Worker Shoes, the Rebels' Booby Trap, and netting for a tunnel or rocket site.
-   Ours: Chain Guns are at the tech lab and the Scorpion's rocket at the GLA's, since a building's menu has
-   twelve places; what Zero Hour sells vehicle by vehicle for the Air Transport's bomb and Mirage's netting is
+   The Air Transport's bomb is bought for each of them, as there. Ours: the Scorpion's rocket is at the GLA's
+   tech lab, since a building's menu has twelve places, and Mirage's netting, sold vehicle by vehicle there, is
    researched once for all. `g2-rules/tests/upgrades.rs` checks what each of them does.
    Still missing: the GLA's fake buildings. Left out on purpose: China's radar upgrade, since the minimap is always
    on here, for every side.

@@ -1725,10 +1725,10 @@ impl Ai {
         // What it has had fitted this second, which nobody wears yet.
         let mut ordered: Vec<DefId> = Vec::new();
         for u in look.mine.iter().filter(|e| e.is_complete() && e.inside.is_none() && !e.stunned() && e.hp > 0) {
-            let abilities = rules.def(u.def).abilities.iter().enumerate();
+            let abilities = (0..rules.def(u.def).abilities.len()).filter_map(|n| Some((n, world.ability(u, n as u8)?)));
             let order = abilities
-                .filter(|&(slot, a)| {
-                    u.ability_at[slot] <= tick
+                .filter(|(slot, a)| {
+                    u.ability_at[*slot] <= tick
                         && a.needs.is_none_or(|n| world.player(me).upgrades.contains(&n))
                         && world.fit_for(u, a.kind)
                 })
@@ -1755,7 +1755,9 @@ impl Ai {
                             *credits -= price;
                             Aim::Here
                         }
-                        AbilityKind::Drone { credits: price, .. } | AbilityKind::Refit { credits: price, .. }
+                        AbilityKind::Drone { credits: price, .. }
+                        | AbilityKind::Refit { credits: price, .. }
+                        | AbilityKind::Fit { what: Fitting::Bought, credits: price, .. }
                             if *credits >= price + RESERVE =>
                         {
                             *credits -= price;

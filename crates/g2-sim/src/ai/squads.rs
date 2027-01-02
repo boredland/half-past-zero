@@ -728,6 +728,7 @@ impl Ai {
         let upgrades = &world.player(self.player).upgrades;
         let ready = d.abilities.iter().enumerate().position(|(slot, a)| {
             matches!(a.kind, AbilityKind::Salvo { .. })
+                && (a.bought.is_none() || u.fitted)
                 && u.ability_at[slot] <= world.tick()
                 && a.needs.is_none_or(|n| upgrades.contains(&n))
         });
