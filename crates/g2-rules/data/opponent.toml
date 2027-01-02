@@ -161,6 +161,8 @@ teams = [
 # `income`: how much it is paid of what its collectors bring and of `gifts`, in percent. Ours: the computer's GLA won 94 to 96% of
 # its matches against the EU's and the APA's (Zero Hour's own 86 and 87), and on Hard the AntiOrcCoalition then won
 # 84% of all of its own. A person's side is paid in full, and so is one that has only its own kind against it.
+# `loads`: its men get into its vehicles before an attack, as in the original's "USA Attack Enemy Base" scripts, which
+# begin with TEAM_LOAD_TRANSPORTS. Those of the Air Force and the Laser general don't, nor does Easy's.
 # `extra`: how many units it keeps that belong to no team, picked against what the enemy has; they leave with the next that
 # attacks. Ours, and only for the AntiOrcCoalition on Normal: Zero Hour has no such units, but no script for this side either,
 # and with teams after the GLA's alone it won 6 of 66 matches against the EU's. None against only its own kind.
@@ -170,6 +172,7 @@ faction = "eu"
 every = [90, 90, 60, 60]
 expansion = 4000
 expands = 600
+loads = true
 teams = [
     { wave = 1, task = "guard", units = { eu_sentry = 1, eu_ranger = 2 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_ranger = 3 } },
@@ -193,6 +196,7 @@ generals = ["zenith"]
 every = [90, 90, 60, 60]
 expansion = 4000
 expands = 600
+loads = true
 teams = [
     { wave = 1, task = "guard", units = { eu_sentry = 1, eu_ranger = 2 } },
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_ranger = 3 } },
@@ -445,6 +449,7 @@ faction = "eu"
 every = [30, 30, 30, 45, 40]
 expansion = 4000
 expands = 150
+loads = true
 gifts = [[40, 10000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { eu_drop_zone = [2500, 2500, 2500, 2500], eu_orbital_cannon = [5000] }
 teams = [
@@ -482,6 +487,7 @@ generals = ["zenith"]
 every = [30, 30, 30, 45, 40]
 expansion = 4000
 expands = 150
+loads = true
 gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { eu_tech_lab = [3000], eu_drop_zone = [3000] }
 teams = [

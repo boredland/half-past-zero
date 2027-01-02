@@ -119,6 +119,12 @@ pub(crate) enum Icon {
     Blast,
     /// A tank that stands still, struck by a bolt.
     Shock,
+    /// A missile in a sight.
+    Guided,
+    /// A hose that washes.
+    Wash,
+    /// A steering wheel.
+    Wheel,
     // The generals' emblems, in their order (`of_general`).
     Zenith,
     Prism,
@@ -146,7 +152,7 @@ pub(crate) enum Icon {
     Unlinked,
 }
 
-const ICONS: [Icon; 66] = [
+const ICONS: [Icon; 69] = [
     Icon::Infantry,
     Icon::Vehicle,
     Icon::Aircraft,
@@ -191,6 +197,9 @@ const ICONS: [Icon; 66] = [
     Icon::Remote,
     Icon::Blast,
     Icon::Shock,
+    Icon::Guided,
+    Icon::Wash,
+    Icon::Wheel,
     Icon::Zenith,
     Icon::Prism,
     Icon::Skyhammer,
@@ -690,6 +699,46 @@ fn shape(icon: Icon, p: Vec2) -> f32 {
                 poly(p, &std::array::from_fn::<_, 18, _>(tip))
             };
             minus(burst(1.0), burst(0.5))
+        }
+        Icon::Guided => {
+            // The corners of a sight, a missile on its way up into them.
+            let q = v((p.x - 32.0).abs(), (p.y - 32.0).abs());
+            let corner = seg(q, v(27.0, 15.0), v(27.0, 27.0), 2.2).min(seg(q, v(15.0, 27.0), v(27.0, 27.0), 2.2));
+            let a = std::f32::consts::FRAC_1_SQRT_2;
+            let d = p - v(32.0, 32.0);
+            let m = v((d.x * a + d.y * a).abs(), (d.y - d.x) * a);
+            union(&[
+                corner,
+                poly(m, &[v(-1.0, -21.0), v(3.0, -15.0), v(4.0, -9.0), v(4.0, 14.0), v(-1.0, 14.0)]),
+                poly(m, &[v(3.0, 5.0), v(10.5, 13.0), v(10.5, 18.0), v(3.0, 14.0)]),
+                poly(m, &[v(3.0, -8.0), v(8.5, -2.5), v(3.0, -2.5)]),
+            ])
+        }
+        Icon::Wash => {
+            let drop = |c: Vec2, r: f32| {
+                let q = v((p.x - c.x).abs(), p.y - c.y);
+                circle(q, v(0.0, 0.0), r).min(poly(q, &[v(-1.0, -r * 2.3), v(r * 0.92, -r * 0.4), v(-1.0, 0.0)]))
+            };
+            union(&[
+                // The hose, its nozzle, the jet and what comes down.
+                seg(p, v(6.0, 46.0), v(14.0, 29.0), 3.4),
+                poly(p, &[v(10.0, 27.0), v(28.0, 13.0), v(32.0, 20.0), v(17.0, 34.0)]),
+                seg(p, v(35.0, 14.0), v(56.0, 9.0), 1.9),
+                seg(p, v(36.0, 19.0), v(57.0, 21.0), 1.9),
+                drop(v(33.0, 43.0), 5.5),
+                drop(v(50.0, 38.0), 5.5),
+                drop(v(44.0, 56.0), 5.5),
+            ])
+        }
+        Icon::Wheel => {
+            let c = v(32.0, 32.0);
+            let q = v((p.x - 32.0).abs(), p.y);
+            union(&[
+                minus(circle(p, c, 27.0), circle(p, c, 21.0)),
+                circle(p, c, 7.5),
+                poly(q, &[v(-1.0, 27.0), v(24.0, 25.0), v(24.0, 31.0), v(-1.0, 36.0)]),
+                seg(p, c, v(32.0, 55.0), 3.4),
+            ])
         }
         Icon::Shock => {
             let bolt = |k: f32| {

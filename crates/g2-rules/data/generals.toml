@@ -31,8 +31,8 @@ change.eu_apc = { cost = 700 }
 change.eu_sentry = { cost = 1000 }
 change.eu_howitzer = { cost = 1400 }
 change.eu_longbow = { cost = 1800 }
-# Its fuel bomb.
-change.eu_bomber = { cost = 2000, weapon = { damage = 900, kind = "explosion", splash = 70, range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
+# Its fuel bomb, SupW_FuelBombDetonationWeapon.
+change.eu_bomber = { cost = 2000, weapon = { damage = 900, kind = "explosion", splash = 70, shock = { force = 75, radius = 40, edge = 33 }, range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
 # Its missiles stop what they hit and all within 10 of it.
 change.eu_rocket_turret = { name = "EU Pulse Turret", cost = 900, weapon = { damage = 15, kind = "explosion", splash = 5, scatter_infantry = 10, range = 275, speed = { from = 50, to = 400, gain = 450 }, air_range = 400, targets = "both", cooldown = 0.1, clip = { shots = 4, reload = 2 }, missile = true, jolt = 10, jolt_radius = 10 }, sight = 400 }
 
@@ -59,11 +59,14 @@ without_sciences = ["eu_laser", "eu_stealth", "eu_gunship"]
 ranks = { repair_1 = 1 }
 change.eu_tech_lab = { researches = ["moab", "drone_armour", "advanced_training", "chemical_suits", "supply_lines"] }
 change.eu_airfield = { cost = 800, hp = 2500, researches = ["longbow_pods", "stealth_longbow", "laser_missiles", "countermeasures", "bunker_busters"] }
-change.eu_fighter = { name = "EU Storm Fighter", body = [29, 40], cost = 1100, hp = 240, guard = { range = 65, every = 0.25 }, weapon = { damage = 125, kind = "jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 350, speed = { from = 75, to = 300, gain = 900 }, min_range = 100, targets = "both", cooldown = 0.075, clip = { shots = 6, reload = 2 }, missile = true } }
+# It finds who hides as far as it sees: StealthDetectorUpdate without a range of its own.
+change.eu_fighter = { name = "EU Storm Fighter", body = [29, 40], cost = 1100, hp = 240, detection = 200, guard = { range = 65, every = 0.25 }, weapon = { damage = 125, kind = "jet_missile", splash = 5, scatter_infantry = 10, spares = "kin", range = 350, speed = { from = 75, to = 300, gain = 900 }, min_range = 100, targets = "both", cooldown = 0.075, clip = { shots = 6, reload = 2 }, missile = true } }
 change.eu_stealth = { cost = 1250, hp = 180, guard = { range = 65, every = 0.25 }, drop = ["science"] }
-change.eu_bomber = { cost = 2000, hp = 120, guard = { range = 65, every = 0.25 }, weapon = { damage = 1000, kind = "explosion", splash = 100, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
-change.eu_longbow = { cost = 1200, guard = { range = 65, every = 0.25 }, stealth_by = "stealth_longbow" }
-change.eu_harvester = { build_time = 25, hp = 350, guard = { range = 65, every = 0.25 } }
+change.eu_bomber = { cost = 2000, hp = 120, guard = { range = 65, every = 0.25 }, weapon = { damage = 1000, kind = "explosion", splash = 100, shock = { force = 150, radius = 100, edge = 33 }, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
+change.eu_longbow = { cost = 1200, resists = "helicopter_tough", resists_bettered = "helicopter_tough_flares", guard = { range = 65, every = 0.25 }, stealth_by = "stealth_longbow" }
+# AFG_AmericaVehicleChinook; the one whose passengers fire is the `eu_combat_harvester`.
+change.eu_harvester = { cost = 950, guard = { range = 65, every = 0.25 } }
+change.eu_supply = { produces = ["eu_harvester", "eu_combat_harvester"] }
 change.eu_fox = { cost = 800 }
 change.eu_apc = { cost = 700 }
 change.eu_sentry = { cost = 850 }
@@ -228,7 +231,8 @@ without_sciences = ["gla_hijacker", "gla_scrambler"]
 starts_with = ["booby_trap"]
 change.gla_tech_lab = { researches = ["demolitions", "trap_explosives", "arm_the_mob", "fortified_structures"] }
 change.gla_barracks = { researches = ["capture"] }
-change.gla_demo_trap = { name = "GLA Blast Trap", cost = 200, build_time = 3, needs = ["gla_stash"], blast = { damage = 700, kind = "explosion", radius = 25, outer = { damage = 500, radius = 50 } }, better_blast = { upgrade = "trap_explosives", blast = { damage = 1000, kind = "explosion", radius = 35, outer = { damage = 600, radius = 60 } } } }
+# Demo_DemoTrapDetonationWeapon throws what it leaves; the upgraded one has no shock wave.
+change.gla_demo_trap = { name = "GLA Blast Trap", cost = 200, build_time = 3, needs = ["gla_stash"], blast = { damage = 700, kind = "explosion", radius = 25, outer = { damage = 500, radius = 50 }, shock = { force = 30, radius = 50, edge = 70 } }, better_blast = { upgrade = "trap_explosives", blast = { damage = 1000, kind = "explosion", radius = 35, outer = { damage = 600, radius = 60 } } } }
 # src: `Demo_DestroyedWeapon`, and `Demo_SuicideDynamitePackPlusFire` for who goes up as if told to. In Zero Hour their command
 # center, palace, black market and cycle have the button too, but no weapon to it: it does nothing.
 change.gla_worker = { abilities = ["clear_mines", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }

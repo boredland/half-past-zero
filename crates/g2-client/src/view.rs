@@ -1545,6 +1545,16 @@ fn interpolate(
                 at.y = ground + was + (want - was).clamp(-9.0 * dt, 9.0 * dt);
             }
             let hull = prev.bearings(e, alpha)[0];
+            if let Some(t) = e.thrown {
+                // Between the last tick and this one, as everything on its way is.
+                let back = 1.0 - alpha;
+                let turned =
+                    |i: usize| (t.tilt[i].0 as i16 as f32 - t.spin[i] as f32 * back) / 65_536.0 * std::f32::consts::TAU;
+                at.y = ground + (want - t.climb.to_f32() * back).max(0.0);
+                let over = Quat::from_rotation_x(turned(0)) * Quat::from_rotation_z(turned(1));
+                (tf.translation, tf.rotation) = (at, Quat::from_rotation_y(hull) * over);
+                continue;
+            }
             (tf.translation, tf.rotation) =
                 crate::leave::on_the_way(&sim, e, alpha, hull).unwrap_or_else(|| (at, Quat::from_rotation_y(hull)));
             continue;
@@ -1676,25 +1686,17 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
 /// src: Zero Hour's `RepairMinAltitude` 18 and `RepairMaxAltitude` 24.
 const MENDING_HEIGHT: f32 = 5.25;
 
-/// Whether `e` is a drone at work on the vehicle it goes with.
-pub fn mends(world: &g2_sim::World, e: &g2_sim::Entity) -> bool {
-    let g2_sim::Order::Escort { leader } = e.order else { return false };
-    let hurt =
-        |l: &g2_sim::Entity| l.hp > 0 && (l.hp as i64) * 100 < world.max_hp(l) as i64 * g2_sim::World::DRONE_MENDS;
-    world.rules.def(e.def).mends > 0 && world.entity(leader).is_some_and(hurt)
-}
-
 /// How high `e` is above the ground: `FLIGHT_HEIGHT` for aircraft, 0 for ground units, and for a
 /// plane in between as it comes in to land. The collector's model hovers of itself; this is how
 /// much higher it goes.
 pub fn flight_height(sim: &Sim, e: &g2_sim::Entity) -> f32 {
-    if mends(&sim.world, e) {
+    if sim.world.welds(e) {
         return MENDING_HEIGHT;
     }
     use g2_sim::entity::FlightPhase;
     let def = sim.world.rules.def(e.def);
     match e.flight {
-        _ if !def.flies() => 0.0,
+        _ if !def.flies() => e.thrown.map_or(0.0, |t| t.height.to_f32()),
         _ if def.collector().is_some() => lift(sim, e),
         _ if let Some(height) = way_height(sim, e, to_world(e.pos)) => height,
         _ if def.is_support_jet() => cruise(def, e.id),
