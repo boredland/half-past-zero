@@ -6,6 +6,7 @@ use super::kit::*;
 use super::tanks::{grille, hatch, smoke, turn, v};
 use super::yard::*;
 use super::*;
+use crate::models::Readied;
 
 /// The deck lines every EU roof shares: a frame in orange inside the kerb.
 fn trim(c: &mut Clay, r: [f32; 4], cut: f32, y: f32) {
@@ -1391,8 +1392,8 @@ pub(super) fn rocket_turret(c: &mut Clay) -> Finish {
     done(finish())
 }
 
-/// The orbital cannon's ground station: a great lens in a cradle between three leaning pylons,
-/// coils round its foot, over a sunken hall.
+/// The orbital cannon's ground station: a great lens in a cradle between three leaning pylons, which
+/// close over it like a bud until it is nearly ready (`arms.rs`), coils round its foot, over a sunken hall.
 pub(super) fn orbital_cannon(c: &mut Clay) -> Finish {
     pad(c, 8.3, 2.2);
     drive(c, [-1.9, 1.9, 5.0, 8.2], 0.62);
@@ -1436,7 +1437,10 @@ pub(super) fn orbital_cannon(c: &mut Clay) -> Finish {
     c.paint(dark()).turned(v(0.0, 5.45, 0.0), Vec3::Y, &[(0.0, 1.7), (0.3, 1.9), (0.8, 1.2), (1.6, 1.0)], 24);
     // Three pylons holding the lens.
     for k in 0..3 {
-        c.set(Vec3::ZERO, turn((k as f32 + 0.5) * TAU / 3.0, 0.0, 0.0), |c| {
+        let turned = turn((k as f32 + 0.5) * TAU / 3.0, 0.0, 0.0);
+        let (pivot, tilt) = (turned * v(0.0, 2.7, 4.4), turned * Vec3::X * -0.27);
+        c.moving(Motion::Arms(Readied { span: (0.0, 0.75), pivot, tilt, ..Readied::ALL }));
+        c.set(Vec3::ZERO, turned, |c| {
             c.bevel = 0.07;
             clad(c);
             c.slab(-0.55, 0.55, &[(3.6, 2.7), (5.2, 2.7), (4.7, 6.4), (3.2, 10.2), (2.5, 10.4), (3.5, 6.2)]);
@@ -1453,12 +1457,20 @@ pub(super) fn orbital_cannon(c: &mut Clay) -> Finish {
             }
         });
     }
+    c.moving(Motion::Arms(Readied {
+        span: (0.3, 1.0),
+        pivot: v(0.0, 7.05, 0.0),
+        size: Vec3::splat(0.6),
+        by: Vec3::NEG_Y * 1.1,
+        ..Readied::ALL
+    }));
     c.paint(pale());
     c.turned(v(0.0, 9.3, 0.0), Vec3::Y, &[(0.0, 2.0), (0.0, 2.5), (0.9, 2.7), (0.95, 2.3), (0.0, 2.0)], 30);
     c.team();
     hoop(c, v(0.0, 9.55, 0.0), Vec3::Y, 2.74, 0.5);
     glass(c).turned(v(0.0, 9.0, 0.0), Vec3::Y, &[(0.0, 0.4), (0.3, 1.5), (0.6, 2.1), (0.9, 1.6), (1.15, 0.4)], 26);
     c.glow().turned(v(0.0, 7.0, 0.0), Vec3::Y, &[(0.0, 0.5), (2.05, 0.28)], 14);
+    c.moving(Motion::Still);
     // Beside it: the dish that aims, cooling plant.
     dish(c, v(-6.4, G, 5.6), 1.35, pale(), 0.5);
     c.bevel = 0.05;

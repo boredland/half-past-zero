@@ -219,8 +219,6 @@ impl Fall {
         let haul = |gone: f32| crate::haul::Haul { stoop: self.pose.haul.stoop * (1.0 - gone), ..self.pose.haul };
         let m = Moment { off: Vec3::ZERO, turned: Quat::IDENTITY, about: 0.0, pose: still, thick: 1.0, flames: 0.0 };
         let mut m = match self.how {
-            // On his belly already, he only stops.
-            Death::Shot | Death::RunOver if still.prone => m,
             Death::Shot => {
                 let t = (age / FALL_SECS).clamp(0.0, 1.0);
                 let forward = self.away().dot(self.ahead) > 0.0;
@@ -253,7 +251,7 @@ impl Fall {
                     arms: (LOWERED + 1.0 + 0.7 * (beat * 0.8).sin()) * (1.0 - limp) + 0.4 * limp,
                     ..default()
                 };
-                let pose = Pose { pace: 0.0, aiming: false, prone: false, haul: haul(1.0), joints, ..still };
+                let pose = Pose { pace: 0.0, aiming: false, haul: haul(1.0), joints, ..still };
                 let off = self.away() * (along * t + slide) + Vec3::Y * high;
                 Moment { off, turned: over(far), about: MIDDLE, pose, ..m }
             }
@@ -273,15 +271,8 @@ impl Fall {
                     ..default()
                 };
                 let pace = if drops > 0.0 { 0.0 } else { PANIC };
-                let pose = Pose {
-                    t: self.pose.t + t,
-                    pace,
-                    aiming: false,
-                    prone: false,
-                    haul: haul((age * 4.0).min(1.0)),
-                    joints,
-                    ..still
-                };
+                let pose =
+                    Pose { t: self.pose.t + t, pace, aiming: false, haul: haul((age * 4.0).min(1.0)), joints, ..still };
                 let turned = Quat::from_rotation_y(yaw);
                 let tip = Quat::from_axis_angle(Vec3::Y.cross(self.ahead), FALL * drops * drops);
                 let roll = Quat::from_axis_angle(self.ahead, roll);
@@ -302,7 +293,7 @@ impl Fall {
                     ..default()
                 };
                 let aside = Quat::from_axis_angle(self.ahead, 0.14 * beat.cos() * sways);
-                let pose = Pose { pace: 0.0, aiming: false, prone: false, haul: haul(bent), joints, ..still };
+                let pose = Pose { pace: 0.0, aiming: false, haul: haul(bent), joints, ..still };
                 Moment { turned: over(FALL * drops * drops) * aside, pose, ..m }
             }
         };
