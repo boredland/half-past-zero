@@ -242,3 +242,22 @@ fn who_gets_out_is_where_the_carrier_is() {
         assert_eq!(w.bridge_of(m).is_some(), !low);
     }
 }
+
+/// Two columns that meet on a narrow bridge get past each other.
+#[test]
+fn who_meets_on_a_bridge_gets_by() {
+    let at = |x, y| Force::new(0, EU_AEGIS, x, y);
+    let men = |x, y| Force::new(0, EU_RANGER, x, y);
+    let mut w = gorge(&[at(140, 200), at(130, 200), at(250, 200), at(260, 200), men(150, 195), men(250, 195)]).w;
+    let mut all: Vec<EntityId> = all(&w, P0, EU_AEGIS);
+    all.extend(common::all(&w, P0, EU_RANGER));
+    let (west, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|&u| w.entity(u).unwrap().pos.x < Fx::from_int(180));
+    let east: Vec<_> = rest.into_iter().filter(|&u| w.entity(u).unwrap().pos.x > Fx::from_int(220)).collect();
+    assert_eq!((west.len(), east.len()), (4, 3));
+    w.submit(P0, CommandKind::Move { units: west.clone(), target: Vec2::from_int(260, 200) });
+    w.submit(P0, CommandKind::Move { units: east.clone(), target: Vec2::from_int(140, 200) });
+    until(&mut w, 90 * S, "everybody over", |w| {
+        west.iter().all(|&u| w.entity(u).unwrap().pos.x > Fx::from_int(225))
+            && east.iter().all(|&u| w.entity(u).unwrap().pos.x < Fx::from_int(175))
+    });
+}

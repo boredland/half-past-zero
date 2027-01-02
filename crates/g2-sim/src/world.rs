@@ -3545,6 +3545,7 @@ impl World {
                     && b.floats == d.floats
                     && b.side.meets(side)
                     && !runs_over(b)
+                    && !self.passes(id, side, b.id, b.side)
                     && (b.pos.y - pos.y).abs() <= reach
                     && b.pos.distance(stop) >= b.radius + radius
             })
@@ -3623,7 +3624,7 @@ impl World {
     }
 
     /// For how many ticks vehicle `e` has driven and got nowhere.
-    fn stuck_for(&self, e: &Entity) -> u32 {
+    pub(crate) fn stuck_for(&self, e: &Entity) -> u32 {
         if e.vel == Vec2::ZERO { 0 } else { self.tick.saturating_sub(e.stuck.1) }
     }
 
@@ -6101,6 +6102,9 @@ impl World {
                 if after[i] == Some(b.id) || after[j] == Some(a.id) || under(i, j) || under(j, i) {
                     continue;
                 }
+                if self.passes(a.id, a.side, b.id, b.side) {
+                    continue;
+                }
                 let apart = a.overlap(&b);
                 let share = |k: usize, l: usize| match (on_foot[k], on_foot[l]) {
                     (true, false) => Fx::ONE,
@@ -6309,6 +6313,9 @@ impl World {
                 }
                 let dist = delta.length();
                 if dist >= min || under(i, j) || under(j, i) {
+                    continue;
+                }
+                if self.passes(units[pushed[i]], sides[i], units[pushed[j]], sides[j]) {
                     continue;
                 }
                 let dir = if dist == Fx::ZERO { Vec2::new(Fx::ONE, Fx::ZERO) } else { delta.scale(Fx::ONE / dist) };

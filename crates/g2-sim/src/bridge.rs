@@ -294,6 +294,27 @@ impl World {
         }
     }
 
+    /// Whether friends `a` and `b`, on a bridge at `on` and `by`, go right through each other: two that meet
+    /// there and one of them has got nowhere for a second, as there is no room to go round. Soldiers don't
+    /// wait.
+    ///
+    /// src: Zero Hour's `AIUpdateInterface::blockedBy`, which does so everywhere.
+    pub(crate) fn passes(&self, a: EntityId, on: Side, b: EntityId, by: Side) -> bool {
+        if on == Side::Ground || by == Side::Ground {
+            return false;
+        }
+        let (a, b) = (self.entities.get(a).unwrap(), self.entities.get(b).unwrap());
+        let meet = a.vel != Vec2::ZERO && b.vel != Vec2::ZERO && a.vel.x * b.vel.x + a.vel.y * b.vel.y <= Fx::ZERO;
+        if !meet || !a.owner.zip(b.owner).is_some_and(|(a, b)| self.allied(a, b)) {
+            return false;
+        }
+        let (da, db) = (self.rules.def(a.def), self.rules.def(b.def));
+        // Once well into each other they go on.
+        let into = a.pos.distance(b.pos) < (da.radius + db.radius) * Fx::from_ratio(3, 4);
+        let waits = |e| self.stuck_for(e) > TICKS_PER_SECOND;
+        da.body.is_none() && db.body.is_none() || into || waits(a) || waits(b)
+    }
+
     /// A bridge has fallen or is up again, and the grid is new: who stood on the ground where it is, is
     /// under it now.
     pub(crate) fn duck(&mut self, before: &Grid) {
