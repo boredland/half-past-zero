@@ -511,6 +511,8 @@ pub struct Palette {
     slug: Handle<Mesh>,
     /// Bare metal, for a rocket's body.
     casing: Handle<StandardMaterial>,
+    /// The paint of the Scud Storm's rockets, as they stand on their rack.
+    scud: Handle<StandardMaterial>,
     /// A flat unit square lying on the ground, and the soft charred mark it carries: what a
     /// kill leaves (`view.rs` wrecks). Blast craters and tread marks fade through their own
     /// tracks on the same square (`Fade::Scar`, `Fade::Tread`).
@@ -885,6 +887,11 @@ pub fn setup(
             perceptual_roughness: 0.5,
             ..default()
         }),
+        scud: {
+            let [r, g, b] = crate::sculpt::scud_paint().to_array();
+            let paint = Color::linear_rgb(r, g, b);
+            materials.add(StandardMaterial { base_color: paint, perceptual_roughness: 0.8, ..default() })
+        },
         decal: meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5))),
         scorch,
         poison: materials.add(haze(Color::srgba(0.36, 0.62, 0.1, 0.75))),
@@ -1266,10 +1273,9 @@ impl Spawner<'_, '_, '_> {
 
     /// Sends off a round's body, `size` wide and long, with a glow `glow` across on its tail.
     #[allow(clippy::too_many_arguments)]
-    fn launch(&mut self, f: Flight, metal: bool, size: Vec2, glow: (Fade, f32)) {
+    fn launch(&mut self, f: Flight, body: Handle<StandardMaterial>, size: Vec2, glow: (Fade, f32)) {
         let t = f.age / f.life;
         let at = f.at(t);
-        let body = if metal { self.p.casing.clone() } else { self.p.stage(Fade::Spark, 0.0).clone() };
         let shape = Transform { translation: at, rotation: f.heading(t), scale: Vec3::new(size.x, size.x, size.y) };
         let plain = || (crate::menu::MatchEntity, NotShadowCaster, NotShadowReceiver);
         self.c.spawn((plain(), Mesh3d(self.p.slug.clone()), MeshMaterial3d(body), shape, f));
@@ -1515,9 +1521,9 @@ pub fn spawn_shots(
                             s.streak(f.at((done - 0.6).max(0.0)), f.at(done), 0.1, 0.8, Fade::Contrail);
                         }
                         let f = Flight { last: f.at(done), wake: Wake::Line(if big { 0.17 } else { 0.11 }), ..f };
-                        s.launch(f, true, size, (Fade::Spark, glow));
+                        s.launch(f, s.p.casing.clone(), size, (Fade::Spark, glow));
                     }
-                    Look::Bomb => s.launch(f, true, Vec2::new(0.9, 3.0), (Fade::Contrail, 0.1)),
+                    Look::Bomb => s.launch(f, s.p.casing.clone(), Vec2::new(0.9, 3.0), (Fade::Contrail, 0.1)),
                     look => {
                         let heavy = look == Look::Cannon { heavy: true };
                         if flash {
@@ -1529,7 +1535,7 @@ pub fn spawn_shots(
                         // Zero Hour's shells lift a little on the way (its `TankShell`s' curves).
                         let f = Flight { bend: Some([(0.5, 1.2), (0.9, 1.2)]), ..f };
                         let size = if heavy { Vec2::new(0.4, 2.6) } else { Vec2::new(0.32, 2.0) };
-                        s.launch(f, false, size, (Fade::Spark, size.x * 3.0));
+                        s.launch(f, s.p.stage(Fade::Spark, 0.0).clone(), size, (Fade::Spark, size.x * 3.0));
                     }
                 }
             }
@@ -2037,6 +2043,16 @@ fn shell(
         f.from = a;
     }
     f.last = f.at(done);
+    // A superweapon's missile leaves in a cloud that rolls away over the ground.
+    if done == 0.0 && matches!(look, Look::Strike { missile: true, .. }) {
+        let mut rng = Rng::at(from, flight);
+        s.backblast(a, Vec3::Y, true, &mut rng);
+        for k in 0..14 {
+            let way = (k as f32 * std::f32::consts::TAU / 14.0).sin_cos();
+            let way = Vec3::new(way.0, rng.range(0.05, 0.3), way.1);
+            s.puff(a + way * 1.5 + Vec3::Y, way * rng.range(5.0, 9.0), 2.6, (1.4, 5.5), Fade::Smoke, -0.4);
+        }
+    }
     if done == 0.0 && !matches!(look, Look::Strike { .. }) {
         let dir = (f.at(0.05) - a).normalize_or(Vec3::Y);
         if metal {
@@ -2046,7 +2062,12 @@ fn shell(
             s.gun_flash(a + dir, dir, above.is_none(), sim.to_world(from).y, &mut Rng::at(from, flight));
         }
     }
-    s.launch(f, metal, size, (glow, size.x * 3.0));
+    let body = match look {
+        Look::Strike { missile: true, toxic: true, .. } => &s.p.scud,
+        _ if metal => &s.p.casing,
+        _ => s.p.stage(Fade::Spark, 0.0),
+    };
+    s.launch(f, body.clone(), size, (glow, size.x * 3.0));
 }
 
 /// Moves particles, swaps their material as they age, and removes them at the end of life.
@@ -2178,12 +2199,65 @@ pub fn face_camera(
 // marks, blasts leave craters, stacks steam. Like the shots, they never feed back into the sim,
 // and every random choice is a hash of the entity or spot and the tick.
 
-/// Below this share of its maximum hit points a building smokes and a vehicle starts to: the
-/// Generals/ZH `UnitDamagedThreshold` (GameData.ini) is 0.7; the alpha's smoking buildings in
-/// the footage are about two-thirds down, so we use 2/3.
-pub const DAMAGED: (i32, i32) = (2, 3);
-/// Below this share it burns: the Generals/ZH `UnitReallyDamagedThreshold` (0.35); 1/3 here.
-pub const BURNING: (i32, i32) = (1, 3);
+/// Below this share of its maximum hit points a building smokes.
+///
+/// src: Zero Hour's `UnitDamagedThreshold` (GameData.ini).
+pub const DAMAGED: (i32, i32) = (7, 10);
+/// Below this share it burns, and a vehicle trails smoke.
+///
+/// src: Zero Hour's `UnitReallyDamagedThreshold` (GameData.ini).
+pub const BURNING: (i32, i32) = (7, 20);
+
+/// How many smoking and how many burning spots the building called `name` has when it is damaged, and
+/// when badly.
+///
+/// src: the `SmolderingSmoke` and `SmolderingFire` of Zero Hour's buildings. Those it has none for show
+/// broken walls there instead; they get `ails`' least. The AOC's have their APA counterparts'.
+fn wounds(name: &str) -> [(usize, usize); 2] {
+    match name {
+        "EU Power Plant" => [(2, 1), (5, 3)],
+        "EU Supply Center" => [(0, 4), (0, 6)],
+        "EU Airfield" => [(3, 1), (6, 3)],
+        "APA Command Center" | "AOC Dugout" => [(3, 3), (3, 7)],
+        "APA Power Plant" | "APA Breeder Reactor" | "AOC Generator" => [(3, 2), (4, 2)],
+        "APA War Factory" | "AOC Garage" => [(5, 2), (7, 3)],
+        "APA Tech Lab" | "AOC Think Shed" => [(3, 1), (5, 3)],
+        "APA Feed Tower" => [(1, 0), (2, 1)],
+        "APA Network Center" | "AOC Crowdfunder" => [(0, 0), (6, 3)],
+        "APA Bunker" | "APA Stronghold" => [(2, 2), (5, 5)],
+        "APA Gatling Turret" => [(2, 0), (3, 0)],
+        "APA Nuclear Silo" => [(0, 6), (0, 6)],
+        "GLA Supply Stash" => [(3, 1), (5, 3)],
+        "GLA Barracks" => [(2, 1), (4, 2)],
+        "GLA Black Market" => [(6, 5), (7, 6)],
+        _ => [(0, 0), (0, 0)],
+    }
+}
+
+/// What a building called `name` of radius `r` gives off, each from a spot of its own: where it is
+/// damaged at least one wisp, where badly one blaze or, if it is big, two. What matters most comes
+/// first: with much burning in view the rest is left out (`SPARED`).
+fn ails(name: &str, r: f32, harm: Harm) -> Vec<Emitter> {
+    let [damaged, badly] = wounds(name);
+    let (main, n, smoke, fire) = match harm {
+        Harm::Whole => return Vec::new(),
+        Harm::Damaged => (Emitter::Wisp, 1, damaged.0, damaged.1),
+        Harm::Burning => (Emitter::Blaze, if r >= 5.0 { 2 } else { 1 }, badly.0, badly.1),
+    };
+    let (smoke, fire) = match main {
+        Emitter::Blaze => (smoke, fire.saturating_sub(n)),
+        _ => (smoke.saturating_sub(n), fire),
+    };
+    let mut out = vec![main; n];
+    out.extend(std::iter::repeat_n(Emitter::Fire, fire));
+    out.extend(std::iter::repeat_n(Emitter::Wisp, smoke));
+    out
+}
+
+/// The most spots a building has (`ails`).
+const SPOTS: usize = 14;
+/// Every spot of a building but the first two smokes only while this many more puffs could be drawn.
+const SPARED: usize = 250;
 
 /// How hurt something looks.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -2216,16 +2290,46 @@ pub enum Emitter {
     Wisp,
     /// A burning roof: a thick soot column, fire licking at its foot, the odd spark.
     Blaze,
+    /// A small fire on a damaged building.
+    Fire,
     /// A burning vehicle's trail of soot.
     Trail,
     /// A vehicle set alight: flames all over it.
     Aflame,
     /// A stack's pale steam plume.
     Plume,
+    /// Steam that pours out of a silo about to fire.
+    Steam,
+    /// The smoke of a hearth, and the flames of an open one.
+    Hearth,
+    Camp,
+    /// Coloured smoke that marks a landing zone.
+    Flare,
+    /// Sparks that spit from a power plant run above what it was built for.
+    Sparks,
+    /// The blue flashes of a drone that welds.
+    Weld,
     /// An engine's exhaust: little while it idles, `dark` from a bulldozer's.
-    Exhaust { hard: bool, dark: bool },
+    Exhaust {
+        hard: bool,
+        dark: bool,
+    },
     /// A wreck smouldering: soot thinning out over its life, and fire at first for a building.
-    Smoulder { fire: bool },
+    Smoulder {
+        fire: bool,
+    },
+}
+
+impl From<crate::sculpt::Vent> for Emitter {
+    fn from(vent: crate::sculpt::Vent) -> Emitter {
+        use crate::sculpt::Vent;
+        match vent {
+            Vent::Steam => Emitter::Plume,
+            Vent::Smoke => Emitter::Hearth,
+            Vent::Fire => Emitter::Camp,
+            Vent::Flare => Emitter::Flare,
+        }
+    }
 }
 
 impl Emitter {
@@ -2240,6 +2344,13 @@ impl Emitter {
             Emitter::Trail => 3.0,
             Emitter::Aflame => 18.0,
             Emitter::Plume => 1.2,
+            Emitter::Steam => 9.0,
+            Emitter::Fire => 3.0,
+            Emitter::Hearth => 1.4,
+            Emitter::Camp => 6.0,
+            Emitter::Flare => 2.2,
+            Emitter::Sparks => 3.0,
+            Emitter::Weld => 4.0,
             Emitter::Exhaust { hard, .. } => {
                 if hard {
                     5.0
@@ -2259,6 +2370,13 @@ impl Emitter {
             Emitter::Trail => 2.2,
             Emitter::Aflame => 0.8,
             Emitter::Plume => 5.5,
+            Emitter::Steam => 2.2,
+            Emitter::Fire => 0.9,
+            Emitter::Hearth => 4.5,
+            Emitter::Camp => 0.6,
+            Emitter::Flare => 2.4,
+            Emitter::Sparks => 0.7,
+            Emitter::Weld => 0.6,
             Emitter::Exhaust { .. } => 1.3,
             Emitter::Smoulder { .. } => 5.0,
         }
@@ -2269,36 +2387,31 @@ impl Emitter {
     /// vehicle's trail with the vehicle; stacks keep their own size.
     fn scale(self, r: f32) -> f32 {
         match self {
-            Emitter::Wisp | Emitter::Blaze => (r / 4.0).clamp(1.0, 2.2),
+            Emitter::Wisp | Emitter::Blaze | Emitter::Fire => (r / 4.0).clamp(1.0, 2.2),
             Emitter::Trail => (r * 0.5).max(1.0),
             Emitter::Aflame => r.max(1.0),
-            Emitter::Plume | Emitter::Smoulder { .. } | Emitter::Exhaust { .. } => 1.0,
+            _ => 1.0,
         }
     }
 }
 
-/// The emitters a damaged entity carries: none whole; a building one wisp per roof point when
-/// damaged and a blaze at each when burning; a unit a smoke trail only when burning.
-pub fn harm_emitters(harm: Harm, building: bool) -> &'static [Emitter] {
-    match (harm, building) {
-        (Harm::Whole, _) | (Harm::Damaged, false) => &[],
-        (Harm::Damaged, true) => &[Emitter::Wisp],
-        (Harm::Burning, true) => &[Emitter::Blaze],
-        (Harm::Burning, false) => &[Emitter::Trail],
-    }
-}
+/// The spot on a model's roofs that two numbers between 0 and 1 stand for, if it is known.
+pub type Roof<'a> = &'a dyn Fn(&g2_sim::Def, f32, f32) -> Option<Vec3>;
 
-/// Points on a building's roof for its damage smoke, as offsets from its centre: one or two,
-/// from a hash of its id so they stay put and differ between buildings of a kind. `height` is
-/// the roof's top, so the fire sits on it rather than inside the model.
-pub fn roof_points(id: g2_sim::EntityId, radius: f32, height: f32) -> Vec<Vec3> {
+/// Points on a building's roofs for its damage smoke, as offsets from its centre, from a hash of
+/// its id so they stay put and differ between buildings of a kind. `height` is how high they are
+/// where `roof` doesn't know the model.
+fn roof_points(id: g2_sim::EntityId, def: &g2_sim::Def, height: f32, roof: Roof) -> Vec<Vec3> {
     let mut rng = Rng(id.index.wrapping_mul(0x2c1b_3c6d) ^ 0x51ed_270b);
-    let n = if radius >= 5.0 && rng.next() < 0.6 { 2 } else { 1 };
-    (0..n)
-        .map(|_| {
-            let a = rng.next() * std::f32::consts::TAU;
-            let d = rng.range(0.15, 0.45) * radius;
-            Vec3::new(a.cos() * d, height, a.sin() * d)
+    let (first, radius) = (rng.next(), def.radius.to_f32());
+    (0..SPOTS)
+        .map(|k| {
+            // Spread out, however many of them are used.
+            let (a, b) = ((first + k as f32 * 0.618_034).fract(), rng.next());
+            roof(def, a, b).unwrap_or_else(|| {
+                let (a, d) = (a * std::f32::consts::TAU, (0.15 + b * 0.3) * radius);
+                Vec3::new(a.cos() * d, height, a.sin() * d)
+            })
         })
         .collect()
 }
@@ -2434,12 +2547,12 @@ pub struct Mark;
 struct Trail {
     at: Option<Vec3>,
     since_mark: f32,
-    owed: [f32; 5],
+    owed: [f32; DUST_SLOT + 1],
     /// Last frame this entity was seen; entries not seen for a frame are dropped.
     frame: u32,
 }
 
-const DUST_SLOT: usize = 4;
+const DUST_SLOT: usize = SPOTS + 4;
 
 /// Something sent as the last frame left it: where the last of its trail is, and whether it was
 /// there in this frame.
@@ -2580,9 +2693,123 @@ fn in_flight(
     living.sent.retain(|_, f| f.frame == frame);
 }
 
+/// The metres between two lengths of a plane's trail.
+const VAPOUR_STEP: f32 = 3.0;
+
+/// The two thin trails behind the wings of every plane in the air, and the fire out of a jet's nozzles
+/// as it climbs from its airfield. `still`: all of a trail at once.
+fn vapour(
+    s: &mut Spawner,
+    sim: &Sim,
+    living: &mut Living,
+    roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
+    still: bool,
+) {
+    let (world, frame) = (&sim.world, living.frame);
+    for e in world.entities() {
+        let def = world.rules.def(e.def);
+        let flies = e.flight.is_some_and(|f| f.aloft()) || def.is_support_jet();
+        if !flies || e.hp <= 0 || !sim.sees(e) {
+            continue;
+        }
+        let r = def.radius.to_f32();
+        let Some((tips, secs)) = crate::sculpt::wingtips(def.name, r) else { continue };
+        let Some((at, rot)) = roots(e.id) else { continue };
+        let tips = tips.map(|p| at + rot * p);
+        let back = rot * Vec3::NEG_Z;
+        let climbs = matches!(e.flight, Some(f) if matches!(f.phase, g2_sim::entity::FlightPhase::Aloft { .. }))
+            && at.y - sim.ground_y(at.x, at.z) < crate::view::FLIGHT_HEIGHT - 1.0;
+        if climbs {
+            for p in crate::sculpt::nozzles(def.name, r) {
+                let from = at + rot * p;
+                s.streak(from, from + back * r * 0.9, r * 0.09, 0.06, Fade::Flame);
+                s.puff(from, Vec3::ZERO, 0.05, (r * 0.34, r * 0.2), Fade::Flame, 0.0);
+            }
+        }
+        let line = |s: &mut Spawner, a: Vec3, b: Vec3, left: f32| s.streak(a, b, 0.07, left, Fade::Contrail);
+        if still {
+            let long = def.speed().to_f32() * g2_sim::TICKS_PER_SECOND as f32 * secs;
+            for k in 0..(long / VAPOUR_STEP) as usize {
+                let (a, b) = (k as f32 * VAPOUR_STEP, (k + 1) as f32 * VAPOUR_STEP);
+                for tip in tips {
+                    line(s, tip + back * b, tip + back * a, secs * (1.0 - a / long));
+                }
+            }
+            continue;
+        }
+        let was = living.vapour.entry(e.id).or_insert((at, tips, frame));
+        was.2 = frame;
+        let far = was.0.distance(at);
+        if far < VAPOUR_STEP {
+            continue;
+        }
+        // One that jumped leaves no line across the map.
+        if far < 25.0 {
+            for (a, b) in was.1.into_iter().zip(tips) {
+                line(s, a, b, secs);
+            }
+        }
+        (was.0, was.1) = (at, tips);
+    }
+    living.vapour.retain(|_, v| v.2 == frame);
+}
+
+/// Where each building that was hurt smokes and burns.
+type Roofs = std::collections::BTreeMap<g2_sim::EntityId, Vec<Vec3>>;
+
+/// The moment something in sight is hurt so much that it looks it: smoke bursts out of a building, and
+/// fire and bits of it as it starts to burn, or a vehicle does.
+///
+/// src: the `TransitionDamageFX` of Zero Hour's buildings and vehicles.
+fn take_hurt(
+    s: &mut Spawner,
+    sim: &Sim,
+    living: &mut Living,
+    roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
+    health: &dyn Fn(&g2_sim::Entity) -> i32,
+) {
+    let (world, frame) = (&sim.world, living.frame);
+    for e in world.entities() {
+        let def = world.rules.def(e.def);
+        let building = def.is_building();
+        let hurts = building || def.is_unit() && def.armour != g2_sim::Armour::Infantry;
+        let far = !near(living.sight, sim.to_world(e.pos));
+        if far || !hurts || !e.is_complete() || e.inside.is_some() || e.hp <= 0 || !sim.sees(e) {
+            continue;
+        }
+        let harm = Harm::of(health(e), world.max_hp(e));
+        let Some((was, _)) = living.hurt.insert(e.id, (harm, frame)) else { continue };
+        if harm <= was || harm == Harm::Damaged && !building {
+            continue;
+        }
+        let Some((at, rot)) = roots(e.id) else { continue };
+        let r = def.radius.to_f32();
+        let mut rng = Rng(e.id.index.wrapping_mul(0x9e37_79b1) ^ world.tick());
+        if !building {
+            s.explosion(at + Vec3::Y * r * 0.5, r * 0.3, &mut rng, Blast::Fire);
+            continue;
+        }
+        let spot = living.roofs.get(&e.id).and_then(|s| s.first()).map_or(Vec3::Y * r * 0.7, |&p| p);
+        let from = at + rot * spot;
+        for k in 0..7 {
+            let out = (k as f32 + rng.next()) / 7.0 * std::f32::consts::TAU;
+            let vel = Vec3::new(out.sin(), rng.range(0.6, 1.4), out.cos()) * r * 0.35;
+            s.puff(from, vel, rng.range(1.6, 2.6), (r * 0.18, r * 0.5), Fade::Soot, -0.6);
+        }
+        if harm == Harm::Burning {
+            s.explosion(from, (r * 0.28).clamp(0.8, 2.6), &mut rng, Blast::Fire);
+            s.ring(at.with_y(at.y + 0.2), (r * 0.5, r * 1.6), 0.5);
+        }
+    }
+    living.hurt.retain(|_, h| h.1 == frame);
+    living.roofs.retain(|&id, _| world.entity(id).is_some());
+}
+
 /// What the ambient effects remember between frames; reset with each new scene (`setup`).
 #[derive(Resource, Default)]
 pub struct Living {
+    /// What was in view in the last frame.
+    sight: Option<Sight>,
     trails: std::collections::BTreeMap<g2_sim::EntityId, Trail>,
     /// Wrecks smouldering: where, how big, a building's or not, seconds since the kill, and
     /// seconds it smoulders.
@@ -2599,6 +2826,15 @@ pub struct Living {
     pub throes: Vec<(Vec3, Throe)>,
     /// Blasts still to come: in how many seconds, where and how big.
     pub later: Vec<(f32, Vec3, f32)>,
+    /// The fire and soot behind what falls out of the sky, this frame: where, and how big it is.
+    pub soot: Vec<(Vec3, f32)>,
+    /// Where the trails behind the planes' wingtips were drawn to.
+    vapour: std::collections::BTreeMap<g2_sim::EntityId, (Vec3, [Vec3; 2], u32)>,
+    /// What fell on the ground, this frame: where, and how big it is.
+    pub dust: Vec<(Vec3, f32)>,
+    roofs: Roofs,
+    /// How hurt everything in sight was in the last frame, and which that was.
+    hurt: std::collections::BTreeMap<g2_sim::EntityId, (Harm, u32)>,
     /// What burns and is yet to go up: the same.
     fires: Vec<(f32, Vec3, f32)>,
     /// What shakes the view (`camera::shake`): where and how hard.
@@ -2686,6 +2922,41 @@ fn emit(s: &mut Spawner, e: Emitter, at: Vec3, scale: f32, age: f32, rng: &mut R
                 card(s, at, spark);
             }
         }
+        Emitter::Fire => {
+            let p = haze(e.life(), Vec3::Y * 2.0, (0.9 * scale, 0.35 * scale), Fade::Flame, 1.5);
+            card(s, at + jitter * 0.3, p);
+        }
+        Emitter::Hearth => {
+            let p = haze(e.life(), Vec3::Y * 1.5, (0.3, 1.7), Fade::Smoke, 0.3);
+            card(s, at + jitter * 0.1, p);
+        }
+        Emitter::Camp => {
+            let p = haze(e.life(), Vec3::Y * 1.3, (0.5, 0.2), Fade::Flame, 1.0);
+            card(s, at + jitter * 0.15, p);
+        }
+        Emitter::Flare => {
+            let p = haze(e.life(), Vec3::Y * 2.2, (0.3, 1.5), Fade::Pink, 0.4);
+            card(s, at + jitter * 0.1, p);
+        }
+        Emitter::Sparks => {
+            // They come in spurts: most of the time nothing, then a handful at once.
+            if rng.next() < 0.3 {
+                let glow = haze(0.16, Vec3::ZERO, (1.0, 0.3), Fade::Spark, 0.0);
+                card(s, at, glow);
+                for _ in 0..3 {
+                    let d = rng.dir(0.9);
+                    let p = haze(e.life(), d * 5.0 + Vec3::Y * 1.5, (0.2, 0.06), Fade::Spark, 0.0);
+                    card(s, at, Particle { drag: 0.3, gravity: 12.0, ..p });
+                }
+            }
+        }
+        Emitter::Weld => {
+            card(s, at, haze(0.14, Vec3::ZERO, (0.9, 0.4), Fade::Plasma, 0.0));
+            for _ in 0..3 {
+                let p = haze(e.life(), rng.dir(0.6).with_y(-0.4) * 3.0, (0.15, 0.06), Fade::Plasma, 0.0);
+                card(s, at, Particle { drag: 0.4, gravity: 9.0, ..p });
+            }
+        }
         Emitter::Trail => {
             let p = haze(e.life(), Vec3::Y * 1.5, (0.6 * scale, 2.6 * scale), Fade::Soot, 0.5);
             card(s, at + jitter * 0.3, p);
@@ -2697,6 +2968,10 @@ fn emit(s: &mut Spawner, e: Emitter, at: Vec3, scale: f32, age: f32, rng: &mut R
         Emitter::Plume => {
             let p = haze(e.life(), Vec3::Y * 2.2, (0.7 * scale, 3.4 * scale), Fade::Steam, 0.3);
             card(s, at + jitter * 0.15, p);
+        }
+        Emitter::Steam => {
+            let p = haze(e.life(), Vec3::new(jitter.x, 1.6, jitter.z) * 1.4, (1.0, 4.6), Fade::Steam, 0.5);
+            card(s, at + jitter * 0.6, p);
         }
         Emitter::Exhaust { hard, dark } => {
             let fade = if dark { Fade::Soot } else { Fade::Smoke };
@@ -3097,8 +3372,16 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
 }
 
 /// The ambient sources the local player sees: damaged buildings and vehicles, steaming stacks,
-/// moving ground units. `alpha`: the imported models are drawn (their stacks sit elsewhere).
-fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool) -> Vec<Source> {
+/// moving ground units. `alpha`: the imported models are drawn (their stacks sit elsewhere). `roofs`
+/// remembers where each building that was hurt smokes. Nearest to the middle of `sight` first, and
+/// nothing out of it.
+fn sources(
+    sim: &Sim,
+    alpha: &dyn Fn(&str) -> bool,
+    roofs: &mut Roofs,
+    roof: Roof,
+    sight: Option<Sight>,
+) -> Vec<Source> {
     let world = &sim.world;
     let mut out = Vec::new();
     for e in world.entities() {
@@ -3112,6 +3395,9 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool) -> Vec<Source> {
         }
         let r = def.radius.to_f32();
         let at = sim.foot(e);
+        if !near(sight, at) {
+            continue;
+        }
         let harm = match e.is_complete() {
             _ if e.burning() => Harm::Burning,
             true => Harm::of(e.hp, world.max_hp(e)),
@@ -3121,20 +3407,33 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool) -> Vec<Source> {
         if e.burning() && !building {
             emitters.push((Emitter::Aflame, Vec3::Y * (0.5 + r * 0.7)));
         }
-        for &em in harm_emitters(harm, building) {
-            if building {
-                // Just under the overlay anchor, which floats over the roofs (8 for most
-                // buildings; the procedural and alpha roofs top out at 5-8.5).
-                let roof = crate::view::overlay_anchor(sim, e).y - at.y - 1.0;
-                emitters.extend(roof_points(e.id, r, roof.max(2.0)).into_iter().map(|p| (em, p)));
-            } else {
-                emitters.push((em, Vec3::Y * 1.5));
-            }
+        if building && harm != Harm::Whole {
+            let spots = roofs.entry(e.id).or_insert_with(|| {
+                // Just under the overlay anchor, which floats over the roofs.
+                let high = crate::view::overlay_anchor(sim, e).y - at.y - 1.0;
+                roof_points(e.id, def, high.max(2.0), roof)
+            });
+            emitters.extend(ails(def.name, r, harm).into_iter().zip(spots.iter().copied()));
+        } else if harm == Harm::Burning {
+            emitters.push((Emitter::Trail, Vec3::Y * 1.5));
+        }
+        // A missile about to leave its silo.
+        if building && crate::arms::steams(world, e) {
+            emitters.extend([-1.0, 1.0].map(|s| (Emitter::Steam, Vec3::new(0.2 + s * 0.3, 0.22, -0.07) * r)));
         }
         // Stacks steam while the building stands finished and powered.
         let running = e.is_complete() && e.powered;
         if building && running && harm != Harm::Burning {
             emitters.extend(stacks(def, alpha(def.name)).into_iter().map(|p| (Emitter::Plume, p)));
+            if !alpha(def.name) {
+                emitters.extend(crate::sculpt::hearths(def.name, r).into_iter().map(|(vent, p)| (vent.into(), p)));
+            }
+        }
+        if building && running && !alpha(def.name) && (e.fitted || e.switched) {
+            emitters.extend(crate::sculpt::arcs(def.name, r).into_iter().map(|p| (Emitter::Sparks, p)));
+        }
+        if crate::view::mends(world, e) {
+            emitters.push((Emitter::Weld, Vec3::new(0.0, -0.7, 0.3)));
         }
         let gait = (!building).then(|| Gait::of(def)).filter(|&g| g != Gait::Airborne);
         if !building && e.is_complete() {
@@ -3152,12 +3451,16 @@ fn sources(sim: &Sim, alpha: &dyn Fn(&str) -> bool) -> Vec<Source> {
         let print = gait.and_then(|g| Print::of(def, g));
         out.push(Source { id: e.id, at, emitters, gait, print, r });
     }
+    // There are only so many puffs: what is looked at gets its own first.
+    if let Some(Sight { at: focus, .. }) = sight {
+        out.sort_by(|a, b| a.at.distance_squared(focus).total_cmp(&b.at.distance_squared(focus)));
+    }
     out
 }
 
 /// Spawns the ambient effects: called every frame by `view.rs` after the shots. `dt` is the
 /// match time that passed (0 while paused); `alpha` names the defs drawn with imported models;
-/// `focus` is the ground the camera looks at, where sand blows.
+/// `sight` is the ground in view, where sand blows.
 #[allow(clippy::too_many_arguments)]
 pub fn live(
     c: &mut Commands,
@@ -3168,8 +3471,9 @@ pub fn live(
     frozen: bool,
     alpha: &dyn Fn(&str) -> bool,
     roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
+    roof: Roof,
     ambient: usize,
-    focus: Option<Vec3>,
+    sight: Option<Sight>,
 ) {
     let mut s = Spawner { c, p };
     let tick = sim.world.tick();
@@ -3180,7 +3484,8 @@ pub fn live(
     if living.primed != Some(tick) && (frozen || living.primed.is_none()) {
         living.primed = Some(tick);
         living.sanded = Some(tick);
-        prime(&mut s, sim, living, alpha, roots, focus);
+        living.sight = sight;
+        prime(&mut s, sim, living, alpha, roots, roof, sight);
         return;
     }
     if frozen || dt <= 0.0 {
@@ -3191,6 +3496,17 @@ pub fn live(
     }
     for (_, at, r) in living.later.extract_if(.., |l| l.0 <= 0.0) {
         s.explosion(at, r, &mut Rng(tick ^ at.x.to_bits()), Blast::Fire);
+    }
+    for (at, r) in living.dust.drain(..) {
+        let fade = ground_dust(sim, at.x, at.z);
+        for k in 0..6 {
+            let a = k as f32 * std::f32::consts::TAU / 6.0;
+            let out = Vec3::new(a.sin(), 0.35, a.cos()) * r;
+            s.puff(at + out * 0.3, out * 1.6, 1.1, (r * 0.3, r * 0.9), fade, -0.3);
+        }
+    }
+    for (at, r) in living.soot.drain(..) {
+        Tail::Smoke(Fade::Soot).lay(&mut s, at, at, r, 0.0);
     }
     let mut out = Vec::new();
     for (k, (left, at, r)) in living.fires.iter_mut().enumerate() {
@@ -3232,9 +3548,15 @@ pub fn live(
             budget -= 1;
         }
     }
-    for src in sources(sim, alpha) {
+    let was = living.sight;
+    let sight = sight.map(|s| s.after(was, dt));
+    living.sight = sight;
+    for src in sources(sim, alpha, &mut living.roofs, roof, sight) {
         let (at, rot) = roots(src.id).unwrap_or((src.at, Quat::IDENTITY));
-        let near = near(focus, at);
+        // The view has moved or opened up to it: it has been smoking all along.
+        if was.is_some() && !near(was, src.at) {
+            formed(&mut s, sim, living, &src, (at, rot), &mut budget);
+        }
         let trail = living.trails.entry(src.id).or_default();
         trail.frame = frame;
         let moved = trail.at.map_or(Vec3::ZERO, |prev| (at - prev).with_y(0.0));
@@ -3245,7 +3567,8 @@ pub fn live(
             trail.owed[slot] += em.rate() * dt;
             while trail.owed[slot] >= 1.0 {
                 trail.owed[slot] -= 1.0;
-                if budget < EMIT_MAX || (!near && matches!(em, Emitter::Exhaust { .. })) {
+                let spare = if k < 2 { EMIT_MAX } else { SPARED };
+                if budget < spare {
                     continue;
                 }
                 let scale = em.scale(src.r);
@@ -3264,7 +3587,7 @@ pub fn live(
         let back = at - dir * src.r * 0.9;
         while trail.owed[DUST_SLOT] >= 1.0 {
             trail.owed[DUST_SLOT] -= 1.0;
-            if budget > 0 && near {
+            if budget > 0 {
                 let fade = ground_dust(sim, back.x, back.z);
                 budget -= kick(&mut s, gait, back, dir, src.r, fade, 0.0, &mut rng);
             }
@@ -3274,14 +3597,14 @@ pub fn live(
             if trail.since_mark >= print.step {
                 trail.since_mark = 0.0;
                 let yaw = dir.x.atan2(dir.z);
-                if near {
-                    lay_tread(&mut s, living, sim, at, yaw, print, 0.0);
-                }
+                lay_tread(&mut s, living, sim, at, yaw, print, 0.0);
             }
         }
     }
     living.trails.retain(|_, t| t.frame == frame);
     in_flight(&mut s, sim, living, roots, false);
+    vapour(&mut s, sim, living, roots, false);
+    take_hurt(&mut s, sim, living, roots, &|e| e.hp);
     status_cues(&mut s, sim, roots, dt, false, &mut budget);
     ground_clouds(&mut s, sim, frame, dt, false, &mut budget);
     beam_feet(&mut s, living, sim, frame, dt, false, &mut budget);
@@ -3304,7 +3627,7 @@ pub fn live(
     }
     living.wrecks.retain(|w| w.3 < w.4);
     // Blowing sand: this tick's gusts, once per tick however many frames show it.
-    if let Some(focus) = focus
+    if let Some(Sight { at: focus, .. }) = sight
         && living.sanded != Some(tick)
     {
         living.sanded = Some(tick);
@@ -3316,13 +3639,41 @@ pub fn live(
     }
 }
 
-/// How far from the ground the camera looks at, `focus`, a vehicle's dust, exhaust and marks are still
-/// drawn: about twice as far as a play-zoom view shows, as they last a few seconds.
-const DRIVING_REACH: f32 = 150.0;
+/// The ground in view: things smoke, burn, throw up dust and leave marks up to `reach` from `at`, where
+/// the camera looks.
+#[derive(Clone, Copy)]
+pub struct Sight {
+    at: Vec3,
+    reach: f32,
+}
 
-/// Whether what a vehicle at `at` leaves behind may come into view.
-fn near(focus: Option<Vec3>, at: Vec3) -> bool {
-    focus.is_none_or(|f| (at - f).with_y(0.0).length_squared() < DRIVING_REACH * DRIVING_REACH)
+impl Sight {
+    /// The least reach: about twice as far as the view shows from its usual height, so that what
+    /// smokes is there as one scrolls.
+    const LEAST: f32 = 150.0;
+    /// As far as anything reaches, of a view over the horizon.
+    const MOST: f32 = 1000.0;
+    /// How fast the reach shrinks as the view closes in: what was just out there smokes on for as
+    /// long as its puffs last, so that zooming out again doesn't lay them twice.
+    const SHRINKS: f32 = 40.0;
+
+    /// What `camera` shows in a window of `size`, corners and a margin included.
+    pub fn of(camera: &crate::camera::RtsCamera, size: Vec2) -> Sight {
+        let far = camera.footprint(size).map_or(Self::MOST, |corners| {
+            corners.iter().map(|c| c.distance(camera.pivot)).fold(0.0, f32::max) * 1.05 + 10.0
+        });
+        Sight { at: camera.pivot, reach: far.clamp(Self::LEAST, Self::MOST) }
+    }
+
+    /// This one `dt` seconds after `was`.
+    fn after(self, was: Option<Sight>, dt: f32) -> Sight {
+        Sight { reach: self.reach.max(was.map_or(0.0, |w| w.reach - Self::SHRINKS * dt)), ..self }
+    }
+}
+
+/// Whether what something at `at` gives off may come into view.
+fn near(sight: Option<Sight>, at: Vec3) -> bool {
+    sight.is_none_or(|v| (at - v.at).with_y(0.0).length_squared() < v.reach * v.reach)
 }
 
 /// How many times a second a welder's arc shows.
@@ -3526,6 +3877,46 @@ fn sand_gusts(sim: &Sim, focus: Vec3, now: u32, secs: f32) -> Vec<(Vec3, f32, f3
     out
 }
 
+/// The last few seconds of what `src` gives off and leaves behind, standing at `at` and turned by `rot`:
+/// its columns of smoke, its dust and its marks, each as old as it would be by now.
+fn formed(s: &mut Spawner, sim: &Sim, living: &mut Living, src: &Source, (at, rot): (Vec3, Quat), budget: &mut usize) {
+    let tick = sim.world.tick();
+    let mut rng = Rng(src.id.index.wrapping_mul(0x9e37_79b1) ^ tick.wrapping_mul(0x85eb_ca6b));
+    for (slot, &(em, off)) in src.emitters.iter().enumerate() {
+        let n = (em.rate() * em.life()) as usize;
+        let scale = em.scale(src.r);
+        for k in 0..n {
+            if *budget < if slot < 2 { EMIT_MAX } else { SPARED } {
+                break;
+            }
+            let age = (k as f32 + rng.next()) / em.rate();
+            *budget = budget.saturating_sub(emit(s, em, at + rot * off, scale, age, &mut rng, 1.0));
+        }
+    }
+    let Some(gait) = src.gait else { return };
+    let Some((dir, speed)) = heading(sim, src.id) else { return };
+    let rate = dust_rate(gait, speed);
+    let back = at - dir * src.r * 0.9;
+    let fade = ground_dust(sim, back.x, back.z);
+    for k in 0..(rate * 2.0) as usize {
+        if *budget == 0 {
+            break;
+        }
+        let age = (k as f32 + rng.next()) / rate;
+        // Older puffs were thrown further back along the path.
+        *budget -= kick(s, gait, back - dir * speed * age, dir, src.r, fade, age, &mut rng);
+    }
+    if let Some(print) = src.print {
+        let yaw = dir.x.atan2(dir.z);
+        for k in 0..((speed * 6.0 / print.step) as usize).min(30) {
+            let behind = k as f32 * print.step;
+            let age = behind / speed.max(1.0);
+            let p = at - dir * behind;
+            lay_tread(s, living, sim, p.with_y(sim.below(p)), yaw, print, age);
+        }
+    }
+}
+
 /// Draws the last seconds of every emitter at once, each puff already as old as it would be
 /// now: the screenshot's still frame and the first frame of a match show the plumes as they
 /// stand, and the sand gusts still blowing. Tread marks are laid back along each tracked
@@ -3537,12 +3928,13 @@ fn prime(
     living: &mut Living,
     alpha: &dyn Fn(&str) -> bool,
     roots: &dyn Fn(g2_sim::EntityId) -> Option<(Vec3, Quat)>,
-    focus: Option<Vec3>,
+    roof: Roof,
+    sight: Option<Sight>,
 ) {
     let tick = sim.world.tick();
     let mut budget = AMBIENT_PUFFS;
     // The sand gusts still drifting, each as far along as it is by now.
-    for (at, age, strength, mut rng) in focus.map_or(Vec::new(), |f| sand_gusts(sim, f, tick, SAND_LIFE + 1.5)) {
+    for (at, age, strength, mut rng) in sight.map_or(Vec::new(), |v| sand_gusts(sim, v.at, tick, SAND_LIFE + 1.5)) {
         if budget >= SAND_PUFFS {
             budget -= sand_gust(s, at, strength, age, &mut rng);
         }
@@ -3552,44 +3944,12 @@ fn prime(
             budget -= weld(s, at, 0.06, &mut Rng(id.index.wrapping_mul(0x9e37_79b1) ^ tick));
         }
     }
-    for src in sources(sim, alpha) {
+    for src in sources(sim, alpha, &mut living.roofs, roof, sight) {
         let (at, rot) = roots(src.id).unwrap_or((src.at, Quat::IDENTITY));
-        let mut rng = Rng(src.id.index.wrapping_mul(0x9e37_79b1) ^ tick.wrapping_mul(0x85eb_ca6b));
-        for &(em, off) in &src.emitters {
-            let n = (em.rate() * em.life()) as usize;
-            let scale = em.scale(src.r);
-            for k in 0..n {
-                if budget < EMIT_MAX {
-                    break;
-                }
-                let age = (k as f32 + rng.next()) / em.rate();
-                budget = budget.saturating_sub(emit(s, em, at + rot * off, scale, age, &mut rng, 1.0));
-            }
-        }
-        let Some(gait) = src.gait.filter(|_| near(focus, at)) else { continue };
-        let Some((dir, speed)) = heading(sim, src.id) else { continue };
-        let rate = dust_rate(gait, speed);
-        let back = at - dir * src.r * 0.9;
-        let fade = ground_dust(sim, back.x, back.z);
-        for k in 0..(rate * 2.0) as usize {
-            if budget == 0 {
-                break;
-            }
-            let age = (k as f32 + rng.next()) / rate;
-            // Older puffs were thrown further back along the path.
-            budget -= kick(s, gait, back - dir * speed * age, dir, src.r, fade, age, &mut rng);
-        }
-        if let Some(print) = src.print {
-            let yaw = dir.x.atan2(dir.z);
-            for k in 0..((speed * 6.0 / print.step) as usize).min(30) {
-                let behind = k as f32 * print.step;
-                let age = behind / speed.max(1.0);
-                let p = at - dir * behind;
-                lay_tread(s, living, sim, p.with_y(sim.below(p)), yaw, print, age);
-            }
-        }
+        formed(s, sim, living, &src, (at, rot), &mut budget);
     }
     in_flight(s, sim, living, roots, true);
+    vapour(s, sim, living, roots, true);
     status_cues(s, sim, roots, 0.0, true, &mut budget);
     ground_clouds(s, sim, 0, 0.0, true, &mut budget);
     beam_feet(s, living, sim, 0, 0.0, true, &mut budget);
@@ -3773,34 +4133,76 @@ mod tests {
     #[test]
     fn damage_thresholds_pick_the_emitter_set() {
         assert_eq!(Harm::of(900, 900), Harm::Whole);
-        assert_eq!(Harm::of(600, 900), Harm::Whole, "exactly two-thirds is still whole");
-        assert_eq!(Harm::of(599, 900), Harm::Damaged);
-        assert_eq!(Harm::of(300, 900), Harm::Damaged, "exactly one-third is still only damaged");
-        assert_eq!(Harm::of(299, 900), Harm::Burning);
+        assert_eq!(Harm::of(630, 900), Harm::Whole, "exactly 70% is still whole");
+        assert_eq!(Harm::of(629, 900), Harm::Damaged);
+        assert_eq!(Harm::of(315, 900), Harm::Damaged, "exactly 35% is still only damaged");
+        assert_eq!(Harm::of(314, 900), Harm::Burning);
         assert_eq!(Harm::of(0, 900), Harm::Whole, "the dead are wrecks, not burning buildings");
-        assert_eq!(harm_emitters(Harm::Whole, true), &[] as &[Emitter]);
-        assert_eq!(harm_emitters(Harm::Damaged, true), &[Emitter::Wisp]);
-        assert_eq!(harm_emitters(Harm::Burning, true), &[Emitter::Blaze]);
-        assert_eq!(harm_emitters(Harm::Damaged, false), &[] as &[Emitter]);
-        assert_eq!(harm_emitters(Harm::Burning, false), &[Emitter::Trail]);
     }
 
-    /// A building's smoke comes from the same one or two roof points every time, inside its
-    /// footprint, and buildings differ.
+    /// A damaged building smokes and a badly damaged one burns, from as many spots as in Zero Hour, and
+    /// never from fewer than before; the worst comes first.
+    #[test]
+    fn buildings_burn_from_as_many_spots_as_zero_hours() {
+        let all = |name: &str, harm| ails(def(name).name, def(name).radius.to_f32(), harm);
+        let count = |v: &[Emitter], e| v.iter().filter(|&&x| x == e).count();
+        for d in g2_rules::rules().defs.iter().filter(|d| d.is_building()) {
+            assert!(all(d.name, Harm::Whole).is_empty());
+            let (damaged, burns) = (all(d.name, Harm::Damaged), all(d.name, Harm::Burning));
+            assert!(damaged[0] == Emitter::Wisp && burns[0] == Emitter::Blaze, "{}", d.name);
+            let fires = |v| count(v, Emitter::Blaze) + count(v, Emitter::Fire);
+            assert!(fires(&burns) >= fires(&damaged), "{}: {damaged:?} {burns:?}", d.name);
+            assert!(burns.len().max(damaged.len()) <= SPOTS, "{}", d.name);
+        }
+        let hq = all("APA Command Center", Harm::Burning);
+        assert_eq!(count(&hq, Emitter::Blaze) + count(&hq, Emitter::Fire), 7);
+        assert_eq!(count(&hq, Emitter::Wisp), 3);
+    }
+
+    /// A building's smoke comes from the same points every time, on its roofs where those are known and
+    /// else inside its footprint, and buildings differ.
     #[test]
     fn roof_points_are_stable_and_on_the_roof() {
         let id = |index| g2_sim::EntityId { index, generation: 0 };
+        let (hq, r) = (def("EU Command Center"), def("EU Command Center").radius.to_f32());
+        let plain = |k: u32| roof_points(id(k), hq, 6.0, &|_, _, _| None);
         for k in 0..50 {
-            let a = roof_points(id(k), 8.0, 6.0);
-            assert_eq!(a, roof_points(id(k), 8.0, 6.0));
-            assert!((1..=2).contains(&a.len()));
-            for p in &a {
-                assert!(p.with_y(0.0).length() <= 8.0 * 0.45 + 1e-4 && p.y == 6.0, "{p}");
+            assert_eq!(plain(k), plain(k));
+            for p in &plain(k) {
+                assert!(p.with_y(0.0).length() <= r * 0.45 + 1e-3 && p.y == 6.0, "{p}");
             }
         }
-        let distinct: std::collections::BTreeSet<_> =
-            (0..50).map(|k| (roof_points(id(k), 8.0, 6.0)[0].x * 100.0) as i32).collect();
+        let distinct: std::collections::BTreeSet<_> = (0..50).map(|k| (plain(k)[0].x * 100.0) as i32).collect();
         assert!(distinct.len() > 25, "points vary between buildings: {}", distinct.len());
+        let known = roof_points(id(3), hq, 6.0, &|_, a, b| Some(Vec3::new(a, 2.0, b)));
+        assert!(known.iter().all(|p| p.y == 2.0));
+    }
+
+    /// What is hurt while the player looks bursts once, as it crosses the line, and not again.
+    #[test]
+    fn a_building_bursts_as_it_starts_to_burn() {
+        let mut app = app();
+        let world = app.world_mut();
+        let palette = world.remove_resource::<Palette>().unwrap();
+        let mut living = world.remove_resource::<Living>().unwrap();
+        let sim = world.remove_resource::<crate::sim::Sim>().unwrap();
+        let hq = sim.world.entities().find(|e| sim.world.rules.def(e.def).is_building()).unwrap().id;
+        let max = sim.world.max_hp(sim.world.entity(hq).unwrap());
+        let mut drawn = Vec::new();
+        for hp in [max, max, max / 2, max / 4, max / 4] {
+            let before = world.query::<&Particle>().iter(world).count();
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            living.frame += 1;
+            let root = |_| Some((Vec3::ZERO, Quat::IDENTITY));
+            take_hurt(&mut Spawner { c: &mut commands, p: &palette }, &sim, &mut living, &root, &|e| {
+                if e.id == hq { hp } else { e.hp }
+            });
+            queue.apply(world);
+            drawn.push(world.query::<&Particle>().iter(world).count() - before);
+        }
+        assert_eq!((drawn[0], drawn[1], drawn[4]), (0, 0, 0), "{drawn:?}");
+        assert!(drawn[2] > 0 && drawn[3] > drawn[2], "{drawn:?}");
     }
 
     /// What runs on tracks lays tread marks, what rolls on wheels only dust, squads a little
@@ -3892,12 +4294,41 @@ mod tests {
         assert_eq!(print("GLA Rebel"), None);
     }
 
+    /// The view of `at` from the usual height.
+    fn usual(at: Vec3) -> Sight {
+        from(at, crate::camera::DEFAULT_DISTANCE, 16.0 / 9.0)
+    }
+
+    /// The view of `at` from `distance`, in a window so many times as wide as high.
+    fn from(at: Vec3, distance: f32, shape: f32) -> Sight {
+        Sight::of(&crate::camera::RtsCamera::new(at, distance), Vec2::new(1080.0 * shape, 1080.0))
+    }
+
+    /// Zoomed right out, whatever the window's shape, all that is in view smokes up to the corners.
+    #[test]
+    fn the_widest_view_smokes_to_its_corners() {
+        let at = Vec3::new(200.0, 5.0, 200.0);
+        let widest = crate::settings::Settings::default().zoom_range().1;
+        for shape in [16.0 / 9.0, 21.0 / 9.0] {
+            let camera = crate::camera::RtsCamera::new(at, widest);
+            let corners = camera.footprint(Vec2::new(1080.0 * shape, 1080.0)).unwrap();
+            let sight = from(at, widest, shape);
+            assert!(corners.iter().all(|&c| near(Some(sight), c)), "{shape}: {corners:?}");
+            assert!(corners.iter().any(|&c| !near(Some(usual(at)), c)), "{shape}: the usual reach would do");
+        }
+        assert_eq!(usual(at).reach, Sight::LEAST);
+        // Closing in, it shrinks no faster than the puffs out there fade.
+        let after = usual(at).after(Some(from(at, widest, 2.0)), 0.1).reach;
+        assert!(after > from(at, widest, 2.0).reach - 5.0);
+    }
+
     /// A vehicle leaves marks where the camera looks, and none across the map from there.
     #[test]
     fn marks_are_laid_near_the_view() {
         let here = Vec3::new(50.0, 3.0, 50.0);
-        assert!(near(None, here) && near(Some(here), here + Vec3::X * 100.0));
-        assert!(!near(Some(here), here + Vec3::X * 200.0));
+        let sight = Some(usual(here));
+        assert!(near(None, here) && near(sight, here + Vec3::X * 100.0));
+        assert!(!near(sight, here + Vec3::X * 200.0));
     }
 
     /// What smokes as it drives in Zero Hour does here, from a place of its model; a tank doesn't.
@@ -3965,11 +4396,60 @@ mod tests {
             let ambient = count(world);
             let mut queue = bevy::ecs::world::CommandQueue::default();
             let mut commands = Commands::new(&mut queue, world);
-            live(&mut commands, &palette, &sim, &mut living, 0.1, false, &|_| false, &|_| None, ambient, Some(focus));
+            live(
+                &mut commands,
+                &palette,
+                &sim,
+                &mut living,
+                0.1,
+                false,
+                &|_| false,
+                &|_| None,
+                &|_, _, _| None,
+                ambient,
+                Some(usual(focus)),
+            );
             queue.apply(world);
             assert!(count(world) <= AMBIENT_PUFFS, "frame {frame}: {} alive", count(world));
         }
         assert!(count(world) > AMBIENT_PUFFS / 2, "the cap is reached, not starved: {}", count(world));
+    }
+
+    /// What stacks give off far from the view isn't drawn, and stands there in full once the view has
+    /// jumped to them, or has opened up so far that they are in it.
+    #[test]
+    fn smoke_stands_where_the_view_goes() {
+        let (away, plant) = (Vec3::new(300.0, 0.0, 60.0), Vec3::new(60.0, 0.0, 60.0));
+        stands_once([usual(away), usual(away), usual(plant), usual(plant)]);
+        let wide = from(away, 420.0, 16.0 / 9.0);
+        stands_once([usual(away), usual(away), wide, wide]);
+    }
+
+    /// Of the four views in turn, the power plant smokes in the last two only, at once and in full.
+    fn stands_once(views: [Sight; 4]) {
+        let mut app = app();
+        let world = app.world_mut();
+        let mut living = world.remove_resource::<Living>().unwrap();
+        let palette = world.remove_resource::<Palette>().unwrap();
+        let forces = ["0:EU Power Plant@60,60", "1:GLA Command Center@340,340"];
+        let forces = forces.map(|f| crate::scene::force(f).unwrap()).into();
+        let sides = [g2_sim::Faction::Eu, g2_sim::Faction::Gla];
+        let mut sim = crate::scene::set("Crater Ridge", sides, 1, forces).unwrap();
+        sim.speed = 1;
+        let plant = sim.to_world(SimVec2::from_int(60, 60));
+        let mut smoke = Vec::new();
+        for view in views {
+            sim.world.step();
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut c = Commands::new(&mut queue, world);
+            let (none, flat) = (|_: g2_sim::EntityId| None, |_: &g2_sim::Def, _, _| None);
+            live(&mut c, &palette, &sim, &mut living, 0.03, false, &|_| false, &none, &flat, 0, Some(view));
+            queue.apply(world);
+            let mut puffs = world.query_filtered::<&Transform, With<Ambient>>();
+            smoke.push(puffs.iter(world).filter(|t| (t.translation - plant).with_y(0.0).length() < 30.0).count());
+        }
+        assert_eq!(smoke[..2], [0, 0], "nobody sees it");
+        assert!(smoke[2] >= 6 && smoke[3] < smoke[2] + 4, "it stands there at once, and once only: {smoke:?}");
     }
 
     /// Sand blows only off loose ground (most off sand, never off snow, rock or pavement), its
