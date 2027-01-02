@@ -49,10 +49,11 @@ impl Marks {
         let (kind, target) = match *kind {
             CommandKind::Move { .. } => (Kind::Move, None),
             CommandKind::AttackMove { .. } => (Kind::AttackMove, None),
+            // A gunship's or a beam's new aim.
+            CommandKind::Power { .. } | CommandKind::AttackGround { .. } => (Kind::Attack, None),
             CommandKind::Attack { target, .. } | CommandKind::ForceAttack { target, .. } => {
                 (Kind::Attack, Some(target))
             }
-            CommandKind::AttackGround { .. } => (Kind::Attack, None),
             CommandKind::Gather { pile, .. } => (Kind::Use, Some(pile)),
             CommandKind::Garrison { container, .. } => (Kind::Use, Some(container)),
             CommandKind::Ability { aim: Aim::Unit(target), .. } => (Kind::Use, Some(target)),

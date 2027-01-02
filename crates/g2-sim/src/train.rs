@@ -181,7 +181,7 @@ impl World {
         let (middle, ahead) = (car.middle(), to.scale(Fx::ONE / length));
         let mut dead: Vec<EntityId> = Vec::new();
         let mut aside: Vec<(EntityId, Vec2)> = Vec::new();
-        for e in self.entities.iter().filter(|e| e.hp > 0 && e.inside.is_none()) {
+        for e in self.entities.iter().filter(|e| e.hp > 0 && e.about()) {
             let d = self.rules.def(e.def);
             // The ramps at a wagon's door stand clear of it (`mission::Action::Ramps`).
             if d.flies() || d.is_unit() && d.speed() == Fx::ZERO {

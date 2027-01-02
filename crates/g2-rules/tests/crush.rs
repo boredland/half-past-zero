@@ -64,10 +64,10 @@ fn how_heavy_it_is_counts() {
     }
 }
 
-/// A crowd loses its people one after the other, not all at once.
+/// A tank runs down whoever of a mob is under it, and not the rest.
 #[test]
 fn a_crowd_goes_down_one_by_one() {
-    let mob = rules().defs.iter().find(|d| d.crowd > 0).unwrap().name;
+    let mob = rules().defs.iter().find(|d| d.people.is_some()).unwrap().name;
     let mut w = stage(
         &[Faction::Eu, Faction::Gla],
         vec![
@@ -80,18 +80,16 @@ fn a_crowd_goes_down_one_by_one() {
     .w;
     let (tank, mob) = (first(&w, P0, def("APA Heavy Tank")), first(&w, P1, def(mob)));
     order(&mut w, P0, CommandKind::Move { units: vec![tank], target: Vec2::from_int(215, 200) });
-    let (mut last, mut steps) = (w.entity(mob).unwrap().hp, 0);
+    let mut down = 0;
     for _ in 0..15 * S {
         w.step();
-        let Some(m) = w.entity(mob) else { break };
-        let ran = w.events().iter().any(|e| matches!(e, Event::RunOver { man, .. } if *man == mob));
-        if ran {
-            assert!(m.hp < last && last - m.hp <= w.max_hp(m) / 2, "{} of {last} at once", last - m.hp);
-            steps += 1;
-        }
-        last = m.hp;
+        let ran = w.events().iter().filter(|e| matches!(e, Event::RunOver { .. })).count();
+        assert!(ran < 5, "{ran} at once");
+        down += ran;
+        let whole = w.events().iter().any(|e| matches!(e, Event::RunOver { man, .. } if *man == mob));
+        assert!(!whole, "the mob as such");
     }
-    assert!(steps >= 2, "{steps} trodden down");
+    assert!(down >= 1, "nobody trodden down");
 }
 
 /// `by` of P0's drives over an unarmed match of `side`'s `other`, stood across its way. Whether that

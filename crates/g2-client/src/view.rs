@@ -32,12 +32,20 @@ enum Look {
     Plain,
     Geared(u8),
     Hole,
+    /// A cycle whose rider has got off.
+    Left,
 }
 
 impl Look {
-    fn of(e: &g2_sim::Entity) -> Look {
+    fn of(world: &g2_sim::World, e: &g2_sim::Entity) -> Look {
         match e.gear {
+            _ if e.owner.is_none() && world.ridden(e) => Look::Left,
             _ if e.is_hole() => Look::Hole,
+            // The people of a mob don't all look the same.
+            _ if world.mob_of(e).is_some() => match e.id.index % 3 {
+                0 => Look::Plain,
+                k => Look::Geared(k as u8),
+            },
             0 => Look::Plain,
             _ if e.disguise.is_some() => Look::Plain,
             g => Look::Geared(g),
@@ -61,6 +69,10 @@ pub(crate) struct Outriggers;
 /// A dark ring under an own stealth unit, shown while it is hidden from the enemy.
 #[derive(Component)]
 struct StealthHalo;
+
+/// The stripes round a fake building, shown to those who know it for one (`Sim::knows_fake`).
+#[derive(Component)]
+struct FakeMark;
 
 /// What a kill leaves behind: it sits on the ground for `life` seconds, then sinks out of sight
 /// over the last `SINK_SECS` and goes.
@@ -540,6 +552,8 @@ pub(crate) struct Assets3d {
     sites: BTreeMap<&'static str, SiteMeshes>,
     /// A flat unit-radius ring, the team marker under alpha models.
     ring: Handle<Mesh>,
+    /// The broken line round a fake building, a unit across to either side, and its paint.
+    fake: (Handle<Mesh>, Handle<StandardMaterial>),
 }
 
 impl Assets3d {
@@ -646,7 +660,7 @@ impl Assets3d {
                 self.sculpts.stock(crate::sculpt::WIRED_FPV, false, meshes);
             }
             crate::worn::stock(def.name).for_each(|name| self.sculpts.stock(name, false, meshes));
-            (1..=def.salvage.len() as u8)
+            (1..=(def.salvage.len() as u8).max(2))
                 .filter_map(|g| crate::sculpt::geared(def.name, g))
                 .for_each(|m| self.sculpts.stock_model(m, false, meshes));
         }
@@ -664,8 +678,8 @@ impl Assets3d {
                 self.stocked.push((f, snow));
                 world.rules.defs.iter().filter(|d| d.faction == f).for_each(|d| self.stock(d, snow, meshes));
                 if f == Some(Faction::Gla) {
-                    self.sculpts.stock(crate::sculpt::HOLE, false, meshes);
-                    self.sculpts.stock(crate::sculpt::CRATE, false, meshes);
+                    use crate::sculpt::{CRATE, HOLE, RIDERLESS};
+                    [HOLE, CRATE, RIDERLESS].iter().for_each(|m| self.sculpts.stock(m, false, meshes));
                 }
                 if f.is_none() && self.alpha.is_empty() {
                     sim.town.models().into_iter().for_each(|m| self.sculpts.stock_model(m, snow, meshes));
@@ -900,6 +914,10 @@ pub(crate) fn setup_scene(
         }),
         alpha: cache.map_or_else(BTreeMap::new, |c| alpha_models(&c, &server)),
         ring: meshes.add(Torus::new(0.94, 1.0)),
+        fake: (
+            meshes.add(stripes()),
+            materials.add(StandardMaterial { base_color: Color::srgb(0.95, 0.72, 0.12), unlit: true, ..default() }),
+        ),
     };
     if let Some(sim) = sim {
         assets.stock_match(&sim, &mut meshes);
@@ -1110,8 +1128,9 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     // A drone on a fibre has a look of its own.
     let wired = e.sent.as_ref().is_some_and(|s| s.wired) && def.name == "AOC FPV Drone";
     let wired = wired.then(|| crate::sculpt::model_of(crate::sculpt::WIRED_FPV)).flatten();
-    let geared = match Look::of(e) {
+    let geared = match Look::of(&sim.world, e) {
         Look::Geared(g) => crate::sculpt::geared(def.name, g),
+        Look::Left => crate::sculpt::model_of(crate::sculpt::RIDERLESS),
         _ => None,
     };
     let on = crate::worn::on(&sim.world, e);
@@ -1132,7 +1151,7 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     let mut root = commands.spawn((
         crate::menu::MatchEntity,
         SimRef(e.id),
-        Made(what, owner, Look::of(e), on),
+        Made(what, owner, Look::of(&sim.world, e), on),
         crate::procanim::Drive::new(e.id),
         Transform::from_translation(sim.foot(e) + Vec3::Y * flight_height(sim, e)).with_rotation(
             // A plane comes into view on its course.
@@ -1180,6 +1199,17 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
             c.spawn((Outriggers, Transform::default(), Visibility::Hidden))
                 .with_children(|s| spawn_parts(s, assets, Some(owner), faction, team, vehicle, &legs));
         }
+        if sim.world.rules.def(e.def).fakes.is_some() {
+            let [x, z] = def.body.unwrap_or([def.radius; 2]).map(|b| b.to_f32() + 1.2);
+            c.spawn((
+                FakeMark,
+                Mesh3d(assets.fake.0.clone()),
+                MeshMaterial3d(assets.fake.1.clone()),
+                Transform::from_xyz(0.0, 0.14, 0.0).with_scale(Vec3::new(x, 1.0, z)),
+                bevy::light::NotShadowCaster,
+                Visibility::Hidden,
+            ));
+        }
         // Stealth units, and any unit a cloaking power may cover: a dark ring on the ground
         // while hidden, so their owner sees which ones the enemy can't.
         if def.is_unit() && !def.is_support_jet() {
@@ -1194,6 +1224,30 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
         }
     });
     root.id()
+}
+
+/// A square's rim, a unit from the middle to each side, broken into slanted stripes like a hazard tape.
+fn stripes() -> Mesh {
+    const EACH: usize = 10;
+    const WIDE: f32 = 0.07;
+    let (mut at, mut faces) = (Vec::new(), Vec::new());
+    for side in 0..4 {
+        let turn = Quat::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2);
+        for k in 0..EACH {
+            let step = 2.0 / EACH as f32;
+            let x = -1.0 + step * k as f32;
+            let n = at.len() as u32;
+            // Each leans forward by as much as it is wide.
+            let corners = [(x, 1.0), (x + step * 0.5, 1.0), (x + step, 1.0 - WIDE), (x + step * 0.5, 1.0 - WIDE)];
+            at.extend(corners.map(|(x, z)| (turn * Vec3::new(x, 0.0, z)).to_array()));
+            faces.extend([0, 1, 2, 0, 2, 3].map(|i| n + i));
+        }
+    }
+    let up = vec![[0.0, 1.0, 0.0]; at.len()];
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+        .with_inserted_indices(bevy::mesh::Indices::U32(faces))
 }
 
 /// The alpha's models for our defs, at the alpha's own size: our footprints are its blueprints'
@@ -1241,6 +1295,18 @@ fn stock(
     assets.thread(&mut materials, &mut images);
 }
 
+/// How far above the ground the wreck `e` is, thrown up by what destroyed it, and how it is turned by that;
+/// below the ground once it goes for want of anybody in it.
+fn tossed(tick: f32, e: &g2_sim::Entity, def: &g2_sim::Def) -> (f32, Quat) {
+    let t = (e.busy_until as f32 - tick) / g2_sim::world::THROWN as f32;
+    if t <= 0.0 {
+        return (-5.0 * e.income_ticks as f32 / def.crumbles as f32, Quat::IDENTITY);
+    }
+    // 44 of Zero Hour's units at the top.
+    let (up, sway) = (4.0 * t * (1.0 - t), (t * std::f32::consts::PI).sin());
+    (up * 11.0, Quat::from_rotation_x(sway * 0.35) * Quat::from_rotation_z(sway * 0.6))
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn sync_entities(
     mut commands: Commands,
@@ -1252,9 +1318,13 @@ fn sync_entities(
     mut scaffolds: Query<&mut Visibility, (With<Scaffold>, Without<SimRef>, Without<Outriggers>)>,
     mut legs: Query<(&mut Transform, &mut Visibility), (With<Outriggers>, Without<SimRef>, Without<Body>)>,
     mut halos: Query<&mut Visibility, (With<StealthHalo>, Without<SimRef>, Without<Scaffold>, Without<Outriggers>)>,
+    mut fakes: Query<
+        &mut Visibility,
+        (With<FakeMark>, Without<StealthHalo>, Without<SimRef>, Without<Scaffold>, Without<Outriggers>),
+    >,
     mut root_tf: Query<
         (&mut Transform, &mut Visibility),
-        (With<SimRef>, Without<Body>, Without<Scaffold>, Without<Outriggers>, Without<StealthHalo>),
+        (With<SimRef>, Without<Body>, Without<Scaffold>, Without<Outriggers>, Without<StealthHalo>, Without<FakeMark>),
     >,
 ) {
     let world = &sim.world;
@@ -1273,7 +1343,7 @@ fn sync_entities(
         if (sim.sees(e) || e.disguise.is_some())
             && let Some(&old) = mirror.0.get(&e.id)
             && made.get(old).is_ok_and(|&Made(what, owner, look, on)| {
-                (what, owner) != sim.looks(e) || look != Look::of(e) || on != crate::worn::on(world, e)
+                (what, owner) != sim.looks(e) || look != Look::of(world, e) || on != crate::worn::on(world, e)
             })
         {
             commands.entity(old).despawn();
@@ -1283,6 +1353,10 @@ fn sync_entities(
         if let Ok((mut tf, mut vis)) = root_tf.get_mut(root) {
             if !def.is_unit() {
                 tf.translation = sim.foot(e);
+                if def.crumbles > 0 {
+                    let (up, turned) = tossed(world.tick() as f32, e, def);
+                    (tf.translation.y, tf.rotation) = (tf.translation.y + up, turned);
+                }
                 if def.shore {
                     tf.rotation = sim.quay(def, e.pos);
                 }
@@ -1323,6 +1397,9 @@ fn sync_entities(
             if let Ok((mut tf, mut v)) = legs.get_mut(child) {
                 tf.scale = Vec3::new(0.4 + 0.6 * out, 1.0, 1.0);
                 v.set_if_neq(if out > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+            }
+            if let Ok(mut v) = fakes.get_mut(child) {
+                v.set_if_neq(if sim.knows_fake(e) { Visibility::Inherited } else { Visibility::Hidden });
             }
             if let Ok(mut v) = halos.get_mut(child) {
                 v.set_if_neq(if hidden { Visibility::Inherited } else { Visibility::Hidden });
@@ -1419,7 +1496,7 @@ fn interpolate(
         // terrain between ticks instead of cutting through it. Aircraft ride above it.
         let now = to_world(e.pos);
         let before = prev.0.get(&r.0).map_or(now, |&p| to_world(p));
-        let mut at = before.lerp(now, alpha);
+        let mut at = before.lerp(now, alpha) + coming(&sim, e, alpha);
         let ground = sim.level_y(at.x, at.z, sim.world.beneath(e));
         let heading = now - before;
         let yaw = |d: Vec3| Quat::from_rotation_y(d.x.atan2(d.z));
@@ -1602,6 +1679,18 @@ fn way_height(sim: &Sim, e: &g2_sim::Entity, at: Vec3) -> Option<f32> {
     Some(cruise(sim.world.rules.def(e.def), e.id).min(1.0 + far(to) * 0.5).min(from))
 }
 
+/// How far off its place a called plane is drawn that isn't over the map yet (`World::outside`): on its
+/// way in from beyond the edge.
+fn coming(sim: &Sim, e: &g2_sim::Entity, alpha: f32) -> Vec3 {
+    use g2_sim::Order;
+    let (Some(left), Order::Sortie { aim: to, .. } | Order::Orbit { at: to, .. }) = (sim.world.outside(e), e.order)
+    else {
+        return Vec3::ZERO;
+    };
+    let far = sim.world.rules.def(e.def).speed().to_f32() * (left as f32 + 1.0 - alpha);
+    (to_world(e.pos) - to_world(to)).normalize_or_zero() * far
+}
+
 /// Where `e` is drawn: up in the air for what flies, over its dock for a lifter.
 pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
     let def = sim.world.rules.def(e.def);
@@ -1610,6 +1699,7 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
     sim.foot(e)
         + crate::haul::berth(sim, e, 1.0)
         + crate::leave::behind(sim, e)
+        + coming(sim, e, 1.0)
         + Vec3::Y * (flight_height(sim, e) + hovers)
 }
 
@@ -1852,7 +1942,7 @@ fn collapse(
 
 /// A drawn toxin cloud, by its centre.
 #[derive(Component)]
-struct CloudHaze(g2_sim::Vec2);
+struct CloudHaze(g2_sim::Vec2, g2_sim::Fx);
 
 /// One soft pool per active cloud of poison or radiation the local player can see, rebuilt whenever
 /// the set of them changes; the fumes over it are `fx::live`'s, and so is ground on fire.
@@ -1863,17 +1953,19 @@ fn sync_clouds(
     drawn: Query<(Entity, &CloudHaze)>,
 ) {
     let Some(palette) = palette else { return };
-    let mut pools = Vec::new();
+    let mut pools: Vec<g2_sim::world::Cloud> = Vec::new();
     for c in crate::fx::clouds(&sim).filter(|c| c.kind != g2_sim::defs::DamageKind::Flame) {
         // One in another shows nothing more: a toxin tank leaves one with every shot.
-        let covers = |o: &&g2_sim::world::Cloud| {
+        let covers = |o: &g2_sim::world::Cloud| {
             o.kind == c.kind && o.radius >= c.radius && o.at.distance(c.at).to_f32() < c.radius.to_f32() * 0.6
         };
         if !pools.iter().any(covers) {
             pools.push(c);
         }
     }
-    if pools.len() == drawn.iter().count() && drawn.iter().all(|(_, h)| pools.iter().any(|c| c.at == h.0)) {
+    if pools.len() == drawn.iter().count()
+        && drawn.iter().all(|(_, h)| pools.iter().any(|c| (c.at, c.radius) == (h.0, h.1)))
+    {
         return;
     }
     for (e, _) in &drawn {
@@ -1885,7 +1977,7 @@ fn sync_clouds(
         commands.spawn((
             crate::menu::MatchEntity,
             crate::terrain::Lying,
-            CloudHaze(c.at),
+            CloudHaze(c.at, c.radius),
             Mesh3d(palette.decal.clone()),
             MeshMaterial3d(if radiation { palette.fallout.clone() } else { palette.poison.clone() }),
             // The sprite is clear well before its rim.
@@ -2085,9 +2177,15 @@ mod tests {
             .filter(|d| d.is_unit() && d.flies())
             .partition(|d| cruise(d, id(0)) > FLIGHT_HEIGHT);
         let names: Vec<_> = support.iter().map(|d| d.name).collect();
-        for name in
-            ["EU Strike Jet", "EU Gunship", "EU Cargo Plane", "APA Cargo Plane", "APA Bomber", "GLA Cargo Plane"]
-        {
+        for name in [
+            "EU Strike Jet",
+            "EU Gunship",
+            "EU Cargo Plane",
+            "EU Heavy Bomber",
+            "APA Cargo Plane",
+            "APA Bomber",
+            "GLA Cargo Plane",
+        ] {
             assert!(names.contains(&name), "{name}");
         }
         let top = rest.iter().map(|d| cruise(d, id(0))).fold(0.0, f32::max);
@@ -2256,6 +2354,7 @@ mod tests {
         };
         let kill = |stood| kill_at(at, stood);
         let stood = Some(crate::sim::Stood {
+            def,
             owner: Some(PlayerId(1)),
             facing: 0.5,
             aim: 0.0,

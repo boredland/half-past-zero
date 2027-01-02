@@ -512,7 +512,7 @@ impl World {
                 .iter()
                 .filter(|e| {
                     let ed = self.rules.def(e.def);
-                    ed.is_unit() && e.inside.is_none() && e.hp > 0 && self.bridge_of(e) == Some(i) && {
+                    ed.is_unit() && e.about() && e.hp > 0 && self.bridge_of(e) == Some(i) && {
                         let t = (e.pos - a).x * d.x + (e.pos - a).y * d.y;
                         t >= Fx::ZERO && t <= len_sq
                     }
@@ -521,9 +521,14 @@ impl World {
                 .collect();
             self.bridges.state[i as usize].down = true;
             for u in doomed {
-                let e = self.entities.get_mut(u).unwrap();
-                e.hp = 0;
-                if let Some(o) = e.owner {
+                // One of a mob is no loss until the last of them falls: that is the whole.
+                let (mob, e) = (self.last_of_mob(u), self.entities.get(u).unwrap());
+                let counts = e.mob.is_none() || mob.is_some();
+                let owner = e.owner.filter(|_| counts);
+                for dead in mob.into_iter().chain([u]) {
+                    self.entities.get_mut(dead).unwrap().hp = 0;
+                }
+                if let Some(o) = owner {
                     self.stats[o.0 as usize].units_lost += 1;
                 }
             }

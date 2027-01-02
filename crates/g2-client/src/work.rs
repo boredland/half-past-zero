@@ -49,8 +49,8 @@ pub enum Job {
     Knife,
     /// Throws a grenade.
     Throw,
-    /// A crowd throws what it has; this was the shot so many.
-    Pelt(u32),
+    /// One of a mob throws his stone or bottle.
+    Pelt,
 }
 
 impl Job {
@@ -66,7 +66,7 @@ impl Job {
             "stoop" => Job::Stoop,
             "knife" => Job::Knife,
             "throw" => Job::Throw,
-            "pelt" => Job::Pelt(0),
+            "pelt" => Job::Pelt,
             _ => return None,
         })
     }
@@ -77,11 +77,11 @@ pub fn posed(job: Job, t: f32) -> crate::procanim::Pose {
     let of = match job {
         Job::Flag => 23.0,
         Job::Knife => 0.833,
-        Job::Throw | Job::Pelt(_) => THROW,
+        Job::Throw | Job::Pelt => THROW,
         _ => 5.5,
     };
     let work = Work { job, t, of };
-    let aiming = matches!(job, Job::Throw | Job::Pelt(_));
+    let aiming = matches!(job, Job::Throw | Job::Pelt);
     crate::procanim::Pose { t, fired: 1e3, unit: true, aiming, work: Some(work), joints: work.joints(t), ..default() }
 }
 
@@ -99,9 +99,8 @@ pub struct Work {
 const SETS_UP: f32 = 3.0;
 /// How far up the cloth goes.
 const RAISED: f32 = 1.9;
-/// How long a throw takes, and how long after one of a crowd the next throws.
+/// How long a throw takes.
 const THROW: f32 = 0.7;
-const NEXT: f32 = 0.25;
 /// How far he tips his shovel down to the left.
 const DIG: f32 = 0.55;
 /// How far his hips go down as he sits, his legs forward and his knees up.
@@ -161,9 +160,9 @@ pub fn of(sim: &Sim, e: &Entity, alpha: f32, busy: bool, aiming: Option<(f32, u3
     if busy && matches!(e.order, Order::Construct { .. } | Order::Repair { .. }) {
         return Some(Work { job: Job::Build, t: 1.0, of: 1.0 });
     }
-    let (fired, nth) = aiming?;
-    if def.crowd > 0 {
-        return Some(Work { job: Job::Pelt(nth), t: fired, of: THROW });
+    let (fired, _) = aiming?;
+    if e.mob.is_some() && def.weapon().is_some_and(|w| w.shell.is_some()) {
+        return Some(Work { job: Job::Pelt, t: fired, of: THROW });
     }
     (def.name == "EU Recon Trooper" && e.switched).then_some(Work { job: Job::Throw, t: fired, of: THROW })
 }
@@ -182,7 +181,7 @@ impl Work {
             Job::Charge => &[Tool::Charge],
             Job::Knife => &[Tool::Knife],
             Job::Throw => &[Tool::Grenade, Tool::Aside],
-            Job::Build | Job::Sweep | Job::Hack | Job::Stoop | Job::Pelt(_) => &[],
+            Job::Build | Job::Sweep | Job::Hack | Job::Stoop | Job::Pelt => &[],
         }
     }
 
@@ -204,15 +203,9 @@ impl Work {
         ease(self.t, SETS_UP - 0.5, SETS_UP) - ease(self.t, self.of - 0.5, self.of)
     }
 
-    /// How far man `k` of a crowd has swung his arm.
-    pub fn pelts(&self, k: u8) -> f32 {
-        let Job::Pelt(nth) = self.job else { return 0.0 };
-        // Those with something to throw are every other one, and take turns.
-        if k % 2 == 1 {
-            return 0.0;
-        }
-        let before = (nth % 3 + 3 - k as u32 / 2) % 3;
-        1.5 * thrown(self.t + before as f32 * NEXT)
+    /// How far one of a mob has swung his arm.
+    pub fn pelts(&self) -> f32 {
+        if self.job == Job::Pelt { 1.5 * thrown(self.t) } else { 0.0 }
     }
 
     /// How he holds himself at it, `clock` seconds into his own time.
@@ -265,8 +258,7 @@ impl Work {
                     ..default()
                 }
             }
-            Job::Throw => Joints { twist: 0.5 * thrown(self.t) - 0.25, ..default() },
-            Job::Pelt(_) => Joints::default(),
+            Job::Throw | Job::Pelt => Joints { twist: 0.5 * thrown(self.t) - 0.25, ..default() },
         }
     }
 

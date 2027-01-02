@@ -328,3 +328,82 @@ fn who_is_thrown_off_a_deck_lies_beside_it() {
     let e = w.entity(tank).unwrap();
     assert!(w.bridge_of(e).is_none() && e.pos.y > Fx::from_int(205), "{:?} on {:?}", e.pos, w.bridge_of(e));
 }
+
+/// A mob goes over a bridge and under it together: nobody of it strays onto the other level, in the way there
+/// or standing, and its middle is in nobody's way.
+#[test]
+fn a_mob_keeps_to_one_level() {
+    let forces = vec![Force::new(0, EU_CC, 60, 60), Force::new(1, GLA_CC, 350, 60), Force::new(1, GLA_MOB, 260, 200)];
+    let mut s = stage_on(valley(), &[Faction::Eu, Faction::Gla], &[], forces);
+    let w = &mut s.w;
+    let mob = first(w, P1, GLA_MOB);
+    run(w, 30 * S);
+    let people = |w: &World| w.people_of(mob).map(|e| (e.pos, w.bridge_of(e).is_some(), e.under)).collect::<Vec<_>>();
+    assert_eq!(people(w).len(), 10);
+    let mid = Vec2::from_int(200, 200);
+    for (to, low, up) in [(mid, false, true), (Vec2::from_int(200, 260), false, false), (mid, true, false)] {
+        let go = CommandKind::Move { units: vec![mob], target: to };
+        let go = if low { CommandKind::Under(Box::new(go)) } else { go };
+        assert_eq!(order(w, P1, go), vec![]);
+        until(w, 120 * S, "arrival", |w| w.entity(mob).unwrap().order == Order::Idle);
+        run(w, 15 * S);
+        let now = people(w);
+        assert_eq!(now.len(), 10, "nobody is given up");
+        assert!(now.iter().all(|p| p.1 == up), "all on one level: {now:?}");
+        assert!(now.iter().all(|p| p.0.distance(to) < Fx::from_int(15)), "{now:?} for {to:?}");
+        assert!(!low || now.iter().any(|p| p.2), "{now:?}");
+    }
+    s.replays();
+}
+
+/// A fall is the end of a mob on the bridge, and one loss; of one below it nobody is hurt.
+#[test]
+fn a_fall_takes_a_mob_as_one() {
+    for low in [false, true] {
+        let mut w = gorge(&[Force::new(1, GLA_MOB, 200, if low { 260 } else { 200 })]).w;
+        let mob = first(&w, P1, GLA_MOB);
+        run(&mut w, 2 * S);
+        if low {
+            let go = CommandKind::Move { units: vec![mob], target: Vec2::from_int(200, 200) };
+            assert_eq!(order(&mut w, P1, CommandKind::Under(Box::new(go))), vec![]);
+        }
+        run(&mut w, 30 * S);
+        let (before, lost) = (w.people_of(mob).count(), w.stats(P1).units_lost);
+        w.damage_bridge(0, i32::MAX, P0);
+        w.step();
+        w.step();
+        assert_eq!(w.entity(mob).is_some(), low);
+        assert_eq!(w.people_of(mob).count(), if low { before } else { 0 });
+        assert_eq!(w.stats(P1).units_lost - lost, !low as u32);
+    }
+}
+
+/// What is called in on a deck gets who is on it.
+#[test]
+fn a_called_strike_hits_the_deck() {
+    const ALL: &[(u32, u32)] = &[(0, 30), (0, 0), (0, 0), (0, 0), (0, 0)];
+    let eu = [("Missile Strike 1", "Missile Strike"), ("Fuel Air Bomb", "Fuel Air Bomb"), ("Gunship", "Gunship")];
+    let apa = [("Carpet Bombing", "Carpet Bombing"), ("Pulse Bomb", "Pulse Bomb")];
+    let each = eu.map(|p| (Faction::Eu, p)).into_iter().chain(apa.map(|p| (Faction::Apa, p)));
+    for (side, (science, power)) in each {
+        let centre = if side == Faction::Eu { EU_CC } else { APA_CC };
+        let forces = vec![
+            Force::new(0, centre, 60, 60),
+            Force::new(0, if side == Faction::Eu { EU_RANGER } else { APA_RED_GUARD }, 200, 160),
+            Force::new(1, GLA_CC, 350, 60),
+            Force::new(1, GLA_SCORPION, 200, 200),
+        ];
+        let stage = stage_on(valley(), &[side, Faction::Gla], &[], forces);
+        let rules: &'static Rules = Box::leak(Box::new(Rules { ranks: ALL, ..*stage.rules }));
+        let mut w = World::with_mission(&stage.setup, rules, MissionId(0), Difficulty::Normal);
+        let science = rules.find_science(science).unwrap();
+        assert_eq!(order(&mut w, P0, CommandKind::BuyScience { science }), vec![]);
+        let slot = w.powers_of(P0).iter().position(|p| p.is_some_and(|p| p.name == power)).unwrap() as u8;
+        until(&mut w, 900 * S, "the power", |w| w.power_wait(P0, slot) == Some(0));
+        let tank = first(&w, P1, GLA_SCORPION);
+        let hp = w.entity(tank).unwrap().hp;
+        assert_eq!(w.bridge_of(w.entity(tank).unwrap()), Some(0));
+        assert_eq!(order(&mut w, P0, CommandKind::Power { slot, at: Vec2::from_int(200, 200) }), vec![]);
+        until(&mut w, 60 * S, power, |w| w.entity(tank).is_none_or(|e| e.hp < hp || e.stunned()));
+    }
+}

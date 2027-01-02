@@ -142,7 +142,7 @@ impl World {
                     && !worker
                     && self.hostile(f.owner, e.owner)
                     && e.hp > 0
-                    && e.inside.is_none()
+                    && e.about()
                     && !self.clearing(e)
                     && self.side(e) != Side::Deck
                     && e.pos.distance(f.at) <= far
@@ -191,12 +191,15 @@ impl World {
         let mut dead = Vec::new();
         for e in self.entities.iter() {
             let d = self.rules.def(e.def);
-            let near = e.hp > 0 && e.inside.is_none() && !self.aloft(e) && self.off(e, at) - d.radius <= radius;
+            let near = e.hp > 0 && e.about() && !self.aloft(e) && self.off(e, at) - d.radius <= radius;
             if !near || e.owner.is_none() || sparing && !self.hostile(owner, e.owner) {
                 continue;
             }
             dead.extend(self.occupants(e.id));
             if d.is_unit() && d.armour == Armour::Infantry {
+                dead.push(e.id);
+            } else if self.ridden(e) && self.unseated(e) == e.id {
+                // On the move its rider can't just fall off.
                 dead.push(e.id);
             } else if crate::defs::Act::Unman.takes(d) {
                 self.touches.push((e.id, Touch::Unman));

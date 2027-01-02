@@ -169,6 +169,9 @@ impl World {
         if let (AbilityKind::Wall { weapon, sweep, creeps }, Aim::Point(at)) = (a.kind, aim) {
             return (self.spray(id, slot, at, *weapon, [sweep.0 as i64, creeps.0], speed), order);
         }
+        if let (AbilityKind::Taint { weapon, .. }, Aim::Point(at)) = (a.kind, aim) {
+            return (self.soak(id, slot, at, *weapon, speed), order);
+        }
         if a.kind == AbilityKind::Drop {
             return self.drop_step(id, slot, aim, pos, speed);
         }
@@ -284,9 +287,14 @@ impl World {
                         blast,
                         on: None,
                         launch: None,
+                        missile: false,
+                        falls: None,
                     });
                 }
-                // Its blast goes off as it is swept away (`cleanup`).
+                // Its blast goes off as it is swept away (`cleanup`), if this isn't another in place of it.
+                if blast.is_some() {
+                    self.disarmed.push(id);
+                }
                 self.go_off(id);
             }
             AbilityKind::Act { act, .. } => {
@@ -303,9 +311,8 @@ impl World {
             | AbilityKind::Clear { .. }
             | AbilityKind::Wash { .. }
             | AbilityKind::Wall { .. }
-            | AbilityKind::Drop => {
-                unreachable!("done step by step")
-            }
+            | AbilityKind::Taint { .. }
+            | AbilityKind::Drop => unreachable!("done step by step"),
             _ => self.use_outfit(id, a, aim, owner),
         }
         self.events.push(Event::AbilityUsed { player: owner, unit: id, def, slot, at });
@@ -363,6 +370,8 @@ impl World {
                 blast: m.blast,
                 on: None,
                 launch: None,
+                missile: false,
+                falls: None,
             });
         }
     }

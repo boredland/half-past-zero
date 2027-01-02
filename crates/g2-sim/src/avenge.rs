@@ -44,7 +44,7 @@ impl World {
         let vd = self.rules.def(v.def);
         let apart = v.pos.distance(b.pos) - vd.radius - self.rules.def(b.def).radius;
         if b.hp <= 0
-            || b.inside.is_some()
+            || !b.about()
             || self.aloft(b)
             || vd.strikes_back == StrikesBack::Drone
             || v.sent.is_some()
@@ -56,7 +56,9 @@ impl World {
             .entities
             .iter()
             .filter(|e| e.owner.is_some_and(|o| self.allied(owner, o) && !self.player(o).forgiving) && e.hp > 0)
-            .filter(|e| e.order == Order::Idle && e.steps.is_empty() && e.inside.is_none() && !e.stunned())
+            .filter(|e| {
+                e.order == Order::Idle && e.steps.is_empty() && e.inside.is_none() && e.mob.is_none() && !e.stunned()
+            })
             .filter(|e| e.pos.distance(v.pos) <= FRIENDS + vd.radius)
             .filter(|e| self.avenges(e, b))
             .map(|e| e.id)

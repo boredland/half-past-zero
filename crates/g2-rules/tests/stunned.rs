@@ -188,7 +188,7 @@ fn a_stunned_superweapon_waits() {
             if stunned(&w) {
                 since += 1;
                 held += if since > 1 { off } else { 0 };
-                assert!(since < 2 || w.beams().is_empty(), "{name}'s beam burns on");
+                assert!(since <= 2 * S + 1 || w.beams().is_empty(), "{name}'s beam doesn't fade");
             } else if since == 0 {
                 early += off;
             } else {

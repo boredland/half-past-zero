@@ -154,9 +154,6 @@ pub fn joints(p: &Pose, k: u8, t: f32, stride: f32, hip: f32) -> Joints {
     } else if p.work.is_none_or(|w| w.job == Job::Hack) {
         return j;
     }
-    if p.crowd {
-        j.knees = [0.0; 2];
-    }
     j.down += sinks * sunk(&j, hip);
     j
 }
@@ -185,10 +182,15 @@ mod tests {
         Pose { fired: 1e3, unit: true, ..default() }
     }
 
-    /// All but the crowd, whose many legs are in one piece.
+    /// All but the mob, which is a button: its people go by themselves.
     fn men() -> Vec<(&'static str, Vec<Part>)> {
         let rules = g2_rules::rules();
-        rules.defs.iter().filter(|d| crate::death::falls(d) && d.crowd == 0).map(|d| (d.name, parts_for(d))).collect()
+        rules
+            .defs
+            .iter()
+            .filter(|d| crate::death::falls(d) && d.people.is_none())
+            .map(|d| (d.name, parts_for(d)))
+            .collect()
     }
 
     /// Where his shin `limb` and the sole under it are: the knee and the lowest point below it.
