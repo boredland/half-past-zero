@@ -82,7 +82,7 @@ fn a_gatling_turret_spins_up() {
             (0, "APA Gatling Turret", 200, 200),
             (0, "APA Power Plant", 60, 300),
             (1, "EU Barracks", 240, 200),
-            (0, "APA Tech Lab", 110, 300),
+            (0, "APA War Factory", 110, 300),
         ],
     );
     let (turret, target) = (the(&w, P0, "APA Gatling Turret"), the(&w, P1, "EU Barracks"));
@@ -141,7 +141,7 @@ fn a_transports_gatling_is_a_second_gun() {
         None,
         &[
             (0, name, 200, 200),
-            (0, "APA Tech Lab", 60, 300),
+            (0, "APA War Factory", 60, 300),
             (0, "APA Power Plant", 110, 300),
             (1, "EU Barracks", 220, 200),
         ],
@@ -240,11 +240,11 @@ fn black_napalm_heats_the_transports_bomb() {
                 (0, "APA Power Plant", 60, 310),
             ],
         );
-        research(&mut w, "Air Transport Bomb");
         if black {
             research(&mut w, "Black Napalm");
         }
         let it = the(&w, P0, "APA Air Transport");
+        buy_bomb(&mut w, it);
         assert_eq!(does(&mut w, it, "Napalm Bomb", Aim::Point(V(200, 200))), vec![]);
         until(&mut w, 20 * S, "the fire", |w| !w.clouds().is_empty());
         w.clouds()[0].damage
@@ -546,6 +546,55 @@ fn some_buildings_cant_be_shut_down() {
         let want = if open { vec![] } else { vec![Reject::InvalidTarget] };
         assert_eq!(does(&mut w, him, "Disable Building", Aim::Unit(it)), want, "{name}");
     }
+}
+
+fn buy_bomb(w: &mut World, it: EntityId) {
+    assert_eq!(does(w, it, "Napalm Bomb", Aim::Here), vec![]);
+    run(w, 20 * S);
+    assert!(w.entity(it).unwrap().fitted);
+}
+
+/// Each Air Transport's bomb is paid for by itself, $800 and 20 s, and stays when a gun is added.
+#[test]
+fn every_transport_buys_its_own_bomb() {
+    let mut w = scene(None, &[(0, "APA Air Transport", 200, 200), (0, "APA Air Transport", 200, 260)]);
+    let both = all(&w, P0, def("APA Air Transport"));
+    let here = Aim::Point(V(200, 200));
+    assert_eq!(does(&mut w, both[0], "Napalm Bomb", here), vec![Reject::InvalidTarget], "there is none yet");
+    let before = w.player(P0).credits;
+    buy_bomb(&mut w, both[0]);
+    assert_eq!(before - w.player(P0).credits, 800);
+    assert!(!w.entity(both[1]).unwrap().fitted);
+    assert_eq!(does(&mut w, both[0], "Gatling Gun", Aim::Here), vec![]);
+    run(&mut w, 21 * S);
+    assert_eq!(rules().def(w.entity(both[0]).unwrap().def).name, "APA Air Transport (Gatling)");
+    assert_eq!(does(&mut w, both[0], "Napalm Bomb", here), vec![]);
+    until(&mut w, 20 * S, "the fire", |w| !w.clouds().is_empty());
+    assert_eq!(does(&mut w, both[1], "Napalm Bomb", here), vec![Reject::InvalidTarget]);
+}
+
+/// Chain Guns are worked on where the Gatling Tanks are made.
+#[test]
+fn chain_guns_come_from_the_war_factory() {
+    let chain = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Chain Guns").unwrap() as u16);
+    let apa = rules().defs.iter().filter(|d| d.faction == Some(Faction::Apa) && d.researches.contains(&chain));
+    let at: Vec<_> = apa.map(|d| d.name).collect();
+    assert!(!at.is_empty() && at.iter().all(|n| *n == "APA War Factory"), "{at:?}");
+}
+
+/// A computer player with money to spare buys it as well.
+#[test]
+fn the_computer_buys_the_bomb() {
+    let forces = vec![
+        Force::new(1, def("APA Command Center"), 30, 370),
+        Force::new(1, def("APA Air Transport"), 80, 340),
+        Force::new(0, def("EU Command Center"), 370, 30),
+    ];
+    let sides = [(Faction::Eu, None), (Faction::Apa, Some(g2_sim::AiLevel::Normal))];
+    let mut w = seated(g2_rules::crater_ridge(), &sides, forces).w;
+    until(&mut w, 120 * S, "the bomb", |w| {
+        w.entities().any(|e| e.fitted && rules().def(e.def).name.starts_with("APA Air Transport"))
+    });
 }
 
 /// Subliminal Messaging is for who has speakers: a computer's Troop Carriers without any are no reason to buy it.
