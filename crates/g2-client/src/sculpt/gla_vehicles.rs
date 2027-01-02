@@ -1,8 +1,10 @@
 //! The GLA's vehicles: whatever ran, sand and rust, odd plates, everything tied on.
 
+use super::gla_buildings::wood;
 use super::kit::gla::*;
 use super::kit::*;
 use super::tanks::{hatch, headlight, turn, v};
+use super::yard::hoop;
 use super::*;
 
 /// A welded-on plate that matches nothing, standing upright facing `yaw`.
@@ -18,24 +20,26 @@ fn plate(c: &mut Clay, at: Vec3, yaw: f32, roll: f32, w: f32, h: f32, tint: Vec3
 
 /// The technical: a battered pickup with a heavy machine gun in the bed.
 pub(super) fn technical(c: &mut Clay) -> Finish {
-    technical_with(c, |c, post| {
-        // A machine gun with a split shield.
-        c.paint(rust());
-        for s in [-1.0, 1.0] {
-            c.set(v(s * 0.36, 2.02, -1.05), turn(s * 0.18, -0.1, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.5, 0.75, 0.05)));
-        }
-        c.paint(green());
-        c.cuboid(v(0.27, 1.95, -1.5), v(0.24, 0.28, 0.36));
-        c.moving(Motion::Barrel { pivot: post, trunnion: v(0.0, 1.98, -1.45) });
-        gunmetal(c);
-        c.turned(
-            v(0.0, 1.98, -1.95),
-            Vec3::Z,
-            &[(0.0, 0.1), (0.95, 0.1), (0.97, 0.05), (2.3, 0.045), (2.32, 0.085), (2.55, 0.085)],
-            9,
-        );
-        c.cuboid(v(0.0, 1.98, -2.05), v(0.34, 0.06, 0.06));
-    })
+    technical_with(c, machine_gun)
+}
+
+fn machine_gun(c: &mut Clay, post: Vec3) {
+    // A machine gun with a split shield.
+    c.paint(rust());
+    for s in [-1.0, 1.0] {
+        c.set(v(s * 0.36, 2.02, -1.05), turn(s * 0.18, -0.1, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.5, 0.75, 0.05)));
+    }
+    c.paint(green());
+    c.cuboid(v(0.27, 1.95, -1.5), v(0.24, 0.28, 0.36));
+    c.moving(Motion::Barrel { pivot: post, trunnion: v(0.0, 1.98, -1.45) });
+    gunmetal(c);
+    c.turned(
+        v(0.0, 1.98, -1.95),
+        Vec3::Z,
+        &[(0.0, 0.1), (0.95, 0.1), (0.97, 0.05), (2.3, 0.045), (2.32, 0.085), (2.55, 0.085)],
+        9,
+    );
+    c.cuboid(v(0.0, 1.98, -2.05), v(0.34, 0.06, 0.06));
 }
 
 /// The pickup with `gun` on the post in its bed, which turns.
@@ -94,12 +98,144 @@ pub(super) fn technical_with(c: &mut Clay, gun: impl FnOnce(&mut Clay, Vec3)) ->
     c.paint(blue());
     drum(c, v(-0.68, 0.9, -2.35), Vec3::Y, 0.7, 0.24);
     aerial(c, v(-0.85, 1.4, -0.1), 1.8);
-    // What it fires, on its post.
+    on_a_post(c, gun);
+    finish()
+}
+
+/// What a technical fires, on the post in its bed: in the same place whatever it is built on, as the
+/// guns go from one to another.
+fn on_a_post(c: &mut Clay, gun: impl FnOnce(&mut Clay, Vec3)) {
     let post = v(0.0, 0.9, -1.45);
     c.metal(rgb(0.18, 0.15, 0.12));
     c.turned(post, Vec3::Y, &[(0.0, 0.32), (0.08, 0.28), (0.1, 0.09), (0.95, 0.07)], 10);
     c.moving(Motion::Turret(post));
     gun(c, post);
+}
+
+/// Another one: an old field car without a roof, its windscreen folded down, a hoop behind the seats.
+pub(super) fn technical_open(c: &mut Clay) -> Finish {
+    for z in [1.7, -1.65] {
+        axle(c, 1.1, z, 0.5, 0.34, blue());
+    }
+    c.bevel = 0.05;
+    c.paint(rust() * 0.6);
+    c.cuboid(v(0.0, 0.64, 0.0), v(1.3, 0.22, 4.9));
+    // A flat bonnet between wings that stand clear of it, a grille of slots, round lamps.
+    c.paint(blue());
+    c.slab(-0.62, 0.62, &[(0.85, 0.7), (2.5, 0.7), (2.52, 1.2), (2.3, 1.3), (0.85, 1.4)]);
+    c.slab(-0.95, 0.95, &[(-0.2, 0.62), (1.0, 0.62), (1.0, 1.1), (0.85, 1.35), (-0.2, 1.0)]);
+    c.both(|c| {
+        c.paint(blue() * 0.85);
+        c.slab(0.64, 1.14, &[(0.9, 1.02), (1.1, 1.22), (2.4, 1.22), (2.5, 1.1), (2.44, 1.06), (1.1, 1.14)]);
+        c.slab(0.9, 1.14, &[(-0.9, 0.95), (-1.05, 1.24), (-2.2, 1.24), (-2.4, 0.95), (-2.14, 1.16), (-1.1, 1.16)]);
+        headlight(c, v(0.43, 1.02, 2.54), 0.13, rust());
+        // The bed's sides, low, with a toolbox on each.
+        c.paint(tan());
+        c.cuboid(v(0.9, 1.1, -1.55), v(0.07, 0.5, 2.3));
+        c.matte(wood()).cuboid(v(1.02, 0.9, 0.2), v(0.18, 0.3, 0.9));
+        // Seats.
+        c.matte(rgb(0.24, 0.17, 0.12));
+        c.cuboid(v(0.42, 1.1, 0.1), v(0.56, 0.16, 0.5));
+        c.set(v(0.42, 1.38, -0.18), turn(0.0, -0.15, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.56, 0.5, 0.1)));
+    });
+    c.metal(rgb(0.1, 0.1, 0.1));
+    for k in 0..5 {
+        c.cuboid(v((k as f32 - 2.0) * 0.1, 0.98, 2.52), v(0.045, 0.36, 0.05));
+    }
+    // The windscreen on the bonnet, the wheel, the hoop, a bumper of channel iron.
+    c.metal(rgb(0.24, 0.25, 0.24));
+    c.set(v(0.0, 1.47, 1.3), turn(0.0, 0.07, 0.0), |c| {
+        c.wire(
+            &[v(-0.7, 0.0, -0.4), v(-0.7, 0.0, 0.3), v(0.7, 0.0, 0.3), v(0.7, 0.0, -0.4), v(-0.7, 0.0, -0.4)],
+            0.04,
+            6,
+        );
+        glass(c).cuboid(v(0.0, 0.0, -0.05), v(1.36, 0.03, 0.66));
+    });
+    c.metal(rgb(0.13, 0.12, 0.11));
+    hoop(c, v(-0.42, 1.48, 0.55), v(0.0, 0.8, -0.6), 0.2, 0.05);
+    c.rod(v(-0.42, 1.48, 0.55), v(-0.42, 1.2, 0.95), 0.03, 5);
+    c.metal(rust());
+    c.wire(&[v(-0.85, 0.9, -0.36), v(-0.8, 1.75, -0.4), v(0.8, 1.75, -0.4), v(0.85, 0.9, -0.36)], 0.06, 7);
+    c.cuboid(v(0.0, 0.72, 2.68), v(1.9, 0.2, 0.14));
+    c.matte(rgb(0.36, 0.27, 0.17));
+    c.cuboid(v(0.0, 0.88, -1.55), v(1.8, 0.1, 2.4));
+    // Their cloth over the bonnet, a spare wheel and cans on the tail.
+    c.team();
+    c.set(v(0.1, 1.36, 2.0), turn(0.05, 0.1, 0.0), |c| c.cuboid(Vec3::ZERO, v(1.0, 0.05, 0.55)));
+    c.cuboid(v(0.94, 1.12, -1.5), v(0.05, 0.3, 1.2));
+    c.stuff(Slot::Paint, rgb(0.095, 0.092, 0.088), 0.0);
+    let ring = [(0.0, 0.26), (0.0, 0.42), (0.07, 0.48), (0.2, 0.48), (0.27, 0.42), (0.27, 0.26), (0.0, 0.26)];
+    c.turned(v(0.35, 1.15, -2.74), Vec3::NEG_Z, &ring, 14);
+    for (x, t) in [(-0.3, green()), (-0.62, primer())] {
+        c.paint(t).cuboid(v(x, 1.08, -2.86), v(0.26, 0.46, 0.18));
+    }
+    c.paint(rust()).cuboid(v(0.0, 1.05, -2.72), v(1.8, 0.44, 0.08));
+    bags(c, v(-0.55, 0.98, -0.72), 4, 31);
+    aerial(c, v(-0.95, 1.3, -2.4), 2.0);
+    on_a_post(c, machine_gun);
+    finish()
+}
+
+/// And a third: a farm lorry with a round nose, stakes round its bed and doors of two colours.
+pub(super) fn technical_lorry(c: &mut Clay) -> Finish {
+    for z in [1.85, -1.6] {
+        axle(c, 1.16, z, 0.48, 0.34, sand() * 0.8);
+    }
+    c.bevel = 0.05;
+    c.paint(rust() * 0.55);
+    c.cuboid(v(0.0, 0.62, -0.1), v(1.2, 0.24, 5.5));
+    cab(c, 1.84, 0.1, 1.5, 0.66, 1.9, 0.35, green(), primer());
+    // The nose, rounded off, between fat wings; lamps on stalks.
+    c.paint(green());
+    c.slab(-0.52, 0.52, &[(1.3, 0.72), (2.75, 0.72), (2.85, 0.95), (2.72, 1.22), (2.3, 1.34), (1.3, 1.38)]);
+    c.both(|c| {
+        c.paint(primer());
+        let arch = [
+            (1.1, 0.78),
+            (1.3, 1.08),
+            (1.65, 1.22),
+            (2.15, 1.2),
+            (2.5, 1.0),
+            (2.65, 0.74),
+            (2.45, 0.8),
+            (1.85, 1.04),
+            (1.3, 0.84),
+        ];
+        c.slab(0.55, 1.18, &arch);
+        c.paint(rust()).turned(v(0.66, 1.3, 2.35), Vec3::Z, &[(0.0, 0.05), (0.05, 0.13), (0.22, 0.15)], 10);
+        c.glow().turned(v(0.66, 1.3, 2.56), Vec3::Z, &[(0.0, 0.12), (0.03, 0.1)], 10);
+        // Mudguards at the back, a step, a tank under the bed.
+        c.paint(tan() * 0.9);
+        c.slab(0.9, 1.2, &[(-0.9, 0.8), (-1.15, 1.06), (-2.05, 1.06), (-2.3, 0.8), (-2.05, 0.98), (-1.15, 0.98)]);
+        c.metal(rust()).cuboid(v(1.0, 0.55, 0.6), v(0.3, 0.07, 0.9));
+    });
+    c.metal(rgb(0.1, 0.1, 0.1));
+    for k in 0..4 {
+        c.cuboid(v(0.0, 0.84 + k as f32 * 0.1, 2.84 - 0.015 * k as f32), v(0.62, 0.05, 0.06));
+    }
+    plate(c, v(0.96, 1.0, 0.75), PI / 2.0, 0.0, 0.95, 0.52, sand());
+    // A bed of planks and stakes, the boards of one side half gone.
+    c.matte(rgb(0.36, 0.27, 0.17)).cuboid(v(0.0, 1.0, -1.5), v(2.2, 0.12, 2.9));
+    for (x, boards) in [(1.08, 3), (-1.08, 2)] {
+        for k in 0..4 {
+            c.matte(wood() * 0.8).cuboid(v(x, 1.3, -0.25 - k as f32 * 0.84), v(0.1, 0.72, 0.1));
+        }
+        for k in 0..boards {
+            c.matte(wood() * (1.0 + 0.2 * k as f32))
+                .cuboid(v(x * 0.95, 1.16 + k as f32 * 0.2, -1.5), v(0.05, 0.14, 2.8));
+        }
+    }
+    c.matte(wood()).cuboid(v(0.0, 1.22, -2.92), v(2.1, 0.34, 0.07));
+    c.team().cuboid(v(1.13, 1.38, -1.5), v(0.04, 0.34, 1.5));
+    c.lump(v(0.0, 2.0, 0.55), turn(PI / 2.0, 0.0, 0.0), v(0.44, 0.24, 1.3), 9);
+    bags(c, v(-0.72, 1.14, -0.25), 5, 47);
+    c.paint(blue());
+    drum(c, v(0.76, 1.05, -2.45), Vec3::Y, 0.66, 0.24);
+    c.paint(green()).cuboid(v(-0.75, 1.24, -2.5), v(0.42, 0.36, 0.5));
+    // A pipe up the side of the cab.
+    c.metal(rgb(0.3, 0.2, 0.14)).wire(&[v(-0.98, 0.7, 0.0), v(-0.98, 1.9, 0.0), v(-0.98, 2.05, -0.12)], 0.06, 7);
+    on_a_post(c, machine_gun);
     finish()
 }
 

@@ -1242,7 +1242,7 @@ after = "apa_infantry_drop_1"
 [[science]]
 id = "apa_infantry_drop_3"
 name = "Infantry Drop 3"
-text = "16 Minigunners from two planes"
+text = "15 Minigunners from two planes"
 faction = "apa"
 generals = ["ten_thousand"]
 rank = 3
@@ -1281,6 +1281,7 @@ aircraft = "apa_cargo_plane"
 planes = 2
 gap = 60
 count = 8
+fewer = 1
 every = 0.15
 spacing = 18.75
 fall = 4
