@@ -22,9 +22,9 @@ use crate::sim::{Previous, Sim, to_world};
 pub struct SimRef(pub EntityId);
 
 /// What the model under a root was made for: the def, in whose colours. Another one is made when a
-/// unit is refitted, changes hands, or drops its disguise.
+/// unit is refitted, changes hands, drops its disguise, or gets something put on it (`worn.rs`).
 #[derive(Component, Clone, Copy, PartialEq)]
-struct Made(g2_sim::DefId, Option<g2_sim::PlayerId>, Look);
+struct Made(g2_sim::DefId, Option<g2_sim::PlayerId>, Look, u8);
 
 /// Which of a def's looks something has: how much it has made of salvage, or that it is a hole.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -150,36 +150,32 @@ fn leave_hulks(
         if crushed {
             continue;
         }
-        // `loose` comes off and flies by itself, `up` at first and `thick` where it lies with `side` up.
-        let mut shed = |loose: &[Entity], side: Vec3, thick: f32, out: Vec3, up: f32| {
-            let places = || loose.iter().filter_map(|&p| parts.get(p).ok()).map(|p| *p.1);
-            let middle = places().map(|t| t.translation).sum::<Vec3>() / loose.len().max(1) as f32;
-            let laid = Quat::from_rotation_arc(Vec3::Y, side);
-            for (&part, tf) in loose.iter().zip(places()) {
-                let off = Transform { translation: tf.translation - middle, ..tf };
-                commands.entity(part).insert(Transform::from_rotation(laid.inverse()) * off);
-            }
-            let from = Transform::from_translation(at.transform_point(middle)).with_rotation(at.rotation * laid);
-            let wreck = Wreck { age: 0.0, life: UNIT_WRECK_SECS, depth: thick * 2.0 + 0.5, ground };
-            let hop = Flung { ground: ground + thick, ..fling(out + Vec3::Y * up, out.cross(Vec3::Y) * -0.9, false) };
-            commands
-                .spawn((crate::menu::MatchEntity, from.with_scale(at.scale), Visibility::default(), wreck, hop))
-                .add_children(loose);
-        };
+        let own = |p: Entity| parts.get(p).map_or(Transform::IDENTITY, |p| *p.1);
         let gait = crate::fx::Gait::of(def);
         if gait == crate::fx::Gait::Airborne {
-            let ahead = root.rotation * Vec3::Z * 9.0;
-            commands.entity(body).insert(fling(ahead, Vec3::new(0.7, 2.6, 0.0), true));
+            let rotors = inside.iter().filter_map(|p| match motion(p)? {
+                Motion::Spin { pivot, rate } => Some((p, pivot, rate)),
+                _ => None,
+            });
+            let high = at.translation.y - ground > 3.0;
+            let speed = if high { def.speed().to_f32() * g2_sim::TICKS_PER_SECOND as f32 } else { 0.0 };
+            commands.entity(body).insert(Crash::of(def, rotors.collect(), root.rotation * Vec3::Z * speed, salt < 3.1));
         } else if gait == crate::fx::Gait::Wheeled {
             // Its front wheels come off it, and whoever rode on it.
             let wheels = inside.iter().filter(|&p| matches!(motion(p), Some(Motion::Steered { .. })));
             for (k, wheel) in wheels.take(2).enumerate() {
                 let way = root.rotation * Vec3::new(if k == 0 { 5.0 } else { -6.5 }, 0.0, 4.0 - 3.0 * k as f32);
-                shed(&[wheel], Vec3::X, 0.3, way, 11.0 + 3.0 * k as f32);
+                let vel = way + Vec3::Y * (11.0 + 3.0 * k as f32);
+                let flung = Flung { ground: ground + 0.3, ..fling(vel, way.cross(Vec3::Y) * -0.9, false) };
+                shed(&mut commands, &[(wheel, own(wheel))], at, Vec3::X, flung);
             }
-            let rider: Vec<Entity> = inside.iter().filter(|&p| motion(p) == Some(Motion::Rider)).collect();
+            let rider = inside.iter().filter(|&p| motion(p) == Some(Motion::Rider));
+            let rider: Vec<_> = rider.map(|p| (p, own(p))).collect();
             if !rider.is_empty() {
-                shed(&rider, Vec3::Z, 0.35, root.rotation * Vec3::Z * 9.0, 12.0);
+                let way = root.rotation * Vec3::Z * 9.0;
+                let spin = way.cross(Vec3::Y) * -0.9;
+                let flung = Flung { ground: ground + 0.35, ..fling(way + Vec3::Y * 12.0, spin, false) };
+                shed(&mut commands, &rider, at, Vec3::Z, flung);
             }
             commands.entity(body).insert(fling(side * 2.5 + Vec3::Y * 13.0, side.cross(Vec3::Y) * -4.2, true));
         } else {
@@ -212,6 +208,137 @@ fn leave_hulks(
                 commands.spawn(turret).add_children(&top);
             }
         }
+    }
+}
+
+/// The parts `loose`, where they are in a body that is at `at`, come off it and are `flung` by
+/// themselves, to lie where they land with `side` up.
+fn shed(commands: &mut Commands, loose: &[(Entity, Transform)], at: Transform, side: Vec3, flung: Flung) {
+    let middle = loose.iter().map(|p| p.1.translation).sum::<Vec3>() / loose.len().max(1) as f32;
+    let laid = Quat::from_rotation_arc(Vec3::Y, side);
+    for &(part, tf) in loose {
+        let off = Transform { translation: tf.translation - middle, ..tf };
+        commands.entity(part).insert(Transform::from_rotation(laid.inverse()) * off);
+    }
+    let from = Transform::from_translation(at.transform_point(middle)).with_rotation(at.rotation * laid);
+    let wreck = Wreck { age: 0.0, life: UNIT_WRECK_SECS, depth: 1.2, ground: flung.ground };
+    let parts: Vec<Entity> = loose.iter().map(|p| p.0).collect();
+    commands
+        .spawn((crate::menu::MatchEntity, from.with_scale(at.scale), Visibility::default(), wreck, flung))
+        .add_children(&parts);
+}
+
+/// An aircraft shot down, until it hits the ground. One with rotors comes down in a wide ring, turning
+/// about itself ever faster, and loses its blades on the way; a jet flies on, rolling over, and blows
+/// up once more before it is down. Both trail fire and soot.
+///
+/// src: Zero Hour's `HelicopterSlowDeathBehavior` of the Comanche and of the Helix, and the Raptor's
+/// `JetSlowDeathBehavior`; gravity there is 64 of its feet a second each second, 16 of our metres.
+#[derive(Component)]
+struct Crash {
+    vel: Vec3,
+    /// How fast it goes round its ring, and about itself: now, more each second, and at most.
+    ring: f32,
+    spin: f32,
+    faster: f32,
+    most: f32,
+    /// How fast it rolls.
+    roll: f32,
+    falls: f32,
+    rotors: Vec<(Entity, Vec3, f32)>,
+    /// When the blades come off, or it blows up again.
+    then: f32,
+    age: f32,
+    sooted: f32,
+    size: f32,
+}
+
+impl Crash {
+    fn of(def: &g2_sim::Def, rotors: Vec<(Entity, Vec3, f32)>, vel: Vec3, left: bool) -> Crash {
+        let way = if left { 1f32 } else { -1.0 }.to_radians();
+        let (ring, spin, faster, most, falls, then) = match def.name {
+            _ if rotors.is_empty() => (0.0, 0.0, 0.0, 0.0, 1.1, 0.5),
+            n if n.starts_with("APA Air Transport") => (80.0, 40.0, 16.7, 120.0, 0.08, 1.0),
+            _ => (140.0, 100.0, 100.0, 300.0, 0.12, 1.5),
+        };
+        let roll = if rotors.is_empty() { 6.0 } else { 0.0 };
+        let size = def.radius.to_f32();
+        Crash {
+            vel,
+            ring: ring * way,
+            spin: spin * way,
+            faster: faster * way,
+            most: most * way.abs(),
+            roll,
+            falls: falls * 16.0,
+            rotors,
+            then,
+            age: 0.0,
+            sooted: 0.0,
+            size,
+        }
+    }
+
+    /// Moves it on by `dt`; whether `then` has come.
+    fn step(&mut self, tf: &mut Transform, dt: f32) -> bool {
+        self.vel = Quat::from_rotation_y(self.ring * dt) * self.vel;
+        self.vel.y -= self.falls * dt;
+        self.spin = (self.spin + self.faster * dt).clamp(-self.most, self.most);
+        tf.translation += self.vel * dt;
+        tf.rotation = Quat::from_rotation_y(self.spin * dt) * tf.rotation * Quat::from_rotation_z(self.roll * dt);
+        let before = self.age;
+        self.age += dt;
+        before < self.then && self.age >= self.then
+    }
+}
+
+/// Metres between two puffs of soot behind a `Crash`.
+const SOOT_STEP: f32 = 1.6;
+
+/// Moves what fell out of the sky until it bursts on the ground.
+fn crash(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    time: Res<Time>,
+    living: Option<ResMut<crate::fx::Living>>,
+    mut q: Query<(Entity, &mut Crash, &mut Transform)>,
+    mut parts: Query<&mut Transform, Without<Crash>>,
+) {
+    let Some(mut living) = living else { return };
+    let dt = time.delta_secs() * sim.speed as f32;
+    for (id, mut f, mut tf) in &mut q {
+        let then = f.step(&mut tf, dt);
+        let ground = sim.ground_y(tf.translation.x, tf.translation.z);
+        if tf.translation.y <= ground {
+            living.later.push((0.0, tf.translation.with_y(ground + 1.0), f.size * 0.7));
+            commands.entity(id).despawn();
+            continue;
+        }
+        f.sooted += f.vel.length() * dt;
+        if f.sooted > SOOT_STEP {
+            f.sooted = 0.0;
+            living.soot.push((tf.translation + Vec3::Y * 0.8, f.size));
+        }
+        for &(part, pivot, rate) in &f.rotors {
+            if let Ok(mut tf) = parts.get_mut(part) {
+                *tf = crate::procanim::turn(&tf, pivot, Quat::from_rotation_y(rate * dt));
+            }
+        }
+        if !then {
+            continue;
+        }
+        if f.rotors.is_empty() {
+            living.later.push((0.0, tf.translation, f.size * 0.45));
+        }
+        for (k, &(part, pivot, rate)) in f.rotors.iter().enumerate() {
+            let Ok(own) = parts.get(part) else { continue };
+            let out = tf.rotation * pivot.with_y(0.0).normalize_or(if k % 2 == 0 { Vec3::X } else { Vec3::NEG_X });
+            let vel = out * 7.0 + Vec3::Y * 9.0 + f.vel * 0.4;
+            let spin = Vec3::new(1.1, 14.0 * rate.signum(), 0.7);
+            let flung = Flung { vel, spin, ground: ground + 0.2, bursts: false, size: f.size };
+            shed(&mut commands, &[(part, *own)], *tf, Vec3::Y, flung);
+        }
+        f.rotors.clear();
     }
 }
 
@@ -316,14 +443,14 @@ struct PartMeshes {
 #[derive(Default)]
 struct SculptMeshes {
     /// And whether with the snow on it.
-    made: BTreeMap<u8, bool>,
+    made: BTreeMap<u16, bool>,
     /// The far version of each mesh, by the near one's id.
     far: BTreeMap<AssetId<Mesh>, Handle<Mesh>>,
     pieces: PartMeshes,
     /// How high each model stands where, for its building site.
-    reliefs: BTreeMap<u8, Relief>,
+    reliefs: BTreeMap<u16, Relief>,
     /// What each model that falls apart breaks into, with the meshes of each chunk.
-    falls: BTreeMap<u8, (Fall, Vec<ChunkMeshes>)>,
+    falls: BTreeMap<u16, (Fall, Vec<ChunkMeshes>)>,
 }
 
 /// The meshes of a chunk: whether in the owner's colour, near and far.
@@ -343,7 +470,7 @@ impl SculptMeshes {
         }
     }
 
-    fn stock_model(&mut self, model: u8, snow: bool, meshes: &mut Assets<Mesh>) {
+    fn stock_model(&mut self, model: u16, snow: bool, meshes: &mut Assets<Mesh>) {
         let snow = snow && crate::sculpt::holds_snow(model);
         if self.made.get(&model).is_some_and(|&with| with >= snow) {
             return;
@@ -468,6 +595,13 @@ impl Assets3d {
         self.sites.get(def.name).map(|s| &s.relief)
     }
 
+    /// A spot on the roofs of `def`'s model, from two numbers between 0 and 1.
+    fn roof(&self, def: &g2_sim::Def, a: f32, b: f32) -> Option<Vec3> {
+        let model = crate::sculpt::model_of(def.name).filter(|_| !self.alpha.contains_key(def.name))?;
+        let spot = self.sculpts.reliefs.get(&model)?.work(a, b);
+        Some(spot * def.radius.to_f32() / crate::sculpt::radius(model))
+    }
+
     /// The outline of `e` as it is drawn, a building that looks like `def`.
     pub(crate) fn outline(&self, sim: &Sim, e: &g2_sim::Entity, def: &g2_sim::Def) -> Option<(Vec2, f32)> {
         let model = match house(sim, e) {
@@ -511,6 +645,7 @@ impl Assets3d {
             if def.name == "AOC FPV Drone" {
                 self.sculpts.stock(crate::sculpt::WIRED_FPV, false, meshes);
             }
+            crate::worn::stock(def.name).for_each(|name| self.sculpts.stock(name, false, meshes));
             (1..=def.salvage.len() as u8)
                 .filter_map(|g| crate::sculpt::geared(def.name, g))
                 .for_each(|m| self.sculpts.stock_model(m, false, meshes));
@@ -634,7 +769,7 @@ impl Plugin for ViewPlugin {
                 choose_detail,
                 crate::procanim::drive,
                 crate::procanim::pose_parts,
-                (crate::procanim::rock_hulls, burn, fling, crate::death::lay_bodies).chain(),
+                (crate::procanim::rock_hulls, burn, fling, crash, crate::death::lay_bodies).chain(),
                 crate::fx::setup.run_if(crate::menu::scene_start),
                 crate::birds::setup.run_if(crate::menu::scene_start),
                 // Before the shots are drained, so the bangs scatter the birds.
@@ -979,7 +1114,8 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
         Look::Geared(g) => crate::sculpt::geared(def.name, g),
         _ => None,
     };
-    let parts = match (stand, wired.or(geared)) {
+    let on = crate::worn::on(&sim.world, e);
+    let mut parts = match (stand, wired.or(geared)) {
         _ if e.is_hole() => hole_parts(def),
         _ if alpha.is_some() => Vec::new(),
         (Some(stand), _) => stand.parts(),
@@ -989,10 +1125,14 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
             models::parts_for(def).into_iter().chain(snow.flatten()).collect()
         }
     };
+    if alpha.is_none() {
+        parts = crate::worn::on_chassis(def, e.id.index, parts);
+        parts.extend(crate::worn::parts(e.def, on, def.radius.to_f32()));
+    }
     let mut root = commands.spawn((
         crate::menu::MatchEntity,
         SimRef(e.id),
-        Made(what, owner, Look::of(e)),
+        Made(what, owner, Look::of(e), on),
         crate::procanim::Drive::new(e.id),
         Transform::from_translation(sim.to_world(e.pos) + Vec3::Y * flight_height(sim, e)).with_rotation(
             // A plane comes into view on its course.
@@ -1132,7 +1272,9 @@ fn sync_entities(
         // Kept as it was last seen while it is out of sight.
         if (sim.sees(e) || e.disguise.is_some())
             && let Some(&old) = mirror.0.get(&e.id)
-            && made.get(old).is_ok_and(|&Made(what, owner, look)| (what, owner) != sim.looks(e) || look != Look::of(e))
+            && made.get(old).is_ok_and(|&Made(what, owner, look, on)| {
+                (what, owner) != sim.looks(e) || look != Look::of(e) || on != crate::worn::on(world, e)
+            })
         {
             commands.entity(old).despawn();
             mirror.0.remove(&e.id);
@@ -1329,6 +1471,11 @@ fn interpolate(
                 let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
                 at.y = ground + was + (want - was).clamp(-14.0 * dt, 14.0 * dt);
             }
+            if def.mends > 0 {
+                // It comes down to its vehicle and goes up again.
+                let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
+                at.y = ground + was + (want - was).clamp(-9.0 * dt, 9.0 * dt);
+            }
             let hull = prev.bearings(e, alpha)[0];
             if let Some(t) = e.thrown {
                 // Between the last tick and this one, as everything on its way is.
@@ -1349,9 +1496,10 @@ fn interpolate(
         let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
         let was = tf.translation.y - ground;
         let want = flight_height(&sim, e);
-        at.y = ground + was + (want - was).clamp(-22.0 * dt, 11.0 * dt);
+        let climbed = (want - was).clamp(-22.0 * dt, 11.0 * dt);
+        at.y = ground + was + climbed;
         tf.translation = at;
-        let nose = tf.rotation * Vec3::Z;
+        let nose = (tf.rotation * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z);
         let (to, haste) = if matches!(flight.phase, g2_sim::entity::FlightPhase::Taxi { .. }) {
             (heading.normalize_or(nose), 6.0)
         } else if !flight.aloft() {
@@ -1361,9 +1509,14 @@ fn interpolate(
         } else {
             continue;
         };
-        let lag = nose.with_y(0.0).normalize_or(Vec3::Z).cross(to).y.clamp(-1.0, 1.0);
+        let lag = nose.cross(to).y.clamp(-1.0, 1.0);
         let lean = if flight.aloft() { -lag * 2.2 } else { 0.0 };
-        let want = yaw(to) * Quat::from_rotation_z(lean.clamp(-0.9, 0.9));
+        // A jet points its nose along its climb and its descent, as its springs hold it in Zero Hour:
+        // `PitchInDirectionOfZVelFactor` 1.0, `PitchStiffness` 0.5 and `PitchDamping` 0.9.
+        let run = heading.length() * g2_sim::TICKS_PER_SECOND as f32 * dt / sim.speed.max(1) as f32;
+        let jet = flight.aloft() && !crate::sculpt::rotored(sim.world.rules.def(e.def));
+        let rise = if jet && run > 1e-4 { (climbed / run).atan() * 0.8 } else { 0.0 };
+        let want = yaw(to) * Quat::from_rotation_x(-rise) * Quat::from_rotation_z(lean.clamp(-0.9, 0.9));
         tf.rotation = tf.rotation.slerp(want, (haste * dt).min(1.0));
     }
 }
@@ -1460,21 +1613,24 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
         + Vec3::Y * (flight_height(sim, e) + hovers)
 }
 
-/// How high a drone hovers as it mends its vehicle.
-const WELD_HEIGHT: f32 = 4.5;
+/// How high above its vehicle's ground a drone hovers that mends it.
+///
+/// src: Zero Hour's `RepairMinAltitude` 18 and `RepairMaxAltitude` 24.
+const MENDING_HEIGHT: f32 = 5.25;
 
 /// How high `e` is above the ground: `FLIGHT_HEIGHT` for aircraft, 0 for ground units, and for a
 /// plane in between as it comes in to land. The collector's model hovers of itself; this is how
 /// much higher it goes.
 pub fn flight_height(sim: &Sim, e: &g2_sim::Entity) -> f32 {
+    if sim.world.welds(e) {
+        return MENDING_HEIGHT;
+    }
     use g2_sim::entity::FlightPhase;
     let def = sim.world.rules.def(e.def);
     match e.flight {
         _ if !def.flies() => e.thrown.map_or(0.0, |t| t.height.to_f32()),
         _ if def.collector().is_some() => lift(sim, e),
         _ if let Some(height) = way_height(sim, e, to_world(e.pos)) => height,
-        // A drone comes down to its vehicle to mend it. src: RepairMinAltitude 18, RepairMaxAltitude 24.
-        _ if sim.world.welds(e) => cruise(def, e.id).min(WELD_HEIGHT),
         _ if def.is_support_jet() => cruise(def, e.id),
         Some(f) if !f.aloft() => STAND_HEIGHT,
         Some(g2_sim::entity::Flight { field: Some(field), phase: FlightPhase::Landing, .. }) => {
@@ -1502,7 +1658,7 @@ fn spawn_effects(
     mut hits: ResMut<crate::sim::Hits>,
     roots: Query<&Transform, With<SimRef>>,
     ambient: Query<(), With<crate::fx::Ambient>>,
-    camera: Query<&crate::camera::RtsCamera>,
+    camera: Query<(&Camera, &crate::camera::RtsCamera)>,
     level: Option<Res<crate::quality::Level>>,
     collapses: Query<&crate::fx::collapse::Collapse>,
 ) {
@@ -1536,8 +1692,12 @@ fn spawn_effects(
         frozen.is_some(),
         &|name| assets.alpha.contains_key(name),
         &root,
+        &|def, a, b| assets.roof(def, a, b),
         ambient.iter().count() + spared,
-        camera.iter().next().map(|c| c.pivot),
+        camera
+            .iter()
+            .next()
+            .map(|(c, view)| crate::fx::Sight::of(view, c.logical_viewport_size().unwrap_or(Vec2::ONE))),
     );
 }
 
@@ -1868,6 +2028,38 @@ pub fn depot_label(sim: &Sim, e: &g2_sim::Entity) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A helicopter shot down comes round in a ring, ever faster about itself, and is down in some
+    /// seconds; a jet keeps its way, rolls, and is down much sooner. Each has its moment before that.
+    #[test]
+    fn aircraft_come_down_as_they_are() {
+        let rules = g2_rules::rules();
+        let fall = |name: &str| {
+            let def = rules.def(rules.find(name).unwrap());
+            let speed = def.speed().to_f32() * g2_sim::TICKS_PER_SECOND as f32;
+            let spins = crate::models::parts_for(def).into_iter().filter_map(|p| match p.motion {
+                crate::models::Motion::Spin { pivot, rate } => Some((Entity::PLACEHOLDER, pivot, rate)),
+                _ => None,
+            });
+            let mut c = Crash::of(def, spins.collect(), Vec3::Z * speed, true);
+            let (mut tf, slow) = (Transform::from_xyz(0.0, FLIGHT_HEIGHT, 0.0), c.spin.abs());
+            let (mut secs, mut then, mut far) = (0.0, None, 0.0f32);
+            while tf.translation.y > 0.0 {
+                secs += 0.02;
+                if c.step(&mut tf, 0.02) {
+                    then = Some(secs);
+                }
+                far = far.max(tf.translation.with_y(0.0).length());
+            }
+            assert!(then.is_some_and(|t| t < secs), "{name}: {then:?} of {secs}");
+            (secs, far, c.spin.abs() > slow * 1.5, tf.up().y)
+        };
+        let (secs, far, faster, _) = fall("EU Longbow");
+        assert!((3.0..6.0).contains(&secs) && faster && far < 40.0, "{secs} s, {far} m");
+        let (jet, along, _, _) = fall("EU Fighter");
+        assert!(jet < 2.0 && along > 40.0, "{jet} s, {along} m");
+        assert!(fall("APA Air Transport").0 > secs, "the big one comes down slower");
+    }
 
     /// Models are kept from match to match: a building made for a summer map gets its snow when a
     /// winter map comes, and keeps it.

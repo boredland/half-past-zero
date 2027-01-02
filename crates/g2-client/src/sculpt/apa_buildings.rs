@@ -7,6 +7,7 @@ use super::kit::*;
 use super::tanks::{hatch, turn, v};
 use super::yard::*;
 use super::*;
+use crate::models::Readied;
 
 /// A leaning buttressed block with a parapet of teeth. Returns the height of its deck.
 fn bastion(c: &mut Clay, r: [f32; 4], cut: f32, y0: f32, y1: f32, lean: f32) -> f32 {
@@ -1660,8 +1661,8 @@ pub(super) fn bunker(c: &mut Clay) -> Finish {
     done(finish())
 }
 
-/// The nuclear silo: the shaft's two doors drawn back from a missile, the gantry that serves it,
-/// a control bunker and tanks.
+/// The nuclear silo: a shaft under two doors, which draw back for its missile to come up (`arms.rs`),
+/// the gantry that serves it, a control bunker and tanks.
 pub(super) fn silo(c: &mut Clay) -> Finish {
     pad(c, 8.6, 1.3);
     drive(c, [-7.8, 1.0, 5.2, 8.3], 0.62);
@@ -1686,8 +1687,10 @@ pub(super) fn silo(c: &mut Clay) -> Finish {
         c.set(shaft + Vec3::Y * 1.65, turn(a, 0.0, 0.0), |c| c.cuboid(v(0.0, 0.0, 2.68), v(0.7, 0.14, 0.08)));
     }
     // The missile, standing well out of the shaft.
+    c.moving(Motion::Arms(Readied { rocket: Some(0), span: (0.3, 1.0), by: Vec3::NEG_Y * 11.0, ..Readied::ALL }));
     missile(c, shaft + Vec3::Y * 1.12, Vec3::Y, 9.4, 1.05, bone(), red());
     c.team().turned(shaft + Vec3::Y * 5.6, Vec3::Y, &[(0.0, 1.075), (0.9, 1.075)], 18);
+    c.moving(Motion::Still);
     // The doors: half discs slid apart on rails.
     for s in [-1.0f32, 1.0] {
         c.metal(rgb(0.27, 0.26, 0.25));
@@ -1699,11 +1702,13 @@ pub(super) fn silo(c: &mut Clay) -> Finish {
         if s < 0.0 {
             half.reverse();
         }
+        c.moving(Motion::Arms(Readied { span: (0.0, 0.5), by: Vec3::X * s * -3.43, ..Readied::ALL }));
         c.set(shaft + v(s * 3.45, 1.62, 0.0), FLAT, |c| {
             c.paint(steel()).plan(0.0, 0.5, 0.18, &half);
             c.paint(red()).cuboid(v(s * 0.12, 0.42, 0.0), v(0.22, 0.24, 4.9));
             c.team().cuboid(v(s * 1.3, 0.5, 0.0), v(1.1, 0.07, 1.9));
         });
+        c.moving(Motion::Still);
     }
     // The gantry: a red lattice with arms to the missile.
     let foot = shaft + v(0.0, 1.0, -4.0);

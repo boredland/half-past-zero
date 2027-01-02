@@ -18,6 +18,7 @@ mod apa_vehicles;
 mod boats;
 mod eu_buildings;
 mod eu_vehicles;
+mod extras;
 mod factory;
 mod gla_buildings;
 mod gla_vehicles;
@@ -86,20 +87,20 @@ pub const HOLE: &str = "GLA Hole";
 pub const CRATE: &str = "Salvage Crate";
 
 /// The model of the def called `name` once it has made something of `gear` salvage crates.
-pub fn geared(name: &str, gear: u8) -> Option<u8> {
+pub fn geared(name: &str, gear: u8) -> Option<u16> {
     MODELS
         .iter()
         .position(|m| m.name.rsplit_once(" +").is_some_and(|(n, g)| n == name && g == gear.to_string()))
-        .map(|k| k as u8)
+        .map(|k| k as u16)
 }
 
-/// The def whose looks the model called `name` is one of.
+/// The def whose looks the model called `name` is one of, or that it goes on (`crate::worn`).
 fn plain(name: &str) -> &str {
     name.rsplit_once(" +").map_or(if name == WIRED_FPV { "AOC FPV Drone" } else { name }, |n| n.0)
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 250] = [
+static MODELS: [Model; 276] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -349,6 +350,32 @@ static MODELS: [Model; 250] = [
     model("Artillery Platform", 3.68, tech::artillery_platform),
     model("Reinforcement Pad", 6.13, tech::reinforcement_pad),
     model("Rocket Silo", 9.6, tech::rocket_silo),
+    model("EU Fox LRV +TOW", 2.5, extras::fox_tow),
+    model("EU Sentry Drone +Gun", 2.44, eu_vehicles::sentry_gun),
+    model("EU Longbow +Pods", 3.5, extras::longbow_pods),
+    model("APA Air Transport +Bombs", 6.0, extras::transport_bombs),
+    model("GLA Scorpion Tank +Rocket", 4.45, extras::scorpion_rocket),
+    model("GLA Rocket Buggy +Racks", 2.75, extras::buggy_racks),
+    model("EU Power Plant +Rods", 4.24, extras::control_rods),
+    model("APA Network Center +Dish", 8.19, extras::satellite_1),
+    model("APA Network Center +Dishes", 8.19, extras::satellite_2),
+    model("GLA Command Center +Fort", 9.4, extras::fort_command),
+    model("GLA Supply Stash +Fort", 5.68, extras::fort_stash),
+    model("GLA Barracks +Fort", 7.48, extras::fort_barracks),
+    model("GLA War Factory +Fort", 8.01, extras::fort_factory),
+    model("GLA Tech Lab +Fort", 8.01, extras::fort_lab),
+    model("GLA Black Market +Fort", 5.52, extras::fort_market),
+    model("GLA Command Center +Nets", 9.4, extras::nets_command),
+    model("GLA Supply Stash +Nets", 5.68, extras::nets_stash),
+    model("GLA Barracks +Nets", 7.48, extras::nets_barracks),
+    model("GLA War Factory +Nets", 8.01, extras::nets_factory),
+    model("GLA Tech Lab +Nets", 8.01, extras::nets_lab),
+    model("GLA Black Market +Nets", 5.52, extras::nets_market),
+    model("GLA Scud Storm +Nets", 10.1, extras::nets_scud),
+    model("GLA Tunnel Network +Nets", 3.83, extras::nets_tunnel),
+    model("GLA Rocket Site +Nets", 5.62, extras::nets_site),
+    model("GLA Technical +Open", 2.76, gla_vehicles::technical_open),
+    model("GLA Technical +Lorry", 2.76, gla_vehicles::technical_lorry),
     model("EU Combat Harvester", 3.5, outfits::combat_harvester),
     model("EU Pilot", 1.5, infantry::eu_pilot),
 ];
@@ -405,7 +432,7 @@ fn built(k: usize) -> Built {
 fn parts(k: usize, shaped: Option<&[Piece]>) -> &'static [Part] {
     static PARTS: [OnceLock<Vec<Part>>; MODELS.len()] = [const { OnceLock::new() }; MODELS.len()];
     let part = |(piece, p): (usize, &Piece)| Part {
-        prim: Prim::Sculpt { model: k as u8, piece: piece as u8 },
+        prim: Prim::Sculpt { model: k as u16, piece: piece as u8 },
         slot: p.slot,
         at: p.at,
         size: p.size,
@@ -425,14 +452,15 @@ pub fn all_parts() -> Vec<Part> {
 }
 
 /// Which sculpted model the def called `name` has, if any.
-pub fn model_of(name: &str) -> Option<u8> {
-    MODELS.iter().position(|m| m.name == name).map(|k| k as u8)
+pub fn model_of(name: &str) -> Option<u16> {
+    MODELS.iter().position(|m| m.name == name).map(|k| k as u16)
 }
 
-/// What a vehicle moves on, as its model shows it.
+/// What a vehicle moves on or an aircraft is carried by, as its model shows it.
 #[derive(Clone, Copy, Default)]
 struct Runs {
     tracked: bool,
+    rotored: bool,
     /// How far apart the wheels it steers with are, middle to middle, where it has a pair of them.
     gauge: Option<f32>,
 }
@@ -447,6 +475,7 @@ fn runs(def: &g2_sim::Def) -> Runs {
         let out = parts.iter().filter(steers).map(|p| p.at.x.abs()).reduce(f32::max);
         Runs {
             tracked: parts.iter().any(|p| p.motion == Motion::Tread),
+            rotored: parts.iter().any(|p| matches!(p.motion, Motion::Spin { .. })),
             // A bike has one, in its middle.
             gauge: out.filter(|&x| x > 0.1).map(|x| x * 2.0 * def.radius.to_f32() / radius(model)),
         }
@@ -471,19 +500,19 @@ pub fn gauge(def: &g2_sim::Def) -> Option<f32> {
 }
 
 /// The parts of `model` at radius `r`.
-pub fn parts_for(model: u8, r: f32) -> Vec<Part> {
+pub fn parts_for(model: u16, r: f32) -> Vec<Part> {
     let s = r / radius(model);
     let part = |p: &Part| Part { at: p.at * s, size: p.size * s, motion: p.motion.scaled(s), ..*p };
     parts(model as usize, None).iter().map(part).collect()
 }
 
 /// The box `model` was shaped for, if it can be stretched to another.
-pub fn body(model: u8) -> Option<[f32; 3]> {
+pub fn body(model: u16) -> Option<[f32; 3]> {
     MODELS[model as usize].body
 }
 
 /// The parts of `model` stretched to the box `to`: half its length and depth, and its height.
-pub fn parts_in(model: u8, to: [f32; 3]) -> Vec<Part> {
+pub fn parts_in(model: u16, to: [f32; 3]) -> Vec<Part> {
     let own = body(model).unwrap_or(to);
     let s = Vec3::new(to[0] / own[0], to[2] / own[2], to[1] / own[1]);
     let part = |p: &Part| Part { at: p.at * s, size: p.size * s, motion: p.motion.scaled(s.y), ..*p };
@@ -521,9 +550,14 @@ pub enum Mount {
 }
 
 /// The muzzles of the def called `name` with radius `r` in the order they fire, a side at a time;
-/// none for one whose single gun is the end of its barrel.
+/// none for one whose single gun is the end of its barrel. Those of what it may have put on come after:
+/// it fires that only once it has it.
 pub fn muzzles(name: &str, r: f32) -> Vec<Muzzle> {
-    let Some(model) = model_of(name) else { return Vec::new() };
+    let on = crate::worn::names(name).filter_map(model_of);
+    model_of(name).into_iter().chain(on).flat_map(|m| muzzles_of(m, r)).collect()
+}
+
+fn muzzles_of(model: u16, r: f32) -> Vec<Muzzle> {
     let mut clay = Clay::new(true);
     let s = (MODELS[model as usize].shape)(&mut clay).scale * r / radius(model);
     let (near, off): (Vec<Muzzle>, Vec<Muzzle>) = clay.muzzles.into_iter().partition(|m| m.at.x >= 0.0);
@@ -549,6 +583,52 @@ pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
     at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
 }
 
+/// Where the power plant called `name` with radius `r` sparks once it gives more than it was built for.
+///
+/// src: Zero Hour's control rods and overcharged reactors (`POWER_PLANT_UPGRADED`).
+pub fn arcs(name: &str, r: f32) -> Vec<Vec3> {
+    let at: &[[f32; 3]] = match name {
+        "EU Power Plant" => &[[-1.12, 7.6, -0.51], [1.12, 7.6, -0.51], [3.0, 2.2, 1.8]],
+        "APA Power Plant" => &[[2.5, 5.4, -2.3], [0.6, 2.6, 0.2], [3.3, 2.2, 3.4]],
+        "APA Breeder Reactor" => &[[2.5, 5.9, -2.4], [0.6, 2.9, 0.2]],
+        _ => return Vec::new(),
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
+}
+
+/// What comes out of a building that is lived in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Vent {
+    Steam,
+    Smoke,
+    /// An open fire.
+    Fire,
+    /// The coloured smoke that marks where to drop something.
+    Flare,
+}
+
+/// Where the building called `name` with radius `r` smokes and steams while nothing is wrong with it,
+/// beside the `stacks` of industry.
+///
+/// src: Zero Hour's GLA buildings, the barracks of China and the supply drop zone.
+pub fn hearths(name: &str, r: f32) -> Vec<(Vent, Vec3)> {
+    use Vent::*;
+    let at: &[(Vent, [f32; 3])] = match name {
+        "GLA Command Center" => &[(Steam, [1.2, 6.0, -2.6]), (Smoke, [-5.2, 5.8, -0.6])],
+        "GLA Supply Stash" => &[(Steam, [-3.4, 3.9, -4.6])],
+        "GLA Barracks" => &[(Fire, [-0.6, 0.45, 0.9]), (Smoke, [-0.6, 1.6, 0.9])],
+        "GLA Tech Lab" => &[(Smoke, [-5.5, 4.4, -5.6])],
+        "GLA Black Market" => &[(Smoke, [-0.6, 3.8, -4.2])],
+        "GLA Scud Storm" => &[(Steam, [0.3, 1.0, 2.0]), (Steam, [-2.7, 1.0, -6.6])],
+        "APA Barracks" => &[(Smoke, [-4.1, 6.8, -4.4])],
+        "EU Supply Drop Zone" => &[(Flare, [0.0, 0.8, 0.75])],
+        _ => &[],
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&(vent, p)| (vent, Vec3::from(p) * r / radius(model))).collect()
+}
+
 /// Where the def called `name` with radius `r` lets its exhaust out, if that is to be seen.
 ///
 /// src: Zero Hour's bulldozers (`DozerSmokeLight`, `DozerSmokeHeavy`), Helix and Combat Bike.
@@ -564,8 +644,47 @@ pub fn exhausts(name: &str, r: f32) -> Vec<Vec3> {
     at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
 }
 
+/// Whether `def` is carried by rotors.
+pub fn rotored(def: &g2_sim::Def) -> bool {
+    runs(def).rotored
+}
+
+/// The tips of the wings of the plane called `name` with radius `r`, if it leaves trails, and the
+/// seconds those hang in the air.
+///
+/// src: Zero Hour's `JetContrail` and `JetContrailThin`.
+pub fn wingtips(name: &str, r: f32) -> Option<([Vec3; 2], f32)> {
+    let ([x, y, z], secs) = match name {
+        "EU Fighter" => ([2.05, 0.97, -1.75], 1.0),
+        "EU Storm Fighter" => ([2.55, 0.98, -1.6], 1.0),
+        "EU Bomber" => ([2.05, 0.93, -2.45], 1.0),
+        "APA Fighter" => ([2.07, 0.9, -1.9], 1.0),
+        "EU Cargo Plane" => ([7.75, 3.95, -2.2], 2.5),
+        "EU Gunship" => ([7.1, 3.2, -0.86], 2.5),
+        "EU Strike Jet" => ([4.0, 1.13, -2.3], 2.5),
+        "APA Cargo Plane" => ([7.4, 3.3, -1.78], 2.5),
+        "GLA Cargo Plane" => ([7.4, 1.95, -0.5], 2.5),
+        _ => return None,
+    };
+    let s = r / radius(model_of(name)?);
+    Some(([Vec3::new(x, y, z) * s, Vec3::new(-x, y, z) * s], secs))
+}
+
+/// The nozzles of the jet called `name` with radius `r` that take off with their afterburners lit.
+pub fn nozzles(name: &str, r: f32) -> Vec<Vec3> {
+    let at: &[[f32; 3]] = match name {
+        "EU Fighter" => &[[0.33, 0.98, -3.0], [-0.33, 0.98, -3.0]],
+        "EU Storm Fighter" => &[[0.46, 0.98, -3.1], [-0.46, 0.98, -3.1]],
+        "EU Bomber" => &[[0.76, 1.1, -2.9], [-0.76, 1.1, -2.9]],
+        "APA Fighter" => &[[0.0, 1.02, -3.05]],
+        _ => return Vec::new(),
+    };
+    let Some(model) = model_of(name) else { return Vec::new() };
+    at.iter().map(|&p| Vec3::from(p) * r / radius(model)).collect()
+}
+
 /// Whose materials sculpted model `model` is drawn in, whoever holds it.
-pub fn faction(model: u8) -> Option<Faction> {
+pub fn faction(model: u16) -> Option<Faction> {
     let name = MODELS[model as usize].name;
     if [HOLE, CRATE].contains(&name) {
         return Some(Faction::Gla);
@@ -590,13 +709,13 @@ pub enum PieceMeshes {
 }
 
 /// The radius `model` was shaped for.
-pub fn radius(model: u8) -> f32 {
+pub fn radius(model: u16) -> f32 {
     MODELS[model as usize].radius
 }
 
 /// The meshes of every piece of `model`, in order, with the `snow` on it if that is wanted, and its
 /// outline and what it breaks into, if it does, at its own size.
-pub fn meshes(model: u8, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief, Option<rubble::Fall>) {
+pub fn meshes(model: u16, snow: bool) -> (Vec<(Part, PieceMeshes)>, site::Relief, Option<rubble::Fall>) {
     let built = built(model as usize);
     let relief = site::Relief::of(&built.near);
     let parts = parts(model as usize, Some(&built.near));
@@ -641,7 +760,7 @@ fn reel(mesh: &Mesh) -> Vec<Mesh> {
 
 /// Whether snow stays on `model`: on a house or wagon of a map's and on a building, not on what
 /// drives, flies or walks. The original keeps the same to it.
-pub fn holds_snow(model: u8) -> bool {
+pub fn holds_snow(model: u16) -> bool {
     body(model).is_some() || def(name(model)).is_some_and(|d| d.is_building())
 }
 
@@ -653,13 +772,13 @@ pub fn is_snow(p: &Part) -> bool {
 /// The snow on each model that holds any, as a part at its own size.
 static SNOW: [OnceLock<Part>; MODELS.len()] = [const { OnceLock::new() }; MODELS.len()];
 
-fn snow_part(model: u8, shape: &Shape) -> Part {
+fn snow_part(model: u16, shape: &Shape) -> Part {
     let (at, size) = if shape.pos.is_empty() { (Vec3::ZERO, Vec3::ONE) } else { shape.bounds() };
     // After any piece of the model's own.
     Part { prim: Prim::Sculpt { model, piece: u8::MAX }, slot: Slot::Matte, at, size, yaw: 0.0, motion: Motion::Still }
 }
 
-fn snow_on(model: u8) -> Option<Part> {
+fn snow_on(model: u16) -> Option<Part> {
     let snow = || {
         let near = built(model as usize).near;
         snow_part(model, &snow::over(near.iter().map(|p| (p.slot, p.motion, &p.shape)), body(model).is_none()))
@@ -668,7 +787,7 @@ fn snow_on(model: u8) -> Option<Part> {
 }
 
 /// The snow on `model` stretched to the box `to`, as `parts_in`, if it can lie on it.
-pub fn snow_in(model: u8, to: [f32; 3]) -> Option<Part> {
+pub fn snow_in(model: u16, to: [f32; 3]) -> Option<Part> {
     let own = body(model)?;
     let s = Vec3::new(to[0] / own[0], to[2] / own[2], to[1] / own[1]);
     snow_on(model).map(|p| Part { at: p.at * s, size: p.size * s, ..p })
@@ -688,7 +807,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 }
 
 /// What `model` is called.
-pub fn name(model: u8) -> &'static str {
+pub fn name(model: u16) -> &'static str {
     MODELS[model as usize].name
 }
 
@@ -798,6 +917,12 @@ impl Shape {
         mesh.insert_indices(Indices::U32(index));
         mesh
     }
+}
+
+/// The paint of a Scud in the air, a linear factor: between the sand and rust of those on the rack, and
+/// as dirty.
+pub fn scud_paint() -> Vec3 {
+    kit::gla::sand().lerp(kit::gla::rust(), 0.5) * 0.6
 }
 
 /// An sRGB colour as the linear factor vertex colours are.
@@ -1855,14 +1980,18 @@ mod tests {
                 heavy.push(format!("{name} has {triangles} triangles"));
             }
             // The gear of a lab's battle plans is out for one of them at a time, and only then drawn. It has
-            // a few more pieces than the rest, as there are never many labs.
+            // a few more pieces than the rest, as there are never many labs; superweapons neither.
             let drawn = |plan: u8| {
                 let there = |m: Motion| !matches!(m, Motion::Plan(s) if s.out && s.plans & plan == 0);
                 pieces.iter().filter(|p| there(p.motion)).count()
             };
-            let (out, draws) =
-                ((0..3).map(|k| drawn(1 << k)).max().unwrap(), draws + 8 * (name == "EU Tech Lab") as usize);
-            assert!(out <= draws, "{name} has {out} pieces");
+            let (out, draws) = (
+                (0..3).map(|k| drawn(1 << k)).max().unwrap(),
+                draws + 8 * ["EU Tech Lab", "GLA Scud Storm", "EU Orbital Cannon"].contains(&name) as usize,
+            );
+            if out > draws {
+                heavy.push(format!("{name} has {out} pieces"));
+            }
             for p in pieces {
                 assert!(!p.shape.index.is_empty(), "{name}: a {:?} piece came out empty", p.slot);
                 let numbers = p.shape.pos.iter().chain(&p.shape.normal).chain(&p.shape.color);
@@ -1911,7 +2040,7 @@ mod tests {
     fn muzzles_lie_at_the_ends_of_barrels() {
         let mut found = 0;
         for (k, m) in MODELS.iter().enumerate() {
-            let all = muzzles(m.name, m.radius);
+            let all = muzzles_of(k as u16, m.radius);
             if all.is_empty() {
                 continue;
             }
@@ -1923,7 +2052,8 @@ mod tests {
             };
             for (n, a) in all.iter().enumerate() {
                 assert!(ends(a.at), "{}: nothing ends at {}", m.name, a.at);
-                if a.mount != Mount::Middle {
+                // One alone may be anywhere: a launcher at one side.
+                if a.mount != Mount::Middle || all.len() == 1 {
                     continue;
                 }
                 let other = Vec3::new(-a.at.x, a.at.y, a.at.z);
