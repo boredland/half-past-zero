@@ -1171,6 +1171,7 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
             planes: t.or("planes", 1, Val::int)?,
             gap: t.or("gap", Fx::ZERO, Val::dist)?,
             count: t.or("count", 1, Val::int)?,
+            fewer: t.or("fewer", 0, Val::int)?,
             every_ticks: t.or("every", 0, Val::time)?,
             spacing: t.or("spacing", Fx::ZERO, Val::dist)?,
             fall_ticks: t.need("fall", Val::time)?,

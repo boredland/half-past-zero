@@ -380,7 +380,7 @@ pub(super) fn longbow(c: &mut Clay) -> Finish {
             12,
         );
         c.paint(orange()).turned(v(0.66, 2.05, 0.2), Vec3::NEG_Z, &[(0.0, 0.3), (0.09, 0.3)], 16);
-        // Stub wings with a rack of two and a pod.
+        // Stub wings with a rack of two each.
         c.paint(grey());
         wing(c, (0.5, 1.38, 0.85, -0.25), (2.0, 1.3, 0.5, -0.2), 0.2);
         c.team();
@@ -390,14 +390,8 @@ pub(super) fn longbow(c: &mut Clay) -> Finish {
             slung(c, v(x, 1.03, -0.45), 1.35, 0.1, orange());
             c.tube(v(x, 1.03, 0.9));
         }
-        c.bevel = 0.05;
-        c.paint(slate());
-        c.turned(v(1.05, 1.08, -0.4), Vec3::Z, &[(0.0, 0.2), (0.05, 0.23), (1.05, 0.23), (1.15, 0.19)], 14);
-        c.paint(dark());
-        for k in 0..6 {
-            let (s, z) = (k as f32 * TAU / 6.0).sin_cos();
-            c.turned(v(1.05 + s * 0.12, 1.08 + z * 0.12, 0.74), Vec3::Z, &[(0.0, 0.045), (0.03, 0.045)], 7);
-        }
+        // Where the pods go that are bought (`extras::longbow_pods`).
+        gunmetal(c).cuboid(v(1.05, 1.3, 0.15), v(0.16, 0.12, 0.8));
         // Tailplane, and the wheels on their struts.
         c.paint(grey());
         wing(c, (0.1, 1.72, -3.5, -4.05), (1.1, 1.72, -3.65, -4.05), 0.1);
