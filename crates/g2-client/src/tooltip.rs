@@ -153,14 +153,23 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
     let mut out = Vec::new();
     for (a, key) in def.abilities.iter().zip(crate::keys::ABILITIES) {
         let key = keys.shown(key);
-        let mut s = format!("{key}: {}, {}", a.name, ability_effect(a.kind));
+        let does = match a.kind {
+            g2_sim::defs::AbilityKind::Switch if def.trip > g2_sim::Fx::ZERO => {
+                "lets enemies pass until you set it off, and back".to_owned()
+            }
+            kind => ability_effect(kind),
+        };
+        let mut s = format!("{key}: {}, {does}", a.name);
         if a.cooldown_ticks > 0 {
             s += &format!(", every {}", seconds(a.cooldown_ticks));
         }
         out.push(s);
     }
-    if let Some(b) = def.blast {
+    if let Some(b) = def.blast.filter(|b| b.damage > 0) {
         let mut s = format!("Blows up for {} within {} when destroyed", shown(b.damage), b.radius.to_f32().round());
+        if def.blast_delay > 0 {
+            s += &format!(", {} later", seconds(def.blast_delay));
+        }
         if let Some(u) = def.blast_by {
             s += &format!(", once {} is researched", g2_rules::rules().upgrade(u).name);
         }
@@ -173,6 +182,8 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
             };
         }
         out.push(s);
+    } else if let Some(c) = def.blast.and_then(|b| b.cloud) {
+        out.push(format!("Leaves {} when destroyed", lies(c)));
     }
     out
 }
@@ -194,9 +205,12 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                 Act::Steal { credits } => format!("takes ${credits} from a supply center"),
                 Act::Hijack => "takes a vehicle for good".to_owned(),
                 Act::Unman => "kills a vehicle's crew".to_owned(),
-                Act::Sabotage { ticks, credits } => {
-                    format!("goes into a building: ${credits} from a supply center, others stop for {}", seconds(ticks))
-                }
+                Act::Sabotage { ticks, network, credits } => format!(
+                    "goes into a building: ${credits} from a supply center, factories and power stop for {}, a Network \
+                     Center for {}, what a command center, a superweapon or an EU Tech Lab charges starts over",
+                    seconds(ticks),
+                    seconds(network)
+                ),
                 Act::Charge { fuse: Some(f), blast, .. } => {
                     format!("charge of {} on a {} fuse", shown(blast.damage), seconds(f))
                 }

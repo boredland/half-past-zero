@@ -153,3 +153,36 @@ fn the_computer_captures_derricks() {
         assert_eq!(held > 0, wants, "{level:?} held {held}");
     }
 }
+
+/// From an oil field's worth of wells on, the computer puts by what it costs to learn how before it trains anybody
+/// else: out of what happened to be left it might never.
+#[test]
+fn the_computer_saves_up_to_capture_many() {
+    for (wells, saves) in [(7i64, false), (8, true)] {
+        let mut map = crater_ridge();
+        let site =
+            |i: i64| TechSite { kind: Tech::Derrick, at: Vec2::from_int(40 + 20 * i, 160), facing: Angle::degrees(0) };
+        map.tech = (0..wells).map(site).collect();
+        // The first seat of a mission is a person's.
+        let forces = vec![
+            Force::new(0, rules().command_center(Faction::Gla), 340, 340),
+            Force::new(1, rules().command_center(Faction::Eu), 60, 60),
+            Force::new(1, EU_BARRACKS, 60, 120),
+            Force::new(1, EU_FACTORY, 120, 60),
+            // With nobody who earns it would sell them again.
+            Force::new(1, EU_SUPPLY, 20, 60),
+            Force::new(1, EU_HARVESTER, 20, 90),
+        ];
+        let mut s = seated(map, &[(Faction::Gla, None), (Faction::Eu, Some(AiLevel::Normal))], forces);
+        // Too little to learn it, enough for a man.
+        s.setup.players[1].starting_credits = 900;
+        let mut w = World::with_mission(&s.setup, s.rules, g2_sim::MissionId(0), g2_sim::mission::Difficulty::Normal);
+        let mut trained = false;
+        for _ in 0..10 * S {
+            w.step();
+            // The command center's constructors come out of another purse.
+            trained |= [EU_BARRACKS, EU_FACTORY].iter().any(|&f| !w.entity(first(&w, P1, f)).unwrap().queue.is_empty());
+        }
+        assert_eq!(trained, !saves, "{wells} wells");
+    }
+}
