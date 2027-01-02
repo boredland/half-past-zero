@@ -1214,7 +1214,7 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
         },
         3 => {
             let flies = t.get("speed", |v| match flown(v)? {
-                (speed, Some((start, gain))) => Ok(Flies { start, speed, gain }),
+                (speed, Some((start, gain)), None) => Ok(Flies { start, speed, gain }),
                 _ => Err(v.err("expected { from, to, gain }")),
             })?;
             PowerKind::Flyby(Flyby {
