@@ -642,7 +642,8 @@ pub enum AbilityKind {
     /// The charges with no fuse that the unit has set (`Act::Charge`) go off.
     TouchOff,
     /// Turns what it has one way or the other on, or off again: its `Def::other` weapon in place
-    /// of the first, or a plant's `Def::overcharge`.
+    /// of the first, a plant's `Def::overcharge`, or a trap's waiting for orders instead of an enemy
+    /// (`Def::trip`).
     Switch,
     /// It is fitted out for `credits` and is an `into` after `ticks`.
     Refit { into: DefId, credits: i64, ticks: u32 },
@@ -699,9 +700,10 @@ pub enum Act {
     /// Kills a vehicle's crew: it stands there for whoever's infantry gets in first.
     Unman,
     /// The unit goes into the building and is gone. A power plant takes all its owner's plants
-    /// off the grid for `ticks`, a supply center loses its owner `credits`, any other stops
-    /// for `ticks`.
-    Sabotage { ticks: u32, credits: i64 },
+    /// off the grid for `ticks`, a supply center loses its owner `credits`, a factory stops for
+    /// `ticks` and a network center for `network`, and what a command center, a superweapon or the
+    /// lab with the plans is charging starts over (`Def::sabotaged`).
+    Sabotage { ticks: u32, network: u32, credits: i64 },
     /// A charge on a building or vehicle that goes off after `fuse` ticks, or without one at
     /// the unit's `TouchOff`. Whoever sets it then runs `flees` away from it.
     Charge { fuse: Option<u32>, blast: Blast, flees: Fx },
@@ -740,7 +742,8 @@ impl Act {
             // A computer gets into what a flag can be run up on, and no further (Zero Hour's `ActionManager`).
             Act::Disable { .. } => Act::Capture.takes(def),
             Act::Steal { .. } => matches!(role, Some(BuildingRole::SupplyCenter)),
-            Act::Sabotage { .. } | Act::Bug { .. } => def.is_building() && !fixed,
+            Act::Sabotage { .. } => def.sabotaged().is_some(),
+            Act::Bug { .. } => def.is_building() && !fixed,
             Act::Charge { .. } => def.is_building() || vehicle,
             Act::Trap { .. } => def.is_building(),
             Act::Knife { .. } => def.is_unit() && def.armour == Armour::Infantry && def.crowd == 0,
@@ -755,6 +758,20 @@ impl Act {
     pub fn any_side(&self) -> bool {
         matches!(self, Act::Disguise | Act::Rig { .. } | Act::Trap { .. } | Act::Tow)
     }
+}
+
+/// What becomes of a building somebody sabotages (`Act::Sabotage`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sabotaged {
+    /// Its owner loses money.
+    Robbed,
+    /// All its owner's plants are off.
+    Dark,
+    /// What it charges starts over.
+    Recharges,
+    Stops,
+    /// It stops for a shorter while, and who works in it too.
+    Offline,
 }
 
 /// What an ability is aimed at, and from how far.
@@ -1003,6 +1020,9 @@ pub struct Def {
     pub still: bool,
     /// Its shots don't give it away.
     pub quiet: bool,
+    /// A house that only such hold doesn't look held to their enemies, who leave it alone, until
+    /// they are found in it (`World::secret`).
+    pub furtive: bool,
     /// It can go down a rope (`AbilityKind::Drop`; Zero Hour's `CAN_RAPPEL`).
     pub ropes: bool,
     /// How far it sees from its middle (Zero Hour's `ShroudClearingRange`); zero for what the map
@@ -1097,6 +1117,8 @@ pub struct Def {
     pub ignores: &'static [UpgradeId],
     /// Its `blast` is there only once its player has researched this.
     pub blast_by: Option<UpgradeId>,
+    /// How long after it is gone its `blast` goes off: at once without it.
+    pub blast_delay: u32,
     /// What its `blast` is once its player has researched this.
     pub better_blast: Option<(UpgradeId, Blast)>,
     /// The weapon it has in place of the first once switched over (`AbilityKind::Switch`).
@@ -1342,6 +1364,25 @@ impl Def {
     pub fn can_garrison(&self) -> bool {
         let able = self.weapon().is_some() || !self.abilities.is_empty();
         self.is_unit() && !self.flies() && self.armour == Armour::Infantry && able && self.crowd == 0
+    }
+
+    /// What sabotaging it does; `None` for a building nobody can sabotage: labs, markets and drop zones
+    /// among them.
+    ///
+    /// src: the `Sabotage*CrateCollide` modules of Zero Hour's `GLAInfantrySaboteur` and the kinds of
+    /// building each takes. The Strategy Center is with the superweapons there, and the one for the
+    /// Supply Drop Zone is commented out.
+    pub fn sabotaged(&self) -> Option<Sabotaged> {
+        let plans = self.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Plan(_)));
+        match self.role()? {
+            BuildingRole::SupplyCenter => Some(Sabotaged::Robbed),
+            BuildingRole::PowerPlant => Some(Sabotaged::Dark),
+            BuildingRole::CommandCenter | BuildingRole::Superweapon => Some(Sabotaged::Recharges),
+            BuildingRole::Lab if plans => Some(Sabotaged::Recharges),
+            BuildingRole::Lab if self.taps.is_some() => Some(Sabotaged::Offline),
+            BuildingRole::Factory => Some(Sabotaged::Stops),
+            _ => None,
+        }
     }
 
     pub fn role(&self) -> Option<BuildingRole> {
@@ -1640,8 +1681,9 @@ pub enum PowerKind {
     /// them.
     CashHack { credits: i64 },
     /// A building of `def` stands at the point, finished, after `delay_ticks`: open ground, as
-    /// for any building.
-    Raise { def: DefId, delay_ticks: u32 },
+    /// for any building. What goes off there meanwhile, each so many ticks after the call, are its
+    /// `quakes`.
+    Raise { def: DefId, delay_ticks: u32, quakes: &'static [(u32, Blast)] },
     /// The player's own ground units within `radius` of the point are stealth units from now on.
     Scramble { radius: Fx },
     /// `count` things of `def` (`Order::Strike`), one every `every_ticks` after `delay_ticks`, fly
@@ -1693,8 +1735,9 @@ pub struct Upgrade {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Effect {
     /// Weapon damage, in percent of normal.
-    /// Of `top`, the guns on top of it (`Def::guns`), else all the others.
-    Damage { percent: i32, top: bool },
+    /// Of `top`, the guns on top of it (`Def::guns`), else all the others. With `ground`, what it does
+    /// to aircraft stays what it is if that is another figure (`Weapon::air_damage`).
+    Damage { percent: i32, top: bool, ground: bool },
     /// Rate of fire, in percent of normal (Zero Hour's `RATE_OF_FIRE`): the time between shots
     /// and a clip's reload are divided by it.
     Rate { percent: i32 },
