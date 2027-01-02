@@ -3228,6 +3228,7 @@ pub fn clouds(sim: &Sim) -> impl Iterator<Item = g2_sim::world::Cloud> {
         Some(Cloud {
             owner: e.owner?,
             at: e.pos,
+            under: e.under,
             radius: poison.radius * Fx::from_int(wide as i64) / Fx::from_int(3),
             damage: poison.damage,
             kind: poison.kind,
