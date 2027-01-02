@@ -5,7 +5,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use g2_sim::defs::{Armour, BuildingRole, Def, GeneralId, PowerKind, Tech};
+use g2_sim::defs::{Armour, Blast, BuildingRole, DamageKind, Def, GeneralId, PowerKind, Tech, Weapon};
 use g2_sim::{Class, Faction};
 
 use crate::theme::{ACCENT, veil};
@@ -75,6 +75,30 @@ pub(crate) enum Icon {
     Duck,
     Star,
     Fire,
+    /// A satellite that looks down.
+    Satellite,
+    /// A cogwheel broken in two.
+    Sabotage,
+    /// A grenade that flashes.
+    Grenade,
+    /// Shells side by side.
+    Shells,
+    /// Poison.
+    Toxin,
+    /// Many small rockets on their way.
+    Rockets,
+    /// The cloud of a nuclear bomb.
+    Nuke,
+    /// Two coils and a spark between them.
+    Overcharge,
+    /// A man in the sights.
+    Crew,
+    /// Somebody who would not be recognised.
+    Mask,
+    /// A car with a charge on its roof.
+    CarBomb,
+    /// A hook on a cable.
+    Hook,
     /// A man on a rope.
     Rope,
     /// A phone with a heart on its screen.
@@ -122,7 +146,7 @@ pub(crate) enum Icon {
     Unlinked,
 }
 
-const ICONS: [Icon; 54] = [
+const ICONS: [Icon; 66] = [
     Icon::Infantry,
     Icon::Vehicle,
     Icon::Aircraft,
@@ -145,6 +169,18 @@ const ICONS: [Icon; 54] = [
     Icon::Duck,
     Icon::Star,
     Icon::Fire,
+    Icon::Satellite,
+    Icon::Sabotage,
+    Icon::Grenade,
+    Icon::Shells,
+    Icon::Toxin,
+    Icon::Rockets,
+    Icon::Nuke,
+    Icon::Overcharge,
+    Icon::Crew,
+    Icon::Mask,
+    Icon::CarBomb,
+    Icon::Hook,
     Icon::Rope,
     Icon::Phone,
     Icon::Howitzer,
@@ -216,6 +252,26 @@ impl Icon {
                 BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel => Icon::Building,
             },
             Class::SupplyPile => Icon::Supply,
+        }
+    }
+
+    /// The weapon a unit switches to, by what it does that its first does not.
+    pub(crate) fn of_weapon(w: &Weapon) -> Icon {
+        let cloud = w.shell.and_then(|s| s.residue).or(w.residue).map(|c| c.kind);
+        match cloud {
+            _ if w.empties > 0 => Icon::Grenade,
+            _ if w.neutron > g2_sim::Fx::ZERO => Icon::Shells,
+            Some(DamageKind::Poison) => Icon::Toxin,
+            _ => Icon::Missile,
+        }
+    }
+
+    /// What a unit lets go of on command, by what it leaves: fire, fallout, or nothing.
+    pub(crate) fn of_bomb(b: &Blast) -> Icon {
+        match b.cloud.map(|c| c.kind) {
+            Some(DamageKind::Flame) => Icon::Fire,
+            Some(DamageKind::Radiation) => Icon::Nuke,
+            _ => Icon::Rockets,
         }
     }
 
@@ -350,6 +406,181 @@ fn shape(icon: Icon, p: Vec2) -> f32 {
                 v(32.0 + s * r, 33.0 - c * r)
             };
             poly(p, &std::array::from_fn::<_, 10, _>(tip))
+        }
+        Icon::Satellite => {
+            // Its body between two panels, its dish turned down, and what it sends.
+            let (sin, cos) = (-0.35f32).sin_cos();
+            let d = p - v(32.0, 22.0);
+            let m = v(d.x * cos + d.y * sin, d.y * cos - d.x * sin);
+            let q = v(m.x.abs(), m.y);
+            let bars = ((q.x - 19.5).abs() - 3.3).abs() - 0.8;
+            let panel = minus(rect(q, v(19.5, 0.0), v(9.5, 8.0), 0.5), bars.min(q.y.abs() - 0.8));
+            let wave = |r: f32| {
+                let w = m - v(0.0, 17.0);
+                ((w.length() - r).abs() - 1.7).max(w.x.abs() - w.y * 0.8)
+            };
+            union(&[
+                rect(q, v(0.0, -1.0), v(6.0, 9.0), 1.5),
+                rect(q, v(0.0, 0.0), v(11.0, 1.5), 0.0),
+                panel,
+                circle(q, v(0.0, 18.0), 8.5).max(q.y - 16.0),
+                wave(11.0),
+                wave(18.0),
+            ])
+        }
+        Icon::Sabotage => {
+            // A cogwheel broken in two, its halves apart.
+            let half = |c: Vec2, side: f32| {
+                let q = p - c;
+                let turn = std::f32::consts::FRAC_PI_4;
+                let (sin, cos) = ((q.y.atan2(q.x) + turn / 2.0).rem_euclid(turn) - turn / 2.0).sin_cos();
+                let tooth = rect(v(cos, sin) * q.length(), v(21.0, 0.0), v(5.0, 4.2), 1.0);
+                let wheel = minus(circle(p, c, 18.5).min(tooth), circle(p, c, 7.0));
+                // The break runs in a zigzag from top to bottom.
+                let crack = q.x + q.y * 0.35 + ((q.y / 9.0).rem_euclid(2.0) - 1.0).abs() * 7.0 - 3.5;
+                wheel.max(side * crack * 0.75)
+            };
+            half(v(27.0, 35.0), 1.0).min(half(v(37.0, 29.0), -1.0))
+        }
+        Icon::Grenade => {
+            let ray = |x: f32, y: f32, k: f32| seg(p, v(x, y), v(x, y) + v(x - 29.0, y - 36.0).normalize() * k, 1.7);
+            union(&[
+                minus(
+                    rect(p, v(29.0, 41.0), v(9.5, 17.0), 3.0),
+                    union(&[rect(p, v(29.0, 35.0), v(10.0, 1.3), 0.0), rect(p, v(29.0, 47.0), v(10.0, 1.3), 0.0)]),
+                ),
+                rect(p, v(29.0, 19.0), v(5.5, 4.0), 1.0),
+                seg(p, v(30.0, 14.0), v(40.0, 15.0), 1.9),
+                seg(p, v(40.0, 15.0), v(42.0, 28.0), 1.9),
+                minus(circle(p, v(18.5, 15.5), 5.5), circle(p, v(18.5, 15.5), 2.7)),
+                ray(51.0, 27.0, 7.0),
+                ray(51.0, 41.0, 8.0),
+                ray(49.0, 53.0, 7.0),
+                ray(9.0, 31.0, 5.0),
+                ray(9.0, 42.0, 5.0),
+                ray(11.0, 53.0, 5.0),
+            ])
+        }
+        Icon::Shells => {
+            let shell = |x: f32, top: f32| {
+                let q = v((p.x - x).abs(), p.y);
+                let nose = [v(-1.0, top), v(1.5, top), v(5.0, top + 7.0), v(6.8, top + 16.0), v(-1.0, top + 16.0)];
+                let case = rect(q, v(0.0, (top + 76.0) / 2.0), v(6.8, (40.0 - top) / 2.0), 0.5);
+                poly(q, &nose).min(case).min(rect(q, v(0.0, 58.0), v(7.8, 1.8), 0.5))
+            };
+            shell(13.0, 18.0).min(shell(32.0, 5.0)).min(shell(51.0, 18.0))
+        }
+        Icon::Toxin => {
+            // A skull over crossed bones.
+            let q = v((p.x - 32.0).abs(), p.y);
+            let skull = circle(q, v(0.0, 22.0), 16.0).min(rect(q, v(0.0, 37.0), v(9.0, 6.5), 2.5));
+            let holes = union(&[
+                circle(q, v(6.5, 24.0), 4.3),
+                poly(q, &[v(-1.0, 29.0), v(0.0, 29.0), v(2.4, 34.0), v(-1.0, 34.0)]),
+                rect(q, v(0.0, 42.0), v(1.0, 3.5), 0.0),
+                rect(q, v(5.0, 42.0), v(1.0, 3.5), 0.0),
+            ]);
+            let bone = |k: f32| {
+                let (a, b) = (v(32.0 - 23.0 * k, 43.0), v(32.0 + 23.0 * k, 57.0));
+                let end = |c: Vec2| circle(p, c + v(0.0, -3.0), 3.4).min(circle(p, c + v(0.0, 3.0), 3.4));
+                union(&[seg(p, a, b, 2.3), end(a), end(b)])
+            };
+            minus(bone(1.0).min(bone(-1.0)), skull - 2.5).min(minus(skull, holes))
+        }
+        Icon::Rockets => {
+            // Up to the right, one behind the other, each on its trail.
+            let a = std::f32::consts::FRAC_1_SQRT_2;
+            let rocket = |c: Vec2| {
+                let d = p - c;
+                let m = v((d.x * a + d.y * a).abs(), (d.y - d.x) * a);
+                union(&[
+                    poly(m, &[v(-1.0, -12.0), v(3.4, -5.0), v(3.4, 9.0), v(-1.0, 9.0)]),
+                    poly(m, &[v(2.0, 2.0), v(7.5, 9.0), v(7.5, 12.0), v(2.0, 9.5)]),
+                    seg(m, v(0.0, 14.5), v(0.0, 19.0), 1.6),
+                ])
+            };
+            rocket(v(19.0, 20.0)).min(rocket(v(36.0, 32.0))).min(rocket(v(49.0, 17.0))).min(rocket(v(21.0, 49.0)))
+        }
+        Icon::Nuke => {
+            let q = v((p.x - 32.0).abs(), p.y);
+            let cap = union(&[
+                circle(q, v(0.0, 16.0), 12.0),
+                circle(q, v(13.0, 20.0), 9.5),
+                rect(q, v(0.0, 25.0), v(17.0, 4.5), 4.0),
+            ]);
+            let stem = poly(q, &[v(-1.0, 32.5), v(5.5, 32.5), v(5.0, 42.0), v(11.0, 53.0), v(-1.0, 53.0)]);
+            let foot = union(&[
+                circle(q, v(13.0, 54.0), 5.0),
+                circle(q, v(22.0, 56.0), 3.5),
+                rect(q, v(0.0, 56.0), v(20.0, 3.0), 1.0),
+            ]);
+            union(&[cap, stem, foot])
+        }
+        Icon::Overcharge => {
+            let q = v((p.x - 32.0).abs(), p.y);
+            let coil =
+                (0..5).map(|i| rect(q, v(21.5, 19.0 + 8.0 * i as f32), v(7.5, 2.7), 2.5)).fold(f32::MAX, f32::min);
+            union(&[
+                coil,
+                rect(q, v(21.5, 34.0), v(3.6, 20.0), 0.5),
+                circle(q, v(21.5, 10.0), 5.5),
+                rect(p, v(32.0, 57.0), v(30.0, 2.8), 1.0),
+                poly(p, &[v(35.0, 12.0), v(25.0, 31.0), v(31.5, 31.0), v(28.0, 48.0), v(39.0, 26.0), v(32.5, 26.0)]),
+            ])
+        }
+        Icon::Crew => {
+            let (q, c) = (v((p.x - 32.0).abs(), p.y), v(32.0, 32.0));
+            let man =
+                circle(q, v(0.0, 25.0), 6.0).min(rect(q, v(0.0, 43.0), v(11.5, 10.0), 6.0).max(circle(p, c, 17.5)));
+            let m = (p - c).abs();
+            union(&[
+                circle(p, c, 22.0).abs() - 2.0,
+                seg(m, v(20.0, 0.0), v(28.0, 0.0), 1.9),
+                seg(m, v(0.0, 20.0), v(0.0, 28.0), 1.9),
+                man,
+            ])
+        }
+        Icon::Mask => {
+            // A woollen mask with a slit for the eyes.
+            let q = v((p.x - 32.0).abs(), p.y);
+            let head = circle(q, v(0.0, 25.0), 19.0).min(rect(q, v(0.0, 36.0), v(17.0, 15.0), 6.0));
+            let slit = rect(q, v(0.0, 25.0), v(14.0, 5.5), 5.0);
+            let eyes = circle(q, v(6.5, 25.0), 2.7);
+            let mouth = rect(q, v(0.0, 41.0), v(5.0, 1.6), 1.5);
+            let neck = poly(q, &[v(-1.0, 53.0), v(15.0, 53.0), v(25.0, 60.0), v(-1.0, 60.0)]);
+            union(&[minus(head, minus(slit, eyes).min(mouth)), neck])
+        }
+        Icon::CarBomb => {
+            let q = v((p.x - 32.0).abs(), p.y);
+            let body = union(&[
+                rect(p, v(32.0, 45.0), v(28.0, 6.5), 3.0),
+                poly(p, &[v(13.0, 40.0), v(20.0, 28.0), v(43.0, 28.0), v(51.0, 40.0)]),
+            ]);
+            let glass = poly(p, &[v(18.5, 38.5), v(22.5, 31.0), v(30.5, 31.0), v(30.5, 38.5)])
+                .min(poly(p, &[v(33.5, 38.5), v(33.5, 31.0), v(41.5, 31.0), v(46.0, 38.5)]));
+            let wheel = circle(q, v(16.5, 51.0), 6.5);
+            let stick = |x: f32| rect(p, v(x, 20.0), v(3.0, 6.0), 1.2);
+            let spark = |x: f32, y: f32| seg(p, v(48.0, 7.0) + v(x, y) * 3.0, v(48.0, 7.0) + v(x, y) * 6.0, 1.2);
+            union(&[
+                minus(minus(body, glass), wheel - 1.8),
+                minus(wheel, circle(q, v(16.5, 51.0), 2.4)),
+                stick(24.5),
+                stick(32.0),
+                stick(39.5),
+                seg(p, v(39.5, 13.0), v(45.5, 8.0), 1.2),
+                spark(1.0, 0.0).min(spark(0.7, 0.7)).min(spark(0.7, -0.7)).min(spark(0.0, -1.0)).min(spark(0.0, 1.0)),
+            ])
+        }
+        Icon::Hook => {
+            let c = v(32.0, 42.0);
+            let bow = (circle(p, c, 12.0).abs() - 4.0).max((32.0 - p.x).min(42.0 - p.y));
+            union(&[
+                rect(p, v(32.0, 7.0), v(1.6, 7.0), 0.5),
+                minus(circle(p, v(32.0, 18.0), 7.0), circle(p, v(32.0, 18.0), 2.8)),
+                seg(p, v(32.0, 24.0), v(32.0, 30.0), 3.8),
+                bow,
+                poly(p, &[v(12.5, 43.0), v(27.5, 43.0), v(19.0, 31.0)]),
+            ])
         }
         // A man on a rope over a roof.
         Icon::Rope => union(&[
