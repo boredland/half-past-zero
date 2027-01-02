@@ -141,7 +141,7 @@ id = "ap_rockets"
 name = "AP Rockets"
 cost = 2000
 research_time = 60
-effects = [{ unit = "gla_rpg", effect = "damage", percent = 125 }, { unit = "gla_rocket_buggy", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 125 }]
+effects = [{ unit = "gla_rpg", effect = "damage", percent = 125 }, { unit = "gla_rocket_buggy", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 125, ground = true }]
 
 # What they do and shoot teaches them twice as much.
 [[upgrade]]

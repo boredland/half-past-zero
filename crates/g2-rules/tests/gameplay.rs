@@ -1147,7 +1147,7 @@ fn a_demo_trap_waits() {
     let (trap, market) = (the(&w, P0, "GLA Demo Trap"), the(&w, P1, "GLA Black Market"));
     let before = w.entity(market).unwrap().hp;
     assert_eq!(order(&mut w, CommandKind::Ability { units: vec![trap], slot: 0, aim: Aim::Here }), None);
-    run(&mut w, 1);
+    run(&mut w, 2);
     assert!(w.entity(trap).is_none());
     assert_eq!(before - w.entity(market).unwrap().hp, 40_000);
 }

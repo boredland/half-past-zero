@@ -149,7 +149,7 @@ fn does(effect: g2_sim::defs::Effect) -> String {
     use g2_sim::defs::{Effect, HP_SCALE};
     let more = |percent: i32| format!("{}{}%", if percent < 100 { "-" } else { "+" }, (percent - 100).abs());
     match effect {
-        Effect::Damage { percent, top } => {
+        Effect::Damage { percent, top, .. } => {
             format!("{} damage{}", more(percent), if top { " of the gun on top" } else { "" })
         }
         Effect::Rate { percent } => format!("{} rate of fire", more(percent)),
