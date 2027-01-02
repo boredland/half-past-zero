@@ -117,7 +117,7 @@ fn easy_sends_its_teams_at_the_signal_only() {
 #[test]
 fn easy_uses_no_generals_powers() {
     let r = rules();
-    let rich: &'static Rules = Box::leak(Box::new(Rules { ranks: &[(0, 1), (0, 20)], ..*r }));
+    let rich: &'static Rules = Box::leak(Box::new(Rules { ranks: &[(0, 1), (0, 20), (0, 0), (0, 0), (0, 0)], ..*r }));
     let powers = |level: AiLevel| {
         let mut s = setup((Faction::Apa, None), Some(level));
         s.players[1].ai = Some(level);

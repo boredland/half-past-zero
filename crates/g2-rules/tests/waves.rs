@@ -3,7 +3,7 @@
 use g2_rules::generals::{PRISM, ZENITH};
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
-use g2_sim::defs::{Cause, GeneralId, Squad, Task, Timing, Waves};
+use g2_sim::defs::{Cause, GeneralId, Prey, Squad, Task, Timing, Waves};
 use g2_sim::map::{Side, Way};
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Rules, Vec2, World};
@@ -277,7 +277,16 @@ fn reaches_us(r: &'static Rules, faction: Faction, def: DefId) -> bool {
 #[test]
 fn artillery_that_sets_up_goes_along() {
     let units = &[(APA_SUNSTORM, 1, 1)];
-    let squad = Squad { cause: Cause::Wave(0), task: Task::Attack, side: None, wait: 0, refills: false, units };
+    let squad = Squad {
+        cause: Cause::Wave(0),
+        task: Task::Attack,
+        side: None,
+        wait: 0,
+        refills: false,
+        units,
+        fitted: None,
+        prey: Prey::Dear,
+    };
     let r = only(Faction::Apa, &[squad], APA_SUNSTORM);
     assert!(reaches_us(r, Faction::Apa, APA_SUNSTORM));
 }
@@ -286,7 +295,16 @@ fn artillery_that_sets_up_goes_along() {
 /// the eight men who were to ride in it waited for good.
 #[test]
 fn the_fewest_come_first() {
-    let squad = |units| Squad { cause: Cause::Wave(0), task: Task::Guard, side: None, wait: 0, refills: false, units };
+    let squad = |units| Squad {
+        cause: Cause::Wave(0),
+        task: Task::Guard,
+        side: None,
+        wait: 0,
+        refills: false,
+        units,
+        fitted: None,
+        prey: Prey::Dear,
+    };
     let squads = [squad(&[(GLA_SCORPION, 1, 40)]), squad(&[(GLA_BATTLE_BUS, 1, 1)])];
     let mut w = World::new(&setup(Faction::Gla, None, AiLevel::Hard), only(Faction::Gla, &squads, GLA_BATTLE_BUS));
     let count = |w: &World, def| w.entities().filter(|e| e.def == def).count();

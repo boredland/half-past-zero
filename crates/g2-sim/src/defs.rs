@@ -1554,6 +1554,10 @@ pub struct Squad {
     pub wait: u32,
     /// Each it loses is replaced at once.
     pub refills: bool,
+    /// What it goes for first once it is at the enemy's.
+    pub prey: Prey,
+    /// What those of it that can be refitted are made into (the side's def); left to chance if none.
+    pub fitted: Option<DefId>,
     /// Of which units (the side's defs) how many at least, and how many it wants.
     pub units: &'static [(DefId, u32, u32)],
 }
@@ -1567,6 +1571,28 @@ pub enum Cause {
     Invaded(Sort, u32),
     /// The enemy has so many. Of these squads there is one at a time.
     Has(Sort, u32),
+    /// A vehicle stands somewhere with nobody in it.
+    Crewless,
+}
+
+/// What a squad goes for first, by Zero Hour's "attack priority" sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prey {
+    /// What costs the enemy most.
+    Dear,
+    /// Where its money comes from.
+    Supply,
+    /// Its power plants.
+    Power,
+}
+
+/// What the computer spends its general's points on in a skirmish: one of these lists.
+#[derive(Clone, Copy, Debug)]
+pub struct Studies {
+    pub faction: Faction,
+    /// Empty: all of the side's who have none of their own.
+    pub generals: &'static [GeneralId],
+    pub lists: &'static [&'static [ScienceId]],
 }
 
 /// What kind of the enemy's a squad is the answer to.
@@ -1593,6 +1619,8 @@ pub enum Task {
     Guard,
     /// Goes along with the next that attacks.
     Join,
+    /// Gets into what stands about with nobody in it, and fights with that.
+    Board,
 }
 
 /// A power a player uses from the points sheet or a superweapon. Aimed at a point the player has
@@ -1844,6 +1872,8 @@ pub struct Rules {
     pub easy: &'static [Teams],
     /// How `Normal` and `Hard` attack, and with what.
     pub waves: [(Timing, &'static [Waves]); 2],
+    /// What every computer opponent spends its points on in a skirmish.
+    pub studies: &'static [Studies],
     /// The missions, by `MissionId` (`crate::mission`).
     pub missions: &'static [crate::mission::Mission],
 }
@@ -1928,6 +1958,13 @@ impl Rules {
         let own = all.iter().find(|w| w.faction == faction && general.is_some_and(|g| w.generals.contains(&g)));
         let waves = own.or_else(|| all.iter().find(|w| w.faction == faction && w.generals.is_empty()))?;
         Some((timing, waves))
+    }
+
+    /// What a computer opponent of `faction` under `general` may spend its points on.
+    pub fn studies_of(&self, faction: Faction, general: Option<GeneralId>) -> &'static [&'static [ScienceId]] {
+        let own = self.studies.iter().find(|s| general.is_some_and(|g| s.generals.contains(&g)));
+        let side = || self.studies.iter().find(|s| s.faction == faction && s.generals.is_empty());
+        own.or_else(side).map_or(&[], |s| s.lists)
     }
 
     /// The teams of an Easy opponent of `faction` under `general`.

@@ -323,7 +323,9 @@ fn a_blast_trap_throws_tanks() {
     let at = w.entity(tank).unwrap().pos;
     // It may have gone off by itself.
     order(&mut w, P0, CommandKind::Ability { units: vec![trap], slot: 0, aim: Aim::Here });
-    assert!(w.entity(tank).unwrap().thrown.is_some() && w.entity(far).unwrap().thrown.is_none());
+    // It beeps for a second first.
+    until(&mut w, 2 * S, "the blast", |w| w.entity(tank).unwrap().thrown.is_some());
+    assert!(w.entity(far).unwrap().thrown.is_none());
     until(&mut w, 10 * S, "it lies still", |w| w.entity(tank).unwrap().thrown.is_none());
     assert!(w.entity(tank).unwrap().pos.x > at.x + g2_sim::Fx::ONE);
 }
