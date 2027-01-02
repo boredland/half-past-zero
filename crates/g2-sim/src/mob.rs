@@ -223,7 +223,7 @@ impl World {
                     } else if free
                         && e.order == Order::Idle
                         && !moves
-                        && self.parted(one, self.entities.get(id).unwrap())
+                        && !self.nav.side(e.place()).meets(self.nav.side(here))
                     {
                         // Right above or below the others.
                         new = Some(walk(here));
