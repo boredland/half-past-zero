@@ -1634,6 +1634,7 @@ resists = "plane"
 radius = 24
 body = [88, 77]
 speed = 125
+damaged_speed = 75
 sight = 100
 flies = true
 experience = 40
@@ -1648,26 +1649,45 @@ resists = "plane"
 radius = 12
 body = [45, 41]
 speed = 120
+damaged_speed = 120
 sight = 300
 flies = true
 experience = 40
 
-# Its speed is on the way in and out; the power says how fast it circles.
+# The big bomber: the heavy fuel air bomb and a carpet of bombs come from it.
+[[unit]]
+id = "eu_heavy_bomber"
+name = "EU Heavy Bomber"
+faction = "eu"
+hp = 1000
+armour = "heavy"
+resists = "plane"
+radius = 35
+body = [128, 107]
+speed = 200
+damaged_speed = 180
+sight = 100
+flies = true
+experience = 40
+
+# Its speed is on the way in and out; the power says how fast it circles. The gatling gun's spins up within three
+# shots, here it is at its full rate from the start.
 [[unit]]
 id = "eu_gunship"
 name = "EU Gunship"
 faction = "eu"
 hp = 600
 armour = "heavy"
-resists = "plane"
+resists = "gunship"
 radius = 24
 body = [81, 78]
 speed = 290
+damaged_speed = 200
 flies = true
 sight = 300
 experience = 40
-weapon = { damage = 90, kind = "gatling", range = 500, cooldown = 0.1 }
-second_weapon = { damage = 80, kind = "explosion", range = 500, cooldown = 0.3, shell = { radius = 25, speed = 500 } }
+weapon = { damage = 90, kind = "gatling", range = 500, cooldown = "1 tick" }
+second_weapon = { damage = 80, kind = "explosion", range = 500, cooldown = 0.3, shell = { radius = 25, speed = 999 } }
 
 [[unit]]
 id = "apa_cargo_plane"
@@ -1679,6 +1699,7 @@ resists = "plane"
 radius = 24
 body = [84, 83]
 speed = 125
+damaged_speed = 75
 sight = 100
 flies = true
 experience = 40
@@ -1693,6 +1714,7 @@ resists = "plane"
 radius = 24
 body = [95, 97]
 speed = 125
+damaged_speed = 75
 sight = 100
 flies = true
 experience = 50
@@ -1707,6 +1729,7 @@ resists = "plane"
 radius = 24
 body = [84, 66]
 speed = 125
+damaged_speed = 75
 sight = 100
 flies = true
 experience = 40

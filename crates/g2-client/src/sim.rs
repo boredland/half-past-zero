@@ -885,6 +885,14 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     stood: fire.stood(target, at).filter(|_| killed),
                 })
             }
+            g2_sim::world::Event::Raked { shooter, from, at } => {
+                let plane = world.entity(shooter);
+                let mut shot = Shot::line(from, at, crate::fx::Look::Bullets { heavy: true }, plane.map(|p| p.def));
+                if let (Shot::Hit { air, hull, nth: n, .. }, Some(p)) = (&mut shot, plane) {
+                    (*air, *hull, *n) = ((height_of(world, p), 0.0), facing(p), tick / 2);
+                }
+                hits.0.push(shot);
+            }
             g2_sim::world::Event::Fired { shooter, from, at, lands, source } => hits.0.push(Shot::Shell {
                 from,
                 at,

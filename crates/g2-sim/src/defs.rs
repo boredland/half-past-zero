@@ -566,19 +566,10 @@ impl Weapon {
     /// How many ticks a shot that flies at `speed`, straight, takes to a point `run` away.
     pub fn bolt_ticks(&self, speed: Fx, run: Fx) -> u32 {
         let speed = self.scaled(self.near, speed, run);
-        let ticks = match self.thrust {
-            Some((start, gain)) => {
-                let spent = (speed - start) / gain;
-                let covered = (start + speed) * spent * Fx::from_ratio(1, 2);
-                if run > covered {
-                    spent + (run - covered) / speed
-                } else {
-                    ((start * start + gain * run * Fx::from_int(2)).sqrt() - start) / gain
-                }
-            }
-            None => run / speed,
-        };
-        ticks.floor_int().max(1) as u32
+        match self.thrust {
+            Some((start, gain)) => Flies { start, speed, gain }.ticks(run),
+            None => (run / speed).floor_int().max(1) as u32,
+        }
     }
 
     /// The speed of a shot to a point `run` away: `slow` at the shortest range, `speed` at the longest.
@@ -1828,34 +1819,24 @@ pub enum Origin {
     Water,
 }
 
+// Few, and copied about: a plane's pass may be larger than the rest.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerKind {
     /// `shells` shells of `blast` come down on spots drawn at random within `spread` of the
     /// point, one every `every_ticks` after `delay_ticks`: fired from the building the power
     /// requires at `speed`, or, with a `speed` of zero, out of nowhere.
     Shelling { shells: u32, delay_ticks: u32, every_ticks: u32, speed: Fx, spread: Fx, blast: Blast },
-    /// `planes` aircraft of `def` fly in from the map edge behind the player's start, side by side `gap` apart, and out
-    /// the far edge. Each lets go
-    /// of `count` pieces of `cargo`, one every `every_ticks` and `spacing` further on, in a line
-    /// centred on its aim point; a piece takes `fall_ticks` to come down. A plane shot down
-    /// before it is there brings nothing.
-    /// The last of them carries `fewer` less.
-    Flyby {
-        def: DefId,
-        planes: u32,
-        gap: Fx,
-        count: u32,
-        fewer: u32,
-        every_ticks: u32,
-        spacing: Fx,
-        fall_ticks: u32,
-        cargo: Cargo,
-    },
-    /// From `delay_ticks` on, for `ticks`, a beam burns what is within `radius` of its foot,
-    /// `pulses` times `damage` in all. The foot winds through the point on an S `length` long and
+    /// `planes` aircraft of `def` come over the map edge nearest the building the power requires after
+    /// `delay_ticks`, fly straight over the point and out the far edge (`Flyby`).
+    Flyby(Flyby),
+    /// From `delay_ticks` on, for `ticks`, a beam burns whose middle is within `radius` of its foot,
+    /// on the ground or in the air, `pulses` times `damage` in all, and where its foot has been `leaves`
+    /// something each time. It takes `swell` ticks to grow to its `radius` and as long to fade. The foot
+    /// winds through the point on an S `length` long and
     /// `sway` wide to either side, along the line from the building that fires it; using the
-    /// power again meanwhile sends the foot to a new point at `speed`. The beam ends with its
-    /// building.
+    /// power again meanwhile sends the foot to a new point at `speed`, twice within half a second at twice
+    /// that. The beam ends with its building, and fades once that doesn't work.
     Beam {
         delay_ticks: u32,
         ticks: u32,
@@ -1866,11 +1847,12 @@ pub enum PowerKind {
         length: Fx,
         sway: Fx,
         speed: Fx,
+        swell: u32,
+        leaves: Option<Residue>,
     },
-    /// One aircraft of `def` circles the point at `orbit` from it for `ticks`, `speed` its pace on
-    /// the circle, and fires both its weapons at the enemies on the ground it sees within `area`
-    /// of the point, those nearest its aim first. Using the power again meanwhile moves its aim.
-    Gunship { def: DefId, ticks: u32, area: Fx, orbit: Fx, speed: Fx },
+    /// One aircraft of `def` comes over the corner of the map farthest from the point and circles it
+    /// (`Gunship`).
+    Gunship(Gunship),
     /// Aimed at an enemy supply center the player can see: its owner loses up to `credits` to
     /// them.
     CashHack { credits: i64 },
@@ -1888,6 +1870,94 @@ pub enum PowerKind {
     Field(Field),
     /// `count` units of `def` appear at and around the point, which must be open ground. Aircraft hover over the point instead.
     Ambush { def: DefId, count: u32 },
+}
+
+/// Planes that fly over a point and let go of what they carry on the way (`PowerKind::Flyby`).
+///
+/// src: Zero Hour's `DeliverPayload` and `DeliverPayloadAIUpdate`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flyby {
+    pub def: DefId,
+    pub planes: u32,
+    /// Each after the first flies this far to one side of the one before it on that side and as far
+    /// behind, and aims `converge` percent of that off the point.
+    pub gap: Fx,
+    pub converge: i32,
+    pub delay_ticks: u32,
+    /// Each lets go of `count` pieces, `together` at a time, the first this far short of its aim and the
+    /// rest `every_ticks` after one another, for as long as it flies. They come down in a line centred on its
+    /// aim, `spacing` apart, each up to `strays` off along the line and across it. The last plane to get there
+    /// carries `fewer` less.
+    pub release: Fx,
+    pub count: u32,
+    pub fewer: u32,
+    pub together: u32,
+    pub every_ticks: u32,
+    pub spacing: Fx,
+    pub strays: [Fx; 2],
+    /// What a piece takes to come down; a missile (`flies`) takes what its way takes it, and can be shot down.
+    pub fall_ticks: u32,
+    pub flies: Option<Flies>,
+    pub cargo: Cargo,
+    /// Its gun on the way.
+    pub strafe: Option<Strafe>,
+}
+
+/// How a missile a plane lets go of flies: from `start` to `speed`, gaining `gain` a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flies {
+    pub start: Fx,
+    pub speed: Fx,
+    pub gain: Fx,
+}
+
+impl Flies {
+    /// How many ticks it takes to a point `run` away.
+    pub fn ticks(&self, run: Fx) -> u32 {
+        let Flies { start, speed, gain } = *self;
+        let spent = (speed - start) / gain;
+        let covered = (start + speed) * spent * Fx::from_ratio(1, 2);
+        let ticks = if run > covered {
+            spent + (run - covered) / speed
+        } else {
+            ((start * start + gain * run * Fx::from_int(2)).sqrt() - start) / gain
+        };
+        ticks.floor_int().max(1) as u32
+    }
+}
+
+/// What a plane fires on its way in (`Flyby::strafe`): `blast` every so many ticks while it is between
+/// `from` and `to` short of its aim, walking from there to `reach` beyond.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strafe {
+    pub from: Fx,
+    pub to: Fx,
+    pub reach: Fx,
+    pub every_ticks: u32,
+    pub blast: Blast,
+}
+
+/// A gunship (`PowerKind::Gunship`): for `ticks` it circles the point at `orbit` from it, `speed` its pace on the
+/// circle and `damaged` that once it is badly hit. Its aim, which using the power again moves, stays within
+/// `area` less `reticle` of the point. Its gatling gun fires at the enemy on the ground nearest the aim within
+/// `reticle` of it, or, flown by the computer, at the one nearest the point within `area`; where there is none it
+/// strafes toward the aim, `stride` a tick. Once it has been on one spot for `lag` ticks the howitzer fires
+/// there too, up to `strays` off.
+///
+/// src: Zero Hour's `SpectreGunshipUpdate`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gunship {
+    pub def: DefId,
+    pub delay_ticks: u32,
+    pub ticks: u32,
+    pub area: Fx,
+    pub reticle: Fx,
+    pub orbit: Fx,
+    pub speed: Fx,
+    pub damaged: Fx,
+    pub stride: Fx,
+    pub lag: u32,
+    pub strays: Fx,
 }
 
 /// An area power acting once, `delay_ticks` after the order, on what stands within `radius`
@@ -1948,8 +2018,10 @@ pub enum Effect {
     Speed { speed: Fx, damaged: Fx },
     /// Other armour.
     Resists(&'static Resists),
-    /// This share of the missiles fired at it in the air, in percent, goes after its flares.
-    Evade { percent: i32 },
+    /// This share of the missiles fired at it in the air, in percent, goes after its flares. They last for
+    /// `ticks` from the first that does; then it has none left until it has landed, or, for one that makes
+    /// more in the air, until `again` ticks later.
+    Evade { percent: i32, ticks: u32, again: Option<u32> },
     /// Hit points regained a second.
     Mend { hp: i32 },
     /// Credits on top of what a collector brings home at a time, or a building pays (`Def::income`).

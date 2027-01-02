@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use super::{Ai, find_spot, find_spot_beside, find_spot_toward, near_base, other_starts, roles, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
-    AbilityKind, Act, Armour, Blast, BuildingRole, Cargo, Class, Def, DefId, Effect, Faction, Fitting, Origin, Power,
-    PowerKind, Rules, ScienceId, UpgradeId, Weapon,
+    AbilityKind, Act, Armour, Blast, BuildingRole, Cargo, Class, Def, DefId, Effect, Faction, Fitting, Flyby, Origin,
+    Power, PowerKind, Rules, ScienceId, UpgradeId, Weapon,
 };
 use crate::entity::{Entity, EntityId, FlightPhase, GatherPhase, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
@@ -37,12 +37,12 @@ fn opens(rules: &Rules, p: &Power) -> bool {
         | PowerKind::Beam { .. }
         | PowerKind::Gunship { .. }
         | PowerKind::Raise { .. } => true,
-        PowerKind::Flyby { cargo: Cargo::Bomb(_) | Cargo::Field(_), .. } => true,
+        PowerKind::Flyby(Flyby { cargo: Cargo::Bomb(_) | Cargo::Field(_), .. }) => true,
         // Tanks or men only one general can have dropped.
-        PowerKind::Flyby { cargo: Cargo::Unit(_), .. } => {
+        PowerKind::Flyby(Flyby { cargo: Cargo::Unit(_), .. }) => {
             p.science.is_some_and(|s| !rules.science(s).generals.is_empty())
         }
-        PowerKind::Flyby { .. }
+        PowerKind::Flyby(_)
         | PowerKind::CashHack { .. }
         | PowerKind::Scramble { .. }
         | PowerKind::Field(_)
@@ -536,13 +536,14 @@ impl Ai {
                     if p.science == Some(s) {
                         return Some(match p.kind {
                             PowerKind::Volley { origin: Origin::Water, .. } if !self.has_waterside(world) => 0,
-                            PowerKind::Shelling { .. } | PowerKind::Gunship { .. } | PowerKind::Volley { .. } => 9,
-                            PowerKind::Flyby { cargo: Cargo::Bomb(_), .. } => 9,
-                            PowerKind::Flyby { cargo: Cargo::Unit(_), .. } | PowerKind::Ambush { count: 2.., .. } => 7,
-                            PowerKind::Flyby { cargo: Cargo::Field(_), .. } => 6,
+                            PowerKind::Shelling { .. } | PowerKind::Gunship(_) | PowerKind::Volley { .. } => 9,
+                            PowerKind::Flyby(Flyby { cargo: Cargo::Bomb(_), .. }) => 9,
+                            PowerKind::Flyby(Flyby { cargo: Cargo::Unit(_), .. })
+                            | PowerKind::Ambush { count: 2.., .. } => 7,
+                            PowerKind::Flyby(Flyby { cargo: Cargo::Field(_), .. }) => 6,
                             PowerKind::CashHack { .. } => 5,
                             PowerKind::Field(_) => 3,
-                            PowerKind::Scramble { .. } | PowerKind::Flyby { .. } => 2,
+                            PowerKind::Scramble { .. } | PowerKind::Flyby(_) => 2,
                             // Its tunnel, its drone: nothing it knows what to do with.
                             _ => 0,
                         });
@@ -1862,11 +1863,11 @@ impl Ai {
             .memory
             .values()
             .filter(|s| world.hostile(me, Some(s.owner)))
-            .map(|s| (s.pos, rules.def(s.def).cost.credits))
+            .map(|s| (s.pos, rules.def(world.def_passes_for(s.def, Some(s.owner))).cost.credits))
             .collect();
         // What of its own side stands near `p`: a bomb doesn't choose.
         let own = |p: Vec2, radius: Fx| {
-            let near = |e: &&Entity| e.pos.distance(p) <= radius && e.hp > 0 && e.inside.is_none() && !world.aloft(e);
+            let near = |e: &&Entity| e.pos.distance(p) <= radius && e.hp > 0 && e.about() && !world.aloft(e);
             let ours = world.entities().filter(|e| e.owner.is_some_and(|o| !world.hostile(me, Some(o))));
             ours.filter(near).map(|e| rules.def(e.def).cost.credits).sum::<i64>()
         };
@@ -1908,17 +1909,17 @@ impl Ai {
                 best(if weapon { &buildings } else { &all }, reach, if weapon { 1 } else { least }, true)
             }
             PowerKind::Beam { length, .. } => best(&buildings, length, 1, true),
-            PowerKind::Gunship { area, .. } => best(&all, area, least, true),
-            PowerKind::Flyby { cargo: Cargo::Bomb(b), spacing, count, .. } => {
+            PowerKind::Gunship(crate::defs::Gunship { area, .. }) => best(&all, area, least, true),
+            PowerKind::Flyby(Flyby { cargo: Cargo::Bomb(b), spacing, count, .. }) => {
                 let run = spacing * Fx::from_int(count as i64) / Fx::from_int(3);
                 best(&all, b.radius.max(b.cloud.map_or(Fx::ZERO, |c| c.radius)).max(run), least, true)
             }
-            PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, f.emp),
-            PowerKind::Flyby { cargo: Cargo::Unit(_), .. } => landing(),
+            PowerKind::Flyby(Flyby { cargo: Cargo::Field(f), .. }) => best(&units, f.radius, least, f.emp),
+            PowerKind::Flyby(Flyby { cargo: Cargo::Unit(_), .. }) => landing(),
             PowerKind::Ambush { def, .. } if rules.def(def).weapon().is_some() => landing(),
             // The drone looks at what an attack would head for.
             PowerKind::Ambush { .. } => best(&buildings, Fx::from_int(50), 1, false).or(front),
-            PowerKind::Flyby { cargo: Cargo::Mines { .. }, .. } => front
+            PowerKind::Flyby(Flyby { cargo: Cargo::Mines { .. }, .. }) => front
                 .map(|f| look.home.step_toward(f, Fx::from_int(65)))
                 .filter(|&p| vision.is_explored(p) && !near_base(world, look.mine, p)),
             PowerKind::CashHack { .. } => world

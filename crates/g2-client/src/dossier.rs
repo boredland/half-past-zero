@@ -168,7 +168,9 @@ fn does(effect: g2_sim::defs::Effect) -> String {
         Effect::Experience { percent } => format!("{} experience", more(percent)),
         Effect::Speed { .. } => "faster".into(),
         Effect::Resists(_) => "better armour".into(),
-        Effect::Evade { percent } => format!("flares draw off {percent}% of missiles"),
+        Effect::Evade { percent, ticks, .. } => {
+            format!("flares draw off {percent}% of missiles for {} seconds", ticks / g2_sim::TICKS_PER_SECOND)
+        }
         Effect::Mend { hp } => format!("mends itself, {} a second", hp / HP_SCALE),
         Effect::Load { credits } => format!("+${credits} a load"),
         Effect::Wired => "flown by wire: jamming and lost links don't touch it".into(),

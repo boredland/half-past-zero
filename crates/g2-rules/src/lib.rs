@@ -187,6 +187,7 @@ pub mod ids {
         ROCKET_SILO = 160,
         EU_COMBAT_HARVESTER = 161,
         EU_PILOT = 162,
+        EU_HEAVY_BOMBER = 163,
     });
 }
 

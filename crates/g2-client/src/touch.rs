@@ -369,7 +369,7 @@ fn tools(
     if chosen.is_empty() {
         return out;
     }
-    let units = || chosen.iter().filter(|e| rules.def(e.def).is_unit());
+    let units = || chosen.iter().filter(|e| rules.def(e.def).is_unit() && !rules.def(e.def).is_support_jet());
     if units().any(|e| rules.def(e.def).weapon().is_some()) {
         out.push((Tool::Attack, "Attack".to_owned(), touch.attack));
     }
@@ -582,6 +582,24 @@ pub(crate) mod tests {
     }
 
     const CENTRE: Vec2 = Vec2::new(422.0, 195.0);
+
+    /// With a gunship in the air every tap on the ground is its next aim, and it stays selected.
+    #[test]
+    fn a_tap_aims_the_gunship() {
+        let mut p = Phone::new();
+        let (sim, ship, _) = crate::select::tests::sim_with_gunship();
+        p.app.insert_resource(sim).insert_resource(Selection(vec![ship]));
+        let mut aims = Vec::new();
+        for (k, off) in [Vec2::new(90.0, -20.0), Vec2::new(190.0, -20.0)].into_iter().enumerate() {
+            p.tap(CENTRE + off);
+            assert_eq!((p.orders(), p.selected()), (k as u32 + 1, vec![ship]));
+            let mut sim = p.app.world_mut().resource_mut::<Sim>();
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+            let Some(g2_sim::Order::Orbit { aim, .. }) = sim.world.entity(ship).map(|e| e.order) else { panic!() };
+            aims.push(sim.to_world(aim));
+        }
+        assert!(aims[1].x > aims[0].x + 5.0 && (aims[1].z - aims[0].z).abs() < 3.0, "{aims:?}");
+    }
 
     #[test]
     fn a_tap_selects_and_the_next_orders() {

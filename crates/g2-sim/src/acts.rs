@@ -261,6 +261,8 @@ impl World {
                     blast,
                     on: Some(target),
                     launch: None,
+                    missile: false,
+                    falls: None,
                 });
                 self.flee(unit, at, flees);
             }

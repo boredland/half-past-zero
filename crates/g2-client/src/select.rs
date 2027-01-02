@@ -341,6 +341,39 @@ pub(crate) mod tests {
 
     /// A match whose local player has, besides the start, a few units near its base, given
     /// by stepping the sim with training orders.
+    /// An EU player whose gunship has just been called to 40 beside its first building; the gunship and that spot.
+    pub(crate) fn sim_with_gunship() -> (Sim, EntityId, g2_sim::Vec2) {
+        use g2_sim::CommandKind;
+        let setup = g2_sim::MatchSetup {
+            map: g2_rules::crater_ridge(),
+            seed: 1,
+            players: Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Gla], false).to_vec(),
+            options: Default::default(),
+        };
+        // Every rank at once, with points enough.
+        let ranks = &[(0, 30), (0, 0), (0, 0), (0, 0), (0, 0)];
+        let rules: &'static g2_sim::Rules = Box::leak(Box::new(g2_sim::Rules { ranks, ..*g2_rules::rules() }));
+        let mut sim = Sim::new(
+            g2_rules::crater_ridge(),
+            None,
+            1,
+            Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Gla], false),
+        );
+        sim.world = g2_sim::World::new(&setup, rules);
+        let me = sim.local;
+        let order = |sim: &mut Sim, kind| {
+            sim.world.submit(me, kind);
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+        };
+        order(&mut sim, CommandKind::BuyScience { science: rules.find_science("Gunship").unwrap() });
+        let slot = rules.support_powers(g2_sim::Faction::Eu, None).iter().position(|p| p.name == "Gunship").unwrap();
+        let home = sim.world.entities().find(|e| e.owner == Some(me)).unwrap().pos;
+        let spot = home + g2_sim::Vec2::from_int(40, 0);
+        order(&mut sim, CommandKind::Power { slot: slot as u8, at: spot });
+        let ship = sim.world.entities().find(|e| sim.world.aims(e).is_some()).expect("a gunship on its way").id;
+        (sim, ship, spot)
+    }
+
     pub(crate) fn sim_with_units() -> (Sim, Vec<EntityId>) {
         sim_with_units_on(g2_rules::crater_ridge())
     }

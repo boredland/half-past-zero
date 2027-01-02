@@ -34,7 +34,7 @@ change.eu_longbow = { cost = 1800 }
 # Its fuel bomb, SupW_FuelBombDetonationWeapon.
 change.eu_bomber = { cost = 2000, weapon = { damage = 900, kind = "explosion", splash = 70, shock = { force = 75, radius = 40, edge = 33 }, range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
 # Its missiles stop what they hit and all within 10 of it.
-change.eu_rocket_turret = { name = "EU Pulse Turret", cost = 900, weapon = { damage = 15, kind = "explosion", splash = 5, scatter_infantry = 10, range = 275, speed = { from = 50, to = 400, gain = 450 }, air_range = 400, targets = "both", cooldown = 0.1, clip = { shots = 4, reload = 2 }, missile = true, jolt = 10, jolt_radius = 10 }, sight = 400 }
+change.eu_rocket_turret = { name = "EU Pulse Turret", cost = 900, weapon = { damage = 15, air_damage = 30, kind = "explosion", splash = 5, scatter_infantry = 10, range = 275, speed = { from = 50, to = 400, gain = 450 }, air_range = 400, targets = "both", cooldown = 0.1, clip = { shots = 4, reload = 2 }, missile = true, jolt = 10, jolt_radius = 10 }, sight = 400 }
 
 [[general]]
 id = "prism"
@@ -46,7 +46,7 @@ without_sciences = ["eu_laser"]
 change.eu_power = { cost = 700, power = 8, abilities = ["control_rods_8"] }
 change.eu_assault_apc = { cost = 1500 }
 change.eu_aegis = { name = "EU Laser Tank", drain = 1, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, cooldown = 2.3 } }
-change.eu_rocket_turret = { name = "EU Laser Turret", power = -5, weapon = { damage = 40, kind = "explosion", splash = 3, scatter_infantry = 10, range = 225, air_range = 350, targets = "both", cooldown = 0.25, clip = { shots = 3, reload = 2 } } }
+change.eu_rocket_turret = { name = "EU Laser Turret", power = -5, weapon = { damage = 40, kind = "explosion", splash = 3, scatter_infantry = 10, range = 225, cooldown = 0.25, clip = { shots = 3, reload = 2 } }, second_weapon = { damage = 35, kind = "explosion", splash = 3, range = 350, targets = "air", cooldown = 0.25, clip = { shots = 4, reload = 2 } }, assist = { damage = 35, kind = "explosion", splash = 3, scatter_infantry = 10, range = 450, targets = "both", cooldown = 0.25, clip = { shots = 4, reload = 1 } } }
 
 [[general]]
 id = "skyhammer"

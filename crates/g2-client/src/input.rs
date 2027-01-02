@@ -162,7 +162,16 @@ impl Plugin for InputPlugin {
             .add_plugins((crate::select::SelectPlugin, crate::feedback::FeedbackPlugin))
             .add_systems(
                 Update,
-                (prune_selection, keyboard, cycle_collectors, cycle_idle_constructors, mouse, draw_overlays, drag_box)
+                (
+                    prune_selection,
+                    select_gunship,
+                    keyboard,
+                    cycle_collectors,
+                    cycle_idle_constructors,
+                    mouse,
+                    draw_overlays,
+                    drag_box,
+                )
                     .chain()
                     .in_set(InputSet)
                     .run_if(crate::menu::playing),
@@ -268,7 +277,12 @@ fn ray_ground(sim: &Sim, origin: Vec3, dir: Vec3) -> Option<Vec3> {
 /// Drops what is gone or sold from the selection; a Sell pressed once is forgotten with its building.
 fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>, mut riders: Local<Vec<(EntityId, EntityId)>>) {
     follow_riders(&sim.world, &mut sel.0, &mut riders);
-    sel.0.retain(|&id| sim.world.entity(id).is_some_and(|e| e.owner == Some(sim.local) && e.selling.is_none()));
+    // A gunship is let go of when it leaves.
+    let ours = |e: &g2_sim::Entity| {
+        let called = sim.world.rules.def(e.def).is_support_jet() && sim.world.aims(e).is_none();
+        e.owner == Some(sim.local) && e.selling.is_none() && !called
+    };
+    sel.0.retain(|&id| sim.world.entity(id).is_some_and(ours));
     if sim.selling.is_some() && sim.selling != sel.0.first().copied() {
         sim.selling = None;
     }
@@ -327,7 +341,7 @@ pub(crate) fn guards(sim: &Sim, sel: &[EntityId], air: bool) -> Vec<EntityId> {
     let rules = sim.world.rules;
     let can = |id: &EntityId| {
         let def = sim.world.entity(*id).map(|e| rules.def(e.def));
-        def.is_some_and(|d| d.is_unit() && d.fights() && (!air || d.guards_air))
+        def.is_some_and(|d| d.is_unit() && d.fights() && !d.is_support_jet() && (!air || d.guards_air))
     };
     sel.iter().copied().filter(can).collect()
 }
@@ -890,10 +904,10 @@ fn mouse(
             }
             return;
         }
-        // Support jets fly their pass on their own: they can't be selected.
+        // Support jets fly their pass on their own: they can't be selected, but for a gunship, which is aimed.
         let selectable = |e: &g2_sim::Entity| {
             let ours = e.owner == Some(me) && e.sent.is_none() && !e.bound && e.selling.is_none();
-            ours && !sim.world.rules.def(e.def).is_support_jet()
+            ours && (!sim.world.rules.def(e.def).is_support_jet() || sim.world.aims(e).is_some())
         };
         // A double click on one of ours adds every one of its kind on screen (OpenRA's
         // `SelectActorsOnScreen` with its selection class).
@@ -976,6 +990,18 @@ pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
     ids.iter().copied().filter(fits).collect()
 }
 
+/// A gunship just called in is selected, as in Zero Hour: every order is its aim from then on.
+fn select_gunship(sim: Res<Sim>, mut sel: ResMut<Selection>, mut known: Local<Option<EntityId>>) {
+    let mine = |e: &&g2_sim::Entity| e.owner == Some(sim.local) && sim.world.aims(e).is_some();
+    let now = sim.world.entities().filter(mine).map(|e| e.id).last();
+    if now != *known {
+        *known = now;
+        if let Some(id) = now.filter(|_| sim.playback.is_none()) {
+            sel.0 = vec![id];
+        }
+    }
+}
+
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help
 /// build our foundation, capture a derrick nobody holds, get into a vehicle without a crew or a building
 /// with room, else move.
@@ -995,11 +1021,25 @@ fn give_orders(
     let at = at.into();
     let here = at.ground;
     let me = sim.local;
+    // A gunship is aimed wherever the click falls, as in Zero Hour.
+    let ships: Vec<u8> = sel.0.iter().filter_map(|&id| sim.world.aims(sim.world.entity(id)?)).collect();
+    for slot in ships {
+        let on = pick(sim, at, |e| e.owner.is_some_and(|o| o != me) && !sim.world.aloft(e));
+        let to = on.and_then(|t| sim.world.entity(t)).map_or(here, |t| t.pos);
+        let kind = CommandKind::Power { slot, at: to };
+        marks.order(&kind, to);
+        sim.order(kind);
+    }
     let units: Vec<EntityId> = sel
         .0
         .iter()
         .copied()
-        .filter(|&id| sim.world.entity(id).is_some_and(|e| sim.world.rules.def(e.def).is_unit()))
+        .filter(|&id| {
+            sim.world.entity(id).is_some_and(|e| {
+                let d = sim.world.rules.def(e.def);
+                d.is_unit() && !d.is_support_jet()
+            })
+        })
         .collect();
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
@@ -1657,6 +1697,69 @@ mod tests {
         assert!((rally.x.to_f32() - (b.x - 25.0)).abs() < 1.5 && (rally.y.to_f32() - b.z).abs() < 1.5, "{rally:?}");
         let marks = &c.app.world().resource::<crate::feedback::Marks>().0;
         assert!(marks.iter().any(|m| m.kind == crate::feedback::Kind::Rally), "{marks:?}");
+    }
+
+    /// Where the gunship `id` is aimed.
+    fn aim(sim: &Sim, id: EntityId) -> g2_sim::Vec2 {
+        match sim.world.entity(id).map(|e| e.order) {
+            Some(g2_sim::Order::Orbit { aim, .. }) => aim,
+            other => panic!("no gunship: {other:?}"),
+        }
+    }
+
+    /// A gunship is selected as soon as it is called, and every right click is its new aim, one after the other, within
+    /// what an order takes anyway. Let go of, a click on it takes it up again; once it leaves it is nobody's to order.
+    #[test]
+    fn a_gunship_is_aimed_by_right_clicks() {
+        let (sim, ship, spot) = crate::select::tests::sim_with_gunship();
+        let dozer = sim.world.entities().find(|e| e.def == g2_rules::ids::EU_DOZER).unwrap().id;
+        let middle = sim.to_world(spot);
+        let mut c = Clicks::new(sim, vec![dozer], middle);
+        c.app.add_systems(Update, (prune_selection, select_gunship).chain().before(mouse));
+        c.app.update();
+        let selected = |c: &Clicks| c.app.world().resource::<Selection>().0.clone();
+        assert_eq!(selected(&c), [ship]);
+        for (k, (x, z)) in [(30.0, 0.0), (-20.0, 20.0), (0.0, -25.0)].into_iter().enumerate() {
+            let to = middle + Vec3::new(x, 0.0, z);
+            let to = to.with_y(c.app.world().resource::<Sim>().ground_y(to.x, to.z));
+            let at = c.screen(to);
+            c.click(MouseButton::Right, at);
+            let mut sim = c.app.world_mut().resource_mut::<Sim>();
+            assert_eq!(sim.unheard_orders, k as u32 + 1, "its aim and nothing else");
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+            let now = sim.to_world(aim(&sim, ship));
+            assert!(now.distance(to) < 1.0, "{now} for {to}");
+        }
+        assert_eq!(selected(&c), [ship], "it stays selected");
+        // Open ground lets go of it.
+        let beside = c.screen(middle + Vec3::new(-35.0, 0.0, 30.0));
+        c.click(MouseButton::Left, beside);
+        assert!(selected(&c).is_empty());
+        while c
+            .app
+            .world()
+            .resource::<Sim>()
+            .world
+            .outside(c.app.world().resource::<Sim>().world.entity(ship).unwrap())
+            .is_some()
+        {
+            c.app.world_mut().resource_mut::<Sim>().world.step();
+        }
+        let mut sim = c.app.world_mut().resource_mut::<Sim>();
+        (0..20 * g2_sim::TICKS_PER_SECOND / 2).for_each(|_| sim.world.step());
+        let over = {
+            let e = sim.world.entity(ship).expect("over the field");
+            crate::view::drawn_at(&sim, e)
+        };
+        let at = c.screen(over);
+        c.click(MouseButton::Left, at);
+        assert_eq!(selected(&c), [ship], "taken up again");
+        let mut sim = c.app.world_mut().resource_mut::<Sim>();
+        while sim.world.entity(ship).is_some_and(|e| sim.world.aims(e).is_some()) {
+            sim.world.step();
+        }
+        c.app.update();
+        assert!(selected(&c).is_empty(), "it leaves");
     }
 
     /// In the middle of a glide a click hits what is on screen then, not what will be.

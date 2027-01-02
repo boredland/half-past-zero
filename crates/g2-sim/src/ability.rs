@@ -282,6 +282,8 @@ impl World {
                         blast,
                         on: None,
                         launch: None,
+                        missile: false,
+                        falls: None,
                     });
                 }
                 // Its blast goes off as it is swept away (`cleanup`), if this isn't another in place of it.
@@ -362,6 +364,8 @@ impl World {
                 blast: m.blast,
                 on: None,
                 launch: None,
+                missile: false,
+                falls: None,
             });
         }
     }

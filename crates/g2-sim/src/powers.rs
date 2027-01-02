@@ -3,7 +3,9 @@
 //! in `world.rs`, whose `use_power` calls in here for these.
 
 use crate::command::Reject;
-use crate::defs::{BuildingRole, Cargo, DamageKind, DefId, Origin, Power, PowerKind, ScienceId, StatusKind};
+use crate::defs::{
+    BuildingRole, Cargo, DamageKind, DefId, Flyby, Gunship, Origin, Power, PowerKind, Residue, ScienceId, StatusKind,
+};
 use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
@@ -23,6 +25,13 @@ pub struct PendingDrop {
     /// The rank a pilot had, and has on the ground (`crate::bail`).
     pub rank: u8,
 }
+
+/// `Order::Sortie`: it has let go of all it carried.
+pub const DROPPED: u32 = u32::MAX;
+
+/// A beam sent to another point again within this moves twice as fast; src: Zero Hour's
+/// `DoubleClickToFastDriveDelay` and `ManualFastDrivingSpeed`.
+const AGAIN: u32 = crate::world::TICKS_PER_SECOND / 2;
 
 /// How far around its point a power that `reveal_ticks` lets its player see, and a beam around its foot on the
 /// way; src: Zero Hour's `ViewObjectRange`, the same for all of them, and the Particle Cannon's `RevealRange`.
@@ -45,7 +54,23 @@ pub struct Beam {
     /// Where it burns now, and where its player has sent it since.
     pub foot: Vec2,
     pub sent: Option<Vec2>,
+    /// When that was, and whether it was the second time in a moment (`AGAIN`).
+    pub sent_at: u32,
+    pub fast: bool,
     pub radius: Fx,
+    /// Ticks it takes to grow to its radius, and to fade.
+    pub swell: u32,
+}
+
+impl Beam {
+    /// How wide it burns at `tick`.
+    ///
+    /// src: Zero Hour's `ParticleUplinkCannonUpdate`, whose laser widens over `WidthGrowTime` and decays over as long.
+    pub fn width(&self, tick: u32) -> Fx {
+        let since = tick.saturating_sub(self.from);
+        let share = since.min(self.until.saturating_sub(tick)).min(self.swell);
+        if self.swell == 0 { self.radius } else { Fx(self.radius.0 * share as i64 / self.swell as i64) }
+    }
 }
 
 impl World {
@@ -159,30 +184,31 @@ impl World {
     /// sends the beam, or turns the gunship's guns, to another spot.
     pub fn redirects(&self, player: PlayerId, slot: u8) -> bool {
         self.beams.iter().any(|b| (b.owner, b.slot) == (player, slot))
-            || self
-                .entities
-                .iter()
-                .any(|e| e.owner == Some(player) && matches!(e.order, Order::Orbit { slot: s, .. } if s == slot))
+            || self.entities.iter().any(|e| e.owner == Some(player) && self.aims(e) == Some(slot))
+    }
+
+    /// The power slot whose gunship `e` is, while it can be aimed.
+    pub fn aims(&self, e: &Entity) -> Option<u8> {
+        match e.order {
+            Order::Orbit { slot, .. } if e.hp > 0 => Some(slot),
+            _ => None,
+        }
     }
 
     /// Whether `player`'s power in `slot` is at work and takes a new aim (a beam, a gunship); if
     /// so it has `at` from now on.
     pub(crate) fn redirect(&mut self, player: PlayerId, slot: u8, at: Vec2) -> bool {
         if let Some(b) = self.beams.iter_mut().find(|b| (b.owner, b.slot) == (player, slot)) {
-            b.sent = Some(at);
+            b.fast = b.sent.is_some() && self.tick < b.sent_at + AGAIN;
+            (b.sent, b.sent_at) = (Some(at), self.tick);
             return true;
         }
-        let area = match self.power_in(player, slot).map(|p| p.kind) {
-            Some(PowerKind::Gunship { area, .. }) => area,
-            _ => return false,
-        };
-        for id in self.entities.ids() {
-            let e = self.entities.get_mut(id).unwrap();
+        let Some(PowerKind::Gunship(g)) = self.power_in(player, slot).map(|p| p.kind) else { return false };
+        for e in self.entities.iter_mut().filter(|e| e.owner == Some(player) && e.hp > 0) {
             if let Order::Orbit { at: centre, aim, slot: s, .. } = &mut e.order
-                && e.owner == Some(player)
                 && *s == slot
             {
-                *aim = centre.step_toward(at, area);
+                *aim = centre.step_toward(at, g.area - g.reticle);
                 return true;
             }
         }
@@ -285,23 +311,33 @@ impl World {
                         blast,
                         on: None,
                         launch: flies.then_some(Lift { tick: fired, from, site }),
+                        missile: false,
+                        falls: None,
                     });
                 }
             }
             PowerKind::Volley { .. } => self.call_volley(player, power, at),
-            PowerKind::Flyby { def, planes, gap, count, spacing, .. } => {
-                let (entry, exit) = self.flight_line(player, at);
-                let line = exit - entry;
-                let run = (spacing * Fx::from_int(count as i64 - 1)).0 / 2;
-                let back = if line.length() < Fx::ONE { Vec2::ZERO } else { line.scale(Fx(run) / line.length()) };
-                let side = perpendicular(line, gap);
-                for k in 0..planes {
-                    // Side by side, centred on the line.
-                    let offset = side.scale(Fx::from_ratio(2 * k as i64 - (planes as i64 - 1), 2));
-                    self.launch(def, player, entry + offset, at + offset - back, exit + offset, slot);
+            PowerKind::Flyby(f) => {
+                // src: Zero Hour's `CREATE_AT_EDGE_NEAR_SOURCE`.
+                let home = self.power_site(player, power).map(|s| s.1).or(self.start(player)).unwrap_or(at);
+                let entry = self.nearest_edge(home);
+                let along = heading(entry, at);
+                let (side, far) = (perpendicular(along, f.gap), (self.map.width + self.map.height) * Fx::from_int(2));
+                let speed = self.rules.def(f.def).speed().max(Fx::from_ratio(1, 64));
+                for k in 0..f.planes as i64 {
+                    // A wedge: one to this side, one to that, each pair further back.
+                    let (rank, left) = ((k + 1) / 2, k % 2 == 0);
+                    let aside = side.scale(Fx::from_int(if left { -rank } else { rank }));
+                    let behind = f.gap * Fx::from_int(rank);
+                    let off = (aside - along.scale(behind)).scale(Fx::from_ratio(f.converge as i64, 100));
+                    let (from, aim) = (self.map.clamp(entry + aside), self.map.clamp(at + off));
+                    let exit = edge_point(&self.map, aim, heading(from, aim), far);
+                    let order = Order::Sortie { aim, exit, slot, dropped: 0, next: 0 };
+                    let comes = f.delay_ticks + (behind / speed).floor_int() as u32;
+                    self.bring_in(f.def, player, from, comes, order);
                 }
             }
-            PowerKind::Beam { delay_ticks, ticks, radius, length, .. } => {
+            PowerKind::Beam { delay_ticks, ticks, radius, length, swell, .. } => {
                 let (site, from) = self.power_site(player, power).ok_or(Reject::PowerNotReady)?;
                 let along = heading(from, at);
                 self.beams.push(Beam {
@@ -314,13 +350,19 @@ impl World {
                     until: tick + delay_ticks + ticks,
                     foot: self.map.clamp(at - along.scale(length / Fx::from_int(2))),
                     sent: None,
+                    sent_at: 0,
+                    fast: false,
                     radius,
+                    swell,
                 });
             }
-            PowerKind::Gunship { def, .. } => {
-                let (entry, _) = self.flight_line(player, at);
-                let id = self.spawn_owned(def, player, entry);
-                self.entities.get_mut(id).unwrap().order = Order::Orbit { at, aim: at, slot, until: 0 };
+            PowerKind::Gunship(g) => {
+                // src: Zero Hour's `CREATE_AT_EDGE_FARTHEST_FROM_TARGET`.
+                let (w, h) = (self.map.width, self.map.height);
+                let corners = [(Fx::ZERO, Fx::ZERO), (w, Fx::ZERO), (Fx::ZERO, h), (w, h)];
+                let from = corners.map(|(x, y)| Vec2::new(x, y)).into_iter().max_by_key(|c| c.distance(at)).unwrap();
+                let order = Order::Orbit { at, aim: at, slot, until: 0, prey: None, spot: at, steady: 0 };
+                self.bring_in(g.def, player, from, g.delay_ticks, order);
             }
             PowerKind::CashHack { credits } => {
                 let victim = Some(self.hacked_at(player, at).ok_or(Reject::InvalidTarget)?);
@@ -340,6 +382,8 @@ impl World {
                         blast,
                         on: None,
                         launch: None,
+                        missile: false,
+                        falls: None,
                     });
                 }
             }
@@ -357,6 +401,21 @@ impl World {
         Ok(())
     }
 
+    /// A called plane on its way: it is over the edge of the map at `from` in so many ticks and does as
+    /// `order` says. Until then it is out of everybody's reach.
+    fn bring_in(&mut self, def: DefId, player: PlayerId, from: Vec2, ticks: u32, order: Order) {
+        let id = self.spawn_owned(def, player, from);
+        let tick = self.tick;
+        let e = self.entities.get_mut(id).unwrap();
+        (e.order, e.busy_until) = (order, tick + ticks);
+    }
+
+    /// Whether the called plane `e` isn't over the map yet; for how many ticks.
+    pub fn outside(&self, e: &Entity) -> Option<u32> {
+        let called = matches!(e.order, Order::Sortie { .. } | Order::Orbit { .. });
+        Some(e.busy_until.saturating_sub(self.tick)).filter(|&t| called && t > 0)
+    }
+
     /// A spot drawn at random within `r` of `at`, on the map.
     pub(crate) fn scatter(&mut self, at: Vec2, r: Fx) -> Vec2 {
         if r <= Fx::ZERO {
@@ -370,31 +429,91 @@ impl World {
         }
     }
 
-    /// A plane of `player`'s power in `slot`, over `from` and heading for `exit`, lets go of its
-    /// load.
-    pub(crate) fn let_go(&mut self, player: PlayerId, slot: u8, from: Vec2, exit: Vec2, kind: PowerKind) {
-        let PowerKind::Flyby { count, every_ticks, spacing, fall_ticks, cargo, .. } = kind else { return };
-        let line = exit - from;
-        let step = if line.length() < Fx::ONE { Vec2::ZERO } else { line.scale(spacing / line.length()) };
-        for k in 0..count {
-            let at = self.map.clamp(from + step.scale(Fx::from_int(k as i64)));
-            let lands = self.tick + 1 + k * every_ticks + fall_ticks;
-            match cargo {
-                Cargo::Bomb(blast) => self.blasts.push(PendingBlast {
-                    shooter: POWER_SOURCE,
-                    owner: player,
-                    source: ShellSource::Power { player, slot },
-                    at,
-                    lands,
-                    blast,
-                    on: None,
-                    launch: None,
-                }),
-                Cargo::Field(field) => {
-                    self.fields.push(PendingField { owner: player, slot, at, lands: lands + field.delay_ticks, field });
-                }
-                _ => self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo, rank: 0 }),
+    /// A plane's pass (`Order::Sortie`): straight at full speed over its aim, letting go of its load on the
+    /// way, then on to the exit, where it leaves the map without counting as lost.
+    pub(crate) fn fly_sortie(&mut self, id: EntityId) {
+        let e = self.entities.get(id).unwrap();
+        let Order::Sortie { aim, exit, slot, mut dropped, mut next } = e.order else { return };
+        let (pos, owner, def, speed) = (e.pos, e.owner.unwrap(), e.def, self.speed_of(e));
+        // Once past its aim it is nearer the exit than that.
+        let over = pos == aim || pos.distance(exit) < aim.distance(exit);
+        let now = pos.step_toward(if over { exit } else { aim }, speed);
+        let e = self.entities.get_mut(id).unwrap();
+        e.pos = now;
+        if over && now == exit {
+            // Gone home: removed now, so nothing counts it as a loss.
+            self.entities.despawn(id);
+            return;
+        }
+        if dropped == DROPPED {
+            return;
+        }
+        if let Some(PowerKind::Flyby(f)) = self.power_in(owner, slot).map(|p| p.kind) {
+            let left = if over { Fx::ZERO } else { now.distance(aim) };
+            if let Some(s) = f.strafe.filter(|s| !over && left <= s.from && left > s.to)
+                && self.tick.is_multiple_of(s.every_ticks.max(1))
+            {
+                let on = s.reach * ((s.from - left) / (s.from - s.to));
+                let at = self.map.clamp(aim + heading(now, aim).scale(on));
+                self.burst(id, owner, Some(def), at, s.blast.burst(), [None, None]);
+                self.events.push(Event::Raked { shooter: id, from: now, at });
             }
+            if over || dropped > 0 || left <= f.release {
+                let full = |e: &Entity| {
+                    let to_come = matches!(e.order, Order::Sortie { slot: s, dropped: 0, .. } if s == slot);
+                    to_come && e.id != id && e.owner == Some(owner)
+                };
+                if dropped == 0 && f.fewer > 0 && !self.entities.iter().any(full) {
+                    dropped = f.fewer;
+                }
+                if self.tick >= next {
+                    let along = if aim.distance(exit) > Fx::ONE { heading(aim, exit) } else { heading(now, exit) };
+                    for k in dropped..(dropped + f.together).min(f.count) {
+                        self.let_go(owner, slot, f, k, now, aim, along);
+                    }
+                    (dropped, next) = (dropped + f.together, self.tick + f.every_ticks);
+                }
+                if dropped >= f.count {
+                    dropped = DROPPED;
+                }
+            }
+        } else if now == aim {
+            match slot {
+                crate::outfit::SUPPLIES => self.drop_supplies(owner, aim),
+                crate::outfit::FLOWN_IN => self.drop_in(owner, aim, exit),
+                _ => {}
+            }
+            dropped = DROPPED;
+        }
+        self.entities.get_mut(id).unwrap().order = Order::Sortie { aim, exit, slot, dropped, next };
+    }
+
+    /// A plane of `player`'s power in `slot`, at `from` and bound `along` over `aim`, lets go of piece `k`.
+    #[allow(clippy::too_many_arguments)]
+    fn let_go(&mut self, player: PlayerId, slot: u8, f: Flyby, k: u32, from: Vec2, aim: Vec2, along: Vec2) {
+        let on = f.spacing * Fx::from_ratio(2 * k as i64 - (f.count as i64 - 1), 2);
+        let mut off = |r: Fx| if r > Fx::ZERO { Fx(r.0 * (self.rng.below(2_001) as i64 - 1_000) / 1_000) } else { r };
+        let (on, aside) = (on + off(f.strays[0]), off(f.strays[1]));
+        let at = self.map.clamp(aim + along.scale(on) + perpendicular(along, aside));
+        let tick = self.tick;
+        let lands = tick + f.flies.map_or(f.fall_ticks, |m| m.ticks(from.distance(at)));
+        match f.cargo {
+            Cargo::Bomb(blast) => self.blasts.push(PendingBlast {
+                shooter: POWER_SOURCE,
+                owner: player,
+                source: ShellSource::Power { player, slot },
+                at,
+                lands,
+                blast,
+                on: None,
+                launch: f.flies.map(|_| Lift { tick, from, site: None }),
+                missile: f.flies.is_some(),
+                falls: f.flies.is_none().then_some((tick, from)),
+            }),
+            Cargo::Field(field) => {
+                self.fields.push(PendingField { owner: player, slot, at, lands: lands + field.delay_ticks, field });
+            }
+            cargo => self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo, rank: 0 }),
         }
     }
 
@@ -473,18 +592,21 @@ impl World {
         let tick = self.tick;
         for mut b in core::mem::take(&mut self.beams) {
             let kind = self.power_in(b.owner, b.slot).map(|p| p.kind);
-            let Some(PowerKind::Beam { pulses, damage, kind, length, sway, speed, .. }) = kind else { continue };
-            if tick >= b.until
-                || self.entities.get(b.site).is_none_or(|e| {
-                    e.hp <= 0 || e.selling.is_some() || !e.works(self.rules) || e.owner != Some(b.owner)
-                })
-            {
+            let Some(PowerKind::Beam { ticks: whole, pulses, damage, kind, length, sway, speed, leaves, .. }) = kind
+            else {
                 continue;
+            };
+            let site = self.entities.get(b.site);
+            let site = site.filter(|e| e.hp > 0 && e.selling.is_none() && e.owner == Some(b.owner));
+            let Some(site) = site.filter(|_| tick < b.until) else { continue };
+            // Without power it fades.
+            if !site.works(self.rules) {
+                b.until = b.until.min(tick.max(b.from) + b.swell);
             }
-            if tick >= b.from {
-                let (gone, whole) = (tick - b.from, b.until - b.from);
+            if tick >= b.from && tick < b.until {
+                let gone = tick - b.from;
                 b.foot = match b.sent {
-                    Some(to) => b.foot.step_toward(to, speed),
+                    Some(to) => b.foot.step_toward(to, if b.fast { speed * Fx::from_int(2) } else { speed }),
                     None => {
                         let part = Fx::from_ratio(gone as i64, whole as i64);
                         self.map.clamp(winding(b.at, b.along, part, length, sway))
@@ -493,18 +615,18 @@ impl World {
                 // Its pulses, spread evenly over the ticks.
                 let pulse = |t: u32| t * pulses / whole;
                 if pulse(gone + 1) > pulse(gone) {
-                    self.burn(b, damage, kind);
+                    self.burn(b, damage, kind, leaves);
                 }
             }
             self.beams.push(b);
         }
     }
 
-    fn burn(&mut self, b: Beam, damage: i32, kind: DamageKind) {
+    fn burn(&mut self, b: Beam, damage: i32, kind: DamageKind, leaves: Option<Residue>) {
+        let reach = b.width(self.tick);
+        self.leave(b.owner, b.foot, leaves, None);
         for e in self.entities.iter() {
-            let d = self.rules.def(e.def);
-            let near = self.hurts(e) && e.about() && !self.aloft(e);
-            if near && e.pos.distance(b.foot) - d.radius <= b.radius {
+            if self.hurts(e) && e.about() && e.pos.distance(b.foot) <= reach {
                 let damage = crate::defs::resisted(damage, kind, self.resists_of(e));
                 if damage > 0 {
                     self.shots.push(Shot::spread(kind, POWER_SOURCE, b.owner, e.id, damage));
@@ -514,86 +636,126 @@ impl World {
     }
 
     /// One tick of a gunship: to its circle, round it for its time while its guns fire, and away.
-    pub(crate) fn circle(&mut self, id: EntityId, at: Vec2, aim: Vec2, slot: u8, until: u32) {
+    ///
+    /// src: Zero Hour's `SpectreGunshipUpdate::update`.
+    pub(crate) fn circle(&mut self, id: EntityId) {
         let e = self.entities.get(id).unwrap();
-        let (pos, owner, transit) = (e.pos, e.owner.unwrap(), self.rules.def(e.def).speed());
-        let Some(PowerKind::Gunship { ticks, area, orbit, speed, .. }) = self.power_in(owner, slot).map(|p| p.kind)
-        else {
-            return;
-        };
+        let Order::Orbit { at, aim, slot, until, .. } = e.order else { return };
+        let (pos, owner, transit) = (e.pos, e.owner.unwrap(), self.speed_of(e));
+        let pace = self.battered(e);
+        let Some(PowerKind::Gunship(g)) = self.power_in(owner, slot).map(|p| p.kind) else { return };
         if until == 0 {
             let next = pos.step_toward(at, transit);
-            let until = if next.distance(at) <= orbit { self.tick + ticks } else { 0 };
             let e = self.entities.get_mut(id).unwrap();
-            (e.pos, e.order) = (next, Order::Orbit { at, aim, slot, until });
+            e.pos = next;
+            if let Order::Orbit { until, .. } = &mut e.order
+                && next.distance(at) <= g.orbit
+            {
+                *until = self.tick + g.ticks;
+            }
             return;
         }
         let out = pos - at;
-        let r = out.length().max(Fx::ONE);
         if self.tick >= until {
+            // Straight on, off the map.
+            let ahead = perpendicular(out, Fx::ONE);
             let far = (self.map.width + self.map.height) * Fx::from_int(2);
-            let exit = edge_point(&self.map, pos, out.scale(Fx::ONE / r), far);
-            self.entities.get_mut(id).unwrap().order = Order::Sortie { aim: pos, exit, slot, dropped: true };
+            let exit = edge_point(&self.map, pos, ahead, far);
+            self.entities.get_mut(id).unwrap().order =
+                Order::Sortie { aim: pos, exit, slot, dropped: DROPPED, next: 0 };
             return;
         }
         // Along the circle, then back onto it.
-        let ahead = out + perpendicular(out, speed);
-        let next = self.map.clamp(at + ahead.scale(orbit / ahead.length().max(Fx::ONE)));
+        let ahead = out + perpendicular(out, if pace { g.damaged } else { g.speed });
+        let next = self.map.clamp(at + ahead.scale(g.orbit / ahead.length().max(Fx::ONE)));
         self.entities.get_mut(id).unwrap().pos = next;
-        self.fire_guns(id, owner, at, aim, area);
+        self.fire_guns(id, owner, g, at, aim);
     }
 
-    fn fire_guns(&mut self, id: EntityId, owner: PlayerId, at: Vec2, aim: Vec2, area: Fx) {
+    /// The gunship's guns: the gatling gun without a break, the howitzer once that has been on one spot for
+    /// long enough. What they go for is looked at again as often as the howitzer fires.
+    fn fire_guns(&mut self, id: EntityId, owner: PlayerId, g: Gunship, at: Vec2, aim: Vec2) {
         let e = self.entities.get(id).unwrap();
-        let (d, def, pos, tick) = (self.rules.def(e.def), e.def, e.pos, self.tick);
-        for w in d.weapon().into_iter().chain(d.second) {
-            let w = self.unit_weapon(e, w);
-            if !tick.is_multiple_of(w.cooldown_ticks.max(1)) {
-                continue;
-            }
-            let target = self
-                .entities
-                .iter()
-                .filter(|t| {
-                    let td = self.rules.def(t.def);
-                    self.hostile(owner, t.owner)
-                        && t.hp > 0
-                        && t.about()
-                        && !self.aloft(t)
-                        && w.harms(td)
-                        && t.pos.distance(at) - td.radius <= area
-                        && self.sees(owner, t)
-                })
-                .min_by_key(|t| (t.pos.distance(aim), t.id));
-            let Some(t) = target else { continue };
-            let (target, tpos) = (t.id, t.pos);
-            let Some(shell) = w.shell else {
-                self.shots.push(Shot::of(w.kind, id, owner, target, w.damage_on(self.resists_of(t), false)));
-                continue;
+        let (def, pos, tick) = (e.def, e.pos, self.tick);
+        let Order::Orbit { mut prey, mut spot, mut steady, .. } = e.order else { return };
+        let (d, human) = (self.rules.def(def), self.is_human(owner));
+        let (Some(gatling), Some(howitzer)) = (d.weapon().map(|w| self.unit_weapon(e, w)), d.second) else { return };
+        let howitzer = self.unit_weapon(e, howitzer);
+        if tick.is_multiple_of(howitzer.cooldown_ticks.max(1)) {
+            // Not what it has nearly under it.
+            let clear = g.orbit * Fx::from_ratio(3, 4);
+            let near = |to: Vec2, within: Fx| {
+                self.entities
+                    .iter()
+                    .filter(|t| {
+                        let td = self.rules.def(t.def);
+                        self.hostile(owner, t.owner)
+                            && t.hp > 0
+                            && t.about()
+                            && !self.aloft(t)
+                            && gatling.harms(td)
+                            && t.pos.distance(to) - td.radius <= within
+                            && t.pos.distance(pos) > clear
+                            && self.sees(owner, t)
+                    })
+                    .min_by_key(|t| (t.pos.distance(to) - self.rules.def(t.def).radius, t.id))
+                    .map(|t| t.id)
             };
-            let lands = tick + w.shell_ticks(shell, pos.distance(tpos));
-            let source = ShellSource::Gun { def, deployed: false };
-            self.shells.push(ShellInFlight {
-                shooter: id,
-                owner,
-                from: pos,
-                at: tpos,
-                fired: tick,
-                lands,
-                damage: w.damage,
-                radius: shell.radius,
-                kind: w.kind,
-                outer: w.outer,
-                spares: w.spares,
-                shock: w.shock,
-                residue: shell.residue,
-                neutron: w.neutron,
-                storm: w.storm,
-                empties: w.empties,
-                missile: w.is_missile(),
-                source,
-            });
-            self.events.push(Event::Fired { shooter: id, from: pos, at: tpos, lands, source });
+            // A person has to aim it; only the computer's looks round for itself.
+            prey = near(aim, g.reticle);
+            if prey.is_none() && !human {
+                prey = near(at, g.area);
+            }
+            if steady > g.lag
+                && let Some(shell) = howitzer.shell
+            {
+                let mut off = || Fx(g.strays.0 * (self.rng.below(2_001) as i64 - 1_000) / 1_000);
+                let to = self.map.clamp(spot + Vec2::new(off(), off()));
+                let lands = tick + howitzer.shell_ticks(shell, pos.distance(to));
+                let source = ShellSource::Gun { def, deployed: false };
+                self.shells.push(ShellInFlight {
+                    shooter: id,
+                    owner,
+                    from: pos,
+                    at: to,
+                    fired: tick,
+                    lands,
+                    damage: howitzer.damage,
+                    radius: shell.radius,
+                    kind: howitzer.kind,
+                    outer: howitzer.outer,
+                    spares: howitzer.spares,
+                    shock: howitzer.shock,
+                    residue: shell.residue,
+                    neutron: howitzer.neutron,
+                    storm: howitzer.storm,
+                    empties: howitzer.empties,
+                    missile: howitzer.is_missile(),
+                    source,
+                });
+                self.events.push(Event::Fired { shooter: id, from: pos, at: to, lands, source });
+            }
+        }
+        let on = prey.and_then(|t| self.entities.get(t)).filter(|t| t.hp > 0 && t.about());
+        // Between two looks it has nothing to fire at once its prey is dead.
+        if prey.is_none() || on.is_some() {
+            if let Some(t) = on
+                && tick.is_multiple_of(gatling.cooldown_ticks.max(1))
+            {
+                let damage = gatling.damage_on(self.resists_of(t), false);
+                self.shots.push(Shot::of(gatling.kind, id, owner, t.id, damage));
+            }
+            // The computer's own find is where it goes, a person's aim stays where it was put.
+            let found = |t: &&Entity| !human && t.pos.distance(aim) - self.rules.def(t.def).radius > g.reticle;
+            let to = on.filter(found).map_or(aim, |t| t.pos);
+            if on.is_none() && tick.is_multiple_of(2) {
+                self.events.push(Event::Raked { shooter: id, from: pos, at: spot });
+            }
+            steady = if spot.distance(to) < g.stride { steady + 1 } else { 0 };
+            spot = spot.step_toward(to, g.stride);
+        }
+        if let Order::Orbit { prey: p, spot: s, steady: n, .. } = &mut self.entities.get_mut(id).unwrap().order {
+            (*p, *s, *n) = (prey, spot, steady);
         }
     }
 
@@ -602,6 +764,10 @@ impl World {
         let tick = self.tick;
         let e = self.entities.get(id).unwrap();
         let d = self.rules.def(e.def);
+        // What is called in is hardened; src: Zero Hour's `EMP_HARDENED`.
+        if matches!(e.order, Order::Sortie { .. } | Order::Orbit { .. }) {
+            return;
+        }
         if self.aloft(e) {
             // Not enough to push it past what an `i32` holds once scaled.
             let all = self.max_hp(e).max(e.hp).saturating_mul(2);

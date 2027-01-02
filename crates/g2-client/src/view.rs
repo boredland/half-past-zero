@@ -1496,7 +1496,7 @@ fn interpolate(
         // terrain between ticks instead of cutting through it. Aircraft ride above it.
         let now = to_world(e.pos);
         let before = prev.0.get(&r.0).map_or(now, |&p| to_world(p));
-        let mut at = before.lerp(now, alpha);
+        let mut at = before.lerp(now, alpha) + coming(&sim, e, alpha);
         let ground = sim.ground_y(at.x, at.z);
         let heading = now - before;
         let yaw = |d: Vec3| Quat::from_rotation_y(d.x.atan2(d.z));
@@ -1679,6 +1679,18 @@ fn way_height(sim: &Sim, e: &g2_sim::Entity, at: Vec3) -> Option<f32> {
     Some(cruise(sim.world.rules.def(e.def), e.id).min(1.0 + far(to) * 0.5).min(from))
 }
 
+/// How far off its place a called plane is drawn that isn't over the map yet (`World::outside`): on its
+/// way in from beyond the edge.
+fn coming(sim: &Sim, e: &g2_sim::Entity, alpha: f32) -> Vec3 {
+    use g2_sim::Order;
+    let (Some(left), Order::Sortie { aim: to, .. } | Order::Orbit { at: to, .. }) = (sim.world.outside(e), e.order)
+    else {
+        return Vec3::ZERO;
+    };
+    let far = sim.world.rules.def(e.def).speed().to_f32() * (left as f32 + 1.0 - alpha);
+    (to_world(e.pos) - to_world(to)).normalize_or_zero() * far
+}
+
 /// Where `e` is drawn: up in the air for what flies, over its dock for a lifter.
 pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
     let def = sim.world.rules.def(e.def);
@@ -1687,6 +1699,7 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
     sim.to_world(e.pos)
         + crate::haul::berth(sim, e, 1.0)
         + crate::leave::behind(sim, e)
+        + coming(sim, e, 1.0)
         + Vec3::Y * (flight_height(sim, e) + hovers)
 }
 
@@ -2163,9 +2176,15 @@ mod tests {
             .filter(|d| d.is_unit() && d.flies())
             .partition(|d| cruise(d, id(0)) > FLIGHT_HEIGHT);
         let names: Vec<_> = support.iter().map(|d| d.name).collect();
-        for name in
-            ["EU Strike Jet", "EU Gunship", "EU Cargo Plane", "APA Cargo Plane", "APA Bomber", "GLA Cargo Plane"]
-        {
+        for name in [
+            "EU Strike Jet",
+            "EU Gunship",
+            "EU Cargo Plane",
+            "EU Heavy Bomber",
+            "APA Cargo Plane",
+            "APA Bomber",
+            "GLA Cargo Plane",
+        ] {
             assert!(names.contains(&name), "{name}");
         }
         let top = rest.iter().map(|d| cruise(d, id(0))).fold(0.0, f32::max);
