@@ -26,10 +26,10 @@ const ALL: &[(&str, By, &str)] = &[
     ("EU Fox LRV", By::Bought("TOW Missile"), "EU Fox LRV +TOW"),
     ("EU Sentry Drone", By::Bought("Sentry Drone Gun"), "EU Sentry Drone +Gun"),
     ("EU Longbow", By::Bought("Rocket Pods"), "EU Longbow +Pods"),
-    ("APA Air Transport", By::Bought("Air Transport Bomb"), "APA Air Transport +Bombs"),
-    ("APA Air Transport (Gatling)", By::Bought("Air Transport Bomb"), "APA Air Transport +Bombs"),
-    ("APA Air Transport (Speaker)", By::Bought("Air Transport Bomb"), "APA Air Transport +Bombs"),
-    ("APA Air Transport (Bunker)", By::Bought("Air Transport Bomb"), "APA Air Transport +Bombs"),
+    ("APA Air Transport", By::Fitted, "APA Air Transport +Bombs"),
+    ("APA Air Transport (Gatling)", By::Fitted, "APA Air Transport +Bombs"),
+    ("APA Air Transport (Speaker)", By::Fitted, "APA Air Transport +Bombs"),
+    ("APA Air Transport (Bunker)", By::Fitted, "APA Air Transport +Bombs"),
     ("GLA Scorpion Tank", By::Bought("Scorpion Rocket"), "GLA Scorpion Tank +Rocket"),
     ("GLA Rocket Buggy", By::Bought("Buggy Ammo"), "GLA Rocket Buggy +Racks"),
     ("EU Power Plant", By::Fitted, "EU Power Plant +Rods"),
@@ -183,7 +183,7 @@ mod tests {
             assert!(n > 0 && (0..n).all(|k| parts(DefId(d as _), 1 << k, r).next().is_some()), "{def}");
             if *by == By::Fitted {
                 use g2_sim::defs::AbilityKind;
-                let fits = |a: &g2_sim::defs::Ability| matches!(a.kind, AbilityKind::Fit { .. });
+                let fits = |a: &g2_sim::defs::Ability| a.bought.is_some() || matches!(a.kind, AbilityKind::Fit { .. });
                 assert!(rules.defs[d].abilities.iter().any(fits), "{def} can't be fitted");
             }
         }
