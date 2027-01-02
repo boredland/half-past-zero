@@ -81,12 +81,12 @@ impl World {
         &self.minefields
     }
 
-    /// Building `id` is given what it was fitted with.
+    /// Building or unit `id` is given what it was fitted with.
     pub(crate) fn fit(&mut self, id: EntityId, player: PlayerId, what: Fitting) {
         let e = self.entities.get_mut(id).unwrap();
         e.fitted = true;
         match what {
-            Fitting::Rods { .. } => {}
+            Fitting::Rods { .. } | Fitting::Bought => {}
             Fitting::Netting => e.scrambled = true,
             Fitting::Mines { better } => {
                 let (centre, r) = (e.pos, self.rules.def(e.def).radius + RADIUS);

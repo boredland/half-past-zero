@@ -439,7 +439,7 @@ fn ability_ready(sim: &Sim, sel: &[EntityId], slot: u8) -> (Vec<EntityId>, bool)
     let world = &sim.world;
     let ready = sel.iter().filter_map(|&id| {
         let e = world.entity(id).filter(|e| e.owner == Some(sim.local))?;
-        let a = world.rules.def(e.def).abilities.get(slot as usize)?;
+        let a = world.ability(e, slot)?;
         (world.ability_wait(e, slot) == Some(0) && world.fit_for(e, a.kind)).then_some((id, a.kind.aim()))
     });
     let (mut now, mut aimed) = (Vec::new(), false);
@@ -485,7 +485,7 @@ fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<Co
     use g2_sim::command::Aim;
     use g2_sim::defs::AbilityAim;
     let world = &sim.world;
-    let kinds = sel.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).abilities.get(slot as usize));
+    let kinds = sel.iter().filter_map(|&id| world.ability(world.entity(id)?, slot));
     let aim = match kinds.map(|a| a.kind.aim()).find(|k| *k != AbilityAim::Here)? {
         AbilityAim::At(_) => Aim::Point(here.ground),
         AbilityAim::Down => pick(sim, here, |e| world.drops_into(e)).map_or(Aim::Point(here.ground), Aim::Unit),
