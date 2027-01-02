@@ -935,6 +935,7 @@ impl World {
             fitted: false,
             gun_at: 0,
             trap: None,
+            thief: None,
             sent: None,
             hole: None,
             bound: false,

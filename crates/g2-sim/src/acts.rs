@@ -11,7 +11,12 @@ use crate::world::{Event, PendingBlast, ShellSource, World};
 impl World {
     /// Whether `act` can be done to `target` as it stands.
     pub(crate) fn can_do(&self, act: Act, target: EntityId) -> bool {
-        self.entities.get(target).is_some_and(|t| t.hp > 0 && t.is_complete() && act.takes(self.rules.def(t.def)))
+        self.entities.get(target).is_some_and(|t| {
+            // Nobody makes off with a vehicle twice, nor with one that has passengers.
+            // src: `ConvertToHijackedVehicleCrateCollide::isValidToExecute`.
+            let shut = act == Act::Hijack && (t.thief.is_some() || !self.occupants(target).is_empty());
+            t.hp > 0 && t.is_complete() && act.takes(self.rules.def(t.def)) && !shut
+        })
     }
 
     /// Whether one of `player`'s can do `act` to `target`, which is no enemy's.
@@ -169,10 +174,22 @@ impl World {
                 self.gain_experience(unit, learns);
             }
             Act::Hijack => {
+                let crewless = victim.is_none();
                 self.hand_over(target, Some(player));
+                // He and the vehicle both have the higher of their ranks from now on.
+                // src: `ConvertToHijackedVehicleCrateCollide::executeCrateBehavior`.
+                let (thief, t) = (self.entities.get(unit).unwrap(), self.entities.get(target).unwrap());
+                let (who, ranks) = (thief.def, self.rank(thief).saturating_sub(self.rank(t)));
+                if !crewless {
+                    self.entities.get_mut(target).unwrap().thief = Some(who);
+                    self.promote(target, ranks);
+                }
                 self.spend(unit);
             }
-            Act::Unman => self.hand_over(target, None),
+            Act::Unman => {
+                self.hand_over(target, None);
+                self.entities.get_mut(target).unwrap().thief = None;
+            }
             Act::Tow => self.hand_over(target, Some(player)),
             Act::Crew => {
                 let ranks = self.rank(self.entities.get(unit).unwrap());

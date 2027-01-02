@@ -327,6 +327,7 @@ impl World {
                 (13, (e.exit_at != 0).then_some(e.exit_at as u64)),
                 (14, (e.refill_at != 0).then_some(e.refill_at as u64)),
                 (15, e.forced.map(|c| (c.index as u64) << 32 | c.generation as u64)),
+                (16, e.thief.map(|d| d.0 as u64)),
             ] {
                 if let Some(what) = what {
                     h.u64(0x6f75_7400 | tag);

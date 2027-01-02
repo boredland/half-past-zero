@@ -315,6 +315,8 @@ pub struct Entity {
     pub fitted: bool,
     /// The tick from which its guns on top can fire again (`Def::guns`).
     pub gun_at: u32,
+    /// Who made off with it (`Act::Hijack`), and sits in it if its crew can get out (`Def::pilot`).
+    pub thief: Option<DefId>,
     /// Someone's trap hidden in it (`Act::Trap`).
     pub trap: Option<(PlayerId, crate::defs::Blast)>,
     /// Per entry of `Def::abilities`: the tick from which it can be used again (0: ready).
@@ -728,6 +730,7 @@ mod tests {
             fitted: false,
             gun_at: 0,
             trap: None,
+            thief: None,
             sent: None,
             hole: None,
             bound: false,

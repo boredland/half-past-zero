@@ -218,6 +218,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Skyhammer's carpet bombing | Costs a point, from the first rank on | **Done** |
 | Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
 | Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
+| Hijacker | Rides along in what he took if its crew can get out, and is there again when it is destroyed; both get the higher of their two ranks; no vehicle is hijacked twice or with passengers in it (`HijackerUpdate`, `ConvertToHijackedVehicleCrateCollide`) | **Done** (`Entity::thief`, `crate::bail`). Left out: the vehicle sees as far as he does |
 | Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
 | EU Rocket Trooper | Guided missiles: within 200 of a vehicle or aircraft and after a second's aim, 40 twice a second until it is destroyed or 250 away; the computer's use them | **Done** (`lock` in `abilities.toml`) |
 | EU Sentry Drone | Sets up for a second before it fires, packs up for one before it drives, and gains no rank | **Done** (`deploy`) |

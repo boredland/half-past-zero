@@ -291,7 +291,7 @@
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. The soldier must be left in peace until it is done."
 "Booby Trap" = "Protects a building while you are away, your own or one that belongs to nobody."
 "Camouflage Netting" = "Hides this building, so that the enemy walks into its fire unwarned."
-"Hijack Vehicle" = "Makes an enemy vehicle yours for good, without a scratch. The Hijacker stays in it."
+"Hijack Vehicle" = "Makes an enemy vehicle yours for good, without a scratch. The Hijacker stays in it, and gets out again when one with a pilot of its own is destroyed. Not for a vehicle that has passengers or has been taken before."
 "Sabotage Building" = "Stops a factory, puts all the power plants out at once, or sets a superweapon or all the powers of a command center back to the start. It uses up the Saboteur."
 "Kill Vehicle Crew" = "Leaves the vehicle standing without a scratch. Send a soldier in, and it is yours."
 "Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
