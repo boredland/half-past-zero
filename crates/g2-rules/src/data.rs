@@ -1015,8 +1015,14 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
         },
     };
     let needs = t.get("needs", |v| v.upgrade(ids))?;
+    let bought = t.get("bought", |v| {
+        let mut b = v.table()?;
+        let bought = (b.need("cost", Val::int)?, b.need("takes", Val::time)?);
+        b.done()?;
+        Ok(bought)
+    })?;
     t.done()?;
-    Ok(Ability { name, kind, cooldown_ticks, needs })
+    Ok(Ability { name, kind, cooldown_ticks, needs, bought })
 }
 
 /// What an "act" ability does to its target.

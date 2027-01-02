@@ -7,12 +7,10 @@ use common::*;
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
 use g2_sim::command::Aim;
-use g2_sim::defs::{Ability, Cause, GeneralId, Prey, Squad, Task, Timing, Waves};
+use g2_sim::defs::{Cause, GeneralId, Prey, Squad, Task, Timing, Waves};
 use g2_sim::mission::Force;
 use g2_sim::world::Event;
-use g2_sim::{
-    AiLevel, CommandKind, Def, DefId, EntityId, Faction, Fx, MatchSetup, Order, PlayerSetup, Rules, Vec2, World,
-};
+use g2_sim::{AiLevel, CommandKind, DefId, EntityId, Faction, Fx, MatchSetup, Order, PlayerSetup, Rules, Vec2, World};
 
 /// P0 and the computer's P1 on `level`, with `forces` only, but playing on as in a skirmish.
 fn against(sides: [Faction; 2], level: AiLevel, forces: Vec<Force>) -> World {
@@ -262,17 +260,12 @@ fn a_transport_gets_what_its_squad_is_to_have() {
     }
 }
 
-/// One that attacks flies over what it is after and drops its bomb there.
+/// One that attacks has a bomb bought for it, flies over what it is after and drops it there.
 /// src: "China Behavior: Helix Attack" in SkirmishScripts.scb (`TEAM_HUNT_WITH_COMMAND_BUTTON`).
 #[test]
 fn an_attacking_transport_drops_its_bomb() {
     let one: &'static [(DefId, u32, u32)] = &[(APA_TRANSPORT, 1, 1)];
-    let mut r = Rules { ..*only(Faction::Apa, squad(one, Prey::Power)) };
-    // The bomb needs no upgrade here.
-    let mut defs: Vec<Def> = r.defs.to_vec();
-    let d = &mut defs[APA_TRANSPORT.0 as usize];
-    d.abilities = Box::leak(d.abilities.iter().map(|a| Ability { needs: None, ..*a }).collect());
-    r.defs = Box::leak(defs.into_boxed_slice());
+    let r = only(Faction::Apa, squad(one, Prey::Power));
     let forces = vec![
         Force::new(0, EU_CC, 80, 80),
         Force::new(0, EU_POWER, 150, 150),
@@ -281,17 +274,12 @@ fn an_attacking_transport_drops_its_bomb() {
         Force::new(1, APA_AIRFIELD, 320, 260),
         Force::new(1, APA_TRANSPORT, 300, 240),
     ];
-    let mut w = by(Box::leak(Box::new(r)), [Faction::Eu, Faction::Apa], forces);
-    let plant = first(&w, P0, EU_POWER);
+    let mut w = by(r, [Faction::Eu, Faction::Apa], forces);
+    // It has bought its bomb by the time the plant has fallen to its guns, and drops it on what is next.
     until(&mut w, 180 * S, "the bomb", |w| {
-        let at = w.entity(plant).map(|p| p.pos);
-        w.blasts().iter().any(|b| {
-            b.owner == P1
-                && b.blast.cloud.is_some()
-                && at.is_some_and(|p| {
-                    p.distance(b.at) < p.distance(w.entity(first(w, P0, EU_CC)).unwrap().pos) / Fx::from_int(4)
-                })
-        })
+        let theirs: Vec<_> = w.entities().filter(|e| e.owner == Some(P0)).map(|e| e.pos).collect();
+        let hits = |at: Vec2| theirs.iter().any(|p| p.distance(at) < Fx::from_int(15));
+        w.blasts().iter().any(|b| b.owner == P1 && b.blast.cloud.is_some() && hits(b.at))
     });
 }
 
