@@ -286,6 +286,8 @@ fn artillery_that_sets_up_goes_along() {
         refills: false,
         units,
         fitted: None,
+        builds: &[],
+        sallies: false,
         prey: Prey::Dear,
     };
     let r = only(Faction::Apa, &[squad], APA_SUNSTORM);
@@ -304,6 +306,8 @@ fn the_fewest_come_first() {
         refills: false,
         units,
         fitted: None,
+        builds: &[],
+        sallies: false,
         prey: Prey::Dear,
     };
     let squads = [squad(&[(GLA_SCORPION, 1, 40)]), squad(&[(GLA_BATTLE_BUS, 1, 1)])];

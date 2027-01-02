@@ -173,6 +173,8 @@ radius = 7
 crushable = 2
 speed = 30
 damaged_speed = 20
+# src: ColonelBurtonCliffLocomotor.
+climbs = { speed = 20, damaged = 15, by_hand = true }
 sight = 500
 strikes_back = "never"
 turns = 360
@@ -917,6 +919,8 @@ build_time = 15
 radius = 7
 speed = 30
 damaged_speed = 20
+# src: SaboteurCliffLocomotor.
+climbs = { speed = 20, damaged = 15, by_hand = true }
 sight = 300
 experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
@@ -1124,6 +1128,8 @@ crusher = 0
 body = [6, 19]
 speed = 120
 damaged_speed = 90
+# src: CombatBikeCliffLocomotor.
+climbs = { speed = 120, damaged = 90 }
 momentum = { gain = 90, damaged = 80, brakes = 60 }
 mass = 15
 sight = 300
@@ -1180,10 +1186,11 @@ like = "gla_cycle"
 body = [6, 17]
 payload = { unit = "gla_terrorist", count = 1 }
 drop = ["stealth_by"]
-# src: `CombatBikeTerroristGroundLocomotor`, `SuicideBikeBomb` and its `DeathTypes`.
+# src: `CombatBikeTerroristGroundLocomotor`, `CombatBikeTerroristCliffLocomotor`, `SuicideBikeBomb` and its `DeathTypes`.
 speed = 90
 damaged_speed = 68
 momentum = { gain = 68, damaged = 60, brakes = 60 }
+climbs = { speed = 60, damaged = 45 }
 weapon = { damage = 700, kind = "explosion", range = 12, cooldown = 1, suicidal = true }
 blast = { damage = 700, kind = "explosion", radius = 20, outer = { damage = 100, radius = 50 }, spares = "kin" }
 disarmed = "hurt"

@@ -251,6 +251,7 @@ pub fn crater_ridge() -> MapDef {
             .map(|at| TechSite { kind: Tech::Derrick, at, facing: g2_sim::Angle(0) })
             .to_vec(),
         terrain: Vec::new(),
+        cliffs: Vec::new(),
         water: Vec::new(),
         decks: Vec::new(),
         civilians: Vec::new(),
@@ -258,6 +259,7 @@ pub fn crater_ridge() -> MapDef {
         heights: Default::default(),
         trains: Vec::new(),
         ways: Vec::new(),
+        zone: Vec::new(),
     }
 }
 

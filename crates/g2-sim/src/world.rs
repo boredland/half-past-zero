@@ -569,6 +569,8 @@ pub struct World {
     pub(crate) nav: crate::nav::Grid,
     /// The water boats can use, on a map that has some (`crate::sea`).
     pub(crate) sea: Option<crate::nav::Grid>,
+    /// The ground of those that climb, on a map with cliffs (`crate::climb`), derived like the grid.
+    pub(crate) climb: Option<crate::nav::Grid>,
     /// Every building and pile that stands in the way of shots (`sight.rs`), derived like the grid.
     pub(crate) cover: Vec<crate::sight::Cover>,
     /// How many formations there have been (`World::form_up`).
@@ -782,6 +784,7 @@ impl World {
             formations: 0,
             rope_drops: Vec::new(),
             sea: crate::sea::chart(&setup.map),
+            climb: None,
             nav_key: u64::MAX,
             roads: Default::default(),
             shots: Vec::new(),
@@ -2705,7 +2708,10 @@ impl World {
         // Each slot snapped to a cell the group can walk to: the nearest free cell may be a
         // pocket walled in by buildings (measured: 85% of units held up 5 s or more on a move
         // were headed for one), and a unit sent there would push at the wall for good.
-        let grid = self.grid_of(self.rules.def(self.entities.get(order[0]).unwrap().def)).0;
+        // Those that climb go where the others can, if there are any.
+        let def = |u: EntityId| self.rules.def(self.entities.get(u).unwrap().def);
+        let lead = order.iter().copied().find(|&u| def(u).climbs.is_none()).unwrap_or(order[0]);
+        let grid = self.grid_of(def(lead)).0;
         let from: Vec<Vec2> = order.iter().map(|&u| pos(u)).collect();
         // From where one of them is: the middle of a group may lie on a cliff between them.
         let amid = from.iter().copied().min_by_key(|p| p.distance(centre)).unwrap_or(centre);
@@ -2731,7 +2737,8 @@ impl World {
             .enumerate()
             // Whoever is cut off from the others gets as near as it can.
             .map(|(i, &u)| {
-                (u, if flies[i] { open[slot_of[i]] } else { grid.reachable_point(slots[slot_of[i]], from[i]) })
+                let near = || self.grid_of(def(u)).0.reachable_point(slots[slot_of[i]], from[i]);
+                (u, if flies[i] { open[slot_of[i]] } else { near() })
             })
             .collect()
     }
@@ -3403,6 +3410,7 @@ impl World {
         });
         if key != self.nav_key {
             self.nav = crate::nav::Grid::new(self.map.width, self.map.height, &statics, &self.nav_terrain());
+            self.climb = self.slopes(&statics);
             self.nav_key = key;
         }
     }
@@ -3454,7 +3462,7 @@ impl World {
             let reach = contact + SLACK + Fx::ONE;
             let round = obstructed(stop);
             let grid = self.grid_of(self.rules.def(def)).0;
-            let found = if straight_is_free(grid, pos, stop) && !round {
+            let found = if straight_is_free(grid, pos, stop) && !round && !grid.over_rock(pos, stop) {
                 None
             } else if drives {
                 self.way_round(id, pos, stop, reach, target)
@@ -3498,6 +3506,7 @@ impl World {
             [.., next, turn] => {
                 close(turn)
                     && straight_is_free(self.grid_of(self.rules.def(def)).0, pos, next)
+                    && !self.grid_of(self.rules.def(def)).0.over_rock(pos, next)
                     && !(drives && self.in_the_way(id, pos, next, LOOKS_AHEAD, Some(stop)).next().is_some())
             }
             [last] => !route.partial && close(last),
@@ -3510,6 +3519,9 @@ impl World {
         for &w in self.entities.get(id).unwrap().route.waypoints.iter().rev().chain([&stop]) {
             (far, from) = (far + from.distance(w), w);
         }
+        let e = self.entities.get(id).unwrap();
+        let next = e.route.waypoints.last().copied().unwrap_or(stop);
+        let speed = self.climbing(e, self.rules.def(e.def), next, speed);
         let mut left = self.ease(id, far, speed);
         let u = self.entities.get_mut(id).unwrap();
         let mut p = pos;
@@ -6254,7 +6266,8 @@ impl World {
             if out != Vec2::ZERO {
                 let to = self.map.clamp(now.pos + Vec2::ZERO.step_toward(out, h.step));
                 // Not out of one building into the next, or into a yard with no way out.
-                if !self.nav_blocked_at(to) || self.nav_blocked_at(now.pos) {
+                let grid = self.grid_of(self.rules.def(self.entities.get(h.id).unwrap().def)).0;
+                if !grid.blocked_at(to) || grid.blocked_at(now.pos) {
                     now.pos = to;
                 }
             }

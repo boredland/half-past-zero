@@ -195,6 +195,8 @@ pub struct MapFile {
     /// `BlendTileData`; older maps get the engine's own rule (`cliffs_from_heights`).
     pub cliffs: Vec<bool>,
     pub water: Vec<Water>,
+    /// The outline of the trigger `CombatZone`, the ground between the bases, if there is one.
+    pub zone: Vec<(f32, f32)>,
     pub world: Props,
     pub objects: Vec<MapObject>,
     /// Bridges, from `objects` (see `read_bridges`), in SAGE units.
@@ -344,6 +346,7 @@ pub fn load(bytes: &[u8]) -> Result<MapFile, Error> {
         texture_classes: Vec::new(),
         cliffs: Vec::new(),
         water: Vec::new(),
+        zone: Vec::new(),
         world: Props::new(),
         objects: Vec::new(),
         bridges: Vec::new(),
@@ -507,9 +510,14 @@ impl MapFile {
             }
         }
         starts.sort_by_key(|&(n, _)| n);
-        let raw = self.impassable_nav_cells(width, height);
+        let (raw, cliffs) = self.impassable_nav_cells(width, height);
         let decks = self.deck_nav_cells(width, height);
         let bridges = self.bridge_defs(width, height, &raw);
+        let bare = |mut cells: Vec<bool>| {
+            cells.iter_mut().zip(&decks).for_each(|(c, &deck)| *c &= !deck);
+            cells
+        };
+        let (terrain, cliffs) = (bare(raw), bare(cliffs));
         MapDef {
             name: name.to_owned(),
             width,
@@ -517,7 +525,8 @@ impl MapFile {
             spawns: starts.iter().map(|&(_, o)| at(o.x, o.y)).collect(),
             supply_piles,
             tech,
-            terrain: raw.iter().enumerate().map(|(i, &r)| r && !decks.get(i).copied().unwrap_or(false)).collect(),
+            terrain,
+            cliffs,
             water: self.water_nav_cells(width, height),
             decks,
             civilians: self.buildings().iter().map(|b| b.house).collect(),
@@ -540,6 +549,7 @@ impl MapFile {
                 })
                 .collect(),
             ways: self.ways(&starts, at),
+            zone: self.zone.iter().map(|&(x, y)| at(x, y)).collect(),
         }
     }
 
@@ -872,7 +882,9 @@ impl MapFile {
     /// Bridge decks are ignored here; `to_map_def` opens the cells under them (the engine paths
     /// bridges on their own layer above the water, and the sim has one layer, so the deck
     /// replaces what is below while it stands).
-    fn impassable_nav_cells(&self, width: Fx, height: Fx) -> Vec<bool> {
+    ///
+    /// The second list are those of them that are nothing but cliff (`MapDef::cliffs`).
+    fn impassable_nav_cells(&self, width: Fx, height: Fx) -> (Vec<bool>, Vec<bool>) {
         let (nw, nh) = g2_sim::nav::Grid::dims(width, height);
         let per = SAGE_PER_WORLD as f32;
         let (cell, half) = (SAGE_PER_CELL as f32, g2_sim::nav::CELL as f32 / 2.0);
@@ -902,11 +914,11 @@ impl MapFile {
                 let (x0, x1) = (cx - half * per, cx + half * per);
                 let (y0, y1) = (cy - half * per, cy + half * per);
                 let cliff = self.cliffs[hcell(cy, self.grid_h) * w + hcell(cx, self.grid_w)];
-                cliff
-                    || taken(cx, cy)
-                    || [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().any(|&(x, y)| underwater(x, y))
+                let other =
+                    taken(cx, cy) || [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().any(|&(x, y)| underwater(x, y));
+                (cliff || other, cliff && !other)
             })
-            .collect()
+            .unzip()
     }
 
     /// Nav cells under enough water for a boat (`MapDef::water`), at the centre and the corners. Empty on a dry
@@ -1035,14 +1047,14 @@ impl MapFile {
         Ok(())
     }
 
-    /// Water areas from `PolygonTriggers` (other triggers are script regions).
+    /// Water areas from `PolygonTriggers`, and of the script regions the one between the bases.
     fn read_water(&mut self, c: &mut Cursor, version: u16) -> Result<(), Error> {
         if !(1..=4).contains(&version) {
             return Err(Error::UnknownVersion("PolygonTriggers", version));
         }
         let count = c.i32()?;
         for _ in 0..count.max(0) {
-            c.ascii()?; // trigger name
+            let name = c.ascii()?;
             if version >= 4 {
                 c.ascii()?; // layer name
             }
@@ -1064,7 +1076,9 @@ impl MapFile {
                     z = pz as f32;
                 }
             }
-            if water && outline.len() >= 3 {
+            if name == "CombatZone" {
+                self.zone = outline;
+            } else if water && outline.len() >= 3 {
                 self.water.push(Water { outline, z });
             }
         }
@@ -1712,6 +1726,16 @@ mod tests {
         }
         // Skirmish maps; the rest are campaign and test maps without player starts.
         assert!(playable >= 80, "{playable} maps with two or more starts");
+    }
+
+    /// The ground between the bases is the trigger the computer's scripts call `CombatZone`.
+    #[test]
+    fn the_zone_between_the_bases_is_read() {
+        let map = load_file_named(&vendored_root(), "zh:Bear Town Beatdown").unwrap().to_map_def("");
+        assert_eq!(map.zone.len(), 4);
+        let middle = Vec2::new(map.width, map.height).scale(Fx::from_ratio(1, 2));
+        assert!(map.contested(middle));
+        assert!(map.spawns.iter().all(|&s| !map.contested(s)));
     }
 
     /// Cliffs and water must leave a skirmish map playable: every start is on free ground,

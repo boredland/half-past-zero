@@ -47,6 +47,16 @@ pub struct Grid {
     area: Vec<u32>,
     /// The nearest free cell is found however far off it is.
     far: bool,
+    /// The cliffs that are open in it, for those that climb (`crate::climb`).
+    rock: Option<Rock>,
+}
+
+/// The cliffs of a climbers' grid, cell by cell.
+#[derive(Clone, Debug)]
+pub(crate) struct Rock {
+    pub cliff: Vec<bool>,
+    /// The height of each cell's middle.
+    pub z: Vec<Fx>,
 }
 
 /// How far a box of `half` its width and length that faces `facing` reaches from its middle along
@@ -111,7 +121,7 @@ impl Grid {
             }
         }
         let area = Self::areas(w, h, &blocked);
-        Grid { w, h, blocked, sums, area, far: false }
+        Grid { w, h, blocked, sums, area, far: false, rock: None }
     }
 
     /// Labels the connected areas of free cells, numbered from 1 in scan order. Four-way
@@ -149,6 +159,31 @@ impl Grid {
     /// lies.
     pub(crate) fn far_seeing(self) -> Grid {
         Grid { far: true, ..self }
+    }
+
+    /// This grid for those that climb.
+    pub(crate) fn with_rock(self, rock: Rock) -> Grid {
+        Grid { rock: Some(rock), ..self }
+    }
+
+    fn is_rock(&self, c: (i32, i32)) -> bool {
+        self.rock.as_ref().is_some_and(|r| r.cliff[(c.1 * self.w + c.0) as usize])
+    }
+
+    /// What a step onto a cliff costs more unless it goes up or down by as much as a cell is wide.
+    /// src: `Pathfinder::examineNeighboringCells`, seven diagonals.
+    fn along(&self, from: (i32, i32), to: (i32, i32)) -> i32 {
+        let z = |r: &Rock, c: (i32, i32)| r.z[(c.1 * self.w + c.0) as usize];
+        match &self.rock {
+            Some(r) if self.is_rock(to) && (z(r, from) - z(r, to)).abs() < Fx::from_int(CELL) => 7 * 14,
+            _ => 0,
+        }
+    }
+
+    /// Whether the straight line from `a` to `b` leads over a cliff.
+    pub(crate) fn over_rock(&self, a: Vec2, b: Vec2) -> bool {
+        let steps = (a.distance(b).floor_int() / CELL).max(1);
+        self.rock.is_some() && (0..=steps).any(|k| self.is_rock(self.cell(a + (b - a).scale(Fx::from_ratio(k, steps)))))
     }
 
     /// The cell nearest `c` that is `fit`, anywhere on the grid.
@@ -346,7 +381,7 @@ impl Grid {
                 if dx != 0 && dy != 0 && (self.blocked(c.0 + dx, c.1) || self.blocked(c.0, c.1 + dy)) {
                     continue;
                 }
-                let ng = g[i] + cost * toll(nb);
+                let ng = g[i] + cost * toll(nb) + self.along(c, nb);
                 let j = idx(nb);
                 if ng < g[j] {
                     g[j] = ng;
@@ -437,6 +472,7 @@ impl Grid {
         let mut anchor = 0;
         let mut k = 1;
         // A short cut mustn't cost more than the way round.
+        let toll = |c| toll(c).max(1 + self.is_rock(c) as i32);
         let worth = |a: usize, k: usize| {
             let dear = cells[a..=k].iter().map(|&c| toll(c)).max().unwrap_or(1);
             let (from, to) = (Self::centre(cells[a].0, cells[a].1), Self::centre(cells[k].0, cells[k].1));

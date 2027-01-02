@@ -154,7 +154,9 @@ teams = [
 # those it waits for the rest, `wait` seconds (100). `task`: "attack" leaves at the signal, "rush" as soon as it
 # is complete, "raid" for the enemy's collectors, "guard" stays. `way`: which of the map's ways to the enemy it goes.
 # `prey`: what it goes for first at the end of it, "supply" or "power"; what costs most and is near otherwise. `fitted`: what
-# those of it that can be fitted out are made into.
+# those of it that can be fitted out are made into. `builds`: what it has a worker come and build where it gets to, a tunnel
+# between the bases if there are no more than six and one at the enemy's, traps between the bases every three to ten seconds up to
+# ten. `sallies`: it goes out between the bases, for good, once the enemy has artillery there.
 # `gifts`: money out of nowhere, [when, how much]; `pays`: the same as it comes to build its first, second, ... of a
 # building; `expansion`: and a new supply center, `expands`: how long until the next one (Hard's GLA takes 45 to 90
 # seconds, this is the middle).
@@ -179,15 +181,15 @@ teams = [
     { wave = 1, task = "attack", way = "center", wait = 33, units = { eu_fox = 3 } },
     { wave = 2, task = "attack", way = "center", units = { eu_rockets = 4, eu_fox = 1 } },
     { wave = 2, task = "attack", way = "center", units = { eu_aegis = 2, eu_laser = 1, eu_fox = 1 } },
-    { wave = 2, task = "guard", units = { eu_longbow = 2 } },
+    { wave = 2, task = "guard", sallies = true, units = { eu_longbow = 2 } },
     { wave = 3, task = "attack", way = "flank", units = { eu_rockets = 4, eu_fox = 1 } },
     { wave = 3, task = "attack", way = "flank", units = { eu_laser = 4 } },
     { wave = 3, task = "attack", way = "flank", units = { eu_howitzer = 2 } },
-    { wave = 3, task = "guard", units = { eu_longbow = 2 } },
+    { wave = 3, task = "guard", sallies = true, units = { eu_longbow = 2 } },
     { wave = 4, task = "attack", way = "center", units = { eu_rockets = 6, eu_sentry = 2, eu_fox = 2 } },
     { wave = 4, task = "attack", way = "center", units = { eu_laser = [2, 4], eu_assault_apc = 2 } },
     { wave = 4, task = "attack", way = "flank", units = { eu_howitzer = 3, eu_railgun = 1 } },
-    { wave = 4, task = "guard", units = { eu_longbow = 2 } },
+    { wave = 4, task = "guard", sallies = true, units = { eu_longbow = 2 } },
 ]
 
 [[normal]]
@@ -458,20 +460,21 @@ teams = [
     { wave = 1, task = "guard", units = { eu_fox = 2 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { eu_fox = 2, eu_rockets = 4 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { eu_aegis = 4, eu_fox = 1 } },
-    { wave = 2, task = "guard", wait = 33, units = { eu_longbow = 2 } },
+    { wave = 2, task = "guard", wait = 33, sallies = true, units = { eu_longbow = 2 } },
     { wave = 2, task = "guard", units = { eu_fighter = 2 } },
     { wave = 3, task = "attack", way = "flank", units = { eu_laser = [0, 4] } },
     { wave = 3, task = "attack", way = "center", units = { eu_aegis = [0, 4] } },
     { wave = 3, task = "attack", way = "center", units = { eu_fighter = [0, 2] } },
-    { wave = 3, task = "guard", wait = 33, units = { eu_longbow = [0, 2] } },
+    { wave = 3, task = "guard", wait = 33, sallies = true, units = { eu_longbow = [0, 2] } },
     { wave = 3, task = "guard", units = { eu_stealth = [0, 2] } },
     { wave = 4, task = "attack", way = "flank", units = { eu_laser = [0, 4], eu_assault_apc = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { eu_laser = [0, 4], eu_assault_apc = [0, 1] } },
     { wave = 4, task = "attack", way = "flank", units = { eu_howitzer = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { eu_howitzer = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { eu_fighter = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { eu_longbow = [0, 2] } },
+    { wave = 4, task = "guard", wait = 66, sallies = true, units = { eu_longbow = [0, 2] } },
     { wave = 4, task = "guard", units = { eu_stealth = [0, 2] } },
+    { wave = 4, task = "attack", way = "back", units = { eu_commando = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { eu_railgun = 1, eu_assault_apc = 1, eu_laser = [2, 4] } },
     { wave = 5, task = "attack", way = "back", units = { eu_railgun = 1, eu_assault_apc = 1, eu_laser = [2, 4] } },
     { wave = 5, task = "attack", way = "center", units = { eu_railgun = 1, eu_assault_apc = 1, eu_laser = [2, 4] } },
@@ -479,6 +482,7 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { eu_howitzer = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { eu_howitzer = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 33, prey = "power", units = { eu_bomber = [2, 4] } },
+    { wave = 5, task = "attack", way = "back", units = { eu_commando = 1 } },
 ]
 
 [[hard]]
@@ -492,22 +496,24 @@ gifts = [[40, 5000], [190, 10000], [390, 15000], [740, 20000]]
 pays = { eu_tech_lab = [3000], eu_drop_zone = [3000] }
 teams = [
     { wave = 1, task = "guard", units = { eu_ranger = 2, eu_fox = 1 } },
-    { wave = 2, task = "guard", wait = 33, units = { eu_longbow = 2 } },
+    { wave = 2, task = "guard", wait = 33, sallies = true, units = { eu_longbow = 2 } },
     { wave = 2, task = "guard", units = { eu_fighter = 2 } },
     { wave = 3, task = "attack", way = "center", units = { eu_fighter = 2 } },
-    { wave = 3, task = "guard", wait = 33, units = { eu_longbow = 2 } },
+    { wave = 3, task = "guard", wait = 33, sallies = true, units = { eu_longbow = 2 } },
     { wave = 3, task = "guard", units = { eu_stealth = 2 } },
     { wave = 4, task = "attack", way = "flank", units = { eu_fox = [0, 1], eu_assault_apc = [0, 1], eu_howitzer = 2 } },
     { wave = 4, task = "attack", way = "back", units = { eu_assault_apc = [0, 1], eu_fox = [0, 1], eu_howitzer = 2 } },
     { wave = 4, task = "attack", way = "back", units = { eu_bomber = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { eu_longbow = 2 } },
+    { wave = 4, task = "guard", wait = 66, sallies = true, units = { eu_longbow = 2 } },
     { wave = 4, task = "guard", units = { eu_stealth = 2 } },
+    { wave = 4, task = "attack", way = "back", units = { eu_commando = 1 } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { eu_howitzer = [0, 2], eu_assault_apc = [0, 1], eu_railgun = [0, 1], eu_fox = [0, 2] } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { eu_howitzer = [0, 2], eu_assault_apc = [0, 1], eu_railgun = [0, 1], eu_fox = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { eu_howitzer = [0, 2], eu_assault_apc = [0, 1], eu_railgun = [0, 1], eu_fox = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 20, prey = "power", units = { eu_bomber = [2, 4] } },
     { wave = 5, task = "guard", units = { eu_stealth = 2 } },
-    { wave = 5, task = "guard", wait = 33, units = { eu_longbow = 2, eu_fighter = 1 } },
+    { wave = 5, task = "guard", wait = 33, sallies = true, units = { eu_longbow = 2, eu_fighter = 1 } },
+    { wave = 5, task = "attack", way = "back", units = { eu_commando = 1 } },
 ]
 
 [[hard]]
@@ -524,23 +530,25 @@ teams = [
     { wave = 1, task = "guard", units = { eu_ranger = 2, eu_fox = 1 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { eu_fox = 2, eu_rockets = 4 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { eu_aegis = 4, eu_fox = 1 } },
-    { wave = 2, task = "guard", wait = 33, units = { eu_longbow = 2 } },
+    { wave = 2, task = "guard", wait = 33, sallies = true, units = { eu_longbow = 2 } },
     { wave = 2, task = "guard", units = { eu_fighter = 2 } },
     { wave = 3, task = "attack", way = "flank", units = { eu_aegis = 4 } },
     { wave = 3, task = "attack", way = "center", units = { eu_aegis = 4 } },
     { wave = 3, task = "attack", way = "center", units = { eu_fighter = 2 } },
-    { wave = 3, task = "guard", wait = 33, units = { eu_longbow = 2 } },
+    { wave = 3, task = "guard", wait = 33, sallies = true, units = { eu_longbow = 2 } },
     { wave = 3, task = "guard", units = { eu_stealth = 2 } },
     { wave = 4, task = "attack", way = "flank", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 4, task = "attack", way = "back", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 4, task = "attack", way = "back", units = { eu_stealth = [0, 2], eu_fighter = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { eu_longbow = 2 } },
+    { wave = 4, task = "guard", wait = 66, sallies = true, units = { eu_longbow = 2 } },
     { wave = 4, task = "guard", units = { eu_stealth = 2 } },
+    { wave = 4, task = "attack", way = "back", units = { eu_commando = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 5, task = "attack", way = "back", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 5, task = "attack", way = "center", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 5, task = "attack", way = "back", wait = 20, prey = "power", units = { eu_bomber = [2, 4] } },
-    { wave = 5, task = "guard", wait = 66, units = { eu_longbow = 2 } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { eu_longbow = 2 } },
+    { wave = 5, task = "attack", way = "back", units = { eu_commando = 1 } },
 ]
 
 [[hard]]
@@ -569,6 +577,7 @@ teams = [
     { wave = 4, task = "attack", way = "back", units = { eu_stealth = [0, 2], eu_fighter = [0, 2] } },
     { wave = 4, task = "guard", wait = 66, units = { eu_longbow = 2 } },
     { wave = 4, task = "guard", units = { eu_stealth = 2 } },
+    { wave = 4, task = "attack", way = "back", units = { eu_commando = 1 } },
     { wave = 5, task = "attack", way = "center", units = { eu_fox = [2, 4], eu_assault_apc = 2, eu_railgun = 1 } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { eu_howitzer = [0, 2] } },
     { wave = 5, task = "raid", wait = 20, units = { eu_bomber = [2, 4] } },
@@ -579,6 +588,7 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { eu_longbow = [0, 4] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { eu_longbow = [0, 4] } },
     { wave = 5, task = "guard", units = { eu_bomber = 2 } },
+    { wave = 5, task = "attack", way = "back", units = { eu_commando = 1 } },
 ]
 
 [[hard]]
@@ -594,12 +604,12 @@ teams = [
     { wave = 1, task = "guard", units = { apa_gatling = 2 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { apa_gatling = 2 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { apa_warlord = [0, 5] } },
-    { wave = 2, task = "guard", wait = 33, units = { apa_gatling = 2 } },
+    { wave = 2, task = "guard", wait = 33, sallies = true, units = { apa_gatling = 2 } },
     { wave = 2, task = "guard", units = { apa_fighter = 2 } },
     { wave = 3, task = "attack", way = "flank", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_fighter = [0, 4] } },
-    { wave = 3, task = "guard", wait = 33, fitted = "apa_transport_gatling", units = { apa_transport = [0, 1] } },
+    { wave = 3, task = "guard", wait = 33, fitted = "apa_transport_gatling", sallies = true, units = { apa_transport = [0, 1] } },
     { wave = 3, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 3, task = "guard", units = { apa_shadow = 1 } },
     { wave = 4, task = "attack", way = "flank", units = { apa_warlord = [0, 4], apa_heavy_tank = [0, 1] } },
@@ -607,9 +617,10 @@ teams = [
     { wave = 4, task = "attack", way = "flank", units = { apa_sunstorm = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { apa_sunstorm = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { apa_fighter = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, fitted = "apa_transport_gatling", units = { apa_transport = [0, 1], apa_gatling = [0, 2] } },
+    { wave = 4, task = "guard", wait = 66, fitted = "apa_transport_gatling", sallies = true, units = { apa_transport = [0, 1], apa_gatling = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_shadow = 1 } },
+    { wave = 4, task = "attack", way = "back", units = { apa_commando = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { apa_warlord = [2, 4], apa_heavy_tank = 1, apa_shadow = 1 } },
     { wave = 5, task = "attack", units = { apa_dragon = 3 } },
     { wave = 5, task = "attack", way = "center", units = { apa_warlord = [1, 4], apa_heavy_tank = 2, apa_shadow = 1 } },
@@ -618,8 +629,9 @@ teams = [
     { wave = 5, task = "attack", way = "back", wait = 16, units = { apa_sunstorm = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_shadow = 1 } },
     { wave = 5, task = "attack", wait = 16, prey = "power", fitted = "apa_transport_gatling", units = { apa_transport = 2 } },
-    { wave = 5, task = "guard", wait = 66, fitted = "apa_transport_gatling", units = { apa_transport = [0, 1], apa_gatling = [0, 1] } },
+    { wave = 5, task = "guard", wait = 66, fitted = "apa_transport_gatling", sallies = true, units = { apa_transport = [0, 1], apa_gatling = [0, 1] } },
     { wave = 5, task = "guard", units = { apa_fighter = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", units = { apa_commando = 1 } },
 ]
 
 [[hard]]
@@ -635,21 +647,22 @@ teams = [
     { wave = 1, task = "guard", units = { apa_gatling = 2 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { apa_gatling = 2 } },
     { wave = 2, task = "attack", way = "center", wait = 33, units = { apa_warlord = [0, 5] } },
-    { wave = 2, task = "guard", wait = 33, units = { apa_gatling = 2 } },
+    { wave = 2, task = "guard", wait = 33, sallies = true, units = { apa_gatling = 2 } },
     { wave = 2, task = "guard", units = { apa_gatling = 2 } },
     { wave = 3, task = "attack", way = "flank", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_warlord = [0, 2] } },
-    { wave = 3, task = "guard", wait = 33, units = { apa_gatling = [0, 1] } },
+    { wave = 3, task = "guard", wait = 33, sallies = true, units = { apa_gatling = [0, 1] } },
     { wave = 3, task = "guard", units = { apa_gatling = [0, 2] } },
     { wave = 3, task = "guard", units = { apa_shadow = 1 } },
     { wave = 4, task = "attack", way = "flank", units = { apa_warlord = [0, 4], apa_heavy_tank = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { apa_warlord = [0, 4], apa_heavy_tank = [0, 1] } },
     { wave = 4, task = "attack", way = "flank", units = { apa_warlord = [0, 3] } },
     { wave = 4, task = "attack", way = "back", units = { apa_warlord = [0, 3] } },
-    { wave = 4, task = "guard", wait = 66, units = { apa_gatling = [0, 1] } },
+    { wave = 4, task = "guard", wait = 66, sallies = true, units = { apa_gatling = [0, 1] } },
     { wave = 4, task = "guard", units = { apa_heavy_tank = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_shadow = 1 } },
+    { wave = 4, task = "attack", way = "back", units = { apa_commando = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { apa_warlord = [1, 5] } },
     { wave = 5, task = "attack", units = { apa_warlord = [1, 3], apa_gatling = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { apa_heavy_tank = 3, apa_shadow = 1 } },
@@ -657,8 +670,9 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { apa_warlord = [0, 3] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { apa_warlord = [0, 3], apa_gatling = [0, 1] } },
     { wave = 5, task = "guard", units = { apa_shadow = 1 } },
-    { wave = 5, task = "guard", wait = 66, units = { apa_gatling = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { apa_gatling = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_heavy_tank = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", units = { apa_commando = 1 } },
 ]
 
 [[hard]]
@@ -688,12 +702,14 @@ teams = [
     { wave = 4, task = "guard", wait = 66, units = { apa_red_guard = [0, 1] } },
     { wave = 4, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_shadow = 1 } },
+    { wave = 4, task = "attack", way = "back", units = { apa_commando = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { apa_tank_hunter = [2, 5], apa_red_guard = [1, 5], apa_troop_carrier = [1, 2] } },
     { wave = 5, task = "attack", units = { apa_troop_carrier = 3, apa_tank_hunter = [0, 4] } },
     { wave = 5, task = "attack", way = "center", units = { apa_tank_hunter = [1, 4], apa_troop_carrier = 2, apa_shadow = 1 } },
     { wave = 5, task = "guard", units = { apa_shadow = 1 } },
-    { wave = 5, task = "guard", wait = 66, units = { apa_red_guard = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { apa_red_guard = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_red_guard = [0, 2], apa_tank_hunter = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", units = { apa_commando = 1 } },
 ]
 
 [[hard]]
@@ -726,15 +742,17 @@ teams = [
     { wave = 4, task = "guard", wait = 66, fitted = "apa_transport_speaker", units = { apa_transport = [0, 1] } },
     { wave = 4, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_shadow = 1 } },
+    { wave = 4, task = "attack", way = "back", units = { apa_commando = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { apa_warlord = [2, 4], apa_heavy_tank = 1, apa_shadow = 1 } },
     { wave = 5, task = "attack", units = { apa_dragon = 3 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { apa_sunstorm = [0, 2], apa_tank_hunter = [0, 2] } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { apa_sunstorm = [0, 2], apa_tank_hunter = [0, 2] } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { apa_sunstorm = [0, 2], apa_tank_hunter = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_shadow = 1 } },
-    { wave = 5, task = "guard", wait = 66, units = { apa_gatling = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { apa_gatling = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_gatling = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_fighter = [0, 4] } },
+    { wave = 5, task = "attack", way = "back", units = { apa_commando = 1 } },
 ]
 
 [[hard]]
@@ -753,6 +771,9 @@ teams = [
     { wave = 2, task = "attack", way = "center", wait = 33, units = { gla_scorpion = [0, 8] } },
     { wave = 2, task = "guard", wait = 33, units = { gla_gun_truck = 2 } },
     { wave = 2, task = "guard", units = { gla_gun_truck = 2 } },
+    { wave = 2, task = "rush", way = "back", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
+    { wave = 2, task = "rush", way = "flank", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
+    { wave = 2, task = "rush", way = "center", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
     { wave = 3, task = "attack", way = "flank", units = { gla_scorpion = [0, 8] } },
     { wave = 3, task = "attack", way = "center", units = { gla_scorpion = [0, 8] } },
     { wave = 3, task = "guard", wait = 33, units = { gla_gun_truck = [0, 2] } },
@@ -763,6 +784,7 @@ teams = [
     { wave = 4, task = "attack", way = "back", units = { gla_rocket_buggy = [0, 2] } },
     { wave = 4, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
     { wave = 4, task = "guard", units = { gla_gun_truck = [0, 2] } },
+    { wave = 4, task = "rush", units = { gla_agent = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
     { wave = 5, task = "attack", way = "center", units = { gla_scorpion = [1, 8] } },
     { wave = 5, task = "attack", way = "back", units = { gla_battle_bus = 1, gla_rpg = 8 } },
@@ -773,8 +795,11 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 2] } },
-    { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { gla_mob = [0, 2] } },
+    { wave = 5, task = "rush", units = { gla_agent = 1 } },
+    { wave = 5, task = "attack", way = "flank", units = { gla_saboteur = 1 } },
+    { wave = 5, task = "rush", way = "center", builds = ["gla_demo_trap"], units = { gla_rebel = 1 } },
 ]
 
 [[hard]]
@@ -795,11 +820,14 @@ teams = [
     { wave = 2, task = "attack", way = "center", wait = 33, units = { gla_scorpion = [0, 4] } },
     { wave = 2, task = "guard", wait = 33, units = { gla_gun_truck = 2 } },
     { wave = 2, task = "guard", units = { gla_gun_truck = 2 } },
+    { wave = 2, task = "rush", way = "back", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
+    { wave = 2, task = "rush", way = "flank", builds = ["gla_tunnel"], units = { gla_rebel = 1 } },
+    { wave = 2, task = "rush", way = "center", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
     { wave = 3, task = "attack", way = "flank", units = { gla_scorpion = [0, 8] } },
     { wave = 3, task = "attack", way = "flank", units = { gla_scorpion = [0, 4], gla_gun_truck = [0, 2] } },
     { wave = 3, task = "attack", way = "center", units = { gla_scorpion = [0, 8] } },
     { wave = 3, task = "attack", way = "center", units = { gla_scorpion = [0, 4], gla_gun_truck = [0, 1] } },
-    { wave = 3, task = "guard", wait = 33, units = { gla_gun_truck = [0, 2] } },
+    { wave = 3, task = "guard", wait = 33, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 3, task = "guard", units = { gla_battle_bus = [0, 1], gla_rpg = [0, 8] } },
     { wave = 4, task = "attack", way = "flank", units = { gla_scorpion = [0, 4] } },
     { wave = 4, task = "attack", way = "flank", units = { gla_scorpion = [0, 4] } },
@@ -809,8 +837,9 @@ teams = [
     { wave = 4, task = "attack", way = "back", units = { gla_scorpion = [0, 4] } },
     { wave = 4, task = "attack", way = "flank", units = { gla_artillery = [0, 2] } },
     { wave = 4, task = "attack", way = "back", units = { gla_artillery = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
+    { wave = 4, task = "guard", wait = 66, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 4, task = "guard", units = { gla_gun_truck = [0, 2] } },
+    { wave = 4, task = "rush", units = { gla_agent = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
@@ -827,8 +856,10 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 2] } },
-    { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { gla_mob = [1, 2] } },
+    { wave = 5, task = "rush", units = { gla_agent = 1 } },
+    { wave = 5, task = "rush", way = "center", builds = ["gla_demo_trap"], units = { gla_rebel = 1 } },
 ]
 
 [[hard]]
@@ -861,6 +892,7 @@ teams = [
     { wave = 4, task = "attack", way = "back", units = { gla_cycle = [0, 2] } },
     { wave = 4, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
     { wave = 4, task = "guard", units = { gla_gun_truck = [0, 2] } },
+    { wave = 4, task = "rush", units = { gla_agent = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { gla_gun_truck = [0, 4] } },
     { wave = 5, task = "attack", way = "flank", units = { gla_cycle = [0, 1] } },
     { wave = 5, task = "attack", way = "center", units = { gla_cycle = 1 } },
@@ -872,8 +904,10 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { gla_mob = [1, 2] } },
+    { wave = 5, task = "rush", units = { gla_agent = 1 } },
+    { wave = 5, task = "attack", way = "flank", units = { gla_saboteur = 1 } },
 ]
 
 [[hard]]
@@ -894,11 +928,14 @@ teams = [
     { wave = 2, task = "attack", way = "center", wait = 33, units = { gla_scorpion = [0, 8] } },
     { wave = 2, task = "guard", wait = 33, units = { gla_gun_truck = 2 } },
     { wave = 2, task = "guard", units = { gla_gun_truck = 2 } },
+    { wave = 2, task = "rush", way = "back", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
+    { wave = 2, task = "rush", way = "flank", builds = ["gla_tunnel"], units = { gla_rebel = 1 } },
+    { wave = 2, task = "rush", way = "center", builds = ["gla_tunnel", "gla_demo_trap"], units = { gla_rebel = 1 } },
     { wave = 3, task = "attack", way = "flank", units = { gla_scorpion = [0, 8] } },
     { wave = 3, task = "attack", way = "flank", units = { gla_scorpion = [0, 4], gla_gun_truck = [0, 2] } },
     { wave = 3, task = "attack", way = "center", units = { gla_scorpion = [0, 8] } },
     { wave = 3, task = "attack", way = "center", units = { gla_scorpion = [0, 4], gla_gun_truck = [0, 1] } },
-    { wave = 3, task = "guard", wait = 33, units = { gla_gun_truck = [0, 2] } },
+    { wave = 3, task = "guard", wait = 33, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 3, task = "guard", units = { gla_bomb_truck = [0, 1], gla_rpg = [0, 8] } },
     { wave = 3, task = "attack", way = "flank", units = { gla_scorpion = [0, 8] } },
     { wave = 4, task = "attack", way = "flank", units = { gla_scorpion = [0, 4] } },
@@ -909,8 +946,9 @@ teams = [
     { wave = 4, task = "attack", way = "back", units = { gla_scorpion = [0, 4] } },
     { wave = 4, task = "attack", way = "flank", units = { gla_artillery = [0, 2] } },
     { wave = 4, task = "attack", way = "back", units = { gla_artillery = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
+    { wave = 4, task = "guard", wait = 66, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 4, task = "guard", units = { gla_gun_truck = [0, 2] } },
+    { wave = 4, task = "rush", units = { gla_agent = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
     { wave = 5, task = "attack", way = "flank", units = { gla_scorpion = [2, 4] } },
@@ -927,8 +965,11 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 2] } },
-    { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
+    { wave = 5, task = "guard", wait = 66, sallies = true, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { gla_mob = [1, 2] } },
+    { wave = 5, task = "rush", units = { gla_agent = 1 } },
+    { wave = 5, task = "attack", way = "flank", units = { gla_saboteur = 1 } },
+    { wave = 5, task = "rush", way = "center", builds = ["gla_demo_trap"], units = { gla_rebel = 1 } },
 ]
 
 # Ours, after the GLA's.

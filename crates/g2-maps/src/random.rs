@@ -311,7 +311,7 @@ impl Recipe {
             g2_sim::map::House { at: h.at.world(), radius: fixed(kind.radius), body, facing: h.facing }
         };
         // The bridges come last: nobody has to rely on one, as it can be shot down.
-        let raw = Ground::of(&relief).blocked;
+        let Ground { blocked: raw, cliffs, .. } = Ground::of(&relief);
         let bridges: Vec<BridgeDef> = relief.on.bridges.iter().map(|&ends| bridge(&raw, size, ends)).collect();
         let mut deck = vec![false; raw.len()];
         bridges.iter().flat_map(|b| &b.cells).for_each(|&i| deck[i as usize] = true);
@@ -331,6 +331,7 @@ impl Recipe {
                 })
                 .collect(),
             terrain: raw.iter().zip(&deck).map(|(&raw, &deck)| raw && !deck).collect(),
+            cliffs: cliffs.iter().zip(&deck).map(|(&cliff, &deck)| cliff && !deck).collect(),
             water: water(&relief),
             decks: if bridges.is_empty() { Vec::new() } else { deck },
             civilians: homes.iter().map(house).collect(),
@@ -338,6 +339,7 @@ impl Recipe {
             heights: heights(&relief),
             trains: Vec::new(),
             ways,
+            zone: Vec::new(),
         };
 
         let paint = dress::paint(&relief, &roads, mood, rng);
@@ -542,6 +544,7 @@ fn file(
             .collect(),
         cliffs: cells.iter().map(|&i| relief.cliff(i)).collect(),
         water: if relief.on.wet.contains(&true) { vec![lake] } else { Vec::new() },
+        zone: Vec::new(),
         world: Props::new(),
         objects,
         bridges,

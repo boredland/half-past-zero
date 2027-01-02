@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use g2_sim::defs::{
-    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
+    Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Climb, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Disarmed, Door, Effect, Faction, Field, Fitting, Flies,
     Flown, Flyby, Gains, Garrison, Gear, General, GeneralId, Guard, Gunship, HP_SCALE, Hackers, Hangar, Horde, Jet,
     MAX_ABILITIES, Momentum, Origin, Outer, People, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules,
@@ -1547,6 +1547,13 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         ropes: t.or("ropes", false, Val::bool)?,
         sight: t.or("sight", Fx::ZERO, Val::dist)?,
         damaged_speed: damaged,
+        climbs: t.get("climbs", |v| {
+            let mut c = v.table()?;
+            let speed = [c.need("speed", Val::speed)?, c.need("damaged", Val::speed)?];
+            let by_hand = c.or("by_hand", false, Val::bool)?;
+            c.done()?;
+            Ok(Climb { speed, by_hand })
+        })?,
         unasked: t.or("unasked", Unasked::InSight, |v| {
             v.pick(&[("never", Unasked::Never), ("in_sight", Unasked::InSight), ("hidden", Unasked::Hidden)])
         })?,
@@ -2072,7 +2079,18 @@ fn answers(mut t: Entry, ids: &Ids, defs: &[Def], generals: &[General]) -> Res<A
             let refills = s.or("refills", false, Val::bool)?;
             let units = s.need("units", |v| squad_units(v, faction, ids, defs))?;
             s.done()?;
-            let squad = Squad { cause, task, side: None, wait, refills, prey: Prey::Dear, fitted: None, units };
+            let squad = Squad {
+                cause,
+                task,
+                side: None,
+                wait,
+                refills,
+                prey: Prey::Dear,
+                fitted: None,
+                builds: &[],
+                sallies: false,
+                units,
+            };
             squads.extend(std::iter::repeat_n(squad, many));
         }
         Ok(())
@@ -2187,6 +2205,15 @@ fn waves(
                         let ours = defs[def.0 as usize].faction == Some(faction);
                         ours.then_some(def).ok_or_else(|| v.err("isn't of this side"))
                     })?,
+                    builds: s.or("builds", &[][..], |v| {
+                        let all = v.defs(ids)?;
+                        let fits = |d: &DefId| {
+                            let d = &defs[d.0 as usize];
+                            d.faction == Some(faction) && d.is_building()
+                        };
+                        all.iter().all(fits).then_some(all).ok_or_else(|| v.err("isn't a building of this side"))
+                    })?,
+                    sallies: s.or("sallies", false, Val::bool)?,
                     units: s.need("units", |v| squad_units(v, faction, ids, defs))?,
                 };
                 s.done()?;

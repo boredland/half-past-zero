@@ -264,6 +264,7 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Ordinary buildings | A human's units leave them alone unless told | **Done**, and turrets, bunkers and the men in a vehicle can be told; only the Rocket Site takes them by itself. A guard spares nothing |
 | Artillery | Never fires on its own when idle | **Done**, with the Shadow Tank, the Combat Cycle and planes in the air |
 | Hidden units | Rebel, Commando, Agent and Sentry Drone hold their fire while hidden | **Done** |
+| Cliffs | Burton, the Saboteur and the Combat Cycle cross them, by hand at 20 and slower where it is steep, on wheels at 120 | **Done** (`climb.rs`) |
 | Buildings in the line of fire | Block direct shots, whosever they are and however low | **Done** (`sight.rs`), for base defences and those inside something too. Shells, planes and what is fired at them go over; a target right behind a wall can still be hit. Who is blocked drives to the nearest spot with a clear view |
 | Fog | Closes 5 s after the last look | **Done** |
 | A column that attacks | Each unit goes to the nearest spot in range where no other stands or is going to | **Done** (`World::fan_out`). Before, they drove straight at the target and queued behind the first to fire: of 12 tanks in a file 7 fired before a command center fell, now 11 do |
@@ -415,9 +416,10 @@ Each step is its own change, with the AI surveys run again after it.
    Buildings block shots since (`sight.rs`), the EU Harvester carries men (`ropes.rs`), a house whose last man was
    killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
-   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out:
-   teams of one specialist (Burton, Jarmen Kell, saboteurs), and tunnels and demo traps out in the field.
+   clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`).
    **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
    wave leaves, Overlords and Helixes are fitted out against what the enemy has, squads go for power or supplies first
    where the original's do, empty vehicles get a crew and the EU's hurt go to the barracks. Its Hackers only
    bring in money; they no longer walk off to switch buildings off, which no script of the original has them do.
+   Hackers, teams of one specialist, tunnels and demo traps out in the field, and guards that go out to artillery
+   came with that.

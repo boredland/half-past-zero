@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::squads::FARTHER;
 use super::{Ai, find_spot, find_spot_beside, find_spot_toward, near_base, other_starts, roles, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
@@ -26,6 +27,10 @@ pub(super) const SUPPLY_REACH: Fx = Fx::from_int(60);
 /// (`Ai::to_bed`). src: `NeverHeal` 0.85 and `ScanRange` 300 of their `AutoFindHealingUpdate`.
 const HURT: i64 = 85;
 const BED: Fx = Fx::from_int(75);
+
+/// How far from where a squad marked it something may stand.
+/// src: twice `SUPPLY_CENTER_CLOSE_DIST` (200 of Zero Hour's units) across.
+const BESIDE: Fx = Fx::from_int(50);
 
 /// Whether `Hard` keeps `p` for when its squads leave; the rest it uses as soon as it can.
 /// src: the "Launch" scripts in Zero Hour's SkirmishScripts.scb ask for `_LAUNCH_ATTACK` on Hard, but for the side's own
@@ -361,6 +366,16 @@ fn airfield(rules: &Rules, b: DefId) -> bool {
     d.hangar.is_some() || d.role() == Some(BuildingRole::Factory) && makes.peek().is_some() && makes.all(|u| u.flies())
 }
 
+/// What a saboteur goes for first. src: "GLA Sabo Priority" in Zero Hour's SkirmishScripts.scb.
+fn spoils(d: &Def) -> i64 {
+    match d.role() {
+        Some(BuildingRole::Superweapon) => 30,
+        Some(BuildingRole::PowerPlant) => 29,
+        Some(BuildingRole::Factory) => 28,
+        _ => 26,
+    }
+}
+
 /// Whether others wait for it, among the labs.
 pub(super) fn is_tech(rules: &Rules, b: DefId) -> bool {
     rules.def(b).role() == Some(BuildingRole::Lab)
@@ -565,10 +580,10 @@ impl Ai {
 
     /// Places the next building and finishes what stands about unfinished. Returns the credits
     /// left for units, and the constructors it gave something to do.
-    fn build(&self, look: &Look, fleeing: &[EntityId], out: &mut Vec<CommandKind>) -> (i64, Vec<EntityId>) {
+    fn build(&mut self, look: &Look, fleeing: &[EntityId], out: &mut Vec<CommandKind>) -> (i64, Vec<EntityId>) {
         let (world, me, rules) = (look.world, self.player, look.world.rules);
         let mut busy: Vec<EntityId> = Vec::new();
-        let credits = world.player(me).credits;
+        let mut credits = world.player(me).credits;
         // Whoever is free, else one gathering with empty hands: a worker does both.
         let builder = |near: Vec2, busy: &[EntityId]| {
             look.mine
@@ -592,6 +607,22 @@ impl Ai {
             if !tended && let Some(b) = builder(site.pos, &busy) {
                 out.push(CommandKind::Construct { units: vec![b], site: site.id });
                 busy.push(b);
+            }
+        }
+        // What a squad has marked a place for goes first.
+        if let Some(&(def, at)) = self.campaign.marked.first() {
+            let (price, hand) = (world.price(me, def), builder(at, &busy));
+            if credits >= price
+                && world.has_needs(me, def)
+                && let Some(b) = hand
+            {
+                self.campaign.marked.remove(0);
+                let spot = find_spot(world, me, def, at).filter(|p| p.distance(at) <= BESIDE);
+                if let Some(pos) = spot {
+                    out.push(CommandKind::Build { builder: b, def, pos, facing: crate::fixed::Angle(0) });
+                    busy.push(b);
+                    credits -= price;
+                }
             }
         }
         let plan = self.plan(look);
@@ -1298,6 +1329,7 @@ impl Ai {
                 let most = if earns { 4 } else { hands as usize };
                 self.level != AiLevel::Easy
                     && d.weapon().is_none()
+                    && !self.has_errand(world, u)
                     && look.owned(u) + chosen.iter().filter(|&&c| c == u).count() < most
                     && credits >= world.price(me, u) + RESERVE
             });
@@ -1440,6 +1472,11 @@ impl Ai {
             {
                 continue;
             }
+            // Who is sent out alone does nothing on the way, and looks everywhere once it is there.
+            let errand = self.errand(look, u);
+            if errand == Some(false) {
+                continue;
+            }
             // A charge is about to go off beside it.
             let reach = |b: &Blast| b.outer.map_or(b.radius, |o| o.radius) + d.radius;
             let charge = world.blasts().iter().filter(|b| b.on.is_some() && b.lands != u32::MAX);
@@ -1508,7 +1545,7 @@ impl Ai {
                         if lock && !out {
                             continue;
                         }
-                        let far = match stays {
+                        let far = match stays && errand.is_none() {
                             // src: `TEAM_HUNT_WITH_COMMAND_BUTTON`; those in the reach of it.
                             true if lock => Fx::from_int(50),
                             true => Fx::from_int(40),
@@ -1539,8 +1576,14 @@ impl Ai {
                                 _ => true,
                             })
                             .max_by_key(|t| {
-                                let near = t.pos.distance(u.pos).floor_int() / 50;
-                                (rules.def(t.def).cost.credits / 500 - near, std::cmp::Reverse(t.id))
+                                let far = t.pos.distance(u.pos).floor_int();
+                                let worth = match act {
+                                    Act::Sabotage { .. } if errand.is_some() => {
+                                        (spoils(rules.def(t.def)) - far / FARTHER).max(1)
+                                    }
+                                    _ => rules.def(t.def).cost.credits / 500 - far / 50,
+                                };
+                                (worth, std::cmp::Reverse(t.id))
                             });
                         target.map(|t| {
                             taken.push(t.id);

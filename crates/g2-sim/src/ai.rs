@@ -10,7 +10,7 @@
 //! guns at the far end of their band and route constructors home around enemies.
 
 use crate::command::CommandKind;
-use crate::defs::{BuildingRole, Class, Def, DefId};
+use crate::defs::{BuildingRole, Class, Def, DefId, Rules};
 use crate::entity::{DeployState, Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Angle, Fx, Vec2};
 use crate::map::AiLevel;
@@ -199,9 +199,9 @@ impl Ai {
         // Who rides a cycle is part of it, and a mob's people are of the mob.
         let part = |e: &Entity| world.riding(e) || world.mob_of(e).is_some();
         let mine: Vec<_> = world.entities().filter(|e| e.owner == Some(me) && !e.bound && !part(e)).collect();
-        let cc = mine.iter().find(|e| rules.def(e.def).role() == Some(BuildingRole::CommandCenter));
+        let home = home_of(rules, &mine);
         // Endangered constructors get away first; one sent off this second builds nothing.
-        let fleeing = self.protect_constructors(world, &mine, cc.map(|c| c.pos), out);
+        let fleeing = self.protect_constructors(world, &mine, home, out);
         let idle_constructor = mine
             .iter()
             .find(|e| {
@@ -213,7 +213,6 @@ impl Ai {
             .map(|e| e.id);
         // Before the decisions below, so an order to build given this second replaces it.
         self.mend(world, &mine, idle_constructor, out);
-        let home = cc.map(|c| c.pos).or_else(|| mine.first().map(|e| e.pos));
         self.remember(world);
         let busy = self.manage(world, &mine, home, &fleeing, out);
         self.fight(world, &mine, home, &busy, out);
@@ -453,7 +452,7 @@ impl Ai {
     ) -> Vec<EntityId> {
         let (me, rules) = (self.player, world.rules);
         let mut sent = Vec::new();
-        let Some(home) = home.or_else(|| mine.first().map(|e| e.pos)) else { return sent };
+        let Some(home) = home else { return sent };
         let armed: Vec<&Entity> = world
             .entities()
             .filter(|e| world.known_foe(me, e) && strength(world, e) > 0 && world.sees(me, e))
@@ -1179,6 +1178,20 @@ pub(crate) fn find_spot_toward(
         best.map(|(_, p)| p)
     };
     best(3, step).or_else(|| best(3 * FINER, step / Fx::from_int(FINER))).or_else(|| find_spot(world, me, def, around))
+}
+
+/// Where a side is at home: at its command center, without one at what it lives off and makes things in, and only
+/// without any base where the first of its units is. That one may be anywhere: at sea, or in a corner where no new
+/// command center fits.
+fn home_of(rules: &Rules, mine: &[&Entity]) -> Option<Vec2> {
+    let rank = |e: &Entity| match rules.def(e.def).role() {
+        Some(BuildingRole::CommandCenter) => 0,
+        Some(BuildingRole::SupplyCenter) => 1,
+        Some(BuildingRole::Factory) => 2,
+        Some(BuildingRole::PowerPlant | BuildingRole::Lab | BuildingRole::Superweapon) => 3,
+        _ => 4,
+    };
+    mine.iter().min_by_key(|e| rank(e)).map(|e| e.pos)
 }
 
 /// The `k`-th spiral cell around `around`, `step` apart, with both axes flipped to point at the

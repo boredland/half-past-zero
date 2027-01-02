@@ -19,6 +19,8 @@ pub(super) struct Ground {
     size: Size,
     pub w: usize,
     pub blocked: Vec<bool>,
+    /// Those of them that are nothing but cliff.
+    pub cliffs: Vec<bool>,
     /// How far each cell is from the nearest blocked one, in fifths of a cell.
     pub room: Vec<i32>,
 }
@@ -27,25 +29,26 @@ impl Ground {
     pub fn of(relief: &Relief) -> Ground {
         let size = relief.size;
         let (w, h) = Grid::dims(Fx::from_int(size.w() / WORLD), Fx::from_int(size.h() / WORLD));
-        let blocked: Vec<bool> = (0..w * h)
+        let (blocked, cliffs): (Vec<bool>, Vec<bool>) = (0..w * h)
             .map(|i| {
                 // The grid has a row and a column beyond the edge, so the outermost cells within it are
                 // closed too: then it is the same from either end.
                 let (x, y) = (i % w, i / w);
                 if x == 0 || y == 0 || x + 2 >= w || y + 2 >= h {
-                    return true;
+                    return (true, false);
                 }
                 // Every height cell the middle touches: turned round, a spot between two lies between them again.
                 let c = P::new(x as i64 * NAV + NAV / 2, y as i64 * NAV + NAV / 2);
                 let by = |v: i64| if v % CELL == 0 { [v - 1, v] } else { [v; 2] };
                 let half = NAV / 2;
                 let corners = [(-half, -half), (half, -half), (-half, half), (half, half)];
-                corners.iter().any(|&(x, y)| relief.sunk(c.plus(P::new(x, y)), 0))
-                    || by(c.y).iter().any(|&y| by(c.x).iter().any(|&x| relief.cliff(relief.corner(P::new(x, y)))))
+                let sunk = corners.iter().any(|&(x, y)| relief.sunk(c.plus(P::new(x, y)), 0));
+                let cliff = by(c.y).iter().any(|&y| by(c.x).iter().any(|&x| relief.cliff(relief.corner(P::new(x, y)))));
+                (sunk || cliff, cliff && !sunk)
             })
-            .collect();
+            .unzip();
         let room = distance(&blocked, w);
-        Ground { size, w, blocked, room }
+        Ground { size, w, blocked, cliffs, room }
     }
 
     pub fn size(&self) -> Size {

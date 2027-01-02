@@ -63,7 +63,7 @@ impl World {
     pub(crate) fn grid_of(&self, d: &Def) -> (&Grid, u64) {
         match &self.sea {
             Some(sea) if d.floats => (sea, SEA_KEY),
-            _ => (&self.nav, self.nav_key),
+            _ => (self.climb.as_ref().filter(|_| d.climbs.is_some()).unwrap_or(&self.nav), self.nav_key),
         }
     }
 

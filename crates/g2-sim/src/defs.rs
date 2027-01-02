@@ -36,6 +36,15 @@ pub struct Cost {
     pub credits: i64,
 }
 
+/// How a unit gets over cliffs (Zero Hour's locomotors with `Surfaces = CLIFF`, `crate::climb`).
+#[derive(Clone, Copy, Debug)]
+pub struct Climb {
+    /// How far it goes in a tick there, whole and badly damaged.
+    pub speed: [Fx; 2],
+    /// Whether it climbs by hand, slower the steeper it is (`Appearance = CLIMBER`).
+    pub by_hand: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Momentum {
     /// How much faster it gets in a tick, whole and badly damaged, and how much slower.
@@ -1175,6 +1184,8 @@ pub struct Def {
     pub door: Option<Door>,
     /// How far it goes in a tick once it is badly damaged (`World::battered`, `SpeedDamaged`).
     pub damaged_speed: Fx,
+    /// How it gets over cliffs; they are closed to all without it.
+    pub climbs: Option<Climb>,
     /// Whether it fires at what comes near without being told.
     pub unasked: Unasked,
     /// How far it takes notice of enemies when it strikes back (Zero Hour's `VisionRange`, less than
@@ -1666,6 +1677,10 @@ pub struct Squad {
     pub prey: Prey,
     /// What those of it that can be refitted are made into (the side's def); left to chance if none.
     pub fitted: Option<DefId>,
+    /// What it has a worker come and build where it is, out between the bases and at the enemy's (the side's defs).
+    pub builds: &'static [DefId],
+    /// Goes out between the bases, for good, once the enemy has artillery there.
+    pub sallies: bool,
     /// Of which units (the side's defs) how many at least, and how many it wants.
     pub units: &'static [(DefId, u32, u32)],
 }

@@ -12,11 +12,13 @@ use super::base::{Look, is_supply};
 use super::{Ai, THINK_INTERVAL, base, near_base, other_starts, roles, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
-    AbilityKind, Armour, BuildingRole, Cause, Class, Def, DefId, Faction, Prey, Rules, Sort, Squad, Task, Timing, Waves,
+    AbilityKind, Act, Armour, BuildingRole, Cause, Class, Def, DefId, Faction, Prey, Rules, Sort, Squad, Task, Timing,
+    Waves,
 };
 use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
 use crate::map::{AiLevel, Side};
+use crate::rng::Pcg32;
 use crate::world::{TICKS_PER_SECOND, World};
 use std::collections::BTreeMap;
 
@@ -34,6 +36,10 @@ pub(super) struct Band {
     squad: u16,
     units: Vec<EntityId>,
     stage: Stage,
+    /// Whether it has had a tunnel between the bases, and one at the enemy's (`Squad::builds`).
+    dug: [bool; 2],
+    /// When it has its next trap.
+    trap: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +50,8 @@ enum Stage {
     Ready,
     /// On its way to this point of its way, or past the last; since when somebody waits there.
     Away(u16, Option<u32>),
+    /// Between the bases, for good (`Squad::sallies`).
+    Out,
 }
 
 /// What a skirmish `Normal` or `Hard` keeps in mind of its waves.
@@ -67,6 +75,10 @@ pub(super) struct Campaign {
     /// Where it is about to build another supply center, and when it may look for the next place.
     pub(super) site: Option<Vec2>,
     next_site: u32,
+    /// What its squads have marked a place for, until somebody is sent to build it.
+    pub(super) marked: Vec<(DefId, Vec2)>,
+    /// Buildings of nobody's that one of its men is at, and that have a trap by them.
+    trapped: Vec<EntityId>,
 }
 
 impl Campaign {
@@ -76,9 +88,11 @@ impl Campaign {
             put(match b.stage {
                 Stage::Forming(at) => at.map_or(0, |t| t as u64 + 1),
                 Stage::Ready => 1 << 40,
+                Stage::Out => 3 << 40,
                 Stage::Away(leg, at) => (2 << 40) | (leg as u64) << 48 | at.map_or(0, |t| t as u64 + 1),
             });
-            put(b.squad as u64);
+            let trap = b.trap.map_or(0, |t| t as u64 + 1);
+            put(b.squad as u64 | (b.dug[0] as u64) << 16 | (b.dug[1] as u64) << 17 | trap << 20);
             b.units.iter().for_each(|&e| put(id(e)));
         }
         let much = self.much.iter().enumerate().fold(0, |n, (i, &m)| n | (m as u64) << (i + 2));
@@ -87,6 +101,12 @@ impl Campaign {
             | much
             | (self.gifts as u64) << 8
             | (self.next_site as u64) << 16);
+        self.trapped.iter().for_each(|&e| put(id(e)));
+        for &(d, p) in &self.marked {
+            put(d.0 as u64);
+            put(p.x.0 as u64);
+            put(p.y.0 as u64);
+        }
         put(self.due);
         for &(d, n) in &self.paid {
             put((d.0 as u64) << 8 | n as u64);
@@ -99,9 +119,15 @@ impl Campaign {
 
     /// Whether it is out with a squad.
     pub(super) fn away(&self, e: EntityId) -> bool {
-        self.bands.iter().any(|b| matches!(b.stage, Stage::Away(..)) && b.units.contains(&e))
+        self.bands.iter().any(|b| matches!(b.stage, Stage::Away(..) | Stage::Out) && b.units.contains(&e))
     }
 }
+
+/// How many of a tunnel there may be for one more between the bases, and of a trap, in Zero Hour's "Build TN in CZ" and
+/// "Demo Trap In CZ"; and how long after one trap the next may come, in its frames.
+const TUNNELS: usize = 6;
+const TRAPS: usize = 10;
+const TRAP_EVERY: [u32; 2] = [90, 300];
 
 /// From how many on of its soldiers, aircraft and tanks the enemy has much of them, and under how many no longer.
 /// src: "China CT - WATCH Infantry", "Air" and "Tank" in Zero Hour's SkirmishScripts.scb.
@@ -195,6 +221,7 @@ impl Ai {
             }
         }
         self.enlist(look, &timing, waves, &now);
+        self.mark(look, waves);
     }
 
     /// In a skirmish it is given money for each new hacker (`defs::Hackers`).
@@ -262,6 +289,96 @@ impl Ai {
         Some(gatling().or_else(speaker))
     }
 
+    /// Whether `u` is on an errand of its own with a squad (`hands`), and if so whether it is at the enemy's: there
+    /// it does what it is for, and until then nothing.
+    pub(super) fn errand(&self, look: &Look, u: &Entity) -> Option<bool> {
+        let (world, rules) = (look.world, look.world.rules);
+        let (_, waves) = self.orders(world)?;
+        let b = self.campaign.bands.iter().find(|b| b.units.contains(&u.id))?;
+        let squad = &waves.squads[b.squad as usize];
+        if !alone(squad) || !hands(rules.def(u.def)) {
+            return None;
+        }
+        let way = squad.side.and_then(|side| self.way(world, look.home, side)).map_or(0, |w| w.len());
+        Some(matches!(b.stage, Stage::Away(leg, _) if leg as usize > way))
+    }
+
+    /// Whether some squad of its own takes one of `def` by itself: nobody else trains or sends one then.
+    pub(super) fn has_errand(&self, world: &World, def: DefId) -> bool {
+        let Some((_, waves)) = self.orders(world) else { return false };
+        let rules = world.rules;
+        let squads = waves.squads.iter().filter(|s| alone(s) && hands(rules.def(def)));
+        squads.flat_map(|s| s.units).any(|u| rules.kind(u.0) == rules.kind(def))
+    }
+
+    /// Notes what is to be built where its squads and its men at the map's buildings are: somebody is sent for it
+    /// (`Ai::build`).
+    ///
+    /// src: Zero Hour's `AIPlayer::buildSpecificBuildingNearestTeam`, which puts it on the list of what its workers build.
+    fn mark(&mut self, look: &Look, waves: &Waves) {
+        let (world, me, rules) = (look.world, self.player, look.world.rules);
+        let general = world.player(me).general;
+        let tick = world.tick();
+        let enemy = self.enemy(world, look.home);
+        let trap = |d: DefId| rules.def(d).blast.is_some();
+        let theirs: Vec<&Entity> = world.entities().filter(|e| enemy.is_some() && e.owner == enemy).collect();
+        let marked = self.campaign.marked.clone();
+        let have = |d: DefId| look.owned(d) + marked.iter().filter(|m| m.0 == d).count();
+        let mut new = Vec::new();
+        for b in self.campaign.bands.iter_mut().filter(|b| matches!(b.stage, Stage::Away(..))) {
+            let builds = waves.squads[b.squad as usize].builds;
+            let Some(e) = b.units.first().and_then(|&e| world.entity(e)).filter(|_| !builds.is_empty()) else {
+                continue;
+            };
+            let between = world.map.contested(e.pos);
+            for def in builds.iter().map(|&d| rules.own(general, d)) {
+                if trap(def) {
+                    if between && b.trap.is_none() && have(def) < TRAPS {
+                        let mut rng = Pcg32::new((tick as u64) << 32 | e.id.index as u64, me.0 as u64);
+                        b.trap = Some(tick + TRAP_EVERY[0] + rng.below(TRAP_EVERY[1] - TRAP_EVERY[0] + 1));
+                    }
+                    if b.trap.is_some_and(|t| t <= tick) {
+                        b.trap = None;
+                        new.push((def, e.pos));
+                    }
+                    continue;
+                }
+                if between && !b.dug[0] && have(def) <= TUNNELS {
+                    b.dug[0] = true;
+                    new.push((def, e.pos));
+                }
+                if !b.dug[1] && near_base(world, &theirs, e.pos) {
+                    b.dug[1] = true;
+                    new.push((def, e.pos));
+                }
+            }
+        }
+        // By a building somebody is taking over, once there is a factory. src: "Demo Trap By Tech Bldg".
+        let taken: Vec<EntityId> = (look.mine.iter())
+            .filter_map(|e| match e.order {
+                Order::Cast { aim: Aim::Unit(t), .. } if world.up_for_grabs(t) => Some((e, t)),
+                _ => None,
+            })
+            .filter(|&(e, t)| {
+                world.entity(t).is_some_and(|t| t.pos.distance(e.pos) <= rules.def(t.def).radius + UNLOAD)
+            })
+            .map(|(_, t)| t)
+            .collect();
+        let makes = look.mine.iter().filter(|e| rules.def(e.def).is_constructor()).map(|e| e.def).next();
+        let traps = makes.and_then(|m| {
+            let offers = world.offers_of(me, m);
+            offers.into_iter().find(|&d| trap(d) && rules.def(d).is_battery() && world.has_needs(me, d))
+        });
+        self.campaign.trapped.retain(|t| taken.contains(t));
+        for &t in &taken {
+            if let Some(def) = traps.filter(|_| !self.campaign.trapped.contains(&t)) {
+                self.campaign.trapped.push(t);
+                new.push((def, world.entity(t).unwrap().pos));
+            }
+        }
+        self.campaign.marked.extend(new);
+    }
+
     /// How many of its army belong to no squad.
     pub(super) fn loose(&self, look: &Look) -> usize {
         let held = |e: EntityId| self.campaign.bands.iter().any(|b| b.units.contains(&e));
@@ -306,7 +423,7 @@ impl Ai {
     fn fit(&self, world: &World, e: &Entity) -> bool {
         let d = world.rules.def(e.def);
         d.is_unit()
-            && (d.fights() || carries(world, e))
+            && (d.fights() || carries(world, e) || self.has_errand(world, e.def))
             && !d.is_constructor()
             && !roles::apart(d)
             && e.hp > 0
@@ -375,10 +492,10 @@ impl Ai {
             // One that went is over once those it was made of are dead, whoever went along. Planes come home by
             // themselves.
             let lasts = |b: &Band| {
-                !matches!(b.stage, Stage::Away(..))
+                !matches!(b.stage, Stage::Away(..) | Stage::Out)
                     || b.units.iter().filter_map(|&e| world.entity(e)).any(|e| {
                         rules.def(e.def).jet.is_none()
-                            && (rules.def(e.def).fights() || carries(world, e))
+                            && (rules.def(e.def).fights() || carries(world, e) || hands(rules.def(e.def)))
                             && s.units.iter().any(|&(def, ..)| kind(e.def, def))
                     })
             };
@@ -392,7 +509,8 @@ impl Ai {
                     // Zero Hour begins no team it can't train all of; a wave's went by less until now.
                     let whole = whole && (s.task != Task::Join || s.units.iter().all(|&(def, ..)| can(def)));
                     if whole && s.units.iter().any(|&(def, ..)| can(def)) {
-                        bands.push(Band { squad: i as u16, units: Vec::new(), stage: Stage::Forming(None) });
+                        let (units, stage) = (Vec::new(), Stage::Forming(None));
+                        bands.push(Band { squad: i as u16, units, stage, dug: [false; 2], trap: None });
                     }
                 }
                 // Its wave is over: it goes as it is, or its people join another.
@@ -416,7 +534,10 @@ impl Ai {
         });
         for e in look.mine.iter().filter(|e| self.fit(world, e)) {
             let gone = rules.def(e.def).jet.is_some();
-            if bands.iter().any(|b| b.units.contains(&e.id) && !(gone && matches!(b.stage, Stage::Away(..)))) {
+            if bands
+                .iter()
+                .any(|b| b.units.contains(&e.id) && !(gone && matches!(b.stage, Stage::Away(..) | Stage::Out)))
+            {
                 continue;
             }
             let room = bands.iter_mut().find(|b| {
@@ -513,7 +634,12 @@ impl Ai {
             .collect();
         // Who is to join the next that attacks does.
         let mut along: Vec<EntityId> = Vec::new();
-        let attacks = |b: &Band| waves.squads[b.squad as usize].task == Task::Attack && b.stage == Stage::Ready;
+        // Nobody goes along with who is sent alone.
+        let leads = |b: &Band| {
+            let s = &waves.squads[b.squad as usize];
+            s.task == Task::Attack && !alone(s)
+        };
+        let attacks = |b: &Band| leads(b) && b.stage == Stage::Ready;
         if signal && bands.iter().any(attacks) {
             let joins = |b: &Band| waves.squads[b.squad as usize].task == Task::Join && b.stage == Stage::Ready;
             for b in bands.extract_if(.., |b| joins(b)) {
@@ -532,11 +658,12 @@ impl Ai {
             };
             if leaves {
                 b.stage = Stage::Away(0, None);
-                if task == Task::Attack {
+                if leads(b) {
                     b.units.append(&mut along);
                 }
             }
         }
+        self.sally(world, waves, &mut bands, army, home, out);
         for b in &mut bands {
             if let Stage::Away(leg, waits) = b.stage {
                 let s = &waves.squads[b.squad as usize];
@@ -573,7 +700,8 @@ impl Ai {
                 b.stage = Stage::Away(leg, waits);
             }
         }
-        let gone = |e: &Entity| bands.iter().any(|b| matches!(b.stage, Stage::Away(..)) && b.units.contains(&e.id));
+        let out_there = |b: &Band| matches!(b.stage, Stage::Away(..) | Stage::Out);
+        let gone = |e: &Entity| bands.iter().any(|b| out_there(b) && b.units.contains(&e.id));
         let guards: Vec<&Entity> = army.iter().copied().filter(|e| !gone(e)).collect();
         self.campaign.bands = bands;
         if broke {
@@ -601,6 +729,49 @@ impl Ai {
         }
         let idle: Vec<&Entity> = guards.iter().copied().filter(|e| spare.contains(&e.id)).collect();
         self.occupy(world, mine, &idle, home, out);
+    }
+
+    /// Guards that go out to the enemy's artillery once there is some between the bases, and stay there.
+    /// src: "Guard CZ from Artillery" in SkirmishScripts.scb; the script that is to bring them back runs only once, before that.
+    fn sally(
+        &self,
+        world: &World,
+        waves: &Waves,
+        bands: &mut [Band],
+        army: &[&Entity],
+        home: Vec2,
+        out: &mut Vec<CommandKind>,
+    ) {
+        let map = &world.map;
+        let enemy = self.enemy(world, home);
+        let mut guns = world.entities().filter(|e| {
+            let d = world.rules.def(e.def);
+            let far = d.weapon().or(d.deploy.map(|s| s.weapon)).is_some_and(|w| w.min_range > Fx::ZERO);
+            enemy.is_some() && e.owner == enemy && e.hp > 0 && d.is_unit() && !d.flies() && far && map.contested(e.pos)
+        });
+        let sallies = |b: &Band| waves.squads[b.squad as usize].sallies;
+        let any = guns.next().is_some();
+        let middle = || {
+            let n = Fx::from_int(map.zone.len().max(1) as i64);
+            let sum = map.zone.iter().fold(Vec2::new(Fx::ZERO, Fx::ZERO), |s, &p| s + p);
+            if !map.zone.is_empty() {
+                return Vec2::new(sum.x / n, sum.y / n);
+            }
+            let theirs = enemy.and_then(|p| world.start(p)).or_else(|| self.enemy_base(world, home));
+            theirs.map_or(home, |s| home.step_toward(s, home.distance(s) / Fx::from_int(2)))
+        };
+        for b in bands.iter_mut().filter(|b| sallies(b)) {
+            if b.stage == Stage::Ready && any {
+                b.stage = Stage::Out;
+            }
+            if b.stage == Stage::Out {
+                let idle = army.iter().filter(|e| e.order == Order::Idle && b.units.contains(&e.id));
+                let units: Vec<EntityId> = idle.map(|e| e.id).collect();
+                if !units.is_empty() {
+                    out.push(CommandKind::Guard { units, what: Aim::Point(map.clamp(middle())) });
+                }
+            }
+        }
     }
 
     /// The men among `units` get into the vehicles among them, as many as there is room for; whether
@@ -811,6 +982,25 @@ impl Ai {
     }
 }
 
+/// Whether only one goes in `s`.
+fn alone(s: &Squad) -> bool {
+    s.units.iter().map(|u| u.2).sum::<u32>() == 1
+}
+
+/// Whether `d` does something to the enemy's with its hands that it can be sent out alone for.
+fn hands(d: &Def) -> bool {
+    d.is_unit()
+        && d.armour == Armour::Infantry
+        && d.abilities.iter().any(|a| match a.kind {
+            AbilityKind::Act { act, .. } => matches!(
+                act,
+                Act::Charge { .. } | Act::Sabotage { .. } | Act::Unman | Act::Disable { .. } | Act::Steal { .. }
+            ),
+            _ => false,
+        })
+        && !d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }))
+}
+
 /// Whether money comes in at the building `d`.
 fn earns_there(d: &Def) -> bool {
     d.is_building() && (is_supply(d) || d.income.is_some() || d.garrison.is_some_and(|g| g.earn.is_some()))
@@ -832,7 +1022,7 @@ fn is_of(rules: &Rules, def: DefId, sort: Sort) -> bool {
 
 /// How far off a target has to be to count for one less. src: Zero Hour's `AttackPriorityDistanceModifier`
 /// (100 of its units).
-const FARTHER: i64 = 25;
+pub(super) const FARTHER: i64 = 25;
 
 /// What a squad of `side` on the hunt goes for first. Where the money comes in is last of all, but for who hunts
 /// just that.

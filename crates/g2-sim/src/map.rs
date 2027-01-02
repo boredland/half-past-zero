@@ -14,6 +14,9 @@ pub struct MapDef {
     /// Cells ground units can't enter (cliffs, water), laid out like `nav::Grid`. Empty means
     /// open ground everywhere.
     pub terrain: Vec<bool>,
+    /// Those of them that are bare cliff, same layout: some climb them (`crate::climb`). Empty means none. None lies under
+    /// a deck.
+    pub cliffs: Vec<bool>,
     /// Cells under water, same layout: what boats go by (`crate::sea`), under bridges too. Empty
     /// means a dry map.
     pub water: Vec<bool>,
@@ -30,6 +33,9 @@ pub struct MapDef {
     pub trains: Vec<crate::train::TrainDef>,
     /// The ways its author laid to each start, which the computer's armies come by (`ai::squads`).
     pub ways: Vec<Way>,
+    /// The outline of the ground between the bases, which the computer's armies meet on, if its author drew one
+    /// (`MapDef::contested`).
+    pub zone: Vec<Vec2>,
 }
 
 /// A building of a map's own that whoever captures it has the use of.
@@ -158,6 +164,28 @@ impl MapDef {
 
     pub fn clamp(&self, p: Vec2) -> Vec2 {
         Vec2::new(p.x.max(Fx::ZERO).min(self.width), p.y.max(Fx::ZERO).min(self.height))
+    }
+
+    /// Whether `p` lies on the ground between the bases: inside `zone`, or, on a map without one, no nearer to any
+    /// start than a third of the way from that to the next.
+    pub fn contested(&self, p: Vec2) -> bool {
+        if self.zone.len() >= 3 {
+            let mut inside = false;
+            let mut a = self.zone[self.zone.len() - 1];
+            for &b in &self.zone {
+                if (a.y > p.y) != (b.y > p.y) {
+                    // Which side of the edge it is on, without dividing.
+                    let side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+                    inside ^= (side > Fx::ZERO) == (b.y > a.y);
+                }
+                a = b;
+            }
+            return inside;
+        }
+        self.spawns.iter().all(|&s| {
+            let next = self.spawns.iter().filter(|&&o| o != s).map(|o| o.distance(s)).min();
+            next.is_some_and(|next| p.distance(s) * Fx::from_int(3) >= next)
+        })
     }
 
     /// Whether ground units can stand at `p`: inside the map and not on impassable terrain.

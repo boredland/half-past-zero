@@ -137,6 +137,7 @@ In the order they were built.
    Heavy Tank over heroes and any vehicle but another of its kind as well (`CrusherLevel` over `CrushableLevel`); turrets fire while they drive; ranges count from edge to edge.
    A person's units fire only at what is in their reach, leave buildings that can't fight alone until told, and
    go together after an enemy who hits one of them from near by (`avenge.rs`).
+   The EU Commando, the GLA Saboteur and the Combat Cycle get over cliffs.
    Units drive round parked vehicles and never shove them; where there is no way round, idle friends drive aside.
    The computer
    drives its tanks at people. Hordes: five of the APA's soldiers within 30, or five Warlords within 75, fire
@@ -272,7 +273,7 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
   guard. A team leaves at the wave's signal, three minutes in at first, on Hard some at once. It goes by the middle, the
   flank or the back as the map's author drew it, then for what the original's lists of priorities name first (guns and
   tanks before other buildings, a supply center last), seen or not, until it is dead. Neither level weighs its chances
-  or retreats. A team is trained again once the last of it is dead; one that guards stays at home, its planes and
+  or retreats. A team is trained again once the last of it is dead; one that guards stays at home (but see `sallies`), its planes and
   its carrier as well.
 - Teams answer what the enemy does (`[[answers]]`): some are trained once so many of its tanks, soldiers or lighter
   vehicles are in the base, others once it has many soldiers, tanks, aircraft or guns, and those go along with the
@@ -286,6 +287,13 @@ In a skirmish the AI plays by the original's scripts (`opponent.toml`, `ai/squad
 - Half of its Overlords get a Gatling gun once the enemy has 25 soldiers or 5 aircraft, half a speaker tower once it has 15
   tanks, until it has fewer than 10, 4 and 8. Its Helixes get what their squad is to have (`fitted`).
 - As the EU its hurt soldiers walk to a barracks within 75 and heal there.
+- On Hard Burton, Black Lotus, Jarmen Kell and the Saboteur come as teams of one. They do nothing on the way and do what they
+  are for at the enemy's base. A Rebel sent alone has a worker follow who builds a tunnel between the bases (`zone`,
+  the map's own "CombatZone") and one at the enemy's, and demo traps in between (`builds`).
+- Hackers: two on Easy and four on Normal once the Internet Center stands, twelve on Hard once the Propaganda Center
+  does. The computer is given $750 for each, but not as the Tank or the Nuke General, as in the original.
+- Comanches and the two sides' anti-aircraft vehicles that guard on Hard go out between the bases for good once the enemy has
+  artillery there (`sallies`).
 - A building is wanted from its time in the scripts on, once there was the money to spare the scripts ask for.
 - Hard is given money: $10,000 at 0:40 (the GLA and two of the EU's generals 5,000) and at 3:10, 15,000 at 6:30, 20,000 at 12:20,
   and some towards its laboratories. Both get about 4,000 for each new supply center.

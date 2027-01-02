@@ -15,6 +15,7 @@ pub mod ai;
 mod avenge;
 pub mod bail;
 pub mod bridge;
+mod climb;
 pub mod command;
 pub mod defs;
 pub mod entity;
