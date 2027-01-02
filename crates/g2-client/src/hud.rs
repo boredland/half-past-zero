@@ -1756,6 +1756,7 @@ impl Slot {
             AbilityKind::Scan { .. } => (Icon::Radar, None),
             AbilityKind::Spy { .. } => (Icon::Recon, None),
             AbilityKind::Earn { .. } => (Icon::Supply, None),
+            AbilityKind::Switch if rules.def(d).trip > g2_sim::Fx::ZERO => (Icon::Recon, None),
             AbilityKind::Switch if rules.def(d).is_building() => (Icon::Overcharge, None),
             AbilityKind::Switch => (rules.def(d).other.as_ref().map_or(Icon::Missile, Icon::of_weapon), None),
             AbilityKind::Salvo { .. } if rules.def(d).floats => (Icon::Howitzer, None),
@@ -2181,7 +2182,7 @@ fn update_fields(
                     }
                     s += &crate::fx::status_text(world, e);
                     if let Some(g) = d.garrison {
-                        let n = world.occupants(e.id).len();
+                        let n = if sim.keeps_quiet(e) { 0 } else { world.occupants(e.id).len() };
                         s += &format!("  ·  garrison {n}/{}", g.capacity);
                         if n > 0 && e.owner == Some(sim.local) {
                             s += &format!(" ({}: everyone out)", settings.keys.shown(crate::keys::Action::Unload));
@@ -2574,7 +2575,7 @@ fn overlays(
         }
         // Garrison pips over a building or vehicle with units inside: one per place, filled
         // in its holder's team colour.
-        if let (Some(g), Some(owner)) = (def.garrison, e.owner) {
+        if let (Some(g), Some(owner)) = (def.garrison, sim.looks(e).1) {
             let n = world.occupants(e.id).len();
             if n > 0 {
                 let team = crate::models::TEAM_PALETTE[sim.teams[owner.0 as usize]];
@@ -2631,7 +2632,7 @@ fn overlays(
         let max = world.max_hp(e);
         let damaged = e.hp < max;
         let rank = world.rank(e);
-        if e.owner.is_some() && (selected || damaged || rank > 0) {
+        if sim.looks(e).1.is_some() && (selected || damaged || rank > 0) {
             let w = if def.is_building() { 46.0 } else { 22.0 } * k;
             let frac = (e.hp as f32 / max.max(1) as f32).clamp(0.0, 1.0);
             let color = health_color(frac);

@@ -1291,6 +1291,8 @@ impl World {
     /// `unit_weapon`, or with `on_top` for one of its guns on top (`Def::guns`).
     fn bettered(&self, e: &Entity, mut w: crate::defs::Weapon, on_top: bool) -> crate::defs::Weapon {
         let (mut damage, mut rate, mut range) = (100, 100, 100);
+        // How much of `damage` aircraft get nothing of.
+        let mut grounded = 0;
         let (mut leaves, mut hotter) = (None, 100);
         // Of a crowd only those still standing fire.
         let (crowd, max) = (self.rules.def(e.def).crowd as i64, self.max_hp(e).max(1) as i64);
@@ -1308,7 +1310,10 @@ impl World {
             for x in self.effects(owner, e.def) {
                 match x {
                     Effect::Horde { percent } if horde.is_some() => rate += percent - 100,
-                    Effect::Damage { percent, top } if top == on_top => damage += percent - 100,
+                    Effect::Damage { percent, top, ground } if top == on_top => {
+                        damage += percent - 100;
+                        grounded += if ground { percent - 100 } else { 0 };
+                    }
                     Effect::Rate { percent } => rate += percent - 100,
                     Effect::Range { percent } => range += percent - 100,
                     Effect::Leaves(cloud) => leaves = Some(cloud),
@@ -1337,7 +1342,8 @@ impl World {
         let scaled = |v: i32| (v as i64 * damage / 100) as i32;
         let faster = |t: u32| (t * 100 / rate).max(1);
         w.damage = scaled(w.damage);
-        w.air_damage = w.air_damage.map(scaled);
+        let aloft = (damage - grounded as i64).max(0);
+        w.air_damage = w.air_damage.map(|v| (v as i64 * aloft / 100) as i32);
         w.outer = w.outer.map(|o| crate::defs::Outer { damage: scaled(o.damage), ..o });
         w.cooldown_ticks = faster(w.cooldown_ticks);
         w.clip = w.clip.map(|c| crate::defs::Clip { reload_ticks: faster(c.reload_ticks), ..c });
@@ -4465,6 +4471,31 @@ impl World {
         e.owner.is_none() && e.hp > 0 && (d.is_unit() || d.is_local())
     }
 
+    /// Whether `e` is `unclaimed` or seems so to `player`.
+    pub fn looks_unclaimed(&self, player: PlayerId, e: &Entity) -> bool {
+        self.unclaimed(e) || e.hp > 0 && self.secret(player, e)
+    }
+
+    /// Whether `e`, a house enemies of `player` hold, looks empty to them: only such are in it as let
+    /// nobody know (`Def::furtive`), and no detector of theirs has found one. Not even shots out of it
+    /// change that.
+    ///
+    /// src: Zero Hour's `STEALTH_GARRISON` and `GarrisonContain::recalcApparentControllingPlayer`.
+    pub fn secret(&self, player: PlayerId, e: &Entity) -> bool {
+        if self.rules.def(e.def).role() != Some(BuildingRole::Civilian) || !self.hostile(player, e.owner) {
+            return false;
+        }
+        let found = &self.visions[player.0 as usize].detected;
+        let men = self.occupants(e.id);
+        let quiet = |&m: &EntityId| !found.contains(&m) && self.rules.def(self.entities.get(m).unwrap().def).furtive;
+        !men.is_empty() && men.iter().all(quiet)
+    }
+
+    /// Whether `e` is an enemy of `player`'s, and no house they take for empty (`secret`).
+    pub(crate) fn known_foe(&self, player: PlayerId, e: &Entity) -> bool {
+        self.hostile(player, e.owner) && !self.secret(player, e)
+    }
+
     /// Whether what goes off beside `e` can hurt it: anyone's, or `unclaimed`.
     pub(crate) fn hurts(&self, e: &Entity) -> bool {
         e.hp > 0 && (e.owner.is_some() || self.unclaimed(e))
@@ -4479,7 +4510,7 @@ impl World {
     /// Whether `player` may have something `unclaimed` fired at: a house wherever they have been, a
     /// vehicle where they see it.
     fn stands_open(&self, player: PlayerId, target: EntityId) -> bool {
-        self.entities.get(target).filter(|t| self.unclaimed(t)).is_some_and(|t| {
+        self.entities.get(target).filter(|t| self.looks_unclaimed(player, t)).is_some_and(|t| {
             let house = self.rules.def(t.def).is_building();
             self.sees(player, t) || house && self.visions[player.0 as usize].is_explored(t.pos)
         })
@@ -4503,7 +4534,8 @@ impl World {
     /// unit only while detected or revealed), or an enemy building it remembers.
     pub(crate) fn attackable(&self, owner: PlayerId, target: EntityId) -> bool {
         let vision = &self.visions[owner.0 as usize];
-        self.live_enemy(owner, target).is_some_and(|t| self.sees(owner, t) || vision.memory.contains_key(&target))
+        self.live_enemy(owner, target)
+            .is_some_and(|t| !self.secret(owner, t) && (self.sees(owner, t) || vision.memory.contains_key(&target)))
     }
 
     /// Who unit `id`, on its way to attack `target`, still can: an enemy that hasn't slipped back into
@@ -4596,7 +4628,7 @@ impl World {
             // What already doesn't work can wait.
             let idle = w.kind.subdues() && e.stunned();
             let plain = self.harmless(e);
-            if plain && !harmless {
+            if plain && !harmless || self.secret(owner, e) {
                 continue;
             }
             let key = (idle || plain, gap, e.id);
@@ -5332,8 +5364,9 @@ impl World {
         for id in self.entities.ids() {
             let m = self.entities.get(id).unwrap();
             let (at, reach) = (m.pos, self.rules.def(m.def).trip);
-            let Some(owner) = m.owner.filter(|_| reach > Fx::ZERO && m.hp > 0 && m.is_complete() && !m.stunned())
-            else {
+            // One switched over waits for the word (`AbilityKind::Detonate`).
+            let waits = reach > Fx::ZERO && !m.switched && m.hp > 0 && m.is_complete() && !m.stunned();
+            let Some(owner) = m.owner.filter(|_| waits) else {
                 continue;
             };
             let near = |e: &Entity| {
@@ -5380,8 +5413,18 @@ impl World {
             // Some only leak something.
             if b.damage > 0 {
                 self.events.push(Event::Landed { at: p.at, radius: b.radius, source: p.source });
+                let first = self.shots.len();
                 // Whoever set a charge had better be gone.
                 self.burst(p.shooter, p.owner, p.source.def(), p.at, b.burst(), [None, None]);
+                // A trap is gone by the time it hurts, so nobody can tell from `shooter` that it was hidden.
+                if matches!(p.source, ShellSource::Blast { def } if self.rules.def(def).trip > Fx::ZERO) {
+                    for k in first..self.shots.len() {
+                        let hurt = self.entities.get(self.shots[k].target).and_then(|e| e.owner);
+                        if let Some(v) = hurt.filter(|&v| self.hostile(p.owner, Some(v))) {
+                            self.players[v.0 as usize].hit_by_stealth = true;
+                        }
+                    }
+                }
             }
             self.leave(p.owner, p.at, b.cloud, None);
         }
@@ -6354,7 +6397,8 @@ impl World {
                     && e.hp <= 0
                     && e.is_complete()
                 {
-                    let (at, source, lands) = (e.pos, ShellSource::Blast { def: e.def }, self.tick + 1);
+                    let after = if e.rigged.is_none() { d.blast_delay.max(1) } else { 1 };
+                    let (at, source, lands) = (e.pos, ShellSource::Blast { def: e.def }, self.tick + after);
                     self.blasts.push(PendingBlast {
                         shooter: id,
                         owner,

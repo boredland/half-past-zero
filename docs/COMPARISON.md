@@ -219,7 +219,20 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
 | Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
 | Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
-| EU Sniper | Hidden while still, even shooting; detects at 200 | **Done.** A house he alone is in still shows as held |
+| EU Sniper | Hidden while still, even shooting; detects at 200 | **Done** |
+
+### The GLA's own
+
+Read on 31 December 2026 against the 1.04 data and EA's released source of Zero Hour.
+
+| What | Original | Ours |
+|---|---|---|
+| Demo Trap | Goes off near an enemy or only on command, as its owner switches it; beeps for a second before the blast, however it ends | **Done** (`blast_delay`, "Only on Command"), with a light that blinks for that second |
+| Stinger Site | 20 a missile on the ground, 30 at aircraft; AP Rockets improve only the first | **Done** (`air_damage`, `ground`) |
+| Sneak Attack | The ground hurts as the tunnel comes up: 10 within 35 at once, 50 within 50 after 1 s and again after 2.5 s. The tunnel leaves no hole | **Done** (`quakes`) |
+| Saboteur | Command center, superweapon and Strategy Center: what they charge starts over. Internet Center: off for 15 s, its hackers too. Factories 30 s, power for all plants 30 s, $1000 from a supply center. Nothing else can be entered; the drop zone's module is commented out | **Done** (`Def::sabotaged`), the AntiOrcCoalition's buildings by what they do |
+| Scud Storm destroyed | Leaves a medium pool of toxin: 2 each half second within 80, 30 s | **Done** |
+| Hidden men in a house | One with only Jarmen Kell, a Hijacker or a Pathfinder in it stays nobody's to look at, even as they fire, until a detector finds them | **Done** (`furtive`). Who suspects it can have it fired at, and the computer doesn't know either |
 
 ### Different, and it shows
 
