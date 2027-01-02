@@ -197,18 +197,18 @@ fn a_hijacker_gets_out_of_what_he_took() {
     };
     for (what, mine, its) in [(EU_FOX, 2, 0), (EU_FOX, 0, 1), (EU_FOX, 0, 0), (GLA_TECHNICAL, 1, 0)] {
         let forces = vec![
-            Force::new(0, GLA_HIJACKER, 200, 200),
+            Force::new(0, GLA_HIJACKER, 208, 200),
             Force::new(0, GLA_CC, 60, 340),
             Force::new(1, what, 225, 200),
             Force::new(1, GLA_HIJACKER, 340, 200),
-            Force::new(1, EU_AEGIS, 340, 60).times(4),
+            Force::new(1, EU_AEGIS, 370, 40).times(4),
         ];
         let mut w = stage(&[Faction::Gla, Faction::Eu], forces).w;
         let (thief, prey, other) = (first(&w, P0, GLA_HIJACKER), first(&w, P1, what), first(&w, P1, GLA_HIJACKER));
         w.promote(thief, mine);
         w.promote(prey, its);
         assert_eq!(steal(&mut w, P0, thief, prey), vec![]);
-        until(&mut w, 10 * S, "the theft", |w| w.entity(prey).unwrap().owner == Some(P0));
+        until(&mut w, 10 * S, &format!("the theft of {what:?}"), |w| w.entity(prey).unwrap().owner == Some(P0));
         run(&mut w, 2);
         assert!(w.entity(thief).is_none());
         assert_eq!(w.rank(w.entity(prey).unwrap()), mine.max(its));
