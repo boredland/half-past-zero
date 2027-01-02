@@ -1345,6 +1345,8 @@ impl Ai {
                     AbilityKind::Act { act: Act::Disguise, .. } if u.disguise.is_some() => None,
                     // Its traps are for people to lay.
                     AbilityKind::Act { act: Act::Trap { .. }, .. } => None,
+                    // Whom a mission's raid leads lays its charges when that says so.
+                    AbilityKind::Act { act: Act::Charge { .. }, .. } if world.scripted(u.id) => None,
                     AbilityKind::Act { act: Act::Tow, .. } => {
                         let near = world
                             .entities()

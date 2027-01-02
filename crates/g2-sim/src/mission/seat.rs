@@ -231,9 +231,12 @@ impl World {
         let def = self.rules.def(self.entities.get(sapper).unwrap().def);
         let way = self.grid_of(def).0.find(mine, to, |c| c.distance(to) <= CLOSE).unwrap_or_default();
         let along = |r: Fx| way.iter().copied().find(|p| p.distance(mine) >= r).or(way.last().copied());
+        // The sapper stays out of the reach of a target that shoots: that is for the others.
+        let gun = target.and_then(|t| self.weapon_of(self.entities.get(t).unwrap()));
+        let off = gun.map_or(STAND, |w| STAND.max(w.range + Fx::from_int(6)));
         let (ahead, next) = (
-            along(STAND).unwrap_or(to),
-            along(BOUND).filter(|p| target.is_none() || p.distance(to) >= STAND).unwrap_or(mine),
+            along(off).unwrap_or(to),
+            along(BOUND).filter(|p| target.is_none() || p.distance(to) >= off).unwrap_or(mine),
         );
         let idle = army.iter().all(|&u| self.entities.get(u).unwrap().order == Order::Idle);
         // But not for ever: somebody may be stuck, or be watched by who can't be reached.
