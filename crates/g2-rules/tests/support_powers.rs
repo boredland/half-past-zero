@@ -393,6 +393,30 @@ fn a_computers_gunship_finds_its_targets() {
     assert!(hp(&w, barracks) < 500, "{}", hp(&w, barracks));
 }
 
+/// Of a mob it hits the people, not the middle nobody sees.
+#[test]
+fn a_gunship_fires_at_a_mobs_people() {
+    let mut w = scene_for(Some(g2_sim::AiLevel::Normal), Faction::Eu, ALL, &[EYES, (1, "GLA Angry Mob", 200, 200)]);
+    let mob = the(&w, P1, "GLA Angry Mob");
+    use_new(&mut w, &["Gunship"], "Gunship");
+    let ship = the(&w, P0, "EU Gunship");
+    let (mut middle, mut people) = (0, 0);
+    for _ in 0..40 * S {
+        let of_it: Vec<EntityId> = w.people_of(mob).map(|e| e.id).collect();
+        w.step();
+        for e in w.events() {
+            if let Event::Hit { target, .. } = e {
+                middle += (*target == mob) as u32;
+                people += of_it.contains(target) as u32;
+            }
+        }
+        if let Some(Order::Orbit { prey, .. }) = w.entity(ship).map(|e| e.order) {
+            assert_ne!(prey, Some(mob));
+        }
+    }
+    assert!(middle == 0 && people > 10, "{middle} {people}");
+}
+
 /// An aim beyond the big circle goes as far as its edge, the small one inside it.
 #[test]
 fn a_gunships_aim_stays_in_its_circle() {
