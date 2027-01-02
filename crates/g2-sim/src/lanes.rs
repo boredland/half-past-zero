@@ -16,6 +16,7 @@
 use crate::defs::Def;
 use crate::entity::{Entity, EntityId, GatherPhase, Order};
 use crate::fixed::{Angle, Fx, Vec2};
+use crate::nav::Side;
 use crate::world::{World, dot, footprint};
 
 /// Room between the two lanes, and between those behind each other, beyond what the hulls fill.
@@ -687,9 +688,15 @@ impl World {
     /// The other collectors that drive or fly on `id`'s level.
     fn collectors(&self, id: EntityId) -> impl Iterator<Item = &Entity> {
         let flies = self.entities.get(id).is_some_and(|e| self.rules.def(e.def).flies());
+        let side = self.entities.get(id).map_or(Side::Ground, |e| self.side(e));
         self.entities.iter().filter(move |o| {
             let d = self.rules.def(o.def);
-            o.id != id && o.hp > 0 && o.inside.is_none() && d.collector().is_some() && d.flies() == flies
+            o.id != id
+                && o.hp > 0
+                && o.about()
+                && d.collector().is_some()
+                && d.flies() == flies
+                && self.side(o).meets(side)
         })
     }
 
