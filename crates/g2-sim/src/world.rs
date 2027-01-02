@@ -944,6 +944,7 @@ impl World {
             route: Route::default(),
             formation: None,
             stuck: (pos, 0),
+            hindered: 0,
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
@@ -6292,12 +6293,13 @@ impl World {
         let stays = |k: usize, l: usize| {
             self.stays(self.entities.get(hulls[k].id).unwrap(), self.entities.get(hulls[l].id).unwrap())
         };
-        // Collectors: whether they drive on a road.
+        // Collectors: whether they drive on a road, or through whoever is in their way.
         let drives: Vec<Option<bool>> = hulls
             .iter()
             .map(|h| {
-                let collects = self.rules.def(self.entities.get(h.id).unwrap().def).collector().is_some();
-                collects.then(|| self.road_of(h.id).is_some())
+                let e = self.entities.get(h.id).unwrap();
+                let collects = self.rules.def(e.def).collector().is_some();
+                collects.then(|| self.road_of(h.id).is_some() || self.goes_through(e))
             })
             .collect();
         // An enemy isn't moved out of the way of what is about to run it over (`run_over`).

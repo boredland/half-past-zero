@@ -354,6 +354,8 @@ pub struct Entity {
     pub formation: Option<(u32, Vec2)>,
     /// A vehicle's: where it last got ahead, and since when it has been no further while it drives.
     pub stuck: (Vec2, u32),
+    /// A collector's: how long others have been in its way (`World::bump`).
+    pub hindered: u32,
     /// On its way to a spot to fire from: at whom, where, and when it
     /// looked for that spot (`World::fan_out`, `World::close_in`).
     pub spot: Option<(EntityId, Spot, u32)>,
@@ -775,6 +777,7 @@ mod tests {
             route: Route::default(),
             formation: None,
             stuck: (Vec2::ZERO, 0),
+            hindered: 0,
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),

@@ -693,7 +693,17 @@ impl Grid {
             let tight = self.any_blocked_in(low, high) || self.any_bridge_in(low, high) && self.hemmed(i, low, high);
             if near(c, a) || near(c, b) || !tight { 1 } else { 5 }
         };
-        let (way, there) = self.search(from, to, |c| c.at.distance(to) <= Fx::from_int(CELL), toll)?;
+        let goal = |c: Spot| c.at.distance(to) <= Fx::from_int(CELL);
+        // Without one it would search all there is to find that out.
+        let area = self.area_of(self.nearest_free(from.into())?);
+        let joined = |c: (i32, i32)| {
+            let each = [Side::Ground, Side::Deck].into_iter().filter_map(|s| self.node_on(c, s));
+            each.into_iter().any(|i| self.area_of(i) == area && goal(self.spot(i)))
+        };
+        if !(-2..=2).any(|dy| (-2..=2).any(|dx| joined((b.0 + dx, b.1 + dy)))) {
+            return None;
+        }
+        let (way, there) = self.search(from, to, goal, toll)?;
         there.then(|| way.into_iter().map(|p| p.at).collect())
     }
 
