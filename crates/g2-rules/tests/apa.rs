@@ -547,3 +547,26 @@ fn some_buildings_cant_be_shut_down() {
         assert_eq!(does(&mut w, him, "Disable Building", Aim::Unit(it)), want, "{name}");
     }
 }
+
+/// Subliminal Messaging is for who has speakers: a computer's Troop Carriers without any are no reason to buy it.
+#[test]
+fn the_computer_pays_for_no_speakers_it_hasnt_got() {
+    let subliminal = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Subliminal Messaging").unwrap() as u16);
+    let asked = |name: &'static str| {
+        let forces = vec![
+            Force::new(0, def("APA Command Center"), 30, 370),
+            Force::new(0, def("APA Power Plant"), 70, 370),
+            Force::new(0, def("APA Tech Lab"), 30, 320),
+            Force::new(0, def(name), 80, 330).times(3),
+            Force::new(1, def("EU Command Center"), 370, 30),
+        ];
+        let sides = [(Faction::Apa, Some(g2_sim::AiLevel::Normal)), (Faction::Eu, None)];
+        let mut w = seated(g2_rules::crater_ridge(), &sides, forces).w;
+        (0..60 * S).any(|_| {
+            w.step();
+            w.researched_or_queued(P0, subliminal)
+        })
+    };
+    assert!(asked("APA Heavy Tank (Speaker)"));
+    assert!(!asked("APA Troop Carrier"));
+}
