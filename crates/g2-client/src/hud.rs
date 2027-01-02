@@ -1766,6 +1766,7 @@ impl Slot {
             AbilityKind::Wall { .. } => (Icon::Fire, None),
             AbilityKind::Drop => (Icon::Rope, None),
             AbilityKind::Clear { .. } => (Icon::Dozer, None),
+            AbilityKind::Wash { .. } => (Icon::Wash, None),
             AbilityKind::Fit { what, .. } => (
                 match what {
                     g2_sim::defs::Fitting::Rods { .. } => Icon::Power,
@@ -1790,9 +1791,11 @@ impl Slot {
                     Act::Steal { .. } => Icon::Supply,
                     Act::Hijack => Icon::Mask,
                     Act::Unman => Icon::Crew,
+                    Act::Crew => Icon::Wheel,
                     Act::Rig { .. } => Icon::CarBomb,
                     Act::Tow => Icon::Hook,
                     Act::Bug { .. } => Icon::Recon,
+                    Act::Lock { .. } => Icon::Guided,
                     Act::Disable { vehicle: true, .. } => Icon::Shock,
                     Act::Disable { .. } => Icon::Power,
                     Act::Charge { fuse: Some(_), .. } => Icon::Timer,
@@ -2027,6 +2030,7 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
     let at = match a.kind.aim() {
         AbilityAim::At(_) => "the ground",
         AbilityAim::Down => "the ground or a house",
+        AbilityAim::Do(_, g2_sim::defs::Act::Crew) => "a vehicle of yours",
         AbilityAim::Do(_, act) if act.any_side() => "a vehicle",
         AbilityAim::Do(_, g2_sim::defs::Act::Capture) => "an enemy building, or an oil derrick or the like",
         _ => "an enemy",

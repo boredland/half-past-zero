@@ -73,6 +73,7 @@ fn of_ability(sim: &Sim, sel: &Selection, slot: u8, at: Vec3) -> Option<Target> 
     let kind = kinds.find(|a| matches!(a.kind.aim(), AbilityAim::At(_) | AbilityAim::Down))?.kind;
     let (reach, color) = match kind {
         AbilityKind::Scan { radius, .. } | AbilityKind::Clear { radius, .. } => (radius.to_f32(), LOOK),
+        AbilityKind::Wash { radius } => (radius.to_f32(), HELP),
         AbilityKind::Lay { spread, .. } => (spread.to_f32(), HARM),
         AbilityKind::Salvo { spread, blast, .. } => ((spread + blast.radius).to_f32(), HARM),
         AbilityKind::Drop => (6.0, HELP),
