@@ -317,6 +317,24 @@ mine = 0
 stun = 0
 subdual_building = 100
 
+# Each of the men in a rocket site (`StingerSoldierArmor`): its bags keep off what bursts and what
+# comes from the air.
+[rocket_site_men]
+default = 25
+explosion = 10
+armour_piercing = 10
+infantry_missile = 10
+particle_beam = 10
+gatling = 0
+vulcan = 0
+jet_missile = 0
+flame = 100
+poison = 100
+small_arms = 100
+stun = 100
+sniper = 200
+crush = 200
+
 # Three men in a ring of sandbags.
 [rocket_site]
 small_arms = 50

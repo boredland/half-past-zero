@@ -82,7 +82,7 @@ impl World {
             && e.disguise.is_none()
             && (!self.hidden(e) || seen)
             && e.owner.is_some_and(|o| self.sees(o, foe))
-            && self.guns_of(e).any(|w| w.harms_at(self.rules.def(foe.def), self.aloft(foe)))
+            && self.guns_of(e).any(|w| self.can_harm(&w, foe))
     }
 
     /// Everything `e` may fire at somebody, set up or not.
@@ -104,7 +104,7 @@ impl World {
             t.pos.distance(post) <= far
                 && e.pos.distance(post) <= near
                 && self.sees(owner, t)
-                && self.guns_of(e).any(|w| w.harms_at(self.rules.def(t.def), self.aloft(t)))
+                && self.guns_of(e).any(|w| self.can_harm(&w, t))
         });
         let next = held.map(|t| t.id).or_else(|| {
             // Out as far as it may go, it comes back a little first, or it would only stand there.

@@ -1018,16 +1018,18 @@ pub(super) fn tunnel(c: &mut Clay) -> Finish {
     done(finish())
 }
 
-/// A man standing at `at` with a launcher on his shoulder, turning with the gun.
-fn rocketeer(c: &mut Clay, at: Vec3, shirt: Vec3) {
-    c.moving(Motion::Turret(at));
+/// Man `k`, standing at `at` with a launcher on his shoulder, who turns to the target.
+fn rocketeer(c: &mut Clay, k: u8, at: Vec3, shirt: Vec3) {
+    let on = |limb| Motion::Soldier { k, feet: at, hip: 1.12, limb };
     c.set(at, FLAT, |c| {
         c.speck = 0.3;
-        for s in [-1.0, 1.0] {
+        for (s, limb) in [(-1.0, Limb::RightLeg), (1.0, Limb::LeftLeg)] {
+            c.moving(on(limb));
             c.matte(sack() * 0.7);
             c.turned(v(s * 0.2, 1.12, 0.0), v(s * 0.06, -1.05, s * 0.18), &[(0.0, 0.19), (0.5, 0.15), (1.1, 0.11)], 7);
             c.matte(rgb(0.17, 0.12, 0.09)).lump(v(s * 0.27, 0.1, s * 0.18 + 0.06), FLAT, v(0.22, 0.22, 0.46), 7);
         }
+        c.moving(on(Limb::Body));
         c.matte(shirt).lump(v(0.0, 1.27, 0.0), FLAT, v(0.64, 0.42, 0.44), 8);
         c.lump(v(0.0, 1.66, 0.0), FLAT, v(0.74, 0.92, 0.46), 10);
         for (a, b, d) in [
@@ -1074,9 +1076,9 @@ pub(super) fn rocket_site(c: &mut Clay) -> Finish {
         });
     }
     c.bevel = 0.04;
-    rocketeer(c, v(0.0, G, 2.2), blue());
-    rocketeer(c, v(-2.2, G, -0.6), sand());
-    rocketeer(c, v(2.2, G, -0.5), green() * 0.9);
+    rocketeer(c, 0, v(0.0, G, 2.2), blue());
+    rocketeer(c, 1, v(-2.2, G, -0.6), sand());
+    rocketeer(c, 2, v(2.2, G, -0.5), green() * 0.9);
     // Racks of rockets behind each, a table with the radio, the net.
     for (x, z, yaw) in [(-0.9, 0.4, 0.2), (-2.9, -2.4, 0.9), (2.9, -2.2, -0.8)] {
         c.set(v(x, G, z), turn(yaw, 0.0, 0.0), |c| {

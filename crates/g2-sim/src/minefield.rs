@@ -193,6 +193,13 @@ impl World {
                 continue;
             }
             dead.extend(self.occupants(e.id));
+            if let Some(c) = d.crew {
+                // By their middles; what is left of each is no more than he had.
+                let all = |gap| (gap + c.size <= radius).then_some(c.hp);
+                let shot = Shot::spread(DamageKind::Radiation, shooter, owner, e.id, 0);
+                let men = self.at_men(e, at, all, shot);
+                self.shots.extend(men.into_iter().map(|s| Shot { damage: c.hp, ..s }));
+            }
             if d.is_unit() && d.armour == Armour::Infantry {
                 dead.push(e.id);
             } else if self.ridden(e) && self.unseated(e) == e.id {

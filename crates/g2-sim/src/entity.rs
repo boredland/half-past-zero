@@ -380,9 +380,8 @@ pub struct Entity {
     pub rigged: Option<crate::defs::Blast>,
     /// The carrier it came out of to storm something (`Act::Storm`) and goes back to.
     pub carrier: Option<EntityId>,
-    /// Hit points its crew has lost (`Def::crew`), and the tick they are all back.
-    pub crew_lost: i32,
-    pub crew_back: u32,
+    /// The men at its weapon (`Def::crew`).
+    pub men: [crate::crew::Man; crate::crew::MEN],
     /// A tech lab's plan and the tick it takes hold (`AbilityKind::Plan`).
     pub plan: Option<(crate::defs::Plan, u32)>,
     /// How many ticks of its work were done on each plan's parts when the lab was last given one
@@ -785,8 +784,7 @@ mod tests {
             rigged: None,
             carrier: None,
             mob: None,
-            crew_lost: 0,
-            crew_back: 0,
+            men: Default::default(),
             plan: None,
             plan_had: [0; 3],
             launch_at: None,

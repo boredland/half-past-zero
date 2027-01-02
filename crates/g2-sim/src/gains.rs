@@ -20,6 +20,9 @@ impl World {
         if let Some(r) = self.rules.def(e.def).rebuilt.filter(|_| e.is_hole()) {
             return r.resists;
         }
+        if let Some(r) = self.manned_resists(e) {
+            return r;
+        }
         if let Some(r) = self.gear_of(e).and_then(|g| g.resists) {
             return r;
         }

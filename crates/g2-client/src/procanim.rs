@@ -369,6 +369,8 @@ pub struct Pose {
     pub gust: f32,
     /// How much wind has blown so far (`fx::blown`).
     pub blown: f32,
+    /// Which of a building's men aren't there, a bit for each (`crate::crew::missing`).
+    pub missing: u8,
     /// How a soldier holds himself besides all that.
     pub joints: Joints,
     /// What a soldier does with his hands besides fighting.
@@ -860,10 +862,11 @@ pub fn drive(
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
             blown: crate::fx::blown(now),
+            missing: if def.crew.is_some() { crate::crew::missing(e) } else { 0 },
             joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
             work: work.filter(|_| cheer.is_none()),
             idle: d.idle.map_or(0.0, |since| now - since),
-            hurt: world.battered(e),
+            hurt: def.is_unit() && world.battered(e),
             cheer,
         };
     }
@@ -990,7 +993,12 @@ pub fn place(motion: Motion, rest: &Transform, p: &Pose) -> Transform {
         }
         Motion::Missile { .. } if p.spent => Transform { scale: Vec3::ZERO, ..*rest },
         Motion::Missile { pivot, trunnion } => place(Motion::Barrel { pivot, trunnion }, rest, p),
-        Motion::Soldier { k, feet, hip, limb } => soldier(rest, k, feet, hip, limb, p),
+        Motion::Soldier { k, .. } if k < 8 && p.missing & 1 << k != 0 => Transform { scale: Vec3::ZERO, ..*rest },
+        Motion::Soldier { k, feet, hip, limb } => {
+            let stands = soldier(rest, k, feet, hip, limb, p);
+            // One who belongs to a building turns by himself.
+            if p.unit || p.turret == 0.0 { stands } else { turn(&stands, feet, Quat::from_rotation_y(p.turret)) }
+        }
         Motion::Haul(gear) => haul(rest, gear, p),
         Motion::Door { bay, leaf } => door(rest, leaf, p.doors[bay as usize]),
         Motion::Plan(stage) => staged(rest, &stage, p),

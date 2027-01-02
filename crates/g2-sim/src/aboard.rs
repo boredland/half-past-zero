@@ -43,8 +43,8 @@ impl World {
     /// it, a building only what is in its reach.
     pub fn takes_on(&self, id: EntityId, target: EntityId) -> bool {
         let (Some(e), Some(t)) = (self.entities.get(id), self.entities.get(target)) else { return false };
-        let (d, td, aloft) = (self.rules.def(e.def), self.rules.def(t.def), self.aloft(t));
-        let harms = |w: Weapon| w.harms_at(td, aloft);
+        let d = self.rules.def(e.def);
+        let harms = |w: Weapon| self.can_harm(&w, t);
         if !d.is_unit() {
             let Some(owner) = e.owner else { return false };
             return self.guns_of_building(e).into_iter().any(|w| self.in_reach(owner, target, e.pos, w, Fx::ZERO));

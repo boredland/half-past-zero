@@ -633,6 +633,8 @@ pub enum Shot {
     RunOver { at: g2_sim::Vec2 },
     /// `man` got into what stands at `at` for good: he is gone, but not dead.
     Left { man: g2_sim::EntityId, at: g2_sim::Vec2 },
+    /// Man `man` of `building`'s crew, who stood at `at`, died like this.
+    ManDown { building: g2_sim::EntityId, man: u8, how: crate::death::Death, at: g2_sim::Vec2 },
     /// An area power took effect at `at` over `radius`: against the enemy (`hostile`), as leaflets
     /// or, with `pulse`, an electromagnetic one, or for the player's own units (a pulse of light).
     Field { at: g2_sim::Vec2, radius: g2_sim::Fx, hostile: bool, pulse: bool },
@@ -692,6 +694,7 @@ impl Shot {
     /// `b` as it is `now`: how far it has flown and whether its muzzle flash still shows.
     pub fn bolt(world: &World, b: &g2_sim::world::Bolt, nth: u32) -> Shot {
         let (now, ticks) = (world.tick(), (b.lands - b.fired).max(1));
+        let nth = crate::crew::next_man(world, b.shooter, nth);
         let up = |id| world.entity(id).map_or(0.0, |e| height_of(world, e));
         let (from, lift) =
             world.entity(b.shooter).map_or((b.from, 0.0), |s| crate::crew::shoots_from(world, s, b.from));
@@ -940,6 +943,12 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                 act: g2_sim::defs::Act::Hijack | g2_sim::defs::Act::Rig { .. } | g2_sim::defs::Act::Sabotage { .. },
                 ..
             } => hits.0.push(Shot::Left { man: unit, at }),
+            g2_sim::world::Event::ManDown { building, man, shooter, kind, at } => {
+                let Some(b) = world.entity(building) else { continue };
+                let killer = world.entity(shooter).map(|s| world.rules.def(s.def));
+                let how = crate::death::Death::of(kind, killer, world.rules.def(b.def));
+                hits.0.push(Shot::ManDown { building, man, how, at });
+            }
             g2_sim::world::Event::Washed { unit, at } => {
                 if let Some(u) = world.entity(unit) {
                     hits.0.push(Shot::line(u.pos, at, crate::fx::Look::Hose, Some(u.def)));

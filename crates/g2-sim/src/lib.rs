@@ -16,6 +16,7 @@ mod avenge;
 pub mod bail;
 pub mod bridge;
 pub mod command;
+pub mod crew;
 pub mod defs;
 pub mod entity;
 pub mod fire;

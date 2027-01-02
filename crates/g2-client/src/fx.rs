@@ -1794,7 +1794,7 @@ pub fn spawn_shots(
                     );
                 }
             }
-            Shot::Left { .. } => {}
+            Shot::Left { .. } | Shot::ManDown { .. } => {}
             Shot::DigIn { at } => {
                 if !seen(at) {
                     continue;

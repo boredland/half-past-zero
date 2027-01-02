@@ -1385,6 +1385,7 @@ fn garrison(v: &Val, ids: &Ids) -> Res<Garrison> {
         vehicles: t.or("vehicles", 0, Val::int)?,
         fort: t.or("fort", false, Val::bool)?,
         proof: t.or("proof", false, Val::bool)?,
+        sniped: t.or("sniped", false, Val::bool)?,
         harm: t.or("harm", 100, percent)?,
         exit_ticks: t.or("exit", 0, Val::time)?,
     };
@@ -1478,11 +1479,12 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         // Halves, as every other extent is.
         Ok([length.dist()?, width.dist()?].map(|d| d / Fx::from_int(2)))
     })?;
+    let own = t.need("resists", |v| v.lookup(&ids.resists, "armour table"))?;
     let mut d = Def {
         name,
         faction,
         class,
-        resists: t.need("resists", |v| v.lookup(&ids.resists, "armour table"))?,
+        resists: own,
         resists_bettered: t.get("resists_bettered", |v| v.lookup(&ids.resists, "armour table"))?,
         hp: t.need("hp", Val::points)?,
         armour,
@@ -1760,11 +1762,29 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         cleans: t.or("cleans", Fx::ZERO, Val::dist)?,
         crew: t.get("crew", |v| {
             let mut c = v.table()?;
+            let kinds = |v: &Val| v.array()?.iter().map(Val::kind).collect::<Res<Vec<_>>>();
+            let spot = |v: &Val| match v.array()?[..] {
+                [ref right, ref ahead] => Ok(g2_sim::Vec2::new(right.dist()?, ahead.dist()?)),
+                _ => Err(v.err("expected [right, ahead]")),
+            };
+            let at = c.need("men", |v| v.array()?.iter().map(spot).collect::<Res<Vec<_>>>())?;
+            if at.is_empty() || at.len() > g2_sim::crew::MEN {
+                return Err(v.err("too many men, or none"));
+            }
+            let resists = c.need("resists", |v| v.lookup(&ids.resists, "armour table"))?;
+            let (passes, swallows) = (c.need("passes", kinds)?, c.need("swallows", kinds)?);
+            let (mut manned, mut empty) = (*own, *own);
+            passes.iter().for_each(|&k| manned[k as usize] = resists[k as usize]);
+            swallows.iter().for_each(|&k| empty[k as usize] = 0);
             let crew = Crew {
-                men: c.need("men", Val::int)?,
+                at: leak(at),
+                size: c.need("size", Val::dist)?,
                 hp: c.need("hp", Val::points)?,
                 back_ticks: c.need("back", Val::time)?,
-                resists: c.need("resists", |v| v.lookup(&ids.resists, "armour table"))?,
+                resists,
+                passes: leak(passes),
+                manned: Box::leak(Box::new(manned)),
+                empty: Box::leak(Box::new(empty)),
             };
             c.done()?;
             Ok(crew)
