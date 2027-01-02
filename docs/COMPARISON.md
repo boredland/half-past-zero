@@ -235,6 +235,10 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | The Infantry General | The Helix takes eight, no vehicles, and only the bunker (500, 20 s); carrier and outpost heal 2% and 1% a second, twice that with Subliminal Messaging, and quicken fire by a quarter; half the health of who is inside is lost with them; three Tank Hunters in the outpost; the Internet Center pays every 1.6 s; Black Lotus is quicker, disables from 300 for 20 s and steals 1500; the third drop brings 15 | **Done** |
 | The generals' ECM tanks | Look for vehicles to stop by themselves, unlike China's own | **Done** |
 | The Nuke General's MIG | With Tactical Nukes, from the silo, a small nuke: 150 within 50, 50 within 60, radiation for 30 s, the rack full in 2 s | **Done**, but for the shock wave. Before, half as much damage again, from the airfield |
+| TNT | A Tank Hunter sticks a charge to a vehicle or building that goes off after 10 s, 500 within 10 and 150 within 50, one's own too, and runs 100 away; the next after 7.5 s | **Done** |
+| A Hacker who leaves | Packs up first, 2.6 to 7.7 s, if at work on the internet in the open | **Done.** Breaking off any other hack is as quick there as here |
+| The EMP bomb | Takes no sides | **Done** |
+| What a Hacker can shut down | What can be captured: no turrets, bunkers, Speaker Towers, Internet Centers | **Done** |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A formation goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | **Done**, with the formation (Y; the original's Ctrl+F), which keeps its shape on an attack-move too. The computer's teams keep together on their way to the enemy and hunt each at its own pace, as the original's scripts have them do |
