@@ -978,27 +978,9 @@ fn charges_bring_a_building_down() {
     assert_eq!(man.hp, w.max_hp(man), "hurt");
 }
 
-/// A mob of ten does what those left of it can, and its numbers come back in time. A Terrorist
-/// is worth 500 at arm's length.
+/// A Terrorist is worth 500 at arm's length.
 #[test]
-fn a_mob_thins_out_and_a_terrorist_goes_off() {
-    let mut w = scene(&[
-        (0, "GLA Angry Mob", 200, 200),
-        (1, "APA Bunker", 235, 200),
-        (1, "GLA Combat Cycle", 200, 238),
-        (1, "GLA Combat Cycle", 200, 162),
-    ]);
-    let mob = the(&w, P0, "GLA Angry Mob");
-    let bikes = w.entities().filter(|e| e.def == def("GLA Combat Cycle")).map(|e| e.id).collect();
-    w.submit(P1, CommandKind::Attack { units: bikes, target: mob });
-    let shots = hits(&mut w, mob, 20 * S);
-    let hurt = w.entity(mob).map_or(0, |m| m.hp);
-    let last = shots.last().unwrap().2;
-    assert!(hurt < 50_000 && last < 10_000 && last % 1_000 == 0, "{hurt} left, last did {last}");
-
-    let mut w = scene(&[(0, "GLA Angry Mob", 200, 200), (1, "APA Bunker", 230, 200)]);
-    let mob = the(&w, P0, "GLA Angry Mob");
-    assert_eq!(hits(&mut w, mob, 5 * S)[0].2, 10_000);
+fn a_terrorist_goes_off() {
     let mut w = scene(&[(0, "GLA Terrorist", 200, 200), (1, "GLA Scorpion Tank", 220, 200)]);
     let (man, tank) = (the(&w, P0, "GLA Terrorist"), the(&w, P1, "GLA Scorpion Tank"));
     w.submit(P0, CommandKind::Attack { units: vec![man], target: tank });

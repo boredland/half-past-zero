@@ -39,7 +39,7 @@ impl World {
     /// How far `e` goes in a tick.
     pub fn speed_of(&self, e: &Entity) -> Fx {
         let (whole, damaged) = self.speeds_of(e);
-        if self.battered(e) { damaged } else { whole }
+        if self.battered(e) { damaged } else { self.mob_pace(e, whole) }
     }
 
     /// How far `e` would go in a tick if it were whole: what a group sets its pace by, so that one

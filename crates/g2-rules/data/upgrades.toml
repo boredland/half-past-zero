@@ -238,13 +238,14 @@ cost = 1000
 research_time = 30
 effects = [{ units = ["gla_scorpion", "gla_shrapnel_tank"], effect = "leaves", cloud = { radius = 12, damage = 2, every = 0.5, duration = 10, kind = "poison" } }]
 
-# All ten with a rifle.
+# Everybody of the mob but those with petrol bombs gets a rifle. src: `GLAAngryMobAK47Weapon`.
+# The mob's own is what one of them does on average.
 [[upgrade]]
 id = "arm_the_mob"
 name = "Arm the Mob"
 cost = 1000
 research_time = 30
-effects = [{ unit = "gla_mob", effect = "weapon", weapon = { damage = 200, kind = "molotov", range = 120, cooldown = 0.25 } }]
+effects = [{ unit = "gla_mob_pistol", effect = "weapon", weapon = { damage = 20, kind = "molotov", range = 120, cooldown = 0.25 } }, { unit = "gla_mob", effect = "weapon", weapon = { damage = 17, kind = "molotov", range = 90, cooldown = 0.25 } }]
 
 # Hides the Rebels (their `stealth_by`).
 [[upgrade]]

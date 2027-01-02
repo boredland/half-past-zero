@@ -15,9 +15,9 @@ use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Disarmed, Door, Effect, Faction, Field, Fitting, Flown,
     Gains, Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
-    Outer, Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin,
-    Squad, StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked,
-    Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    Outer, People, Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares,
+    Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret,
+    Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -1550,7 +1550,25 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         second_leads: t.or("second_leads", false, Val::bool)?,
         trip: t.or("trip", Fx::ZERO, Val::dist)?,
-        crowd: t.or("crowd", 0, Val::int)?,
+        people: t.get("people", |v| {
+            let mut p = v.table()?;
+            let people = People {
+                count: p.need("count", Val::int)?,
+                kinds: p.need("kinds", |v| v.defs(ids))?,
+                first: p.need("first", Val::int)?,
+                every: p.need("every", Val::time)?,
+                back: p.need("back", Val::time)?,
+                strays: p.need("strays", Val::dist)?,
+                slow: p.need("slow", Val::speed)?,
+                fast: p.need("fast", Val::speed)?,
+                gives_up: p.need("gives_up", Val::int)?,
+            };
+            p.done()?;
+            if people.kinds.is_empty() {
+                return Err(v.err("a mob of nobody"));
+            }
+            Ok(people)
+        })?,
         science: t.get("science", |v| v.science(ids))?,
         like: None,
         fakes: None,

@@ -387,6 +387,8 @@ pub struct Entity {
     pub fire: Option<crate::fire::Fire>,
     /// Set for what a weapon has sent, for good.
     pub sent: Option<Box<Sent>>,
+    /// The middle of a mob, or one of its people (`crate::mob`).
+    pub mob: Option<Box<crate::mob::Mob>>,
 }
 
 /// What is left of a building that goes up again by itself.
@@ -481,6 +483,12 @@ pub struct Route {
 }
 
 impl Entity {
+    /// Whether it is somewhere on the map to be seen, hit and bumped into: not inside something, nor a mob's
+    /// mere middle.
+    pub fn about(&self) -> bool {
+        self.inside.is_none() && self.mob.as_ref().is_none_or(|m| m.of.is_some())
+    }
+
     /// What its gun points at at `tick`: whoever its turret fired at in passing the last second
     /// and a half, else its order's target.
     pub fn aims_at(&self, tick: u32) -> Option<EntityId> {
@@ -753,6 +761,7 @@ mod tests {
             soaking: None,
             rigged: None,
             carrier: None,
+            mob: None,
             crew_lost: 0,
             crew_back: 0,
             plan: None,

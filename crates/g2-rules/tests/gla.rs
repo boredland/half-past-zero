@@ -895,6 +895,7 @@ fn a_terrorist_rides_a_bomb() {
     let mut w = scene([Gla, Apa], &[near[0], near[1], (1, "APA Red Guard", 222, 200), (1, "APA Red Guard", 222, 206)]);
     run(&mut w, 1);
     let bike = mount(&mut w, "GLA Terrorist").0;
+    // Else it goes for those who hit it.
     order(&mut w, P0, CommandKind::Hold { units: vec![bike] });
     until(&mut w, 60 * S, "the end", |w| w.entity(bike).is_none());
     assert!(w.blasts().iter().all(|b| b.shooter != bike));
@@ -947,4 +948,113 @@ fn a_generals_cycle_has_a_rider_of_its_own() {
         assert_eq!(w.hidden(w.entity(bike).unwrap()), hides, "{general}");
         assert_eq!(all(&w, P0, man.def).len(), 1);
     }
+}
+
+fn people(w: &World) -> Vec<EntityId> {
+    all(w, P0, def("GLA Angry Mob")).first().map_or(Vec::new(), |&m| w.people_of(m).map(|e| e.id).collect())
+}
+
+/// Has the enemy's tanks shoot at `who` until he is dead.
+fn shoot(w: &mut World, who: EntityId) {
+    let guns = all(w, P1, def("APA Gatling Tank"));
+    order(w, P1, CommandKind::Attack { units: guns, target: who });
+    until(w, 30 * S, "his end", |w| w.entity(who).is_none());
+}
+
+/// A mob begins with five, and every five seconds another comes until they are ten: four with pistols, three
+/// with stones and three with petrol bombs. They go together, and nobody gives one of them orders.
+#[test]
+fn a_mob_is_ten_people() {
+    let mut w = scene([Gla, Eu], &[(0, "GLA Angry Mob", 200, 200)]);
+    run(&mut w, 2);
+    assert_eq!(people(&w).len(), 5);
+    run(&mut w, 6 * S);
+    assert_eq!(people(&w).len(), 6);
+    run(&mut w, 60 * S);
+    let count = |name| all(&w, P0, def(name)).len();
+    let arms = ["GLA Mob (Pistol)", "GLA Mob (Rock)", "GLA Mob (Petrol Bomb)"].map(count);
+    assert_eq!(arms, [4, 3, 3]);
+    let mob = the(&w, P0, "GLA Angry Mob");
+    assert_eq!(hp(&w, mob), 500);
+    let (one, to) = (people(&w)[0], Vec2::from_int(300, 260));
+    let go = |who| CommandKind::Move { units: vec![who], target: to };
+    order(&mut w, P0, go(one));
+    run(&mut w, 2 * S);
+    assert!(w.entity(one).unwrap().pos.distance(w.entity(mob).unwrap().pos) < Fx::from_int(12), "off alone");
+    assert_eq!(order(&mut w, P0, go(mob)), vec![]);
+    for _ in 0..40 * S {
+        w.step();
+        let at = w.entity(mob).unwrap().pos;
+        assert!(w.people_of(mob).all(|e| e.pos.distance(at) < Fx::from_int(30)), "they have lost each other");
+    }
+    assert_eq!(people(&w).len(), 10);
+    assert!(w.people_of(mob).all(|e| e.pos.distance(to) < Fx::from_int(15)));
+}
+
+/// Nobody can aim at the mob as such, only at its people. Who falls is replaced half a minute later.
+#[test]
+fn who_falls_of_a_mob_is_replaced() {
+    let mut w = scene([Gla, Eu], &[(0, "GLA Angry Mob", 200, 200), (1, "APA Gatling Tank", 200, 300)]);
+    run(&mut w, 40 * S);
+    let (mob, tank) = (the(&w, P0, "GLA Angry Mob"), the(&w, P1, "APA Gatling Tank"));
+    w.promote(tank, 3);
+    assert_eq!(people(&w).len(), 10);
+    let go = |y| CommandKind::Move { units: vec![tank], target: Vec2::from_int(200, y) };
+    assert_eq!(order(&mut w, P1, go(228)), vec![]);
+    let (mut lost, mut came, mut last) = (Vec::new(), Vec::new(), 10);
+    for _ in 0..120 * S {
+        w.step();
+        let now = people(&w).len();
+        if now < last && lost.is_empty() {
+            // It can't be aimed at the mob as such, and is called off.
+            w.submit(P1, CommandKind::Attack { units: vec![tank], target: mob });
+            w.submit(P1, go(380));
+        }
+        assert_ne!(w.entity(tank).and_then(|t| t.order.target()), Some(mob));
+        lost.extend((now..last).map(|_| w.tick()));
+        came.extend((last..now).map(|_| w.tick()));
+        last = now;
+    }
+    assert!(!lost.is_empty() && last == 10 && lost.len() == came.len(), "{lost:?} {came:?}");
+    assert!((30 * S..=30 * S + 2).contains(&(came[0] - lost[0])), "{lost:?} {came:?}");
+    assert!(lost.iter().zip(&came).all(|(l, c)| c - l >= 30 * S), "{lost:?} {came:?}");
+}
+
+/// With its last one the mob is gone, and only then does the enemy count it, once.
+#[test]
+fn a_mob_ends_with_its_last() {
+    let tanks =
+        [(1, "APA Gatling Tank", 200, 228), (1, "APA Gatling Tank", 215, 228), (1, "APA Gatling Tank", 185, 228)];
+    let mut w = scene([Gla, Eu], &[&[(0, "GLA Angry Mob", 200, 200)], &tanks[..]].concat());
+    run(&mut w, 1);
+    all(&w, P1, def("APA Gatling Tank")).into_iter().for_each(|t| w.promote(t, 3));
+    let mob = the(&w, P0, "GLA Angry Mob");
+    while let Some(&one) = people(&w).first() {
+        assert_eq!(w.stats(P1).kills, 0);
+        assert!(w.entity(mob).is_some());
+        shoot(&mut w, one);
+    }
+    run(&mut w, 2);
+    assert!(w.entity(mob).is_none());
+    assert_eq!((w.stats(P1).kills, w.stats(P0).units_lost), (1, 1));
+}
+
+/// Those with petrol bombs keep them; everybody else gets a rifle.
+#[test]
+fn a_mob_gets_rifles() {
+    let near = [(0, "GLA Angry Mob", 200, 200), (0, "GLA Black Market", 60, 300), (0, "GLA Tech Lab", 130, 330)];
+    let mut w = scene([Gla, Eu], &near);
+    run(&mut w, 30 * S);
+    let maker = rules().defs.iter().find(|d| d.researches.contains(&upgrade("Arm the Mob"))).unwrap().name;
+    let gun = |w: &World, name| {
+        let g = w.weapon_of(w.entity(the(w, P0, name)).unwrap()).unwrap();
+        (g.damage / HP_SCALE, g.cooldown_ticks, g.shell.is_some())
+    };
+    assert_eq!(gun(&w, "GLA Mob (Pistol)"), (10, 8, false));
+    assert_eq!(gun(&w, "GLA Mob (Rock)"), (40, 15, true));
+    let bottle = gun(&w, "GLA Mob (Petrol Bomb)");
+    learn(&mut w, maker, "Arm the Mob");
+    assert_eq!(gun(&w, "GLA Mob (Pistol)"), (20, 8, false));
+    assert_eq!(gun(&w, "GLA Mob (Rock)"), (20, 8, false));
+    assert_eq!(gun(&w, "GLA Mob (Petrol Bomb)"), bottle);
 }

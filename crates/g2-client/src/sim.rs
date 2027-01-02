@@ -172,11 +172,11 @@ impl Sim {
     }
 
     /// Whether `e` is drawn: what the local player sees, plus enemy buildings it remembers,
-    /// but no unit inside a building or vehicle (the container stands for it). Buildings don't
+    /// but no unit inside a building or vehicle (the container stands for it), nor the middle of a mob. Buildings don't
     /// move, so a remembered one stands where it was seen. One destroyed out of sight stays
     /// drawn as a ghost (`view::sync_entities`) until the spot is seen again.
     pub fn shows(&self, e: &g2_sim::Entity) -> bool {
-        e.inside.is_none() && (self.sees(e) || self.remembers(e.id) || self.guise(e).is_some())
+        e.about() && (self.sees(e) || self.remembers(e.id) || self.guise(e).is_some())
     }
 
     /// What an enemy unit in disguise passes for with the local player.

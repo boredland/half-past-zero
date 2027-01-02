@@ -245,14 +245,16 @@ pub fn clip_for(def: &str, action: Action) -> Option<&'static str> {
 }
 
 /// What the alpha knows the def called `name` as: a general's own version under a name of its own
-/// goes by the side's it stands in for.
+/// goes by the side's it stands in for, and one of a mob's people by the mob's.
 pub(crate) fn stands_for(name: &str) -> &str {
     use std::sync::OnceLock;
     static RENAMED: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
     let renamed = RENAMED.get_or_init(|| {
         let r = g2_rules::rules();
         let own = r.defs.iter().filter_map(|d| Some((d.name, r.def(d.like?).name)));
-        own.filter(|(own, base)| own != base).collect()
+        let mob = r.defs.iter().filter_map(|d| Some((d.name, d.people.as_ref()?)));
+        let people = mob.flat_map(|(mob, p)| p.kinds.iter().map(move |k| (r.def(*k).name, mob)));
+        people.chain(own.filter(|(own, base)| own != base)).collect()
     });
     renamed.iter().find(|(own, _)| *own == name).map_or(name, |&(_, base)| base)
 }

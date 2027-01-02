@@ -506,6 +506,26 @@ pub struct Shell {
     pub residue: Option<Residue>,
 }
 
+/// Who a mob is made of (`crate::mob`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct People {
+    pub count: u32,
+    /// Who they are, one after the other and then from the front again.
+    pub kinds: &'static [DefId],
+    /// How many come at once, and how long after one the next does.
+    pub first: u32,
+    pub every: u32,
+    /// How long after one has fallen another comes.
+    pub back: u32,
+    /// How far from the middle they go before they come back.
+    pub strays: Fx,
+    /// World units per tick while they wait for the others and while they run after them.
+    pub slow: Fx,
+    pub fast: Fx,
+    /// Who has been three times as far off for more than so many looks in a row is lost.
+    pub gives_up: u32,
+}
+
 /// The curve a shell flies, a cubic Bezier from the gun to where it lands (Zero Hour's
 /// `DumbProjectileBehavior`): its two inner points stand `heights` above the higher end,
 /// `percent` of the way along.
@@ -805,7 +825,7 @@ impl Act {
             Act::Bug { .. } => def.is_building() && !fixed,
             Act::Charge { .. } => def.is_building() || vehicle,
             Act::Trap { .. } => def.is_building(),
-            Act::Knife { .. } => def.is_unit() && def.armour == Armour::Infantry && def.crowd == 0,
+            Act::Knife { .. } => def.is_unit() && def.armour == Armour::Infantry,
             Act::Disguise | Act::Rig { .. } => {
                 vehicle && !def.is_constructor() && !(def.robot && *self != Act::Disguise)
             }
@@ -1154,9 +1174,8 @@ pub struct Def {
     /// The second weapon is the main one against vehicles and buildings while its magazine
     /// lasts, and the first fires while it is filled again.
     pub second_leads: bool,
-    /// How many people a crowd is that is one unit (0: not a crowd): with each part of its hit
-    /// points lost it is one fewer, and does that much less damage.
-    pub crowd: u8,
+    /// It is only the middle of so many people (`crate::mob`).
+    pub people: Option<People>,
     /// The science its player must have bought (`Science`).
     pub science: Option<ScienceId>,
     /// The def of its side it stands in for, if it is a general's own version of one
@@ -1444,7 +1463,7 @@ impl Def {
     /// constructors and collectors stay out).
     pub fn can_garrison(&self) -> bool {
         let able = self.weapon().is_some() || !self.abilities.is_empty();
-        self.is_unit() && !self.flies() && self.armour == Armour::Infantry && able && self.crowd == 0
+        self.is_unit() && !self.flies() && self.armour == Armour::Infantry && able && self.people.is_none()
     }
 
     /// What sabotaging it does; `None` for a building nobody can sabotage: labs, markets and drop zones

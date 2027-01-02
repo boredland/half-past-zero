@@ -103,7 +103,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 282] = [
+static MODELS: [Model; 288] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -387,6 +387,12 @@ static MODELS: [Model; 282] = [
     model("GLA Combat Cycle (Terrorist)", 1.98, gla_vehicles::cycle_terrorist),
     model("GLA Combat Cycle (Hijacker)", 1.98, gla_vehicles::cycle_hijacker),
     model("GLA Combat Cycle (Saboteur)", 1.98, gla_vehicles::cycle_saboteur),
+    model("GLA Mob (Pistol)", 0.85, infantry::mob_pistol),
+    model("GLA Mob (Pistol) +1", 0.85, infantry::mob_fork),
+    model("GLA Mob (Pistol) +2", 0.85, infantry::mob_banner),
+    model("GLA Mob (Rock)", 0.85, infantry::mob_rock),
+    model("GLA Mob (Petrol Bomb)", 0.88, infantry::mob_bottle),
+    model("GLA Mob (Petrol Bomb) +1", 0.88, infantry::mob_bottle_too),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
@@ -2002,7 +2008,7 @@ mod tests {
             }
             // A crowd stands for as many soldiers of five pieces each.
             let (most, draws) = match radius {
-                _ if def.is_some_and(|d| d.crowd > 0) => (20_000, 32),
+                _ if def.is_some_and(|d| d.people.is_some()) => (20_000, 32),
                 // The one ship, of which a mission has one.
                 _ if name == "APA Flagship" => (45_000, 40),
                 r if r > 5.0 => (32_000, 24),

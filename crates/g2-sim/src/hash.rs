@@ -326,6 +326,12 @@ impl World {
                     h.u64(what);
                 }
             }
+            if let Some(m) = &e.mob {
+                h.u64(0x6d6f_6200_0000_0000 | (m.called as u64) << 16 ^ m.were as u64);
+                h.u64((m.door as u64) << 32 | m.lost as u64);
+                m.of.into_iter().for_each(|of| id(&mut h, of));
+                m.due.iter().for_each(|&t| h.u64(t as u64));
+            }
             if let Some(s) = &e.sent {
                 h.u64(0x7365_6e74_0000 | (s.wired as u64) << 32 | s.def.0 as u64);
                 h.i64(s.weapon.damage as i64);

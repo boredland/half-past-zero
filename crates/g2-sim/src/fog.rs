@@ -167,7 +167,7 @@ pub fn hidden(rules: &Rules, e: &Entity, tick: u32) -> bool {
 /// Whether `e`, unit or building, can look for what hides, if its def finds any: finished, out in the
 /// open and at work. Sight stays when it doesn't work, as in Zero Hour.
 pub(crate) fn finds(rules: &Rules, e: &Entity) -> bool {
-    e.hp > 0 && e.is_complete() && e.inside.is_none() && e.works(rules)
+    e.hp > 0 && e.is_complete() && e.about() && e.works(rules)
 }
 
 /// What players see besides what their own see for themselves.

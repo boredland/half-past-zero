@@ -1172,6 +1172,8 @@ impl From<g2_sim::Vec2> for Spot {
 /// footprint contains the spot on the ground. Of several the smallest, so a unit standing next to a building
 /// is still clickable. Enemies hidden by the fog can't be picked, nor those in disguise, which a click would
 /// give away.
+///
+/// One of a mob stands for all of it where they are the local player's: they go where it is sent.
 fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option<EntityId> {
     let def = |e: &g2_sim::Entity| sim.world.rules.def(e.def);
     sim.world
@@ -1188,7 +1190,7 @@ fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option
             off.length() <= near || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
         })
         .min_by_key(|e| (!def(e).flies(), def(e).radius))
-        .map(|e| e.id)
+        .map(|e| sim.world.mob_of(e).filter(|_| e.owner == Some(sim.local)).unwrap_or(e.id))
 }
 
 /// Where an order takes its unit, and what kind of mark that is; `None` for one that has no place
@@ -1226,7 +1228,18 @@ fn draw_overlays(mut gizmos: Gizmos, sim: Res<Sim>, sel: Res<Selection>) {
         let def = sim.world.rules.def(e.def);
         let at = crate::view::drawn_at(&sim, e);
         let ring = crate::view::house(&sim, e).map_or(def.radius.to_f32(), |h| h.half().max_element());
-        gizmos.circle(flat(at), ring + 1.0, Color::srgb(0.3, 1.0, 0.4));
+        let green = Color::srgb(0.3, 1.0, 0.4);
+        if def.people.is_some() {
+            for one in sim.world.people_of(id) {
+                gizmos.circle(
+                    flat(crate::view::drawn_at(&sim, one)),
+                    sim.world.rules.def(one.def).radius.to_f32(),
+                    green,
+                );
+            }
+        } else {
+            gizmos.circle(flat(at), ring + 1.0, green);
+        }
         // What is still in line for it: a line through each place, in its order's colour.
         if e.owner == Some(sim.local) && (!e.steps.is_empty() || matches!(e.order, g2_sim::Order::Guard { .. })) {
             let mut from = at + Vec3::Y * 0.5;

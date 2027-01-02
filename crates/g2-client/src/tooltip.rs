@@ -506,7 +506,15 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
                 })
                 .sum();
             out.push(Line::Info(format!("{armour}, {} hp", (def.hp + extra) / HP_SCALE)));
-            if let Some(w) = def.weapon() {
+            if let Some(p) = def.people {
+                out.push(Line::Info(format!("{} people, who can be hit one by one", p.count)));
+                let mut kinds = p.kinds.to_vec();
+                kinds.sort_unstable();
+                kinds.dedup();
+                for w in kinds.into_iter().filter_map(|d| rules.def(d).weapon()) {
+                    out.extend(weapon_lines("Some", w));
+                }
+            } else if let Some(w) = def.weapon() {
                 out.extend(weapon_lines(if def.is_building() { "Turret" } else { "Weapon" }, w));
             }
             if let Some(w) = def.second {

@@ -29,6 +29,7 @@ pub mod link;
 pub mod map;
 pub mod minefield;
 pub mod mission;
+pub mod mob;
 pub mod nav;
 pub mod net;
 pub mod onslaught;

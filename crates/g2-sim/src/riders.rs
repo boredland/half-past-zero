@@ -28,7 +28,7 @@ impl World {
     }
 
     /// `unit` is as experienced as `rank` takes, no more and no less, and keeps its share of health.
-    fn set_rank(&mut self, unit: EntityId, rank: u8) {
+    pub(crate) fn set_rank(&mut self, unit: EntityId, rank: u8) {
         let e = self.entities.get(unit).unwrap();
         let old = self.max_hp(e);
         let needed = self.rules.def(e.def).veterancy.map_or(0, |v| match rank {

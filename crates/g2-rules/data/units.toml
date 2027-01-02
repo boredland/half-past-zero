@@ -797,8 +797,11 @@ blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300,
 disarmed = "hurt"
 abilities = ["car_bomb"]
 
-# Ten people in one unit: fewer as it is hurt, and one more joins every half minute or so. Its
-# pistols do the damage of all ten; the rocks and bottles some throw are only drawn.
+# What its player selects and orders: ten people who go with it, each with a weapon of their own. Nobody sees it,
+# and its hit points are theirs together. Its weapon is what one of them does on average, for the computer to
+# reckon with, and how near it leads them; it is never fired.
+# src: `GLAInfantryAngryMobNexus`, its `SpawnBehavior` and `QueueProductionExitUpdate`, and the people's
+# `MobMemberSlavedUpdate`, `AngryMobWanderLocomotor` and `AngryMobPanicLocomotor`.
 
 [[unit]]
 id = "gla_mob"
@@ -813,11 +816,55 @@ radius = 12
 speed = 18
 sight = 150
 turns = 360
-regen = 3
-crowd = 10
+people = { count = 10, kinds = ["gla_mob_pistol", "gla_mob_rock", "gla_mob_molotov", "gla_mob_pistol", "gla_mob_rock", "gla_mob_molotov", "gla_mob_pistol"], first = 5, every = 5, back = 30, strays = 40, slow = 13, fast = 32, gives_up = 30 }
 experience = 5
-weapon = { damage = 100, kind = "molotov", range = 100, cooldown = 0.25, clip = { shots = 8, reload = 3 } }
+ranks = { at = [150, 450, 900] }
+weapon = { damage = 30, kind = "molotov", range = 90, cooldown = 1 }
 needs = ["gla_tech_lab"]
+
+# src: `GLAInfantryAngryMobPistol01`, `03` and `05`, which differ in looks alone.
+[[unit]]
+id = "gla_mob_pistol"
+name = "GLA Mob (Pistol)"
+faction = "gla"
+hp = 50
+armour = "infantry"
+resists = "infantry"
+cost = 100
+radius = 4
+speed = 20
+damaged_speed = 10
+turns = 500
+sight = 150
+experience = 5
+ranks = { at = [150, 450, 900] }
+weapon = { damage = 10, kind = "molotov", range = 100, cooldown = 0.25, clip = { shots = 8, reload = 3 } }
+
+[[unit]]
+id = "gla_mob_rock"
+name = "GLA Mob (Rock)"
+like = "gla_mob_pistol"
+# src: `GLAAngryMobRockProjectileWeapon`.
+weapon = { damage = 40, kind = "molotov", range = 100, cooldown = 0.5, aim = 0.5, shell = { radius = 1, arc = { heights = [10, 10], percent = [50, 90] }, speed = 130 } }
+
+[[unit]]
+id = "gla_mob_molotov"
+name = "GLA Mob (Petrol Bomb)"
+# Not `like` the others, who get rifles.
+faction = "gla"
+hp = 50
+armour = "infantry"
+resists = "infantry"
+cost = 100
+radius = 4
+speed = 20
+damaged_speed = 10
+turns = 500
+sight = 150
+experience = 5
+ranks = { at = [150, 450, 900] }
+# src: `GLAAngryMobMolotovCocktailProjectileWeapon`.
+weapon = { damage = 40, kind = "molotov", range = 100, min_range = 12, cooldown = 0.5, aim = 0.5, shell = { radius = 11, arc = { heights = [30, 30], percent = [50, 90] }, speed = 60 } }
 
 [[unit]]
 id = "gla_hijacker"

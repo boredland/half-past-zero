@@ -41,6 +41,11 @@ impl Look {
         match e.gear {
             _ if e.owner.is_none() && world.ridden(e) => Look::Left,
             _ if e.is_hole() => Look::Hole,
+            // The people of a mob don't all look the same.
+            _ if world.mob_of(e).is_some() => match e.id.index % 3 {
+                0 => Look::Plain,
+                k => Look::Geared(k as u8),
+            },
             0 => Look::Plain,
             _ if e.disguise.is_some() => Look::Plain,
             g => Look::Geared(g),
@@ -655,7 +660,7 @@ impl Assets3d {
                 self.sculpts.stock(crate::sculpt::WIRED_FPV, false, meshes);
             }
             crate::worn::stock(def.name).for_each(|name| self.sculpts.stock(name, false, meshes));
-            (1..=def.salvage.len() as u8)
+            (1..=(def.salvage.len() as u8).max(2))
                 .filter_map(|g| crate::sculpt::geared(def.name, g))
                 .for_each(|m| self.sculpts.stock_model(m, false, meshes));
         }

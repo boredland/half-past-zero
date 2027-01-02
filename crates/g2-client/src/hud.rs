@@ -2494,7 +2494,12 @@ fn overlays(
         Some(Vec2::new(screen.x.clamp(lo, hi), screen.y))
     };
     let world = &sim.world;
-    for e in world.entities().filter(|e| sim.shows(e) && !sim.fooled_by(e)) {
+    // A mob has one bar for all its people.
+    let mob = |e: &g2_sim::Entity| world.rules.def(e.def).people.is_some() && sim.looks(e).1 == Some(sim.local);
+    let shown = |e: &&g2_sim::Entity| {
+        if world.mob_of(e).is_some() && e.owner == Some(sim.local) { false } else { sim.shows(e) || mob(e) }
+    };
+    for e in world.entities().filter(shown).filter(|e| !sim.fooled_by(e)) {
         let anchor = crate::view::overlay_anchor(&sim, e);
         // Raw placement is what decides whether an overlay is drawn at all: the HUD corners
         // (menu and clock along the top, minimap and selection panel at the bottom) would

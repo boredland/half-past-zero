@@ -64,7 +64,7 @@ In the order they were built.
    which any infantry may take.
    The EU Commando has a knife, the trooper flash bangs that empty a building, the terrorist makes a
    bomb of an empty car, a saboteur sets a superweapon's timer back, and what is hacked grows with rank.
-   Ours: a mob is one unit whose damage falls with its numbers, and its stones and bottles are only drawn.
+   An Angry Mob is ten people, each a unit of his own, who do what the one thing their player selects is told.
    With the buildings came garrisons that take one kind of unit and earn by it (the APA's network
    center), loudspeakers that mend and speed up fire, a tunnel with its own gun and crew, rocket
    defences, a bunker to build, demo traps that hide until an enemy is near, and a blast from a

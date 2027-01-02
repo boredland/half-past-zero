@@ -67,10 +67,13 @@ const RUN_OVER_SECONDS: i64 = 6;
 /// The damage a second `a` does to `b` with the gun that suits best, or by driving over it, and
 /// how far that reaches.
 fn hurts_from(a: &Def, b: &Def) -> (i64, i64) {
-    let shots = guns(a).filter(|w| w.harms(b)).map(|w| (per_second(a, &w, w.damage_to(b)), w.range.floor_int()));
+    // All of a mob fire, and it is run over man by man.
+    let many = |d: &Def| d.people.map_or(1, |p| p.count as i64);
+    let dealt = |w: &Weapon| per_second(a, w, w.damage_to(b)) * many(a);
+    let shots = guns(a).filter(|w| w.harms(b)).map(|w| (dealt(&w), w.range.floor_int()));
     let shot = shots.max().unwrap_or((0, 0));
     let drives = a.fires_driving() && !a.wary && b.is_unit() && !b.flies() && a.crusher > b.crushable;
-    let man = b.hp as i64 / b.crowd.max(1) as i64;
+    let man = b.hp as i64 / many(b);
     if drives && man / RUN_OVER_SECONDS > shot.0 { (man / RUN_OVER_SECONDS, shot.1) } else { shot }
 }
 

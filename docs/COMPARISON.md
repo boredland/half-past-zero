@@ -69,7 +69,7 @@ writing the same thing and need a check, not a fix:
 - EU Assault APC: 20 damage at 300, against 200 at 200 (the original's first entry is its target designator)
 - Howitzer and Rocket Artillery: the wait between shots is written as a cooldown, in the original as a reload
 - Terrorist, Bomb Truck: our own blast figures instead of the original's "kill itself" weapon
-- Angry Mob: one body with 500 hit points, against a nexus with separate people
+- Angry Mob: one body with 500 hit points, against a nexus with separate people. **Fixed**, they are ten people now
 - **EU Spy Drone: 200 hit points against 100**. This one was a real difference. **Fixed**
 
 ### Sight was wrong for most units
@@ -237,6 +237,7 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Demolition General | Booby traps from the start, no Anthrax Beta, the Scud Launcher explosive only, the truck high explosive only. Jarmen Kell lays timed charges (10) and remote ones (8), one to a thing | **Done** (`may_charge`), the same for the EU's Commando |
 | Suicide bombs | On command 500 within 18 and 300 within 50, for who is merely shot 50 within 60. Workers, tunnel and Battle Bus too; the Stinger Site 1,400 on command and 500 destroyed, the Combat Cycle and Scud Launcher 500 destroyed. Command center, palace, black market and cycle have the button, but no weapon to it, so that it does nothing | **Done**; there is no button where it would do nothing. The bus becomes its wreck first, which can go off in turn |
 | Combat Cycle | It is what its rider makes it. A Rebel comes with it, with Short Fuse a Terrorist, and a Worker, RPG Trooper, Agent, Terrorist, Hijacker or Saboteur can take the place. Each brings his weapon, his rank and what hides him; the Terrorist's is slower and a bomb (700 within 20, 100 within 50). Left alone it falls over within 1.5 s. Shoot the rider and it does so too, or is wrecked if it was moving | **Done** (`riders`, `g2-sim/src/riders.rs`), leaning into its turns, its rider thrown off when it is destroyed |
+| Angry Mob | Nobody sees or hits the mob itself, only its ten people of 50 hit points: five at once, then one every 5 s, and another 30 s after each loss as long as one lives. They have pistols, stones (40) and petrol bombs (40 within 11); the upgrade gives all but the last a rifle (20, range 120). They run at 32 to catch up beyond 40, and who stays lost is gone. One kill, for the whole | **Done** (`people`, `g2-sim/src/mob.rs`) |
 | Fake buildings | Command center, barracks, supply stash, arms dealer and black market at a quarter of the price, with a quarter of the hit points (barracks, stash and market an eighth), soon built. Nobody but the owner and his allies can tell, by a mark on the ground. They go off when destroyed, sabotaged or told to: 200 within 50 and 50 within 200, for everybody. The other three quarters make one real. They open nothing and make nothing, but count as buildings their owner lives by | **Done** (`role = "fake"`), on a second page of the Worker's menu. The computer never builds them, as there, and takes a person's for real |
 
 ### Different, and it shows
