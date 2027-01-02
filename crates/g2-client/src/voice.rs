@@ -103,11 +103,19 @@ impl Lines {
 
     /// The line under `key`, the `turn`th of those there are.
     pub fn say(&self, key: &str, turn: usize) -> Option<Sound> {
+        crate::chores::now(self.unpack(key, turn))
+    }
+
+    /// The same, with pauses.
+    pub async fn unpack(&self, key: &str, turn: usize) -> Option<Sound> {
         let lines = self.lines.get(key)?;
         let line = &lines[turn % lines.len()];
         let mut window = PreviousWindowRight::new();
         let mut samples = Vec::with_capacity(line.frames);
-        for p in &line.packets {
+        for (k, p) in line.packets.iter().enumerate() {
+            if k % 8 == 7 {
+                crate::chores::pause().await;
+            }
             let packet = &self.data[p.clone()];
             let part: Vec<Vec<f32>> = read_audio_packet_generic(&self.ident, &self.setup, packet, &mut window).ok()?;
             samples.extend_from_slice(part.first()?);

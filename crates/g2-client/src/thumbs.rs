@@ -185,6 +185,7 @@ fn reset(
     sim: Res<Sim>,
     mut thumbs: ResMut<Thumbs>,
     alpha: Option<Res<crate::alpha_hud::Layout>>,
+    ui: Option<Res<crate::menu::Ui>>,
 ) {
     for t in thumbs.by_key.values() {
         if let State::Shooting { camera, set, .. } = t.state {
@@ -197,7 +198,8 @@ fn reset(
     }
     thumbs.by_key.clear();
     // The alpha's HUD shows the alpha's own icons and portraits.
-    if alpha.is_some() {
+    // And behind the main menu nobody sees the HUD: its match is replaced by the one that is played.
+    if alpha.is_some() || !crate::chores::playing(ui.as_deref()) {
         return;
     }
     for def in buildable(&sim) {
@@ -215,14 +217,15 @@ const FILL: f32 = 14_000.0;
 fn shoot(
     mut commands: Commands,
     sim: Res<Sim>,
-    assets: Option<Res<crate::view::Assets3d>>,
+    assets: Option<ResMut<crate::view::Assets3d>>,
     images: Option<ResMut<Assets<Image>>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
-    sky: Option<Res<crate::sky::Sky>>,
+    (sky, surfaces): (Option<Res<crate::sky::Sky>>, Option<Res<crate::view::Surfaces>>),
     frames: Res<Frames>,
     mut thumbs: ResMut<Thumbs>,
 ) {
-    let (Some(assets), Some(mut images)) = (assets, images) else { return };
+    let (Some(mut assets), Some(mut images)) = (assets, images) else { return };
+    let assets = assets.bypass_change_detection();
     let drawn = frames.0.drawn.load(Ordering::SeqCst);
     let complete = frames.0.complete.load(Ordering::SeqCst) >= 2;
     let thumbs = &mut *thumbs;
@@ -239,16 +242,27 @@ fn shoot(
             busy[slot] = true;
         }
     }
+    if surfaces.is_some_and(|s| s.waiting > 0) {
+        return;
+    }
     let view = Quat::from_euler(EulerRot::YXZ, YAW, -PITCH, 0.0);
+    let mut made = 0;
     for (key, t) in thumbs.by_key.iter_mut().filter(|(_, t)| matches!(t.state, State::Queued)) {
         if !busy.contains(&false) {
             break;
         }
+        // The Generals page shows units of sides that may not be in any match yet.
+        if assets.stock(sim.world.rules.def(key.def), &mut meshes) {
+            made += 1;
+            if made > 1 {
+                break;
+            }
+        }
         let parts = match key.model.and_then(|m| Some((m, crate::sculpt::body(m)?))) {
             Some((m, own)) => {
-                crate::view::still_parts(&assets, &crate::sculpt::parts_in(m, own), key.faction, key.team, false)
+                crate::view::still_parts(assets, &crate::sculpt::parts_in(m, own), key.faction, key.team, false)
             }
-            None => crate::view::still_model(&assets, sim.world.rules.def(key.def), key.faction, key.team),
+            None => crate::view::still_model(assets, sim.world.rules.def(key.def), key.faction, key.team),
         };
         // A faction building held by nobody has no model of its own: it keeps its silhouette.
         if parts.is_empty() {

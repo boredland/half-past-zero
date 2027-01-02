@@ -209,6 +209,15 @@ pixels, the HUD's included, at every level.
 meanwhile. So all that a match may draw later is drawn once, too small to be seen, behind the loading page
 (`rehearse.rs`), which takes a second or more longer for it.
 
+**The start.** In a browser the game has one thread, and what it makes before the first picture is time
+somebody waits. So before the main menu it makes only what the menu shows; the other models, their surfaces
+and the match's music follow while the menu is up, in steps that fit into what its frames leave over
+(`chores.rs`). A match that begins sooner has the rest made behind its loading page, never while it is
+played. Online matches, saved games and replays have no such page: on the pages they start from the work goes
+on faster, and for whoever opens an invitation the start page waits for all of it. The start page
+gives way when the game says that the menu is whole (`window.whole` in `web/index.html`), not after some
+number of frames. Something new that is made at the start and that the menu doesn't show belongs there too.
+
 `scripts/build-web.sh` builds the website and the game into `dist/web`. It needs
 `rustup target add wasm32-unknown-unknown`, the `wasm-bindgen` CLI in the version it names, and
 `wasm-opt` (binaryen) for the small download. The optimised build takes a long time;

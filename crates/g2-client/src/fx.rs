@@ -224,16 +224,31 @@ pub fn twin(def: g2_sim::DefId) -> bool {
     has(1.0) && has(-1.0)
 }
 
+/// Something worked out for a def when it is first asked for: for all of them at once it would hold
+/// up the match, which has made the models of its own sides only.
+struct PerDef<T>(std::sync::OnceLock<Vec<std::sync::OnceLock<T>>>);
+
+impl<T> PerDef<T> {
+    const fn new() -> PerDef<T> {
+        PerDef(std::sync::OnceLock::new())
+    }
+
+    fn get(&self, def: g2_sim::DefId, find: impl FnOnce(&g2_sim::Def) -> T) -> Option<&T> {
+        let defs = &g2_rules::rules().defs;
+        let all = self.0.get_or_init(|| defs.iter().map(|_| std::sync::OnceLock::new()).collect());
+        let k = def.0 as usize;
+        Some(all.get(k)?.get_or_init(|| find(&defs[k])))
+    }
+}
+
 fn muzzles(def: g2_sim::DefId) -> &'static [Muzzle] {
-    static ALL: std::sync::OnceLock<Vec<Vec<Muzzle>>> = std::sync::OnceLock::new();
-    let find = |d: &g2_sim::Def| crate::sculpt::muzzles(d.name, d.radius.to_f32());
-    let all = ALL.get_or_init(|| g2_rules::rules().defs.iter().map(find).collect());
-    all.get(def.0 as usize).map_or(&[], |m| m)
+    static ALL: PerDef<Vec<Muzzle>> = PerDef::new();
+    ALL.get(def, |d| crate::sculpt::muzzles(d.name, d.radius.to_f32())).map_or(&[], |m| m)
 }
 
 /// Where the middle of a model's gun ends: how far in front of its own middle and how high.
 fn muzzle_of(def: g2_sim::DefId) -> (f32, f32) {
-    static ALL: std::sync::OnceLock<Vec<(f32, f32)>> = std::sync::OnceLock::new();
+    static ALL: PerDef<(f32, f32)> = PerDef::new();
     let find = |d: &g2_sim::Def| {
         let r = d.radius.to_f32();
         let barrels = crate::models::parts_for(d).into_iter().filter(|p| p.motion.barrel().is_some());
@@ -246,8 +261,7 @@ fn muzzle_of(def: g2_sim::DefId) -> (f32, f32) {
             _ => (r * 0.5, TRACER_MUZZLE + 0.6),
         })
     };
-    let all = ALL.get_or_init(|| g2_rules::rules().defs.iter().map(find).collect());
-    all.get(def.0 as usize).copied().unwrap_or((0.0, TRACER_MUZZLE))
+    ALL.get(def, find).copied().unwrap_or((0.0, TRACER_MUZZLE))
 }
 
 /// A short-lived visual: it moves, slows, falls, grows and fades over `life` seconds, then goes.
@@ -600,6 +614,7 @@ pub fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut chores: Option<ResMut<crate::chores::Chores>>,
 ) {
     let sprite = images.add(puff_sprite());
     // Additive: the sprite's alpha scales what is added, so the edges fade to nothing.
@@ -626,7 +641,19 @@ pub fn setup(
         cull_mode: None,
         ..default()
     };
-    let films = [Sheet::Smoke, Sheet::Flame, Sheet::Dust, Sheet::Ball].map(|s| (s, images.add(s.image())));
+    // Nothing burns behind the main menu.
+    let films = [Sheet::Smoke, Sheet::Flame, Sheet::Dust, Sheet::Ball].map(|s| {
+        let mut making = puffs::Making::new(s);
+        let Some(chores) = &mut chores else { return (s, images.add(making.finish())) };
+        let film = images.reserve_handle();
+        let to = film.clone();
+        chores.add(move |world| {
+            let Some(image) = making.step() else { return false };
+            let _ = world.resource_mut::<Assets<Image>>().insert(&to, image);
+            true
+        });
+        (s, film)
+    });
     let mut track = |fade: Fade, stops: [Color; STAGES], f: &dyn Fn(Color) -> StandardMaterial| {
         let Some(sheet) = fade.sheet() else { return stops.map(|c| materials.add(f(c))).to_vec() };
         let film = &films.iter().find(|(s, _)| *s == sheet).unwrap().1;

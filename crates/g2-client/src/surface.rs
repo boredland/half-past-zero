@@ -102,18 +102,50 @@ impl Texel {
     }
 }
 
-/// Builds the maps of `style` around the slot's `roughness` and `metallic`.
-pub fn maps(style: Style, roughness: f32, metallic: f32) -> Maps {
-    let texels: Vec<Texel> = (0..SIZE * SIZE)
-        .map(|i| {
+/// The maps of a style being made, a step at a time.
+pub struct Making {
+    style: Style,
+    roughness: f32,
+    metallic: f32,
+    texels: Vec<Texel>,
+}
+
+/// Rows of texels in a step.
+const ROWS: usize = 8;
+
+impl Making {
+    /// For the maps of `style` around the slot's `roughness` and `metallic`.
+    pub fn new(style: Style, roughness: f32, metallic: f32) -> Making {
+        Making { style, roughness, metallic, texels: Vec::with_capacity(SIZE * SIZE) }
+    }
+
+    pub fn finish(mut self) -> Maps {
+        loop {
+            if let Some(maps) = self.step() {
+                return maps;
+            }
+        }
+    }
+
+    /// The maps, once this was the last step.
+    pub fn step(&mut self) -> Option<Maps> {
+        let from = self.texels.len();
+        if from == SIZE * SIZE {
+            return Some(maps(&self.texels, self.roughness, self.metallic));
+        }
+        self.texels.extend((from..from + ROWS * SIZE).map(|i| {
             let (x, y) = ((i % SIZE) as f32 + 0.5, (i / SIZE) as f32 + 0.5);
-            texel(style, x / SIZE as f32 * TILE, y / SIZE as f32 * TILE)
-        })
-        .collect();
+            texel(self.style, x / SIZE as f32 * TILE, y / SIZE as f32 * TILE)
+        }));
+        None
+    }
+}
+
+fn maps(texels: &[Texel], roughness: f32, metallic: f32) -> Maps {
     let top = texels.iter().map(|t| t.shade.max_element()).fold(1e-3, f32::max);
     let mut albedo = Vec::with_capacity(SIZE * SIZE * 4);
     let mut sum = Vec3::ZERO;
-    for t in &texels {
+    for t in texels {
         // Stored linear (`Rgba8Unorm`): the maps only ever multiply, and box-filtered mips of
         // linear values keep the mean the material is calibrated against.
         let s = (t.shade / top).clamp(Vec3::ZERO, Vec3::ONE);
@@ -469,9 +501,15 @@ fn noise(u: f32, v: f32, cx: i32, cy: i32, seed: u32) -> f32 {
     let (xi, yi) = (fx.floor() as i32, fy.floor() as i32);
     let s = |t: f32| t * t * (3.0 - 2.0 * t);
     let (tx, ty) = (s(fx - xi as f32), s(fy - yi as f32));
-    let g = |a: i32, b: i32| hash(a.rem_euclid(cx), b.rem_euclid(cy), seed);
-    let top = g(xi, yi) + (g(xi + 1, yi) - g(xi, yi)) * tx;
-    let bot = g(xi, yi + 1) + (g(xi + 1, yi + 1) - g(xi, yi + 1)) * tx;
+    // Nearly always on the lattice already, and a division costs more than all the rest.
+    let wrap = |a: i32, n: i32| if (0..n).contains(&a) { a } else { a.rem_euclid(n) };
+    let (x0, y0) = (wrap(xi, cx), wrap(yi, cy));
+    let (x1, y1) = (wrap(x0 + 1, cx), wrap(y0 + 1, cy));
+    let row = |y: i32| {
+        let (a, b) = (hash(x0, y, seed), hash(x1, y, seed));
+        a + (b - a) * tx
+    };
+    let (top, bot) = (row(y0), row(y1));
     top + (bot - top) * ty
 }
 
