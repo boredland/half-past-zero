@@ -327,6 +327,7 @@ What is ours:
 - It keeps as many collectors for a supply center as Zero Hour's does: three, the GLA six.
 - It gives the word to whoever doesn't fire unasked and has an enemy in reach. Until it did, its Sunstorm never
   fired, and the APA won 5 of 64 against the GLA.
+  It leaves with its squad as anybody else does, as Zero Hour's Nuke Cannons do with their teams.
 
 Measure it again after any change to a figure or to the AI; `G2_RULES_DIR` tries figures without
 building (docs/RULES.md):
