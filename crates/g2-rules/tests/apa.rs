@@ -586,14 +586,36 @@ fn chain_guns_come_from_the_war_factory() {
 #[test]
 fn the_computer_buys_the_bomb() {
     let forces = vec![
-        Force::new(0, def("APA Command Center"), 30, 370),
-        Force::new(0, def("APA Air Transport"), 80, 340),
-        Force::new(1, def("EU Command Center"), 370, 30),
+        Force::new(1, def("APA Command Center"), 30, 370),
+        Force::new(1, def("APA Air Transport"), 80, 340),
+        Force::new(0, def("EU Command Center"), 370, 30),
     ];
-    let sides = [(Faction::Apa, Some(g2_sim::AiLevel::Normal)), (Faction::Eu, None)];
+    let sides = [(Faction::Eu, None), (Faction::Apa, Some(g2_sim::AiLevel::Normal))];
     let mut w = seated(g2_rules::crater_ridge(), &sides, forces).w;
-for _ in 0..40 { run(&mut w, 3 * S); for e in w.entities().filter(|e| rules().def(e.def).name.contains("Air Transport")) { eprintln!("DBG {} {} {} {:?} {:?} {:?} {:?}", w.tick(), w.player(P0).credits, rules().def(e.def).name, e.fitting, e.fitted, e.inside, e.order); } }
     until(&mut w, 120 * S, "the bomb", |w| {
         w.entities().any(|e| e.fitted && rules().def(e.def).name.starts_with("APA Air Transport"))
     });
+}
+
+/// Subliminal Messaging is for who has speakers: a computer's Troop Carriers without any are no reason to buy it.
+#[test]
+fn the_computer_pays_for_no_speakers_it_hasnt_got() {
+    let subliminal = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Subliminal Messaging").unwrap() as u16);
+    let asked = |name: &'static str| {
+        let forces = vec![
+            Force::new(1, def("APA Command Center"), 30, 370),
+            Force::new(1, def("APA Power Plant"), 70, 370),
+            Force::new(1, def("APA Tech Lab"), 30, 320),
+            Force::new(1, def(name), 80, 330).times(3),
+            Force::new(0, def("EU Command Center"), 370, 30),
+        ];
+        let sides = [(Faction::Eu, None), (Faction::Apa, Some(g2_sim::AiLevel::Normal))];
+        let mut w = seated(g2_rules::crater_ridge(), &sides, forces).w;
+        (0..240 * S).any(|_| {
+            w.step();
+            w.researched_or_queued(P1, subliminal)
+        })
+    };
+    assert!(asked("APA Heavy Tank (Speaker)"));
+    assert!(!asked("APA Troop Carrier"));
 }
