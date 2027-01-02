@@ -106,7 +106,7 @@ The menus, the HUD, the tooltips and the web page's cover share one look, ours a
 - **Surfaces**: near-black blue, translucent (93%) over the battlefield, with a hairline of white at 5% for an edge and corners of 12 px (8 px for the controls inside). No bevels, rivets, textures or glows. What opens over something else (lists, tooltips) is a shade lighter and opaque.
 - **Colour**: type is white, muted grey for descriptions and column heads, fainter for what can't be used. One accent, a bright lime (200 243 86), marks what to press next, what is on, what is ready and progress, and nothing else. Green, amber and red say how something is (health, a warning, a refusal or a loss). Team colours mark sides and nothing else.
 - **Type**: Sofia Sans Semi Condensed (SIL Open Font License, bundled as two static weights of the variable font), medium and bold, with figures of one width. It has the Greek and Cyrillic letters a player's name may bring. Sentence case throughout; no capitals for emphasis.
-- **Icons** (`hud/art.rs`): one white silhouette per class (infantry, vehicle, aircraft, dozer, collector, command center, factory, power plant, supply, derrick, lab, defence, superweapon, civilian building) and per power kind, and the interface's own signs (menu, pause, power, arrows, check), drawn from signed-distance shapes.
+- **Icons** (`hud/art.rs`): one white silhouette per class (infantry, vehicle, aircraft, dozer, collector, command center, factory, power plant, supply, derrick, lab, defence, superweapon, civilian building) per power kind and for what a unit does on command (`Slot::ability_icon`; no unit has the same twice), and the interface's own signs (menu, pause, power, arrows, check), drawn from signed-distance shapes.
 
 ## HUD (`hud.rs`)
 
