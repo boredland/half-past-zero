@@ -258,7 +258,9 @@ impl Icon {
                 BuildingRole::Tech(Tech::Artillery) => Icon::Defense,
                 BuildingRole::Tech(Tech::Pad) => Icon::Supply,
                 BuildingRole::Tech(Tech::Silo) => Icon::Missile,
-                BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel => Icon::Building,
+                BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel | BuildingRole::Fake => {
+                    Icon::Building
+                }
             },
             Class::SupplyPile => Icon::Supply,
         }
@@ -293,9 +295,9 @@ impl Icon {
             // One alone is a drone that looks about.
             PowerKind::Ambush { count: 1, .. } => Icon::Recon,
             PowerKind::Ambush { .. } => Icon::Infantry,
-            PowerKind::Flyby { cargo: g2_sim::defs::Cargo::Unit(_), .. } => Icon::Infantry,
-            PowerKind::Flyby { cargo: g2_sim::defs::Cargo::Field(f), .. } if !f.emp => Icon::Phone,
-            PowerKind::Flyby { .. } | PowerKind::Gunship { .. } => Icon::Aircraft,
+            PowerKind::Flyby(g2_sim::defs::Flyby { cargo: g2_sim::defs::Cargo::Unit(_), .. }) => Icon::Infantry,
+            PowerKind::Flyby(g2_sim::defs::Flyby { cargo: g2_sim::defs::Cargo::Field(f), .. }) if !f.emp => Icon::Phone,
+            PowerKind::Flyby(_) | PowerKind::Gunship(_) => Icon::Aircraft,
             PowerKind::Volley { origin: g2_sim::defs::Origin::There, .. } => Icon::Aircraft,
             PowerKind::Volley { origin: g2_sim::defs::Origin::Water, .. } => Icon::Duck,
             PowerKind::Shelling { .. } | PowerKind::Volley { .. } => Icon::Missile,

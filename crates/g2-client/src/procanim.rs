@@ -50,6 +50,8 @@ pub struct Drive {
     phase: f32,
     last: Option<Vec3>,
     seen: Option<f32>,
+    /// How far a cycle has tipped over, which it does once nobody is on it. Radians.
+    bank: f32,
     /// How the hull rocks on its springs, and the shot that last rocked it.
     rock: Rock,
     /// How it lies on the ground, where it last stood and facing where that was looked up, and what it
@@ -302,6 +304,7 @@ impl Drive {
             phase,
             last: None,
             seen: None,
+            bank: 0.0,
             rock: Rock::default(),
             lie: Rock::default(),
             stood: None,
@@ -366,10 +369,6 @@ pub struct Pose {
     pub gust: f32,
     /// How much wind has blown so far (`fx::blown`).
     pub blown: f32,
-    /// A crowd, whose people's knees don't bend.
-    pub crowd: bool,
-    /// How many of a crowd have fallen, of those its model shows.
-    pub fallen: u8,
     /// How a soldier holds himself besides all that.
     pub joints: Joints,
     /// What a soldier does with his hands besides fighting.
@@ -510,16 +509,6 @@ fn open_doors(world: &g2_sim::World, e: &g2_sim::Entity) -> [bool; BAYS] {
     open
 }
 
-/// How many people the model of a crowd shows, however many it stands for (`Def::crowd`).
-const CROWD: u8 = 6;
-
-/// How many of a crowd's `CROWD` have fallen with `hp` of `max` hit points left: the last stands
-/// as long as it has any.
-fn fallen(hp: i32, max: i32) -> u8 {
-    let (hp, max) = (hp.max(1) as i64, max.max(1) as i64);
-    CROWD - ((hp * CROWD as i64 + max - 1) / max).clamp(1, CROWD as i64) as u8
-}
-
 /// Radians a second at most of what turns to a target without a turret in the rules, which have
 /// their own rates for those (`g2_sim::defs::Turret`): the men on a roof, a gunship's guns.
 const TURRET_SPEED: f32 = std::f32::consts::PI;
@@ -537,6 +526,8 @@ const STRIDE: f32 = 1.6;
 const PUMP_SPEED: f32 = 1.3;
 /// Radians a sculpted soldier's gun points down while he isn't firing.
 pub(crate) const LOWERED: f32 = 0.7;
+/// Radians a cycle lies over once it has lost its rider.
+const TIPPED: f32 = 1.3;
 /// Radians a worker bends down for a box.
 const STOOP: f32 = 1.0;
 /// Metres a gun kicks back when it fires, and seconds it takes to run out again.
@@ -659,6 +650,11 @@ pub fn drive(
             (_, None) if def.is_unit() && e.flight.is_none() => 0.0,
             _ => turret,
         };
+        if world.ridden(e) {
+            let secs = d.seen.map_or(0.0, |then| (now - then).clamp(0.0, 0.2));
+            let want = if e.owner.is_none() { -TIPPED } else { 0.0 };
+            d.bank += (want - d.bank) * (7.0 * secs).min(1.0);
+        }
         // An idle gun looks about.
         let works = e.owner.is_some() && e.is_complete() && e.works(world.rules);
         let turret = if plan_gun.is_some() {
@@ -864,8 +860,6 @@ pub fn drive(
             wind: (-wind.z).atan2(wind.x),
             gust: crate::fx::gust(now),
             blown: crate::fx::blown(now),
-            crowd: def.crowd > 0,
-            fallen: if def.crowd > 0 { fallen(e.hp, world.max_hp(e)) } else { 0 },
             joints: work.map_or_else(Joints::default, |w| w.joints(now + d.phase)),
             work: work.filter(|_| cheer.is_none()),
             idle: d.idle.map_or(0.0, |since| now - since),
@@ -1199,7 +1193,7 @@ pub fn rock_hulls(
                 }
             }
             if let Ok(mut tf) = hulls.get_mut(c) {
-                let lean = d.lean(fixed.overstep_fraction());
+                let lean = d.lean(fixed.overstep_fraction()) * Quat::from_rotation_z(d.bank);
                 if tf.rotation != lean {
                     tf.rotation = lean;
                 }
@@ -1223,9 +1217,6 @@ fn kick(s: f32) -> f32 {
 /// mates step and sway out of time with him.
 fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) -> Transform {
     let t = p.t + k as f32 * 0.37;
-    if k > 0 && k >= CROWD - p.fallen {
-        return Transform { scale: Vec3::ZERO, ..*rest };
-    }
     let shown = match limb {
         Limb::Arms(_) => !p.haul.hands && p.work.is_none_or(|w| w.tools().is_empty()),
         Limb::Tool(tool, _) => p.work.is_some_and(|w| w.tools().contains(&tool)),
@@ -1263,7 +1254,7 @@ fn soldier(rest: &Transform, k: u8, feet: Vec3, hip: f32, limb: Limb, p: &Pose) 
         } else {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(LOWERED));
         }
-        let down = p.work.map_or(0.0, |w| w.pelts(k)) - j.arms;
+        let down = p.work.map_or(0.0, |w| w.pelts()) - j.arms;
         if down != 0.0 {
             tf = turn(&tf, feet + Vec3::Y * shoulder, Quat::from_rotation_x(down));
         }
@@ -1445,8 +1436,13 @@ mod tests {
     fn a_gun_points_where_its_shell_goes() {
         let rules = g2_rules::rules();
         let mut guns = 0;
-        for def in rules.defs.iter() {
+        // What a mob throws leaves the hand, not a barrel.
+        let thrown = |id| rules.defs.iter().any(|d| d.people.as_ref().is_some_and(|p| p.kinds.contains(&id)));
+        for (i, def) in rules.defs.iter().enumerate() {
             let Some(w) = def.weapon_for(true).filter(|w| w.shell.is_some_and(|s| s.arc.is_some())) else { continue };
+            if thrown(g2_sim::DefId(i as u16)) {
+                continue;
+            }
             let arc = w.shell.unwrap().arc.unwrap();
             let near = w.min_range.to_f32().max(4.0);
             for k in 0..=10 {

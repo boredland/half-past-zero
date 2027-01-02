@@ -13,11 +13,11 @@ use std::path::Path;
 
 use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
-    CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
-    Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hackers, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
-    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Shock, Sort,
-    Spares, Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech,
-    Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Disarmed, Door, Effect, Faction, Field, Fitting, Flies,
+    Flown, Flyby, Gains, Garrison, Gear, General, GeneralId, Guard, Gunship, HP_SCALE, Hackers, Hangar, Horde, Jet,
+    MAX_ABILITIES, Momentum, Origin, Outer, People, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules,
+    Science, ScienceId, Shell, Shock, Sort, Spares, Spin, Squad, StatusEffect, StatusKind, Storm, Strafe, StrikesBack,
+    Studies, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -167,7 +167,10 @@ pub fn parse(files: Files) -> Res<Rules> {
     let mut bases = Vec::with_capacity(def_list.len());
     for (o, like) in def_list.into_iter().zip(likes) {
         bases.push((o.id, o.pos >= first_unit, o.entry.fields.clone()));
-        defs.push(Def { like, ..def(o.entry, &ids, o.pos >= first_unit)? });
+        let d = def(o.entry, &ids, o.pos >= first_unit)?;
+        // A fake only looks like it, and no rule that names it means the fake.
+        let (like, fakes) = if d.role() == Some(BuildingRole::Fake) { (None, like) } else { (like, None) };
+        defs.push(Def { like, fakes, ..d });
     }
     let upgrades = upgrade_list.into_iter().map(|o| upgrade(o.entry, &ids)).collect::<Res<Vec<_>>>()?;
     // Their own versions of their side's defs come after all of those, so a def keeps its id
@@ -943,6 +946,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             ("wall", 14),
             ("drop", 15),
             ("wash", 16),
+            ("taint", 17),
         ])
     })?;
     let kind = match kind {
@@ -995,6 +999,11 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
         },
         15 => AbilityKind::Drop,
         16 => AbilityKind::Wash { radius: t.need("radius", Val::dist)? },
+        17 => AbilityKind::Taint {
+            weapon: Box::leak(Box::new(t.need("weapon", |v| weapon(v, ids))?)),
+            stays: t.need("stays", Val::int)?,
+            most: t.need("most", Val::time)?,
+        },
         11 => AbilityKind::Spy { ticks: t.need("lasts", Val::time)? },
         12 => AbilityKind::Fit {
             what: match t.need("fitting", |v| v.pick(&[("rods", 0), ("netting", 1), ("mines", 2)]))? {
@@ -1218,17 +1227,44 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
             })?,
             blast: t.need("blast", blast)?,
         },
-        3 => PowerKind::Flyby {
-            def: t.need("aircraft", |v| v.def(ids))?,
-            planes: t.or("planes", 1, Val::int)?,
-            gap: t.or("gap", Fx::ZERO, Val::dist)?,
-            count: t.or("count", 1, Val::int)?,
-            fewer: t.or("fewer", 0, Val::int)?,
-            every_ticks: t.or("every", 0, Val::time)?,
-            spacing: t.or("spacing", Fx::ZERO, Val::dist)?,
-            fall_ticks: t.need("fall", Val::time)?,
-            cargo: t.need("cargo", |v| cargo(v, ids))?,
-        },
+        3 => {
+            let flies = t.get("speed", |v| match flown(v)? {
+                (speed, Some((start, gain)), None) => Ok(Flies { start, speed, gain }),
+                _ => Err(v.err("expected { from, to, gain }")),
+            })?;
+            PowerKind::Flyby(Flyby {
+                def: t.need("aircraft", |v| v.def(ids))?,
+                planes: t.or("planes", 1, Val::int)?,
+                gap: t.or("gap", Fx::ZERO, Val::dist)?,
+                converge: t.or("converge", 100, percent)?,
+                delay_ticks: t.or("delay", 0, Val::time)?,
+                release: t.or("release", Fx::ZERO, Val::dist)?,
+                count: t.or("count", 1, Val::int)?,
+                fewer: t.or("fewer", 0, Val::int)?,
+                together: t.or("together", 1, Val::int)?,
+                every_ticks: t.or("every", 0, Val::time)?,
+                spacing: t.or("spacing", Fx::ZERO, Val::dist)?,
+                strays: t.or("strays", [Fx::ZERO; 2], |v| match &v.array()?[..] {
+                    [along, across] => Ok([along.dist()?, across.dist()?]),
+                    _ => Err(v.err("expected two distances")),
+                })?,
+                fall_ticks: if flies.is_some() { 0 } else { t.need("fall", Val::time)? },
+                flies,
+                cargo: t.need("cargo", |v| cargo(v, ids))?,
+                strafe: t.get("strafe", |v| {
+                    let mut t = v.table()?;
+                    let s = Strafe {
+                        from: t.need("from", Val::dist)?,
+                        to: t.need("to", Val::dist)?,
+                        reach: t.need("reach", Val::dist)?,
+                        every_ticks: t.need("every", Val::time)?,
+                        blast: t.need("blast", blast)?,
+                    };
+                    t.done()?;
+                    Ok(s)
+                })?,
+            })
+        }
         4 => PowerKind::Beam {
             delay_ticks: t.need("delay", Val::time)?,
             ticks: t.need("duration", Val::time)?,
@@ -1239,14 +1275,25 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
             length: t.need("length", Val::dist)?,
             sway: t.need("sway", Val::dist)?,
             speed: t.need("speed", Val::speed)?,
+            swell: t.or("swell", 0, Val::time)?,
+            leaves: t.get("leaves", residue)?,
         },
-        5 => PowerKind::Gunship {
-            def: t.need("aircraft", |v| v.def(ids))?,
-            ticks: t.need("duration", Val::time)?,
-            area: t.need("area", Val::dist)?,
-            orbit: t.need("orbit", Val::dist)?,
-            speed: t.need("speed", Val::speed)?,
-        },
+        5 => {
+            let speed = t.need("speed", Val::speed)?;
+            PowerKind::Gunship(Gunship {
+                def: t.need("aircraft", |v| v.def(ids))?,
+                delay_ticks: t.or("delay", 0, Val::time)?,
+                ticks: t.need("duration", Val::time)?,
+                area: t.need("area", Val::dist)?,
+                reticle: t.need("reticle", Val::dist)?,
+                orbit: t.need("orbit", Val::dist)?,
+                speed,
+                damaged: t.or("damaged_speed", speed, Val::speed)?,
+                stride: t.need("stride", Val::dist)?,
+                lag: t.need("lag", Val::time)?,
+                strays: t.or("strays", Fx::ZERO, Val::dist)?,
+            })
+        }
         6 => PowerKind::CashHack { credits: t.need("credits", Val::int)? },
         7 => PowerKind::Raise {
             def: t.need("building", |v| v.def(ids))?,
@@ -1378,6 +1425,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 ("superweapon", Some(BuildingRole::Superweapon)),
                 ("bunker", Some(BuildingRole::Bunker)),
                 ("tunnel", Some(BuildingRole::Tunnel)),
+                ("fake", Some(BuildingRole::Fake)),
                 ("derrick", Some(BuildingRole::Tech(Tech::Derrick))),
                 ("refinery", Some(BuildingRole::Tech(Tech::Refinery))),
                 ("hospital", Some(BuildingRole::Tech(Tech::Hospital))),
@@ -1543,8 +1591,20 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
             p.done()?;
             Ok(payload)
         })?,
+        riders: t.or("riders", &[][..], |v| {
+            let table = v.table()?;
+            let (file, path) = (table.file, table.path.clone());
+            let pair = |(key, d): (&str, _)| {
+                let v = Val { file, path: join(&path, key), v: d };
+                let who = ids.defs.get(key).ok_or_else(|| v.err(format!("no unit {key:?}")))?;
+                Ok((*who, v.def(ids)?))
+            };
+            Ok(leak(table.fields.into_iter().map(pair).collect::<Res<_>>()?))
+        })?,
         armed_by: t.get("armed_by", |v| v.upgrade(ids))?,
         wreck: t.get("wreck", |v| v.def(ids))?,
+        wreck_harm: t.or("wreck_harm", 0, percent)?,
+        crumbles: t.or("crumbles", 0, Val::time)?,
         pilot: t.get("pilot", |v| v.def(ids))?,
         survivors: t.get("survivors", |v| {
             let mut s = v.table()?;
@@ -1601,9 +1661,28 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         second_leads: t.or("second_leads", false, Val::bool)?,
         trip: t.or("trip", Fx::ZERO, Val::dist)?,
-        crowd: t.or("crowd", 0, Val::int)?,
+        people: t.get("people", |v| {
+            let mut p = v.table()?;
+            let people = People {
+                count: p.need("count", Val::int)?,
+                kinds: p.need("kinds", |v| v.defs(ids))?,
+                first: p.need("first", Val::int)?,
+                every: p.need("every", Val::time)?,
+                back: p.need("back", Val::time)?,
+                strays: p.need("strays", Val::dist)?,
+                slow: p.need("slow", Val::speed)?,
+                fast: p.need("fast", Val::speed)?,
+                gives_up: p.need("gives_up", Val::int)?,
+            };
+            p.done()?;
+            if people.kinds.is_empty() {
+                return Err(v.err("a mob of nobody"));
+            }
+            Ok(people)
+        })?,
         science: t.get("science", |v| v.science(ids))?,
         like: None,
+        fakes: None,
         version_of: None,
         drain: t.or("drain", 0, Val::int)?,
         turret: t.get("turret", turret)?,
@@ -1648,6 +1727,23 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
             .or("ignores", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| v.upgrade(ids)).collect::<Res<_>>()?)))?,
         blast_by: t.get("blast_by", |v| v.upgrade(ids))?,
         blast_delay: t.or("blast_delay", 0, Val::time)?,
+        disarmed: t.get("disarmed", |v| v.pick(&[("hurt", Disarmed::Hurt), ("poisoned", Disarmed::Poisoned)]))?,
+        parting: t.get("parting", |v| {
+            let mut p = v.table()?;
+            let parting = (
+                p.need("blast", blast)?,
+                p.get("better", |v| {
+                    let mut b = v.table()?;
+                    let better = (b.need("upgrade", |v| v.upgrade(ids))?, b.need("blast", blast)?);
+                    b.done()?;
+                    Ok(better)
+                })?,
+            );
+            p.done()?;
+            Ok(parting)
+        })?,
+        masters: t.get("masters", |v| v.upgrade(ids))?,
+        learns: t.or("learns", 20, Val::int)?,
         better_blast: t.get("better_blast", |v| {
             let mut b = v.table()?;
             let better = (b.need("upgrade", |v| v.upgrade(ids))?, b.need("blast", blast)?);
@@ -1787,6 +1883,7 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
                 percent: t.need("percent", Val::int)?,
                 top: t.or("top", false, Val::bool)?,
                 ground: t.or("ground", false, Val::bool)?,
+                missiles: t.or("missiles", false, Val::bool)?,
             },
             1 => Effect::Health { add: t.need("add", Val::points)? },
             2 => Effect::Rate { percent: t.need("percent", Val::int)? },
@@ -1798,7 +1895,11 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
                 Effect::Speed { speed, damaged: t.or("damaged", speed, Val::speed)? }
             }
             7 => Effect::Resists(t.need("resists", |v| v.lookup(&ids.resists, "armour table"))?),
-            8 => Effect::Evade { percent: t.need("percent", percent)? },
+            8 => Effect::Evade {
+                percent: t.need("percent", percent)?,
+                ticks: t.need("lasts", Val::time)?,
+                again: t.get("again", Val::time)?,
+            },
             9 => Effect::Mend { hp: t.need("hp", Val::points)? },
             10 => Effect::Load { credits: t.need("credits", Val::int)? },
             11 => Effect::Weapon(kept(t.need("weapon", |v| weapon(v, ids))?)),
@@ -1810,7 +1911,7 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
             14 => Effect::Aura { share: t.need("share", Val::int)?, rate: t.need("rate", Val::int)? },
             15 => Effect::Safe,
             17 => Effect::Wired,
-            18 => Effect::Clouds { percent: t.need("percent", Val::int)? },
+            18 => Effect::Clouds { percent: t.need("percent", Val::int)?, narrow: t.get("narrow", Val::dist)? },
             _ => {
                 Effect::Busts { damage: t.need("damage", Val::points)?, wave: t.get("wave", blast)?.map(|b| b.burst()) }
             }
@@ -1881,6 +1982,8 @@ fn general<'a>(mut t: Entry<'a>, ids: &Ids, bases: &[(&str, bool, Fields<'a>)], 
             };
             Ok(leak(table.fields.into_iter().map(rank).collect::<Res<_>>()?))
         })?,
+        starts_with: t
+            .or("starts_with", &[][..], |v| Ok(leak(v.array()?.iter().map(|u| u.upgrade(ids)).collect::<Res<_>>()?)))?,
         flown_in: t.get("flown_in", |v| by_plane(v, ids))?,
     };
     t.done()?;

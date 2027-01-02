@@ -689,7 +689,7 @@ mod tests {
                 continue;
             }
             if def.armour == g2_sim::Armour::Infantry {
-                assert!(def.crowd > 0 || (11.5..14.0).contains(&s.y), "{} stands {:.1} tall", def.name, s.y);
+                assert!(def.people.is_some() || (11.5..14.0).contains(&s.y), "{} stands {:.1} tall", def.name, s.y);
                 continue;
             }
             let [length, width] = def.hull.map(|h| h.to_f32() * 8.0);

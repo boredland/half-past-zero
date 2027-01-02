@@ -71,7 +71,7 @@ id = "anthrax_beta"
 name = "Anthrax Beta"
 cost = 2500
 research_time = 30
-effects = [{ unit = "gla_mobile_chemist", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "clouds", percent = 125 }]
+effects = [{ unit = "gla_mobile_chemist", effect = "damage", percent = 125 }, { units = ["gla_artillery", "gla_mobile_chemist", "gla_bomb_truck", "gla_scorpion", "gla_shrapnel_tank"], effect = "clouds", percent = 125, narrow = 7.5 }]
 
 # src: Zero Hour, as all that follow.
 [[upgrade]]
@@ -141,7 +141,7 @@ id = "ap_rockets"
 name = "AP Rockets"
 cost = 2000
 research_time = 60
-effects = [{ unit = "gla_rpg", effect = "damage", percent = 125 }, { unit = "gla_rocket_buggy", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 125, ground = true }]
+effects = [{ unit = "gla_rpg", effect = "damage", percent = 125 }, { unit = "gla_rocket_buggy", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 125, ground = true }, { unit = "gla_scorpion", effect = "damage", percent = 125, missiles = true }]
 
 # What they do and shoot teaches them twice as much.
 [[upgrade]]
@@ -173,12 +173,14 @@ cost = 800
 research_time = 30
 effects = [{ unit = "eu_fox", effect = "second_weapon", leads = true, weapon = { damage = 30, air_damage = 50, kind = "explosion", splash = 5, scatter_infantry = 10, range = 150, air_range = 320, targets = "both", cooldown = 0.2, clip = { shots = 1, reload = 2 }, speed = { from = 150, to = 225, gain = 675 }, missile = true } }]
 
+# A volley of flares a second from the first missile that goes after them, each burning three seconds: three
+# volleys, five in the big ones. A helicopter makes more in the air, a plane gets more at home.
 [[upgrade]]
 id = "countermeasures"
 name = "Countermeasures"
 cost = 1000
 research_time = 40
-effects = [{ units = ["eu_fighter", "eu_stealth", "eu_bomber"], effect = "resists", resists = "plane_flares" }, { unit = "eu_longbow", effect = "resists", resists = "helicopter_flares" }, { units = ["eu_fighter", "eu_stealth", "eu_bomber", "eu_longbow"], effect = "evade", percent = 30 }]
+effects = [{ units = ["eu_fighter", "eu_stealth", "eu_bomber"], effect = "resists", resists = "plane_flares" }, { unit = "eu_longbow", effect = "resists", resists = "helicopter_flares" }, { units = ["eu_strike_jet", "eu_cargo_plane", "eu_heavy_bomber"], effect = "resists", resists = "plane_flares" }, { unit = "eu_gunship", effect = "resists", resists = "gunship_flares" }, { units = ["eu_fighter", "eu_stealth", "eu_bomber", "eu_strike_jet"], effect = "evade", percent = 30, lasts = 5 }, { unit = "eu_longbow", effect = "evade", percent = 30, lasts = 5, again = 1 }, { units = ["eu_cargo_plane", "eu_gunship"], effect = "evade", percent = 30, lasts = 7 }, { unit = "eu_heavy_bomber", effect = "evade", percent = 50, lasts = 7 }]
 
 [[upgrade]]
 id = "bunker_busters"
@@ -232,13 +234,14 @@ cost = 1000
 research_time = 30
 effects = [{ units = ["gla_scorpion", "gla_shrapnel_tank"], effect = "leaves", cloud = { radius = 12, damage = 2, every = 0.5, duration = 10, kind = "poison" } }]
 
-# All ten with a rifle.
+# Everybody of the mob but those with petrol bombs gets a rifle. src: `GLAAngryMobAK47Weapon`.
+# The mob's own is what one of them does on average.
 [[upgrade]]
 id = "arm_the_mob"
 name = "Arm the Mob"
 cost = 1000
 research_time = 30
-effects = [{ unit = "gla_mob", effect = "weapon", weapon = { damage = 200, kind = "molotov", range = 120, cooldown = 0.25 } }]
+effects = [{ unit = "gla_mob_pistol", effect = "weapon", weapon = { damage = 20, kind = "molotov", range = 120, cooldown = 0.25 } }, { unit = "gla_mob", effect = "weapon", weapon = { damage = 17, kind = "molotov", range = 90, cooldown = 0.25 } }]
 
 # Hides the Rebels (their `stealth_by`).
 [[upgrade]]
@@ -252,7 +255,7 @@ id = "fortified_structures"
 name = "Fortified Structures"
 cost = 1000
 research_time = 30
-effects = [{ units = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market"], effect = "resists", resists = "structure_fortified" }, { unit = "gla_cc", effect = "resists", resists = "structure_tough_fortified" }]
+effects = [{ units = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market", "gla_fake_stash", "gla_fake_barracks", "gla_fake_factory", "gla_fake_black_market"], effect = "resists", resists = "structure_fortified" }, { units = ["gla_cc", "gla_fake_cc"], effect = "resists", resists = "structure_tough_fortified" }]
 
 [[upgrade]]
 id = "junk_repair"
@@ -324,21 +327,14 @@ cost = 2000
 research_time = 40
 effects = [{ unit = "apa_fighter", effect = "weapon", weapon = { damage = 150, kind = "explosion", splash = 50, outer = { damage = 50, radius = 60 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } }]
 
-# Green Wind's.
+# Green Wind's. src: the weapons named `Gamma`, 40 on the ground and 50 in the air for the `StingerSite`, 52 for the
+# `TunnelDefender`; the chemist's 20.5 is this one's 16.4 with Anthrax Beta.
 [[upgrade]]
 id = "strong_toxins"
 name = "Stronger Toxins"
 cost = 1500
 research_time = 60
-effects = [{ unit = "gla_rebel", effect = "damage", percent = 125 }, { unit = "gla_rpg", effect = "damage", percent = 130 }, { unit = "gla_mobile_chemist", effect = "damage", percent = 164 }, { unit = "gla_tunnel", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "damage", percent = 200 }]
-
-# Mirage's: hides all their buildings. Ours: once for all of them; in Zero Hour each building's
-# own, for 500 and in 5 seconds.
-[[upgrade]]
-id = "camo_netting"
-name = "Camouflage Netting"
-cost = 2000
-research_time = 30
+effects = [{ unit = "gla_rebel", effect = "damage", percent = 125 }, { unit = "gla_rpg", effect = "weapon", weapon = { damage = 52, kind = "infantry_missile", splash = 5, scatter_infantry = 10, range = 175, cooldown = 1, targets = "both", speed = { from = 150, to = 225, gain = 675 } } }, { unit = "gla_mobile_chemist", effect = "weapon", weapon = { empties = 2, damage = 16.4, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } } }, { unit = "gla_tunnel", effect = "damage", percent = 125 }, { unit = "gla_rocket_site", effect = "weapon", weapon = { damage = 40, air_damage = 50, kind = "explosion", splash = 5, scatter_infantry = 10, range = 225, speed = { from = 200, to = 400, gain = 900 }, air_range = 400, targets = "both", cooldown = 0.2, clip = { shots = 3, reload = 1.6 }, missile = true } }]
 
 # Short Fuse's: whatever of theirs is destroyed goes up, and can do so when told.
 [[upgrade]]

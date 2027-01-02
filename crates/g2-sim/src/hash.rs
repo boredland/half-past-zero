@@ -309,6 +309,9 @@ impl World {
                 h.u64(0x7475_0000_0000_0000 | (e.hull.0 as u64) << 16 | e.turret.0 as u64);
                 h.u64(e.laid as u64);
             }
+            if let Some(t) = e.flares {
+                h.u64(0x666c_6172_0000_0000 | t as u64);
+            }
             if let Some(t) = e.laying {
                 h.u64(0x6c61_7969);
                 id(&mut h, t);
@@ -325,16 +328,24 @@ impl World {
                 (8, e.launch_at.map(u64::from)),
                 (9, e.fitted.then_some(1)),
                 (10, (e.gun_at != 0).then_some(e.gun_at as u64)),
+                (12, e.soaking.map(|s| (s.0 as u64) << 32 | (s.1 as u64) << 16 ^ s.2 as u64)),
                 (11, e.trap.map(|t| (t.0.0 as u64) << 32 | t.1.damage as u64)),
                 (12, e.leaves.map(|c| (c.index as u64) << 32 | c.generation as u64)),
                 (13, (e.exit_at != 0).then_some(e.exit_at as u64)),
                 (14, (e.refill_at != 0).then_some(e.refill_at as u64)),
                 (15, e.forced.map(|c| (c.index as u64) << 32 | c.generation as u64)),
+                (16, e.thief.map(|d| d.0 as u64)),
             ] {
                 if let Some(what) = what {
                     h.u64(0x6f75_7400 | tag);
                     h.u64(what);
                 }
+            }
+            if let Some(m) = &e.mob {
+                h.u64(0x6d6f_6200_0000_0000 | (m.called as u64) << 16 ^ m.were as u64);
+                h.u64((m.door as u64) << 32 | m.lost as u64);
+                m.of.into_iter().for_each(|of| id(&mut h, of));
+                m.due.iter().for_each(|&t| h.u64(t as u64));
             }
             if let Some(s) = &e.sent {
                 h.u64(0x7365_6e74_0000 | (s.wired as u64) << 32 | s.def.0 as u64);
@@ -435,6 +446,9 @@ impl World {
             h.i64(b.at.y.0);
             h.u64((b.fired as u64) << 32 | b.lands as u64);
             h.i64(b.weapon.damage as i64);
+            if b.lured {
+                h.u64(0x6c75_7265);
+            }
             if let Some(w) = b.weapon.wave {
                 h.i64(w.damage as i64);
             }
@@ -598,7 +612,7 @@ impl World {
                 h.i64(p.y.0);
             }
             h.u64(((b.from as u64) << 32) | b.until as u64);
-            h.u64(b.sent.is_some() as u64);
+            h.u64((b.sent_at as u64) << 2 | (b.fast as u64) << 1 | b.sent.is_some() as u64);
         }
         // Only once a bridge has been hurt, so matches without that hash as before.
         self.bridges.hash_into(|x| h.u64(x));
@@ -746,21 +760,24 @@ fn hash_order(h: &mut Fnv, o: Order) {
                 }
             }
         }
-        Order::Sortie { aim, exit, slot, dropped } => {
+        Order::Sortie { aim, exit, slot, dropped, next } => {
             h.u64(7);
             h.i64(aim.x.0);
             h.i64(aim.y.0);
             h.i64(exit.x.0);
             h.i64(exit.y.0);
-            h.u64(((slot as u64) << 1) | dropped as u64);
+            h.u64(((slot as u64) << 32) | dropped as u64);
+            h.u64(next as u64);
         }
-        Order::Orbit { at, aim, slot, until } => {
+        Order::Orbit { at, aim, slot, until, prey, spot, steady } => {
             h.u64(11);
-            for p in [at, aim] {
+            for p in [at, aim, spot] {
                 h.i64(p.x.0);
                 h.i64(p.y.0);
             }
             h.u64(((slot as u64) << 32) | until as u64);
+            h.u64(prey.map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
+            h.u64(steady as u64);
         }
         Order::AttackBridge { bridge } => h.u64(0x6162_0000 | bridge as u64),
         Order::RepairBridge { bridge } => h.u64(0x7262_0000 | bridge as u64),

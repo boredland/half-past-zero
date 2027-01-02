@@ -36,7 +36,7 @@ pub enum Gun {
 impl Gun {
     fn of(look: Look) -> Gun {
         match look {
-            Look::Bullets { heavy: false } | Look::Mob => Gun::Rifle,
+            Look::Bullets { heavy: false } | Look::Thrown { .. } => Gun::Rifle,
             Look::Bullets { heavy: true } => Gun::Machine,
             Look::Cannon { heavy: true } => Gun::Heavy,
             Look::Cannon { .. } | Look::Shell { .. } | Look::Strike { .. } => Gun::Cannon,

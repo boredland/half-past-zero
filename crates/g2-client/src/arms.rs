@@ -170,7 +170,7 @@ mod tests {
         let ready = fired - 100;
         assert_eq!(all[ready - 201].open, 0.0);
         assert_eq!(all[ready - 59].open, 1.0, "open two seconds before");
-        let beam = 75 + 300;
+        let beam = 75 + 360;
         assert!((fired..fired + beam).all(|t| all[t].open == 1.0), "open as long as it fires");
         assert_eq!(all[fired + beam + 145].open, 0.0);
     }
