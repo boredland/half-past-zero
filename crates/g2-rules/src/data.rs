@@ -1002,7 +1002,11 @@ fn act(v: &Val) -> Res<Act> {
         3 => Act::Steal { credits: t.need("credits", Val::int)? },
         4 => Act::Hijack,
         5 => Act::Unman,
-        6 => Act::Sabotage { ticks: t.need("lasts", Val::time)?, credits: t.need("credits", Val::int)? },
+        6 => Act::Sabotage {
+            ticks: t.need("lasts", Val::time)?,
+            network: t.need("network", Val::time)?,
+            credits: t.need("credits", Val::int)?,
+        },
         8 => Act::Knife { damage: t.need("damage", Val::points)? },
         9 => Act::Disguise,
         10 => Act::Storm,
@@ -1181,7 +1185,19 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
             speed: t.need("speed", Val::speed)?,
         },
         6 => PowerKind::CashHack { credits: t.need("credits", Val::int)? },
-        7 => PowerKind::Raise { def: t.need("building", |v| v.def(ids))?, delay_ticks: t.need("delay", Val::time)? },
+        7 => PowerKind::Raise {
+            def: t.need("building", |v| v.def(ids))?,
+            delay_ticks: t.need("delay", Val::time)?,
+            quakes: t.or("quakes", &[][..], |v| {
+                let quake = |v: &Val| {
+                    let mut q = v.table()?;
+                    let quake = (q.need("after", Val::time)?.max(1), q.need("blast", blast)?);
+                    q.done()?;
+                    Ok(quake)
+                };
+                Ok(leak(v.array()?.iter().map(quake).collect::<Res<_>>()?))
+            })?,
+        },
         _ => PowerKind::Scramble { radius: t.need("radius", Val::dist)? },
     })
 }
@@ -1415,6 +1431,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         second: t.get("second_weapon", |v| weapon(v, ids))?,
         still: t.or("still", false, Val::bool)?,
         quiet: t.or("quiet", false, Val::bool)?,
+        furtive: t.or("furtive", false, Val::bool)?,
         ropes: t.or("ropes", false, Val::bool)?,
         sight: t.or("sight", Fx::ZERO, Val::dist)?,
         damaged_speed: damaged,
@@ -1546,6 +1563,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         ignores: t
             .or("ignores", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| v.upgrade(ids)).collect::<Res<_>>()?)))?,
         blast_by: t.get("blast_by", |v| v.upgrade(ids))?,
+        blast_delay: t.or("blast_delay", 0, Val::time)?,
         better_blast: t.get("better_blast", |v| {
             let mut b = v.table()?;
             let better = (b.need("upgrade", |v| v.upgrade(ids))?, b.need("blast", blast)?);
@@ -1681,7 +1699,11 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
         })?;
         let kept = |w: Weapon| -> &'static Weapon { Box::leak(Box::new(w)) };
         let effect = match kind {
-            0 => Effect::Damage { percent: t.need("percent", Val::int)?, top: t.or("top", false, Val::bool)? },
+            0 => Effect::Damage {
+                percent: t.need("percent", Val::int)?,
+                top: t.or("top", false, Val::bool)?,
+                ground: t.or("ground", false, Val::bool)?,
+            },
             1 => Effect::Health { add: t.need("add", Val::points)? },
             2 => Effect::Rate { percent: t.need("percent", Val::int)? },
             3 => Effect::Range { percent: t.need("percent", Val::int)? },
