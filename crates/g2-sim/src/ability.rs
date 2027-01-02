@@ -143,8 +143,12 @@ impl World {
         if e.ability_at[slot as usize] > self.tick {
             return (pos, Order::Idle);
         }
-        if let AbilityKind::Earn { ticks, credits, every } = a.kind {
+        if let AbilityKind::Earn { ticks, credits, every, .. } = a.kind {
             self.earn_step(id, ticks, credits, every);
+            let e = self.entities.get_mut(id).unwrap();
+            if e.busy_until <= self.tick + every {
+                e.packing = u32::MAX;
+            }
             return (pos, order);
         }
         if let (AbilityKind::Clear { radius, ticks }, Aim::Point(at)) = (a.kind, aim) {

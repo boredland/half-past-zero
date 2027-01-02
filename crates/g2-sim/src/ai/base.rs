@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::{Ai, find_spot, find_spot_beside, find_spot_toward, near_base, other_starts, roles, stand_off, strength};
 use crate::command::{Aim, CommandKind};
 use crate::defs::{
-    AbilityKind, Act, Blast, BuildingRole, Cargo, Class, Def, DefId, Fitting, Origin, Power, PowerKind, Rules,
+    AbilityKind, Act, Blast, BuildingRole, Cargo, Class, Def, DefId, Effect, Fitting, Origin, Power, PowerKind, Rules,
     ScienceId, UpgradeId, Weapon,
 };
 use crate::entity::{Entity, EntityId, FlightPhase, GatherPhase, Order, PlayerId};
@@ -1347,6 +1347,8 @@ impl Ai {
                     AbilityKind::Act { act: Act::Trap { .. }, .. } => None,
                     // Whom a mission's raid leads lays its charges when that says so.
                     AbilityKind::Act { act: Act::Charge { .. }, .. } if world.scripted(u.id) => None,
+                    // Nor do Zero Hour's scripts have a Tank Hunter plant TNT.
+                    AbilityKind::Act { act: Act::Charge { most: 0, .. }, .. } => None,
                     AbilityKind::Act { act: Act::Tow, .. } => {
                         let near = world
                             .entities()
@@ -1492,7 +1494,9 @@ impl Ai {
         // Better figures pay once there is enough about that has them.
         let effects = rules.upgrade(upgrade).effects;
         if !effects.is_empty() {
-            let bettered = |e: &&&Entity| effects.iter().any(|&(d, _)| rules.counts_as(e.def, d));
+            // A better speaker is nothing to whoever has none: only some generals' Troop Carriers do.
+            let does = |e: &Entity, x: &Effect| !matches!(x, Effect::Aura { .. }) || rules.def(e.def).aura.is_some();
+            let bettered = |e: &&&Entity| effects.iter().any(|(d, x)| rules.counts_as(e.def, *d) && does(e, x));
             let worth: i64 = look.mine.iter().filter(bettered).map(|e| rules.def(e.def).cost.credits).sum();
             return worth >= 2 * rules.upgrade(upgrade).cost.credits;
         }
@@ -1719,7 +1723,7 @@ impl Ai {
                 let run = spacing * Fx::from_int(count as i64) / Fx::from_int(3);
                 best(&all, b.radius.max(b.cloud.map_or(Fx::ZERO, |c| c.radius)).max(run), least, true)
             }
-            PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, false),
+            PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, f.emp),
             PowerKind::Flyby { cargo: Cargo::Unit(_), .. } => landing(),
             PowerKind::Ambush { def, .. } if rules.def(def).weapon().is_some() => landing(),
             // The drone looks at what an attack would head for.

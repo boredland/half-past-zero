@@ -277,6 +277,9 @@ impl World {
             if e.busy_until != 0 {
                 h.u64(0x6275_7379_0000_0000 | e.busy_until as u64);
             }
+            if e.packing != 0 {
+                h.u64(0x7061_636b_0000_0000 | e.packing as u64);
+            }
             if e.second_at != 0 {
                 h.u64(0x7365_636f_0000_0000 | e.second_at as u64);
             }

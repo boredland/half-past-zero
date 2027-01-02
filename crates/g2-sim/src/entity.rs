@@ -349,6 +349,9 @@ pub struct Entity {
     /// When what it is busy with (`Order::Cast` of an ability that takes time) is done; 0 while
     /// it isn't at it yet.
     pub busy_until: u32,
+    /// Until when it packs up before it does anything else (`AbilityKind::Earn`); `u32::MAX` while it is unpacked
+    /// and at work, 0 else.
+    pub packing: u32,
     /// The tick from which its second weapon has a full magazine again (`Def::second_leads`).
     pub second_at: u32,
     /// Planes (`Def::jet`): their airfield and what they are doing about it.
@@ -747,6 +750,7 @@ mod tests {
             laid: 0,
             laying: None,
             busy_until: 0,
+            packing: 0,
             second_at: 0,
             flight: None,
             switched: false,

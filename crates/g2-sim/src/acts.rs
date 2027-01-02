@@ -3,7 +3,7 @@
 //! while it is busy (`Entity::busy_until`) this keeps the time, and what everyone finished in a
 //! tick is done together after the shots (`World::resolve_acts`).
 
-use crate::defs::{Act, BuildingRole, StatusEffect, StatusKind};
+use crate::defs::{AbilityKind, Act, BuildingRole, StatusEffect, StatusKind};
 use crate::entity::{EntityId, Order, PlayerId, Route};
 use crate::fixed::{Fx, Vec2};
 use crate::world::{Event, PendingBlast, ShellSource, World};
@@ -68,6 +68,36 @@ impl World {
             e.busy_until = tick + ticks;
         }
         tick >= e.busy_until
+    }
+
+    /// Whether unit `id` is packing up what it worked with, which comes before whatever it has been told since.
+    ///
+    /// src: Zero Hour's `HackInternetAIUpdate::aiDoCommand`, which keeps an order back until then, and only the last.
+    pub(crate) fn packs_up(&mut self, id: EntityId) -> bool {
+        let e = self.entities.get(id).unwrap();
+        if e.packing == 0 {
+            return false;
+        }
+        let (tick, abilities) = (self.tick, self.rules.def(e.def).abilities);
+        let packs = |a: &crate::defs::Ability| match a.kind {
+            AbilityKind::Earn { packs, .. } => Some(packs),
+            _ => None,
+        };
+        if e.packing == u32::MAX {
+            if matches!(e.order, Order::Cast { slot, .. } if abilities.get(slot as usize).and_then(packs).is_some()) {
+                return false;
+            }
+            let ticks = abilities.iter().find_map(packs).unwrap_or(0);
+            let until = tick + ticks / 2 + self.rng.below(ticks + 1);
+            self.entities.get_mut(id).unwrap().packing = until;
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        if tick < e.packing {
+            e.route = Route::default();
+            return true;
+        }
+        e.packing = 0;
+        false
     }
 
     /// One tick of `AbilityKind::Earn`.
@@ -215,14 +245,14 @@ impl World {
         self.events.push(Event::Done { player, unit, target, at, act });
     }
 
-    /// Whether `unit` has a charge left to set on `target`.
+    /// Whether `unit` has a charge left to set on `target`: not when one of its own is on it, of either kind.
     ///
-    /// src: Zero Hour's `MaxSpecialObjects` and `UniqueSpecialObjectTargets`.
+    /// src: Zero Hour's `ActionManager::canDoSpecialPowerAtObject` for timed and remote charges, and `MaxSpecialObjects`.
     pub(crate) fn may_lay(&self, unit: EntityId, act: Act, target: EntityId) -> bool {
         let Act::Charge { fuse, most, .. } = act else { return true };
-        let out = self.blasts.iter().filter(|b| b.shooter == unit && b.on.is_some());
-        let like: Vec<_> = out.filter(|b| (b.lands == u32::MAX) == fuse.is_none()).map(|b| b.on).collect();
-        most == 0 || (like.len() as u32) < most && !like.contains(&Some(target))
+        let out: Vec<_> = self.blasts.iter().filter(|b| b.shooter == unit && b.on.is_some()).collect();
+        let like = out.iter().filter(|b| (b.lands == u32::MAX) == fuse.is_none()).count();
+        most == 0 || (like as u32) < most && out.iter().all(|b| b.on != Some(target))
     }
 
     /// Who has set a charge at `at` gets `far` away from it, and from any other of his side's near there.

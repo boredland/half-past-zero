@@ -585,7 +585,7 @@ impl World {
         }
     }
 
-    /// What an electromagnetic pulse (`Field::emp`) does to enemy `id`.
+    /// What an electromagnetic pulse (`Field::emp`) does to `id`, whosever it is.
     pub(crate) fn pulse(&mut self, id: EntityId, owner: PlayerId, ticks: u32) {
         let tick = self.tick;
         let e = self.entities.get(id).unwrap();
