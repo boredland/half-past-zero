@@ -246,8 +246,8 @@ fn a_helpers_missiles_stop_vehicles_too() {
         Force::new(0, EU_POWER, 60, 330),
         Force::new(0, EU_POWER, 60, 300),
         Force::new(0, EU_ROCKET_TURRET, 200, 200),
-        Force::new(0, EU_ROCKET_TURRET, 200, 160),
-        Force::new(1, APA_WARLORD, 200, 240),
+        Force::new(0, EU_ROCKET_TURRET, 165, 170),
+        Force::new(1, APA_WARLORD, 210, 245),
     ];
     let mut w = scene(ZENITH, Faction::Apa, forces);
     let helper = all(&w, P0, EU_ROCKET_TURRET)[1];

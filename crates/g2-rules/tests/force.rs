@@ -69,7 +69,11 @@ fn a_plane_bombs_a_spot_and_lands() {
 fn a_bomber_cannot_be_hit_in_its_attack() {
     for (def, attacks) in [(EU_BOMBER, true), (EU_BOMBER, false), (EU_FIGHTER, true)] {
         let mut s = scene(&[
+            // Without one it would break up once its bomb is gone.
+            (0, EU_AIRFIELD, 100, 330),
             (0, def, 105, 295),
+            // It sees the target for the plane.
+            (0, EU_DOZER, 225, 165),
             (1, GLA_BARRACKS, 200, 200),
             (1, APA_GATLING, 170, 225),
             (1, GLA_ROCKET_SITE, 205, 240),
