@@ -325,7 +325,7 @@ id = "tactical_nukes"
 name = "Tactical Nukes"
 cost = 2000
 research_time = 40
-effects = [{ unit = "apa_fighter", effect = "weapon", weapon = { damage = 150, kind = "explosion", splash = 50, outer = { damage = 50, radius = 60 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } }]
+effects = [{ unit = "apa_fighter", effect = "weapon", weapon = { damage = 150, kind = "explosion", splash = 50, outer = { damage = 50, radius = 60 }, shock = { force = 50, radius = 50, edge = 40 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } }]
 
 # Green Wind's. src: the weapons named `Gamma`, 40 on the ground and 50 in the air for the `StingerSite`, 52 for the
 # `TunnelDefender`; the chemist's 20.5 is this one's 16.4 with Anthrax Beta.

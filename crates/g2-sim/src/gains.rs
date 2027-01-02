@@ -3,7 +3,7 @@
 
 use crate::defs::{Aura, DamageKind, Effect, Resists, Weapon};
 use crate::entity::{Entity, EntityId, PlayerId};
-use crate::fixed::Fx;
+use crate::fixed::{Fx, Vec2};
 use crate::rng::Pcg32;
 use crate::world::World;
 
@@ -136,6 +136,16 @@ impl World {
     /// What its hits do to whoever is in a building, and with what.
     pub(crate) fn busts(&self, e: &Entity, kind: DamageKind) -> Option<(i32, DamageKind)> {
         self.gains(e).find_map(|x| if let Effect::Busts { damage, .. } = x { Some((damage, kind)) } else { None })
+    }
+
+    /// Where whoever fires at `target` now aims: behind it, and hits nothing, while it attacks and a little
+    /// longer. What was fired before that still finds it.
+    ///
+    /// src: Zero Hour's `JetAIUpdate::getSneakyTargetingOffset`, asked in `WeaponTemplate::fireWeaponTemplate`.
+    pub(crate) fn eluded(&self, target: EntityId) -> Option<Vec2> {
+        let t = self.entity(target).filter(|t| self.tick() < t.eludes && self.aloft(t))?;
+        let (behind, _) = self.rules.def(t.def).jet?.eludes?;
+        Some(t.pos - Vec2::new(behind, Fx::ZERO).turned(t.hull))
     }
 
     /// Whether the missile `shooter` fires at `target` this tick goes after its flares. Drawn as a

@@ -1350,6 +1350,8 @@ pub struct Jet {
     pub return_speed: Fx,
     /// The same two once it is badly damaged.
     pub damaged: [Fx; 2],
+    /// Whoever fires at it while it attacks, and for so many ticks after, aims that far behind it.
+    pub eludes: Option<(Fx, u32)>,
 }
 
 /// The stands of an airfield, one a plane, in a row along x while it faces 0; they turn with it.

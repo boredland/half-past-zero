@@ -284,6 +284,8 @@ pub struct Entity {
     pub laying: Option<EntityId>,
     /// The tick a missile first went after its flares (`Effect::Evade`), until it has new ones.
     pub flares: Option<u32>,
+    /// Until when whoever fires at it aims behind it (`Jet::eludes`); 0 if it never attacked.
+    pub eludes: u32,
     /// Shots fired from the current clip (`Weapon::clip`).
     pub clip_spent: u32,
     /// Shots fired in a row (`Weapon::spin`), and the tick they are forgotten.
@@ -774,6 +776,7 @@ mod tests {
             laid: 0,
             laying: None,
             flares: None,
+            eludes: 0,
             busy_until: 0,
             packing: 0,
             second_at: 0,

@@ -1634,7 +1634,13 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 let [attack, home] = both.as_slice() else { return Err(v.err("expected [attack, return]")) };
                 Ok([attack.speed()?, home.speed()?])
             })?;
-            let jet = Jet { attack_speed, return_speed, damaged };
+            let eludes = j.get("eludes", |v| {
+                let mut e = v.table()?;
+                let eludes = (e.need("behind", Val::dist)?, e.need("lasts", Val::time)?);
+                e.done()?;
+                Ok(eludes)
+            })?;
+            let jet = Jet { attack_speed, return_speed, damaged, eludes };
             j.done()?;
             Ok(jet)
         })?,

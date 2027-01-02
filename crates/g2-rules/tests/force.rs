@@ -63,6 +63,56 @@ fn a_plane_bombs_a_spot_and_lands() {
     s.replays();
 }
 
+/// On its way to an attack and for two seconds after nobody hits a bomber, whatever they fire; one that only passes
+/// over them is shot down, and so is a fighter that attacks.
+#[test]
+fn a_bomber_cannot_be_hit_in_its_attack() {
+    for (def, attacks) in [(EU_BOMBER, true), (EU_BOMBER, false), (EU_FIGHTER, true)] {
+        let mut s = scene(&[
+            // Without one it would break up once its bomb is gone.
+            (0, EU_AIRFIELD, 100, 330),
+            (0, def, 105, 295),
+            // It sees the target for the plane.
+            (0, EU_DOZER, 225, 165),
+            (1, GLA_BARRACKS, 200, 200),
+            (1, APA_GATLING, 170, 225),
+            (1, GLA_ROCKET_SITE, 205, 240),
+            (1, GLA_RPG, 190, 225),
+            (1, GLA_RPG, 175, 245),
+        ]);
+        let w = &mut s.w;
+        let (plane, target) = (first(w, P0, def), first(w, P1, GLA_BARRACKS));
+        let at = w.entity(target).unwrap().pos;
+        let go = match attacks {
+            true => CommandKind::Attack { units: vec![plane], target },
+            false => CommandKind::Move { units: vec![plane], target: at },
+        };
+        assert_eq!(order(w, P0, go), vec![]);
+        let (mut whole, mut shots) = (w.entity(plane).unwrap().hp, 0);
+        let most = whole;
+        // Until the bomb has fallen and two seconds on; the others are long hit by then.
+        let mut left = None;
+        for _ in 0..30 * S {
+            w.step();
+            let gone = w.entity(plane).is_none_or(|e| e.clip_spent > 0);
+            left = if gone { left.or(Some(2 * S)) } else { left };
+            left = left.map(|l| l - 1);
+            shots += w.events().iter().filter(|e| matches!(e, Event::Loosed { target: Some(t), .. } | Event::Hit { target: t, .. } if *t == plane)).count();
+            whole = whole.min(hp(w, plane));
+            if left == Some(0) {
+                break;
+            }
+        }
+        assert!(shots > 5, "they fire at it: {shots}");
+        let sneaks = def == EU_BOMBER && attacks;
+        assert_eq!(whole == most, sneaks, "{whole} of {most}");
+        if sneaks {
+            until(w, 30 * S, "a hit on the way home", |w| hp(w, plane) < most);
+        }
+        s.replays();
+    }
+}
+
 /// An own building falls to one's own tank only by that order, and it earns nothing.
 #[test]
 fn ones_own_can_be_attacked_on_purpose() {

@@ -256,7 +256,8 @@ delay = 1.7
 release = 73
 fall = 3.6
 cargo = { bomb = { damage = 2000, kind = "explosion", radius = 100 } }
-better = [{ upgrade = "moab", kind = "flyby", aircraft = "eu_heavy_bomber", delay = 1.2, release = 213, fall = 2.23, cargo = { bomb = { damage = 2000, kind = "explosion", radius = 150 } } }]
+# src: `MOABDetonationWeapon`; the plain one throws nobody.
+better = [{ upgrade = "moab", kind = "flyby", aircraft = "eu_heavy_bomber", delay = 1.2, release = 213, fall = 2.23, cargo = { bomb = { damage = 2000, kind = "explosion", radius = 150, shock = { force = 250, radius = 200, edge = 33 } } } }]
 
 # Nobody it reaches moves or fires until they can put their phone down.
 [[support]]
@@ -782,9 +783,9 @@ building = "gla_sneak_tunnel"
 delay = 5
 # src: `GLASneakAttackTunnelNetworkStart`: `SneakAttackShockwaveWeaponSmall` after 10 ms and `...Big` after 1 and 2.5 s.
 quakes = [
-    { after = 0.01, blast = { damage = 10, kind = "melee", radius = 35 } },
-    { after = 1, blast = { damage = 50, kind = "melee", radius = 50 } },
-    { after = 2.5, blast = { damage = 50, kind = "melee", radius = 50 } },
+    { after = 0.01, blast = { damage = 10, kind = "melee", radius = 35, shock = { force = 10, radius = 10, edge = 50 } } },
+    { after = 1, blast = { damage = 50, kind = "melee", radius = 50, shock = { force = 50, radius = 50, edge = 50 } } },
+    { after = 2.5, blast = { damage = 50, kind = "melee", radius = 50, shock = { force = 50, radius = 50, edge = 50 } } },
 ]
 
 [[support]]
@@ -1392,7 +1393,7 @@ spacing = 18.75
 fall = 4
 cargo = { unit = "apa_red_guard" }
 
-# Its bombs leave radiation.
+# Its bombs leave radiation and throw what they leave. src: `Nuke_ChinaCarpetBombWeapon`.
 [[support]]
 faction = "apa"
 generals = ["critical_mass"]
@@ -1411,7 +1412,7 @@ every = "10 ticks"
 spacing = 41.7
 strays = [30, 40]
 fall = 2.43
-cargo = { bomb = { damage = 300, kind = "explosion", radius = 75, cloud = { radius = 50, damage = 15, every = 0.75, kind = "radiation", duration = 30 } } }
+cargo = { bomb = { damage = 300, kind = "explosion", radius = 75, shock = { force = 75, radius = 75, edge = 50 }, cloud = { radius = 50, damage = 15, every = 0.75, kind = "radiation", duration = 30 } } }
 
 [[support]]
 faction = "apa"

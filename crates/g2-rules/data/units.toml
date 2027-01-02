@@ -1393,6 +1393,7 @@ weapon = { damage = 100, kind = "stealth_jet_missile", splash = 5, scatter_infan
 pilot = "eu_pilot"
 
 # One bomb, brought in faster than anything can follow; slow and frail on the way home.
+# src: `AmericaJetAurora`'s `SneakyOffsetWhenAttacking = -20` and `AttackersMissPersistTime = 2000`.
 [[unit]]
 id = "eu_bomber"
 name = "EU Bomber"
@@ -1409,7 +1410,7 @@ damaged_speed = 120
 sight = 600
 unasked = "never"
 flies = true
-jet = { attack_speed = 480, return_speed = 150, damaged = [240, 100] }
+jet = { attack_speed = 480, return_speed = 150, damaged = [240, 100], eludes = { behind = 20, lasts = 2 } }
 experience = [200, 200, 400, 400]
 ranks = { at = [200, 400, 800] }
 weapon = { damage = 400, kind = "bomb", splash = 20, spares = "kin", range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } }
