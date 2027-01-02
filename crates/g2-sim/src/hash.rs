@@ -377,6 +377,7 @@ impl World {
             h.i64(e.stuck.0.x.0);
             h.i64(e.stuck.0.y.0);
             h.u64(e.stuck.1 as u64);
+            h.u64(e.hindered as u64);
             if let Some((t, at, tick)) = e.spot {
                 h.u64(t.index as u64);
                 h.i64(at.x.0);

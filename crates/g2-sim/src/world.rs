@@ -931,6 +931,7 @@ impl World {
             route: Route::default(),
             formation: None,
             stuck: (pos, 0),
+            hindered: 0,
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
@@ -3660,7 +3661,7 @@ impl World {
     }
 
     /// For how many ticks vehicle `e` has driven and got nowhere.
-    fn stuck_for(&self, e: &Entity) -> u32 {
+    pub(crate) fn stuck_for(&self, e: &Entity) -> u32 {
         if e.vel == Vec2::ZERO { 0 } else { self.tick.saturating_sub(e.stuck.1) }
     }
 
@@ -6161,12 +6162,13 @@ impl World {
         let stays = |k: usize, l: usize| {
             self.stays(self.entities.get(hulls[k].id).unwrap(), self.entities.get(hulls[l].id).unwrap())
         };
-        // Collectors: whether they drive on a road.
+        // Collectors: whether they drive on a road, or through whoever is in their way.
         let drives: Vec<Option<bool>> = hulls
             .iter()
             .map(|h| {
-                let collects = self.rules.def(self.entities.get(h.id).unwrap().def).collector().is_some();
-                collects.then(|| self.road_of(h.id).is_some())
+                let e = self.entities.get(h.id).unwrap();
+                let collects = self.rules.def(e.def).collector().is_some();
+                collects.then(|| self.road_of(h.id).is_some() || self.goes_through(e))
             })
             .collect();
         // An enemy isn't moved out of the way of what is about to run it over (`run_over`).
@@ -6976,7 +6978,7 @@ pub(crate) fn dot(a: Vec2, b: Vec2) -> Fx {
 
 /// Whether the straight segment `a`→`b` crosses only free cells of `grid`, apart from the cells at
 /// its ends (a unit may stand at, and arrive at, an obstacle's edge).
-fn straight_is_free(grid: &crate::nav::Grid, a: Vec2, b: Vec2) -> bool {
+pub(crate) fn straight_is_free(grid: &crate::nav::Grid, a: Vec2, b: Vec2) -> bool {
     let (ca, cb) = (grid.cell(a), grid.cell(b));
     // Every sampled point lies between `a` and `b` on both axes, so its cell is inside
     // the box of the end cells: a box with nothing blocked needs no sampling.
