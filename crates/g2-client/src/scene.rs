@@ -95,7 +95,10 @@ pub fn set(map: &str, factions: [Faction; 2], seed: u64, forces: Vec<Force>) -> 
     let rules: &'static Rules = Box::leak(Box::new(Rules { missions, ..*g2_rules::rules() }));
     let setup = missions[0].setup(def, seed, None);
     let world = g2_sim::World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
-    let mut sim = Sim::new(setup.map.clone(), source, seed, setup.players.clone());
+    // `world` takes the place of its own, which would want a start for everybody.
+    let mut map = setup.map.clone();
+    map.spawns.resize(map.spawns.len().max(setup.players.len()), g2_sim::Vec2::from_int(20, 20));
+    let mut sim = Sim::new(map, source, seed, setup.players.clone());
     sim.world = world;
     sim.local = PlayerId(0);
     Ok(sim)

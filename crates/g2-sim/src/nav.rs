@@ -450,7 +450,7 @@ impl Grid {
     /// unit may stand at, and arrive at, an obstacle's edge), and ends on the level `b` is on.
     pub(crate) fn straight(&self, a: Spot, b: Spot) -> bool {
         let (ca, cb) = (self.cell(a.at), self.cell(b.at));
-        if self.any_bridge_in(ca, cb) {
+        if self.bridged_on(a.at, b.at) {
             let (there, goal) = (self.pass(self.node(a), a.at, b.at), self.node(b));
             return there == Some(goal);
         }
@@ -468,7 +468,7 @@ impl Grid {
 
     /// Whether a bridge lies between `a` and `b` and there is no straight way over it, under it or past it.
     pub(crate) fn fenced(&self, a: Spot, b: Spot) -> bool {
-        self.any_bridge_in(self.cell(a.at), self.cell(b.at)) && !self.straight(a, b)
+        self.bridged_on(a.at, b.at) && !self.straight(a, b)
     }
 
     /// Where one at `from` comes out that goes straight to `to`, or about there if something is between.
@@ -487,8 +487,9 @@ impl Grid {
     /// a diagonal that grazes a blocked corner counts as blocked).
     fn line_free(&self, a: usize, b: usize) -> bool {
         let (ca, cb) = (self.cell_of_node(a), self.cell_of_node(b));
-        if self.any_bridge_in(ca, cb) {
-            return self.pass(a, Self::centre(ca.0, ca.1), Self::centre(cb.0, cb.1)) == Some(b);
+        let (from, to) = (Self::centre(ca.0, ca.1), Self::centre(cb.0, cb.1));
+        if self.bridged_on(from, to) {
+            return self.pass(a, from, to) == Some(b);
         }
         self.walk(a, cb) == Some(b)
     }
@@ -497,40 +498,58 @@ impl Grid {
     /// every cell the line touches: a railing must not catch him at a corner. What is in the way in the last of
     /// them doesn't count, as in `straight`.
     fn pass(&self, a: usize, from: Vec2, to: Vec2) -> Option<usize> {
-        let (mut at, (mut x, mut y), b) = (a, self.cell(from), self.cell(to));
-        let d = to - from;
-        let edge = |c: i32, ahead: bool| Fx::from_int((c as i64 + ahead as i64) * CELL);
-        let onto = |at: usize, c: (i32, i32)| {
-            self.step(at, c).or_else(|| {
-                let end = c == b && self.blocked(c.0, c.1);
-                end.then(|| self.node(self.level(Self::centre(c.0, c.1), self.side_of(at))))
-            })
-        };
-        while (x, y) != b {
-            let (nx, ny) = (x + (b.0 - x).signum(), y + (b.1 - y).signum());
-            // How far along the line the next edge is on either axis, both times the same factor.
-            let to_x = (edge(x, d.x > Fx::ZERO) - from.x).0.unsigned_abs() as u128 * d.y.0.unsigned_abs() as u128;
-            let to_y = (edge(y, d.y > Fx::ZERO) - from.y).0.unsigned_abs() as u128 * d.x.0.unsigned_abs() as u128;
-            let order = if nx == x {
-                std::cmp::Ordering::Greater
-            } else if ny == y {
-                std::cmp::Ordering::Less
+        let (mut at, mut c, b) = (a, self.cell(from), self.cell(to));
+        while c != b {
+            let next = self.ahead(c, from, to);
+            at = if next.0 != c.0 && next.1 != c.1 {
+                self.cut(at, c, next)?
             } else {
-                to_x.cmp(&to_y)
+                self.step(at, next).or_else(|| {
+                    let end = next == b && self.blocked(next.0, next.1);
+                    end.then(|| self.node(self.level(Self::centre(next.0, next.1), self.side_of(at))))
+                })?
             };
-            at = match order {
-                std::cmp::Ordering::Less => onto(at, (nx, y))?,
-                std::cmp::Ordering::Greater => onto(at, (x, ny))?,
-                std::cmp::Ordering::Equal => self.cut(at, (x, y), (nx, ny))?,
-            };
-            if order != std::cmp::Ordering::Greater {
-                x = nx;
-            }
-            if order != std::cmp::Ordering::Less {
-                y = ny;
-            }
+            c = next;
         }
         Some(at)
+    }
+
+    /// The cell after `c` on the straight line from `from` to `to`, which leads through `c`: one beside it, or
+    /// that past its corner.
+    fn ahead(&self, c: (i32, i32), from: Vec2, to: Vec2) -> (i32, i32) {
+        let (d, b) = (to - from, self.cell(to));
+        let next = (c.0 + (b.0 - c.0).signum(), c.1 + (b.1 - c.1).signum());
+        if next.0 == c.0 || next.1 == c.1 {
+            return next;
+        }
+        // How far along the line the next edge is on either axis, both times the same factor.
+        let edge = |c: i32, ahead: bool| Fx::from_int((c as i64 + ahead as i64) * CELL);
+        let far = |v: Fx, by: Fx| v.0.unsigned_abs() as u128 * by.0.unsigned_abs() as u128;
+        let to_x = far(edge(c.0, d.x > Fx::ZERO) - from.x, d.y);
+        let to_y = far(edge(c.1, d.y > Fx::ZERO) - from.y, d.x);
+        match to_x.cmp(&to_y) {
+            std::cmp::Ordering::Less => (next.0, c.1),
+            std::cmp::Ordering::Greater => (c.0, next.1),
+            std::cmp::Ordering::Equal => next,
+        }
+    }
+
+    /// Whether the straight line from `from` to `to` leads over, under or along a bridge.
+    fn bridged_on(&self, from: Vec2, to: Vec2) -> bool {
+        let (mut c, b) = (self.cell(from), self.cell(to));
+        if !self.any_bridge_in(c, b) {
+            return false;
+        }
+        loop {
+            let next = self.ahead(c, from, to);
+            if self.any_bridge_in(c, next) {
+                return true;
+            }
+            if next == b {
+                return false;
+            }
+            c = next;
+        }
     }
 
     /// The node a diagonal step from node `i` in cell `c` to cell `to` leads to, if it is the same by way of
