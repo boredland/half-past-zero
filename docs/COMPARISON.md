@@ -298,6 +298,9 @@ The original's is a set of scripts, which we read from the game's own file.
 | Easy's attacks | A signal at about 7:00 and then every 210 s, with small teams of fixed make-up | **Done**, the same in a skirmish. Missions keep the old waves |
 | Hard's money | Given $10,000 at about 0:40 and 3:10, $15,000 at 6:30, $20,000 at 12:20 (the GLA less at first), more for its laboratories, superweapon and new supply centers | **Done**, the same in a skirmish |
 | Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | **Done:** teams of the original's make-up, five waves on Hard and four on Normal, at its times. Missions keep the old army |
+| Artillery that sets up | Nuke Cannons go to the front with the fourth and fifth wave's teams ("China H 4TH Wave Artillery F" and its like) | **Done:** the APA's Sunstorms leave with their squads. They were trained for them and then stood at home, where they also kept their squads from being made again |
+| Orders of a team | What it can't go without first (`AIPlayer::buildSpecificAITeam`) | **Done**, over all squads that are being trained. A Battle Bus used to come after every tank the others would have liked, and its eight men waited for good |
+| Where China's reactors stand | 127 or more from the other buildings but Speaker Towers (`SkirmishBuildList` in AIData.ini), so that one going up takes nothing along | **Done** for the APA's power plants and silo, as far as there is room |
 | Ways in | Middle, flank and back, by team | **Done**, along the paths the maps' authors drew (all 85 of the original's skirmish maps have them) |
 | Harassing | Hard sends teams after supply trucks | **Done** |
 | Sight | Sees everything | **Done** for teams on the attack. Whether a place is safe for a supply center or another building outside the base it tells unseen as well; powers still go only where it has been |
