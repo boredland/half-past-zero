@@ -22,6 +22,10 @@ use crate::world::{World, dot, footprint};
 const VERGE: Fx = Fx::from_int(1);
 /// How far ahead on its lane a collector aims, in points.
 const AHEAD: usize = 3;
+/// For how long others may hold up a collector before it drives through them, in half
+/// ticks, and for how long it then does, in ticks: in Zero Hour a second and two.
+const PATIENCE: u32 = 2 * crate::TICKS_PER_SECOND;
+const THROUGH: u32 = 2 * crate::TICKS_PER_SECOND;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) struct RoadId {
@@ -519,8 +523,16 @@ impl World {
         {
             return Some((pos, true));
         }
+        let to = road.points[k];
+        // Behind the corner of a building it drives against the wall. Once that has got it nowhere for a
+        // while it takes the way round, to the dock itself, until its lane lies open before it.
+        let cut_off = || !crate::world::straight_is_free(self.grid_of(d).0, pos, to);
+        let detours = e.route.target.is_some_and(|t| t.distance(at) < Fx::ONE) && off > Fx::ONE;
+        if !d.flies() && (self.stuck_for(e) > crate::TICKS_PER_SECOND || detours && cut_off()) {
+            let touch = self.touch_at(e.def, at, pos, dock);
+            return Some(self.approach(id, at, touch, speed));
+        }
         if off > beside {
-            let to = road.points[k];
             return Some((self.approach(id, to, Fx::ZERO, speed).0, false));
         }
         if self.takes_turns(id, road, k) {
@@ -680,21 +692,46 @@ impl World {
         self.roads.values().find(|r| r.driver(id).is_some_and(|d| d.at.is_some()))
     }
 
+    /// What collector `id` is to the roads, for tests: it "drives" on one, "joins" it, "waits" for its
+    /// turn beside it, or has "none".
+    pub fn road_place(&self, id: EntityId) -> &'static str {
+        for road in self.roads.values() {
+            if let Some(d) = road.driver(id) {
+                return if d.at.is_some() { "drives" } else { "joins" };
+            }
+        }
+        let Some(Order::Gather { pile, .. }) = self.entities.get(id).map(|e| e.order) else { return "none" };
+        let def = self.entities.get(id).unwrap().def;
+        let theirs = |(r, road): (&RoadId, &Road)| r.pile == pile && r.def == def && !road.points.is_empty();
+        if self.roads.iter().any(theirs) { "waits" } else { "none" }
+    }
+
+    /// Whether collector `e` goes its way whoever is in it: one that flies to a pile or a depot, or one
+    /// held up for too long.
+    pub(crate) fn goes_through(&self, e: &Entity) -> bool {
+        let travels = matches!(e.order, Order::Gather { phase: GatherPhase::ToPile | GatherPhase::ToDepot { .. }, .. });
+        let waits = || self.roads.values().any(|r| r.waiting.iter().any(|(w, _)| *w == e.id));
+        e.hindered >= PATIENCE || travels && self.rules.def(e.def).flies() && !waits()
+    }
+
     /// The other collectors that drive or fly on `id`'s level.
     fn collectors(&self, id: EntityId) -> impl Iterator<Item = &Entity> {
         let flies = self.entities.get(id).is_some_and(|e| self.rules.def(e.def).flies());
         self.entities.iter().filter(move |o| {
             let d = self.rules.def(o.def);
-            o.id != id && o.hp > 0 && o.inside.is_none() && d.collector().is_some() && d.flies() == flies
+            o.id != id && o.hp > 0 && o.about() && d.collector().is_some() && d.flies() == flies
         })
     }
 
     /// Turns collector `id`, which stood at `before`, aside if it has driven into another, to the
     /// right if it can, and holds it where it was if there is no way past. Drivers on one road have
     /// kept clear of each other already (`follows`).
+    ///
+    /// Nobody is held up for good: as in Zero Hour those that fly pass over each other if there is no
+    /// way round, and anyone goes through once others have been in its way for a while.
     pub(crate) fn bump(&mut self, id: EntityId, before: Vec2) {
         let Some(e) = self.entities.get(id) else { return };
-        if e.pos == before || e.inside.is_some() {
+        if e.pos == before || !e.about() {
             return;
         }
         let road = self.road_of(id);
@@ -710,10 +747,19 @@ impl World {
             each.filter_map(|o| self.hull_at(o, o.pos).overlap(&mine)).map(|v| v.length()).max().unwrap_or(Fx::ZERO)
         };
         let was = deep(before).max(Fx::from_ratio(1, 4));
-        if deep(e.pos) <= was {
+        let flies = self.rules.def(e.def).flies();
+        if e.hindered >= PATIENCE {
+            let over = e.hindered + 1 >= PATIENCE + THROUGH;
+            let e = self.entities.get_mut(id).unwrap();
+            e.hindered = if over { 0 } else { e.hindered + 1 };
             return;
         }
-        let (step, flies) = (e.pos - before, self.rules.def(e.def).flies());
+        if deep(e.pos) <= was {
+            let e = self.entities.get_mut(id).unwrap();
+            e.hindered = e.hindered.saturating_sub(1);
+            return;
+        }
+        let step = e.pos - before;
         // An eighth and a quarter turn, as cosine and sine in thousandths.
         let turns = [(707, 707), (0, 1000), (707, -707), (0, -1000)].map(|(cos, sin)| {
             let (c, s) = (Fx::from_ratio(cos, 1000), Fx::from_ratio(sin, 1000));
@@ -723,7 +769,11 @@ impl World {
             let open = flies || !self.nav_blocked_at(*p) || self.nav_blocked_at(before);
             self.map.contains(*p) && open && deep(*p) <= was
         };
-        let to = turns.into_iter().find(free).unwrap_or(before);
-        self.entities.get_mut(id).unwrap().pos = to;
+        let to = turns.into_iter().find(free).unwrap_or(if flies { e.pos } else { before });
+        // A quarter turn gets it no further.
+        let held = to == before || to == turns[1] || to == turns[3];
+        let e = self.entities.get_mut(id).unwrap();
+        e.hindered = if held { e.hindered + 2 } else { e.hindered.saturating_sub(1) };
+        e.pos = to;
     }
 }
