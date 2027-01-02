@@ -236,6 +236,10 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | The Helix's Gattling Cannon | A gun of its own beside the one in the nose, which finds what hides within 200 | **Done.** Before, it took the other's place and found nobody |
 | The ECM tank's beam | Reaches nothing in the air | **Done.** Before, it could be told to fire at aircraft, to no effect, and brought down the AOC's drones; those it still throws off course within 150, as it does missiles |
 | Black Napalm | A MIG gets another missile: 75 explosion, half as hot a fire again, its rack full in 2 s; the Helix's bomb burns half as hot again. The Nuke General's get nothing | **Done** |
+| Who comes by parachute, from nowhere or inside a new carrier | Is trained like whoever comes from the factory, so the generals' veterans are veterans | **Done.** Before, recruits |
+| The Infantry General | The Helix takes eight, no vehicles, and only the bunker (500, 20 s); carrier and outpost heal 2% and 1% a second, twice that with Subliminal Messaging, and quicken fire by a quarter; half the health of who is inside is lost with them; three Tank Hunters in the outpost; the Internet Center pays every 1.6 s; Black Lotus is quicker, disables from 300 for 20 s and steals 1500; the third drop brings 15 | **Done** |
+| The generals' ECM tanks | Look for vehicles to stop by themselves, unlike China's own | **Done** |
+| The Nuke General's MIG | With Tactical Nukes, from the silo, a small nuke: 150 within 50, 50 within 60, radiation for 30 s, the rack full in 2 s | **Done**, but for the shock wave. Before, half as much damage again, from the airfield |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A formation goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | **Done**, with the formation (Y; the original's Ctrl+F), which keeps its shape on an attack-move too. The computer's teams keep together on their way to the enemy and hunt each at its own pace, as the original's scripts have them do |
@@ -275,6 +279,20 @@ Read again in January 2027, each against the 1.04 data.
 | Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
 | Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
 | The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| Helicopters in flight | Nose down with speed, banking with a slide; the Helix sways | **Done**, with Zero Hour's springs: 9 degrees for the Longbow, 23 for the EU Harvester |
+| Jets in flight | Nose along climb and descent, trails off the wingtips, flame at take-off | **Done** |
+| Aircraft shot down | A helicopter comes down in a ring, turning ever faster, loses its blades and trails soot; a jet rolls and blows up twice | **Done** |
+| A man on a parachute | A soldier hanging in the straps | **Done**; two cylinders before |
+| A building hurt | Smokes below 70 %, burns below 35 %, from up to 14 spots, bursting as it crosses each line; broken walls | **Done** but for the broken walls: the same lines and as many spots, on the roofs |
+| Superweapons | The silo's doors open 8 s before it is ready, steam comes out, and shut behind the missile; the particle cannon unfolds and packs up; nine Scuds leave one by one and new ones come up | **Done** (`arms.rs`) at Zero Hour's times; how long new Scuds take to come up is ours, 4 s |
+| What is bought | The TOW on the Humvee, the Sentry's gun, pods on the Comanche, bombs on the Helix, the Scorpion's rocket, another rack on the Rocket Buggy; control rods, more dishes on the Internet Center, fortified and camouflaged houses | **Done** (`worn.rs`, `sculpt/extras.rs`). Composite armour, chain guns and the like show nothing in the original either |
+| Power plants past their limit | Sparks from control rods and overcharged reactors | **Done** |
+| The technical | Three different chassis; its gun looks around while it has nothing to do | **Done**, the Sentry's head as well. Salvage shows on all three |
+| The Battle Drone | Comes down to the vehicle it repairs and welds | **Done** |
+| A vehicle hurt | A small blast and smoke below 35 % | **Done** but for the battered models |
+| Life in a base | The GLA's houses smoke, a fire burns at the barracks, coloured smoke marks the drop zone | **Done** |
+| A factory at work | Its machines move while it builds, a supply center's while it is unloaded | **Done** for the cranes: they stand still otherwise |
+| Trees | Fall over before vehicles, bounce and sink; bushes bend aside | **Done** for what the player sees happen |
 | A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy
