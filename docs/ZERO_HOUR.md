@@ -109,7 +109,7 @@ In the order they were built.
    |---|---|---|---|
    | EU | Zenith | Superweapon | Pulse Turret |
    | EU | Prism | Laser | Laser Tank, Laser Turret |
-   | EU | Skyhammer | Air Force | Storm Fighter |
+   | EU | Skyhammer | Air Force | Storm Fighter, Combat Harvester |
    | APA | Iron Tide | Tank | Colossus Tank |
    | APA | Ten Thousand | Infantry | Minigunner, Assault Carrier, Stronghold |
    | APA | Critical Mass | Nuke | Breeder Reactor, Fission Tank |
@@ -345,10 +345,12 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 |---|---|---|---|---|---|---|---|
 | EU Bulldozer | Dozer | 1000 | 5 | 250 |  |  | eu_constructionunit |
 | EU Harvester | Chinook | 1200 | 10 | 300 |  | EU Supply Center | eu_harvester |
+| EU Combat Harvester (Skyhammer's) | AirF Chinook | 1200 | 25 | 350 |  | EU Supply Center, EU War Factory | eu_harvester |
 | EU Recon Trooper | Ranger | 225 | 5 | 180 | 5 small arms at 100, 100 ms, 3 then 700 ms | EU Barracks | eu_riflesoldier |
 | EU Rocket Trooper | MissileDefender | 300 | 5 | 100 | 40 infantry missile at 175, 1000 ms | EU Barracks | eu_rocketsoldier |
 | EU Sniper | Pathfinder | 600 | 10 | 120 | 100 sniper at 300, 2000 ms | EU Barracks, a general's point | eu_elitesnipersoldier |
 | EU Commando | ColonelBurton | 1500 | 20 | 200 | 40 small arms at 125, 100 ms, 3 then 500 ms | EU Barracks, EU Tech Lab | eu_commando |
+| EU Pilot | InfantryPilot | 0 | 0 | 100 |  | a vehicle or plane with a rank, destroyed | - |
 | EU Fox LRV | Humvee | 700 | 10 | 240 | 10 comanche vulcan at 150, 200 ms | EU War Factory | eu_lightreconvehicle |
 | EU APC | Medic | 600 | 10 | 240 | 100 hazard cleanup at 100, 40 ms, 30 then 40 ms | EU War Factory | eu_apc |
 | EU Aegis Tank | Crusader | 900 | 10 | 480 | 60 armor piercing at 150, 2000 ms | EU War Factory | eu_mediumcannontank |
@@ -357,7 +359,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | EU Railgun Tank | Microwave | 800 | 10 | 480 | 50 subdual building at 200, 100 ms | EU War Factory, EU Tech Lab | eu_heavyrailguntank |
 | EU Howitzer | Tomahawk | 1200 | 20 | 180 | 150 explosion at 350, 1 ms, 1 then 7000 ms | EU War Factory, EU Tech Lab | eu_mediumrocketvehicle |
 | EU Sentry Drone | SentryDrone | 800 | 10 | 300 |  | EU War Factory | - |
-| EU Spy Drone | ScoutDrone | 100 | 5 | 100 |  |  | eu_spydrone |
+| EU Spy Drone | SpyDrone | 0 | 0 | 200 |  |  | eu_spydrone |
 | EU Longbow | Comanche | 1500 | 20 | 220 | 6 comanche vulcan at 200, 100 ms | EU Airfield | eu_lightrockethelo |
 | EU Fighter | Raptor | 1400 | 20 | 160 | 100 jet missiles at 320, 150 ms, 4 then 8000 ms | EU Airfield | - |
 | EU Stealth Helicopter | StealthFighter | 1600 | 25 | 120 | 100 stealthjet missiles at 220, 200 ms, 2 then 8000 ms | EU Airfield, a general's point | eu_lightstealthhelo |
