@@ -64,6 +64,8 @@ pub(super) struct Campaign {
     /// How many of its gifts it has had, and of a building's money.
     gifts: u8,
     paid: Vec<(DefId, u8)>,
+    /// Who it has been given money for that hack for it (`Ai::pay_hackers`).
+    pub(super) hackers: Vec<EntityId>,
     /// Money it is to be given this second.
     pub(super) grant: i64,
     /// What the enemy has much of: soldiers, aircraft, tanks (`MUCH`).
@@ -75,8 +77,6 @@ pub(super) struct Campaign {
     pub(super) marked: Vec<(DefId, Vec2)>,
     /// Buildings of nobody's that one of its men is at, and that have a trap by them.
     trapped: Vec<EntityId>,
-    /// Who earns for it by hacking, as far as they are paid for.
-    hackers: Vec<EntityId>,
 }
 
 impl Campaign {
@@ -99,7 +99,7 @@ impl Campaign {
             | much
             | (self.gifts as u64) << 8
             | (self.next_site as u64) << 16);
-        self.trapped.iter().chain(&self.hackers).for_each(|&e| put(id(e)));
+        self.trapped.iter().for_each(|&e| put(id(e)));
         for &(d, p) in &self.marked {
             put(d.0 as u64);
             put(p.x.0 as u64);
@@ -126,8 +126,6 @@ impl Campaign {
 const TUNNELS: usize = 6;
 const TRAPS: usize = 10;
 const TRAP_EVERY: [u32; 2] = [90, 300];
-/// What it is given for each hacker. src: "Hacker Create" in SkirmishScripts.scb.
-const HACKER: i64 = 750;
 
 /// From how many on of its soldiers, aircraft and tanks the enemy has much of them, and under how many no longer.
 /// src: "China CT - WATCH Infantry", "Air" and "Tank" in Zero Hour's SkirmishScripts.scb.
@@ -224,6 +222,20 @@ impl Ai {
         self.mark(look, waves);
     }
 
+    /// In a skirmish it is given money for each new hacker (`defs::Hackers`).
+    pub(super) fn pay_hackers(&mut self, look: &Look) {
+        let (world, rules) = (look.world, look.world.rules);
+        if !self.waves && !self.teams {
+            return;
+        }
+        let paid = world.player(self.player).general.is_none_or(|g| !rules.hackers.unpaid.contains(&g));
+        let gift = if paid { rules.hackers.gift * self.income(world) / 100 } else { 0 };
+        let now: Vec<_> = look.mine.iter().filter(|e| base::hacks(rules.def(e.def))).map(|e| e.id).collect();
+        let new = now.iter().filter(|e| !self.campaign.hackers.contains(e)).count();
+        self.campaign.grant += new as i64 * gift;
+        self.campaign.hackers = now;
+    }
+
     /// Notes which buildings' time has come (`Ai::wave_goals`). They are wanted from then on, whatever
     /// becomes of the money: Zero Hour's scripts put a building on the list once and for all.
     fn come_due(&mut self, look: &Look, clock: u32) {
@@ -273,17 +285,6 @@ impl Ai {
         let gatling = || (soldiers || aircraft).then(|| of(true)).flatten();
         let speaker = || tanks.then(|| of(false)).flatten();
         Some(gatling().or_else(speaker))
-    }
-
-    /// Gives it what Zero Hour's scripts give it for each hacker that comes out.
-    pub(super) fn pay_hackers(&mut self, look: &Look) {
-        let earns = |e: &&&Entity| {
-            look.world.rules.def(e.def).abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }))
-        };
-        let now: Vec<EntityId> = look.mine.iter().filter(earns).map(|e| e.id).collect();
-        let new = now.iter().filter(|e| !self.campaign.hackers.contains(e)).count();
-        self.campaign.grant += new as i64 * HACKER;
-        self.campaign.hackers = now;
     }
 
     /// Whether `u` is on an errand of its own with a squad (`hands`), and if so whether it is at the enemy's: there

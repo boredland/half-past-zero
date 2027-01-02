@@ -2,10 +2,11 @@
 
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
+use g2_sim::command::Aim;
 use g2_sim::defs::{Cause, GeneralId, Prey, Squad, Task, Timing, Waves};
 use g2_sim::map::{Side, Way};
 use g2_sim::world::Event;
-use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Rules, Vec2, World};
+use g2_sim::{AiLevel, DefId, EntityId, Faction, Fx, MatchSetup, Order, PlayerId, PlayerSetup, Rules, Vec2, World};
 
 const S: u32 = g2_sim::TICKS_PER_SECOND;
 const US: PlayerId = PlayerId(0);
@@ -331,6 +332,75 @@ fn an_alarm_is_answered() {
     let seen = starts.map(|credits| hunters(Some(AiLevel::Hard), credits));
     println!("{seen:?}");
     assert!(seen.iter().any(|s| s.is_some()));
+}
+
+/// The APA's computer trains Saboteurs before its squads: two on Easy and four on Normal once it has a Network Center,
+/// twelve on Hard once it has a Tech Lab. They work at home, and it is given $750 for each, but for two of its generals.
+#[test]
+fn hackers_come_before_the_squads() {
+    /// Since when it might train them, when the first came, the most at a time, how many in all, how often it was given
+    /// that much, and whether one ever went for anything.
+    #[derive(Debug, Default)]
+    struct Seen {
+        ready: Option<u32>,
+        first: Option<u32>,
+        most: usize,
+        all: Vec<EntityId>,
+        paid: usize,
+        strayed: bool,
+    }
+    let play = |level, general, credits| {
+        let mut s = setup(Faction::Apa, general, level);
+        s.players[0].ai = Some(level);
+        // Easy's center comes so late that the EU's Easy has lost by then.
+        s.players[0].faction = if level == AiLevel::Easy { Faction::Apa } else { Faction::Eu };
+        s.players.iter_mut().for_each(|p| p.starting_credits = credits);
+        let mut w = World::new(&s, rules());
+        let (mut seen, needs) = (Seen::default(), if level == AiLevel::Hard { APA_TECH_LAB } else { APA_NETWORK });
+        while w.winner().is_none() && seen.ready.is_none_or(|t| w.tick() < t + 300 * S) && w.tick() < 30 * 60 * S {
+            let before = w.stats(FOE).given;
+            w.step();
+            seen.paid += (w.stats(FOE).given - before == 750) as usize;
+            let ours = || w.entities().filter(|e| e.owner == Some(FOE) && e.hp > 0);
+            if ours().any(|e| e.is_complete() && rules().kind(e.def) == needs) {
+                seen.ready = seen.ready.or(Some(w.tick()));
+            }
+            let now: Vec<_> = ours().filter(|e| rules().kind(e.def) == APA_SABOTEUR).collect();
+            seen.first = seen.first.or((!now.is_empty()).then_some(w.tick()));
+            seen.most = seen.most.max(now.len());
+            seen.strayed |= now.iter().any(|e| matches!(e.order, Order::Cast { aim: Aim::Unit(_), .. }));
+            let new: Vec<_> = now.iter().map(|e| e.id).filter(|e| !seen.all.contains(e)).collect();
+            seen.all.extend(new);
+        }
+        seen
+    };
+    let general = |name| rules().generals.iter().position(|g| g.name == name).map(|i| GeneralId(i as u16));
+    let cases = [
+        (AiLevel::Easy, None, 2, true),
+        (AiLevel::Normal, None, 4, true),
+        (AiLevel::Hard, None, 12, true),
+        (AiLevel::Normal, general("Ten Thousand"), 4, true),
+        (AiLevel::Normal, general("Iron Tide"), 4, false),
+        (AiLevel::Normal, general("Critical Mass"), 4, false),
+    ];
+    std::thread::scope(|s| {
+        for (level, general, most, paid) in cases {
+            let all = [6_000, 9_000, 12_000].map(|c| s.spawn(move || play(level, general, c)));
+            s.spawn(move || {
+                let seen = all.map(|h| h.join().unwrap());
+                let what = format!("{level:?} {general:?}: {seen:#?}");
+                println!("{what}");
+                assert!(seen.iter().any(|s| s.most == most), "{what}");
+                for s in &seen {
+                    assert!(s.most <= most && !s.strayed, "{what}");
+                    assert!(s.first.is_none_or(|t| s.ready.is_some_and(|r| r < t)), "{what}");
+                    // Now and then another gift falls on the same second.
+                    let n = s.all.len();
+                    assert!(if paid { s.paid <= n && s.paid + 1 >= n } else { s.paid == 0 }, "{what}");
+                }
+            });
+        }
+    });
 }
 
 /// In a skirmish Hard has its bunkers early and its cannon turrets after the money at 6:30, and

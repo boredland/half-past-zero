@@ -84,6 +84,9 @@ fn bad_input_is_refused_with_where_it_is() {
     assert!(e.message.contains("how many it `has` or are `inside`"), "{e}");
     let e = err(with("opponent.toml", |t| t.replacen("task = \"join\"", "task = \"raid\"", 1)));
     assert!(e.field.starts_with("answers[0].teams["), "{e}");
+    // Its hackers: a number for two levels only.
+    let e = err(with("opponent.toml", |t| t.replacen("most = [2, 4, 12]", "most = [2, 4]", 1)));
+    assert_eq!((e.field.as_str(), &e.message[..]), ("hackers.most", "needs a number for each level"), "{e}");
     // An id the code uses, gone.
     let e = err(with("units.toml", |t| t.replacen("id = \"eu_dozer\"", "id = \"eu_bulldozer\"", 1)));
     assert_eq!((e.field.as_str(), e.line), ("eu_dozer", 0), "{e}");

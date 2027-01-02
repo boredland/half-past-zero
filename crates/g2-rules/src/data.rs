@@ -14,10 +14,10 @@ use std::path::Path;
 use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Climb, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
-    Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin, Outer,
-    Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin,
-    Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech, Timing, Turret,
-    Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hackers, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
+    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares,
+    Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech, Timing,
+    Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -180,21 +180,21 @@ pub fn parse(files: Files) -> Res<Rules> {
         .map(|mut e| Ok((e.need("faction", Val::faction)?, power(e, &ids)?)))
         .collect::<Res<Vec<_>>>()?;
 
-    let studies = list(opponent, d_opponent, "sciences", &["timing", "easy", "normal", "hard", "answers"])?
+    let studies = list(opponent, d_opponent, "sciences", &["timing", "hackers", "easy", "normal", "hard", "answers"])?
         .into_iter()
         .map(|e| studies(e, &ids, &generals))
         .collect::<Res<Vec<_>>>()?;
-    let easy = list(opponent, d_opponent, "easy", &["timing", "normal", "hard", "answers", "sciences"])?
+    let easy = list(opponent, d_opponent, "easy", &["timing", "hackers", "normal", "hard", "answers", "sciences"])?
         .into_iter()
         .map(|e| easy_teams(e, &ids, &defs, &generals))
         .collect::<Res<Vec<_>>>()?;
     let timing = d_opponent.get("timing").ok_or_else(|| opponent.err(&(0..0), "timing", "missing"))?;
     let mut timing = Val { file: opponent, path: "timing".to_owned(), v: timing }.table()?;
-    let answers = list(opponent, d_opponent, "answers", &["timing", "easy", "normal", "hard", "sciences"])?
+    let answers = list(opponent, d_opponent, "answers", &["timing", "hackers", "easy", "normal", "hard", "sciences"])?
         .into_iter()
         .map(|e| answers(e, &ids, &defs, &generals))
         .collect::<Res<Vec<_>>>()?;
-    let mut level = |name: &'static str, others: [&'static str; 5]| {
+    let mut level = |name: &'static str, others: [&'static str; 6]| {
         let timing = timing.need(name, wave_timing)?;
         let all = list(opponent, d_opponent, name, &others)?;
         let all =
@@ -202,10 +202,12 @@ pub fn parse(files: Files) -> Res<Rules> {
         Ok((timing, leak(all)))
     };
     let waves = [
-        level("normal", ["timing", "easy", "hard", "answers", "sciences"])?,
-        level("hard", ["timing", "easy", "normal", "answers", "sciences"])?,
+        level("normal", ["timing", "hackers", "easy", "hard", "answers", "sciences"])?,
+        level("hard", ["timing", "hackers", "easy", "normal", "answers", "sciences"])?,
     ];
     timing.done()?;
+    let hackers = d_opponent.get("hackers").ok_or_else(|| opponent.err(&(0..0), "hackers", "missing"))?;
+    let hackers = hackers_table(Val { file: opponent, path: "hackers".to_owned(), v: hackers }, &ids)?;
 
     Ok(Rules {
         defs: leak(defs),
@@ -216,9 +218,25 @@ pub fn parse(files: Files) -> Res<Rules> {
         ranks: leak(match_ranks),
         easy: leak(easy),
         waves,
+        hackers,
         studies: leak(studies),
         missions: &crate::missions::MISSIONS,
     })
+}
+
+/// The computer's hackers.
+fn hackers_table(v: Val, ids: &Ids) -> Res<Hackers> {
+    let mut t = v.table()?;
+    let hackers = Hackers {
+        most: t.need("most", |v| match &v.array()?[..] {
+            [easy, normal, hard] => Ok([easy.int()?, normal.int()?, hard.int()?]),
+            _ => Err(v.err("needs a number for each level")),
+        })?,
+        gift: t.need("gift", Val::int)?,
+        unpaid: t.need("unpaid", |v| v.generals(ids))?,
+    };
+    t.done()?;
+    Ok(hackers)
 }
 
 /// What every unit's ranks bring.
