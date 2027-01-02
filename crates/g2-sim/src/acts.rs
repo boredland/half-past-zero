@@ -229,8 +229,8 @@ impl World {
                 if flees > Fx::ZERO && e.steps.is_empty() {
                     let far = at.distance(e.pos) + flees;
                     let target = self.map.clamp(crate::powers::beyond(at, e.pos, far));
-                    let pace = self.speed_of(e);
-                    self.give(unit, Order::Move { target, pace });
+                    let (under, pace) = (e.under, self.speed_of(e));
+                    self.give(unit, Order::Move { target, under, pace });
                 }
             }
         }
