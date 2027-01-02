@@ -1443,6 +1443,16 @@ pub struct Timing {
     pub weapon: u32,
 }
 
+/// How many that bring in money on a computer an opponent trains in a skirmish, before anything else.
+#[derive(Clone, Copy, Debug)]
+pub struct Hackers {
+    /// At most, on `Easy`, `Normal` and `Hard`.
+    pub most: [u32; 3],
+    /// What it is given for each, and the generals who are given nothing.
+    pub gift: i64,
+    pub unpaid: &'static [GeneralId],
+}
+
 /// What `Normal` or `Hard` of a side, or of some of its generals, sends and is given.
 #[derive(Clone, Copy, Debug)]
 pub struct Waves {
@@ -1798,6 +1808,7 @@ pub struct Rules {
     pub easy: &'static [Teams],
     /// How `Normal` and `Hard` attack, and with what.
     pub waves: [(Timing, &'static [Waves]); 2],
+    pub hackers: Hackers,
     /// What every computer opponent spends its points on in a skirmish.
     pub studies: &'static [Studies],
     /// The missions, by `MissionId` (`crate::mission`).

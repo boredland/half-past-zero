@@ -292,6 +292,11 @@ impl Look<'_> {
         self.mine.iter().filter(|e| rules.kind(e.def) == rules.kind(def)).count() + self.queued(def)
     }
 
+    /// Whether there is a building its hackers work in.
+    pub(super) fn office(&self) -> bool {
+        self.mine.iter().any(|e| e.is_complete() && self.def(e.def).garrison.is_some_and(|g| g.earn.is_some()))
+    }
+
     /// What the grid would have to spare once every foundation stands.
     fn spare_power(&self) -> i32 {
         self.mine
@@ -339,6 +344,11 @@ pub(super) fn earning(world: &World, player: crate::entity::PlayerId, mine: &[&E
             || collector
                 .is_some_and(|u| is_supply(d) && world.player(player).credits >= u.cost.credits && supplied(world, e))
     })
+}
+
+/// Whether it brings in money on a computer.
+pub(super) fn hacks(d: &Def) -> bool {
+    d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }))
 }
 
 /// Whether it makes what marches or flies: boats are an extra.
@@ -424,10 +434,8 @@ impl Ai {
             .collect();
         let price: i64 = fighters.iter().map(|d| d.cost.credits / d.batch.max(1) as i64).sum();
         let look = Look { world, mine, home, heads: fighters.len(), army: (price / FIGHTER) as usize };
+        self.pay_hackers(&look);
         self.muster(&look);
-        if self.waves || self.teams {
-            self.pay_hackers(&look);
-        }
         self.learn(&look, out);
         let saving = self.hide_base(&look, out);
         self.call_powers(&look, out);
@@ -1143,16 +1151,12 @@ impl Ai {
             let stand = look.mine.iter().filter(|e| rules.kind(e.def) == rules.kind(m.0)).count();
             m.1 -= (stand + look.queued(m.0) * rules.def(m.0).batch.max(1) as usize) as i64;
         }
-        // Its hackers once they have somewhere to sit, before anybody else.
+        // Its hackers before anybody else.
         let wanted = self.hackers_wanted(look);
         for f in look.mine.iter().filter(|e| wanted > 0 && e.is_complete() && e.queue.is_empty()) {
-            let earns = |u: &DefId| {
-                rules.def(*u).abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }))
-                    && world.has_needs(me, *u)
-            };
-            if let Some(def) = world.offers_of(me, f.def).into_iter().find(earns)
-                && look.owned(def) < wanted
-            {
+            let earns = |&u: &DefId| hacks(rules.def(u)) && world.unlocked(me, u) && world.has_needs(me, u);
+            let Some(def) = world.offers_of(me, f.def).into_iter().find(earns) else { continue };
+            if look.owned(def) < wanted {
                 if credits >= world.price(me, def) {
                     out.push(CommandKind::Train { producer: f.id, def });
                 }
@@ -1173,23 +1177,26 @@ impl Ai {
         }
     }
 
-    /// How many hackers it has in a skirmish: two on Easy and four on Normal once there is an office for them, twelve on
-    /// Hard once there is what comes before that; on the last two none are trained while the enemy is in the base.
-    ///
-    /// src: the "Hackers" teams in Zero Hour's SkirmishScripts.scb and their conditions.
+    /// How many hackers it wants in a skirmish now (`defs::Hackers`): on Easy and Normal once there is an office for
+    /// them, on Hard once there is its technology building; on the last two none while the enemy is in the base.
     fn hackers_wanted(&self, look: &Look) -> usize {
         let (world, rules) = (look.world, look.world.rules);
-        let stands = |f: &dyn Fn(DefId) -> bool| look.mine.iter().any(|e| e.is_complete() && f(e.def));
-        let office = || stands(&|d| rules.def(d).garrison.is_some_and(|g| g.earn.is_some()));
+        let stands = |ready: bool| ready && (self.teams || self.waves);
+        let most = |level: usize| rules.hackers.most[level] as usize;
         let invaded = || {
-            let armed =
-                |e: &&Entity| world.known_foe(self.player, e) && strength(world, e) > 0 && world.sees(self.player, e);
-            world.entities().filter(armed).any(|e| near_base(world, look.mine, e.pos))
+            world.entities().any(|e| {
+                let foe = world.known_foe(self.player, e) && e.hp > 0 && world.sees(self.player, e);
+                foe && strength(world, e) > 0 && near_base(world, look.mine, e.pos)
+            })
         };
         match self.level {
-            AiLevel::Easy if office() => 2,
-            AiLevel::Normal if office() && !invaded() => 4,
-            AiLevel::Hard if stands(&|d| is_tech(rules, d)) && !invaded() => 12,
+            AiLevel::Easy if stands(look.office()) => most(0),
+            AiLevel::Normal if stands(look.office()) && !invaded() => most(1),
+            AiLevel::Hard
+                if stands(look.mine.iter().any(|e| e.is_complete() && is_tech(rules, e.def))) && !invaded() =>
+            {
+                most(2)
+            }
             _ => 0,
         }
     }
@@ -1229,6 +1236,7 @@ impl Ai {
             let mut all = rules.defs.iter().flat_map(|d| d.abilities);
             all.any(|a| a.needs == Some(u) && matches!(a.kind, AbilityKind::Act { act: Act::Capture, .. }))
         };
+        let hackers = self.hackers_wanted(look);
         // With several wells about it saves up for that: what is left over when its barracks happen to be free can
         // stay too little for a whole match.
         let learn = |f: &&Entity| {
@@ -1315,18 +1323,17 @@ impl Ai {
                     };
                     return have < want && credits >= world.price(me, u) + spare;
                 }
-                let earns = d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }));
+                let earns = hacks(d);
+                if earns && waves {
+                    return look.owned(u) + chosen.iter().filter(|&&c| c == u).count() < hackers;
+                }
                 let hands =
                     d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Act { act, .. } if act != Act::Storm));
-                let have = look.owned(u) + chosen.iter().filter(|&&c| c == u).count();
-                if earns && self.waves {
-                    return have < self.hackers_wanted(look) && credits >= world.price(me, u);
-                }
                 let most = if earns { 4 } else { hands as usize };
                 self.level != AiLevel::Easy
                     && d.weapon().is_none()
                     && !self.has_errand(world, u)
-                    && have < most
+                    && look.owned(u) + chosen.iter().filter(|&&c| c == u).count() < most
                     && credits >= world.price(me, u) + RESERVE
             });
             let fights = || {
@@ -1350,8 +1357,8 @@ impl Ai {
             // nobody here is wanted for one.
             let urgent = special.is_some_and(|u| {
                 let d = rules.def(u);
-                let earns = d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. }));
-                finds(d) || roles::rams(d) || d.weapon().is_some_and(|w| w.kind.subdues()) || earns && waves
+                let answers = finds(d) || roles::rams(d) || d.weapon().is_some_and(|w| w.kind.subdues());
+                answers || waves && hacks(d)
             });
             let short = lacking.iter_mut().find(|l| !urgent && l.1 > 0 && offers.contains(&l.0));
             if let Some(l) = short {
@@ -1404,7 +1411,7 @@ impl Ai {
     /// work.
     fn specialists(&self, look: &Look, builders: &[EntityId], out: &mut Vec<CommandKind>) -> Vec<EntityId> {
         let mut sent = Vec::new();
-        // Easy has nobody but its hackers.
+        // In a skirmish Easy has its hackers, and nobody else of the kind.
         let easy = self.level == AiLevel::Easy;
         if easy && !self.teams {
             return sent;
@@ -1429,10 +1436,8 @@ impl Ai {
         };
         for u in look.mine.iter().filter(|e| e.inside.is_none() && !e.stunned() && e.hp > 0) {
             let d = rules.def(u.def);
-            if d.abilities.is_empty() || !matches!(u.order, Order::Idle | Order::AttackMove { .. }) {
-                continue;
-            }
-            if easy && !d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. })) {
+            if d.abilities.is_empty() || easy && !hacks(d) || !matches!(u.order, Order::Idle | Order::AttackMove { .. })
+            {
                 continue;
             }
             // Who is sent out alone does nothing on the way, and looks everywhere once it is there.
@@ -1468,11 +1473,7 @@ impl Ai {
                     }
                     // Hackers bring in money and do nothing else. src: "China Behavior - Hacker Enter IC" and "Hack Idle"
                     // in SkirmishScripts.scb.
-                    AbilityKind::Act { .. }
-                        if d.abilities.iter().any(|a| matches!(a.kind, AbilityKind::Earn { .. })) =>
-                    {
-                        None
-                    }
+                    AbilityKind::Act { .. } if hacks(d) => None,
                     AbilityKind::Act { act: Act::Disguise, .. } if u.disguise.is_some() => None,
                     // Its traps are for people to lay.
                     AbilityKind::Act { act: Act::Trap { .. }, .. } => None,

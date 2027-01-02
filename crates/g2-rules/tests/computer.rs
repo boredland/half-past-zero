@@ -456,6 +456,26 @@ fn the_ground_between_the_bases() {
     assert!(!map.contested(at(90, 90)) && !map.contested(at(200, 200)));
 }
 
+/// One without a command center puts the new one up in its base, wherever the first of its units has got to.
+#[test]
+fn a_new_command_center_goes_up_in_the_base() {
+    for level in [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard] {
+        let forces = vec![
+            Force::new(0, GLA_CC, 80, 80),
+            Force::new(1, EU_RANGER, 60, 340),
+            Force::new(1, EU_SUPPLY, 320, 320),
+            Force::new(1, EU_BARRACKS, 320, 270),
+            Force::new(1, EU_FACTORY, 270, 320),
+            Force::new(1, EU_POWER, 350, 350).times(2),
+            Force::new(1, EU_DOZER, 300, 300),
+        ];
+        let mut w = against([Faction::Gla, Faction::Eu], level, forces);
+        until(&mut w, 120 * S, "a command center", |w| !all(w, P1, EU_CC).is_empty());
+        let at = w.entity(first(&w, P1, EU_CC)).unwrap().pos;
+        assert!(at.distance(Vec2::from_int(320, 320)) < Fx::from_int(120), "{level:?}: {at:?}");
+    }
+}
+
 /// Hackers stay at home and hack for money, however well the computer knows what there is to switch off.
 /// src: "China Behavior - Hack Idle" in SkirmishScripts.scb.
 #[test]
