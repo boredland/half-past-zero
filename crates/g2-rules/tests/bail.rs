@@ -2,7 +2,7 @@
 
 use g2_rules::ids::*;
 use g2_rules::rules;
-use g2_sim::command::{Aim, CommandKind};
+use g2_sim::command::{Aim, CommandKind, Reject};
 use g2_sim::entity::{EntityId, Order};
 use g2_sim::mission::Force;
 use g2_sim::world::World;
@@ -186,4 +186,60 @@ fn men_run_out_of_a_building() {
     assert_eq!(order(&mut w, P0, CommandKind::Sell { building: id }), vec![]);
     until(&mut w, 20 * S, "the sale", |w| w.entity(id).is_none());
     assert_eq!(all(&w, P0, EU_RANGER), vec![]);
+}
+
+/// The Hijacker sits in a vehicle whose crew can get out: both have the higher of their ranks, nobody can take it
+/// from him in turn, and he is there again when it is destroyed. Of one without, he is a part for good.
+#[test]
+fn a_hijacker_gets_out_of_what_he_took() {
+    let steal = |w: &mut World, by, thief, prey| {
+        order(w, by, CommandKind::Ability { units: vec![thief], slot: 0, aim: Aim::Unit(prey) })
+    };
+    for (what, mine, its) in [(EU_FOX, 2, 0), (EU_FOX, 0, 1), (EU_FOX, 0, 0), (GLA_TECHNICAL, 1, 0)] {
+        let forces = vec![
+            Force::new(0, GLA_HIJACKER, 208, 200),
+            Force::new(0, GLA_CC, 60, 340),
+            Force::new(1, what, 225, 200),
+            Force::new(1, GLA_HIJACKER, 340, 200),
+            Force::new(1, EU_AEGIS, 370, 40).times(4),
+        ];
+        let mut w = stage(&[Faction::Gla, Faction::Eu], forces).w;
+        let (thief, prey, other) = (first(&w, P0, GLA_HIJACKER), first(&w, P1, what), first(&w, P1, GLA_HIJACKER));
+        w.promote(thief, mine);
+        w.promote(prey, its);
+        assert_eq!(steal(&mut w, P0, thief, prey), vec![]);
+        until(&mut w, 10 * S, &format!("the theft of {what:?}"), |w| w.entity(prey).unwrap().owner == Some(P0));
+        run(&mut w, 2);
+        assert!(w.entity(thief).is_none());
+        assert_eq!(w.rank(w.entity(prey).unwrap()), mine.max(its));
+        assert_eq!(steal(&mut w, P1, other, prey), vec![Reject::InvalidTarget], "not twice");
+        let tanks = all(&w, P1, EU_AEGIS);
+        order(&mut w, P1, CommandKind::Attack { units: tanks, target: prey });
+        until(&mut w, 60 * S, "the end of it", |w| w.entity(prey).is_none());
+        let out: Vec<_> = all(&w, P0, GLA_HIJACKER)
+            .iter()
+            .map(|&m| w.entity(m).unwrap())
+            .map(|m| (w.rank(m), m.unharmed()))
+            .collect();
+        assert_eq!(out, if what == EU_FOX { vec![(mine.max(its), false)] } else { vec![] });
+        assert_eq!(pilots(&w), vec![]);
+    }
+}
+
+/// Nor can he take what has somebody in it.
+#[test]
+fn a_hijacker_leaves_full_vehicles_alone() {
+    let forces = vec![
+        Force::new(0, GLA_HIJACKER, 200, 200),
+        Force::new(0, GLA_CC, 60, 340),
+        Force::new(1, EU_FOX, 225, 200),
+        Force::new(1, EU_RANGER, 235, 205),
+        Force::new(1, EU_CC, 340, 60),
+    ];
+    let mut w = stage(&[Faction::Gla, Faction::Eu], forces).w;
+    let (thief, fox, man) = (first(&w, P0, GLA_HIJACKER), first(&w, P1, EU_FOX), first(&w, P1, EU_RANGER));
+    order(&mut w, P1, CommandKind::Garrison { units: vec![man], container: fox });
+    until(&mut w, 10 * S, "his getting in", |w| w.entity(man).unwrap().inside == Some(fox));
+    let steal = CommandKind::Ability { units: vec![thief], slot: 0, aim: Aim::Unit(fox) };
+    assert_eq!(order(&mut w, P0, steal), vec![Reject::InvalidTarget]);
 }

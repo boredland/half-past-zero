@@ -34,7 +34,7 @@ change.eu_longbow = { cost = 1800 }
 # Its fuel bomb, SupW_FuelBombDetonationWeapon.
 change.eu_bomber = { cost = 2000, weapon = { damage = 900, kind = "explosion", splash = 70, shock = { force = 75, radius = 40, edge = 33 }, range = 300, speed = 340, cooldown = 1, clip = { shots = 1, reload = 5 } } }
 # Its missiles stop what they hit and all within 10 of it.
-change.eu_rocket_turret = { name = "EU Pulse Turret", cost = 900, weapon = { damage = 15, kind = "explosion", splash = 5, scatter_infantry = 10, range = 275, speed = { from = 50, to = 400, gain = 450 }, air_range = 400, targets = "both", cooldown = 0.1, clip = { shots = 4, reload = 2 }, missile = true, jolt = 10, jolt_radius = 10 }, sight = 400 }
+change.eu_rocket_turret = { name = "EU Pulse Turret", cost = 900, weapon = { damage = 15, air_damage = 30, kind = "explosion", splash = 5, scatter_infantry = 10, range = 275, speed = { from = 50, to = 400, gain = 450 }, air_range = 400, targets = "both", cooldown = 0.1, clip = { shots = 4, reload = 2 }, missile = true, jolt = 10, jolt_radius = 10 }, sight = 400 }
 
 [[general]]
 id = "prism"
@@ -46,7 +46,7 @@ without_sciences = ["eu_laser"]
 change.eu_power = { cost = 700, power = 8, abilities = ["control_rods_8"] }
 change.eu_assault_apc = { cost = 1500 }
 change.eu_aegis = { name = "EU Laser Tank", drain = 1, weapon = { damage = 80, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, cooldown = 2.3 } }
-change.eu_rocket_turret = { name = "EU Laser Turret", power = -5, weapon = { damage = 40, kind = "explosion", splash = 3, scatter_infantry = 10, range = 225, air_range = 350, targets = "both", cooldown = 0.25, clip = { shots = 3, reload = 2 } } }
+change.eu_rocket_turret = { name = "EU Laser Turret", power = -5, weapon = { damage = 40, kind = "explosion", splash = 3, scatter_infantry = 10, range = 225, cooldown = 0.25, clip = { shots = 3, reload = 2 } }, second_weapon = { damage = 35, kind = "explosion", splash = 3, range = 350, targets = "air", cooldown = 0.25, clip = { shots = 4, reload = 2 } }, assist = { damage = 35, kind = "explosion", splash = 3, scatter_infantry = 10, range = 450, targets = "both", cooldown = 0.25, clip = { shots = 4, reload = 1 } } }
 
 [[general]]
 id = "skyhammer"
@@ -167,19 +167,30 @@ text = "Toxins: poison in every rifle, shell, trap and tunnel"
 flown_in = { plane = "gla_cargo_plane", unit = "gla_mobile_chemist" }
 without = ["gla_hijacker", "gla_saboteur"]
 without_sciences = ["gla_hijacker", "gla_artillery", "gla_scrambler"]
+# src: what their command center grants (`GrantUpgradeCreate`).
+starts_with = ["toxin_shells", "anthrax_beta"]
 change.gla_tech_lab = { researches = ["strong_toxins", "arm_the_mob", "fortified_structures"] }
-change.gla_rebel = { name = "GLA Toxin Rebel", drop = ["stealth_by"], cost = 200, resists = "infantry_masked", weapon = { empties = 2, damage = 8, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } } }
-change.gla_tunnel = { weapon = { empties = 2, damage = 10, kind = "poison", splash = 10, range = 160, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } } }
-change.gla_terrorist = { blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "kin", cloud = { radius = 20, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } } }
-change.gla_mobile_chemist = { cost = 650, salvage = [{ percent = 120, with = { upgrade = "strong_toxins", percent = 112 } }, { percent = 160, with = { upgrade = "strong_toxins", percent = 104 } }], weapon = { empties = 2, damage = 12.5, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } } }
-change.gla_scorpion = { name = "GLA Toxin Tank", cost = 650, salvage = [{ weapon = { damage = 25, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, speed = 400, cooldown = 1, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } } }, { weapon = { damage = 25, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, speed = 400, cooldown = 1, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } }, second_weapon = { damage = 100, kind = "explosion", splash = 5, scatter_infantry = 10, outer = { damage = 80, radius = 25 }, range = 150, min_range = 40, cooldown = 0.2, clip = { shots = 2, reload = 15 }, speed = 150, missile = true, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } } }], second_leads = true, weapon = { damage = 20, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 150, speed = 400, cooldown = 1, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } }, second_weapon = { damage = 100, kind = "explosion", splash = 5, scatter_infantry = 10, outer = { damage = 80, radius = 25 }, range = 150, speed = 150, min_range = 40, cooldown = 0.2, clip = { shots = 1, reload = 15 }, missile = true, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } } }
+change.gla_barracks = { researches = ["capture"] }
+change.gla_rocket_site = { abilities = [] }
+change.gla_battle_bus = { cost = 1100 }
+change.gla_rebel = { name = "GLA Toxin Rebel", abilities = ["capture"], experience = [25, 30, 35, 45], drop = ["stealth_by"], cost = 200, resists = "infantry_masked", weapon = { empties = 2, damage = 8, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } } }
+change.gla_tunnel = { abilities = [], weapon = { empties = 2, damage = 10, kind = "poison", splash = 10, range = 160, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } } }
+# src: `SuicideDynamitePack` for him, and `Chem_SuicideWeaponBeta` besides, whatever he dies of; with the strongest
+# toxin, `Chem_SuicideWeaponGamma`, only its poison is left.
+change.gla_terrorist = { parting = { blast = { damage = 200, kind = "explosion", radius = 10, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } }, better = { upgrade = "strong_toxins", blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } } } } }
+# src: `ToxinTruckGunUpgraded`, 12.5, 15 and 20 with what it salvages, and `Chem_ToxinTruckGunGamma`, 20.5, 24.5 and 28.5.
+change.gla_mobile_chemist = { cost = 650, masters = "strong_toxins", salvage = [{ percent = 125 }, { percent = 175, with = { upgrade = "strong_toxins", percent = 74 } }] }
+change.gla_scorpion = { name = "GLA Toxin Tank", cost = 650 }
 change.gla_shrapnel_tank = { cost = 900 }
-change.gla_artillery = { drop = ["science", "other_weapon", "abilities"], salvage = [{ weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2.5, every = 0.5, duration = 30, kind = "poison" } } } }, { weapon = { damage = 250, kind = "explosion", outer = { damage = 50, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2.5, every = 0.5, duration = 30, kind = "poison" } } } }], weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 350, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2.5, every = 0.5, duration = 30, kind = "poison" } } } }
+# Its clouds do 2.5 with Anthrax Beta, which they have.
+change.gla_artillery = { drop = ["science", "other_weapon", "abilities"], salvage = [{ weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } } } }, { weapon = { damage = 250, kind = "explosion", outer = { damage = 50, radius = 60 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } } } }], weapon = { damage = 200, kind = "explosion", outer = { damage = 25, radius = 60 }, range = 350, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 30, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } } } }
 change.gla_demo_trap = { cost = 600, build_time = 8, blast = { damage = 250, kind = "explosion", radius = 25, outer = { damage = 100, radius = 50 }, cloud = { radius = 80, damage = 2.5, every = 0.5, duration = 30, kind = "poison" } } }
-# Its bomb truck carries the poison from the start.
-change.gla_bomb_truck = { abilities = ["bomb_disguise", "high_explosive"], blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 140, damage = 15, every = 0.5, kind = "poison", duration = 45 } } }
+# It starts with the plain bomb and buys the other, `BombTruckAnthraxBombEffect`, for $500; no high explosive.
+change.gla_bomb_truck = { abilities = ["bomb_disguise", "detonate_now", "bio_bomb"] }
+change.gla_bomb_truck_bio = { abilities = ["bomb_disguise", "detonate_now"] }
 change.gla_gun_truck = { cost = 750 }
-change.gla_cycle = { cost = 550 }
+change.gla_cycle = { cost = 550, drop = ["stealth_by"] }
+change.gla_cycle_terrorist = { blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "kin" }, parting = { blast = { damage = 200, kind = "explosion", radius = 10, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } }, better = { upgrade = "strong_toxins", blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 7.5, damage = 2.5, every = 0.5, duration = 10, kind = "poison" } } } } }
 change.gla_radar_van = { cost = 550 }
 change.gla_rocket_buggy = { cost = 1100 }
 
@@ -192,19 +203,21 @@ flown_in = { plane = "gla_cargo_plane", unit = "gla_gun_truck" }
 without = ["gla_scorpion", "gla_shrapnel_tank", "gla_artillery"]
 without_sciences = ["gla_shrapnel_tank", "gla_artillery", "gla_hijacker"]
 ranks = { repair_1 = 1, gla_scrambler = 3 }
-change.gla_cycle = { cost = 550 }
-change.gla_rebel = { name = "GLA Phantom", cost = 200, stealth = true, shows_hit = true, drop = ["stealth_by"] }
-# Hidden on the move as well.
-change.gla_hijacker = { cost = 600, build_time = 15, still = false, drop = ["science", "needs"] }
+change.gla_cycle = { cost = 550, stealth = true, shows_hit = true, drop = ["stealth_by"] }
+change.gla_cycle_hijacker = { drop = ["still"] }
+change.gla_rebel = { name = "GLA Phantom", abilities = ["capture"], cost = 200, stealth = true, shows_hit = true, drop = ["stealth_by"] }
+# src: `StealthForbiddenConditions = None`: hidden on the move as well.
+change.gla_hijacker = { cost = 600, build_time = 15, drop = ["science", "needs", "still"] }
 change.gla_rocket_site = { stealth = true, abilities = [] }
 change.gla_tunnel = { stealth = true, abilities = [] }
-change.gla_cc = { stealth_by = "camo_netting", shows_hit = true }
-change.gla_stash = { stealth_by = "camo_netting", shows_hit = true }
-change.gla_barracks = { stealth_by = "camo_netting", shows_hit = true }
-change.gla_factory = { stealth_by = "camo_netting", shows_hit = true }
-change.gla_tech_lab = { stealth_by = "camo_netting", shows_hit = true, researches = ["camo_netting", "anthrax_beta", "arm_the_mob", "fortified_structures"] }
-change.gla_black_market = { stealth_by = "camo_netting", shows_hit = true }
-change.gla_scud = { stealth_by = "camo_netting", shows_hit = true }
+# src: `Upgrade_GLACamoNetting`, of `Type = OBJECT`: every building its own.
+change.gla_cc = { abilities = ["netting"], shows_hit = true }
+change.gla_stash = { abilities = ["netting"], shows_hit = true }
+change.gla_barracks = { abilities = ["netting"], shows_hit = true, researches = ["capture"] }
+change.gla_factory = { abilities = ["netting"], shows_hit = true, researches = [] }
+change.gla_tech_lab = { abilities = ["netting"], shows_hit = true, researches = ["anthrax_beta", "arm_the_mob", "fortified_structures"] }
+change.gla_black_market = { abilities = ["netting"], shows_hit = true }
+change.gla_scud = { abilities = ["netting"], shows_hit = true }
 # It passes for another vehicle, until its passengers fire.
 change.gla_battle_bus = { abilities = ["bomb_disguise"] }
 
@@ -216,24 +229,39 @@ text = "Demolition: cheap traps at once, and every one of theirs a bomb on its l
 flown_in = { plane = "gla_cargo_plane", unit = "gla_cycle", count = 2 }
 without = ["gla_hijacker", "gla_saboteur"]
 without_sciences = ["gla_hijacker", "gla_scrambler"]
-change.gla_tech_lab = { researches = ["demolitions", "anthrax_beta", "trap_explosives", "scorpion_rocket", "arm_the_mob", "fortified_structures"] }
+# src: `Upgrade_GLAInfantryRebelBoobyTrapAttack`, which their command center grants.
+starts_with = ["booby_trap"]
+change.gla_tech_lab = { researches = ["demolitions", "trap_explosives", "arm_the_mob", "fortified_structures"] }
+change.gla_barracks = { researches = ["capture"] }
 # Demo_DemoTrapDetonationWeapon throws what it leaves; the upgraded one has no shock wave.
 change.gla_demo_trap = { name = "GLA Blast Trap", cost = 200, build_time = 3, needs = ["gla_stash"], blast = { damage = 700, kind = "explosion", radius = 25, outer = { damage = 500, radius = 50 }, shock = { force = 30, radius = 50, edge = 70 } }, better_blast = { upgrade = "trap_explosives", blast = { damage = 1000, kind = "explosion", radius = 35, outer = { damage = 600, radius = 60 } } } }
+# src: `Demo_DestroyedWeapon`, and `Demo_SuicideDynamitePackPlusFire` for who goes up as if told to. In Zero Hour their command
+# center, palace, black market and cycle have the button too, but no weapon to it: it does nothing.
+change.gla_worker = { abilities = ["clear_mines", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
+change.gla_tunnel = { abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
+change.gla_rocket_site = { abilities = ["self_destruct_site"], disarmed = "poisoned", blast_by = "demolitions", blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" } }
+change.gla_bus_wreck = { abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_terrorist = { resists = "infantry_padded", blast = { damage = 700, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" } }
-change.gla_agent = { abilities = ["kill_crew", "timed_charge", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
+change.gla_agent = { abilities = ["kill_crew", "timed_charge", "remote_charge", "touch_off", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_rebel = { abilities = ["capture", "booby_trap", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_rpg = { abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_technical = { cost = 600, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_scorpion = { cost = 650, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_shrapnel_tank = { cost = 900, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_rocket_buggy = { cost = 1000, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
-change.gla_mobile_chemist = { cost = 750, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
+change.gla_mobile_chemist = { cost = 750, abilities = ["contaminate", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
 change.gla_gun_truck = { cost = 750, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
-change.gla_cycle = { cost = 550, build_time = 5, abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
+# It comes with a Terrorist, whose bomb gets better. src: `Demo_TerroristOnCombatBikeSuicideDynamitePackPlusFire`.
+change.gla_cycle = { cost = 550, build_time = 5, disarmed = "poisoned", blast_by = "demolitions", blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" }, payload = { unit = "gla_terrorist", count = 1 }, drop = ["stealth_by"] }
+change.gla_cycle_worker = { disarmed = "poisoned", blast_by = "demolitions", blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" } }
+change.gla_cycle_rpg = { disarmed = "poisoned", blast_by = "demolitions", blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" } }
+change.gla_cycle_agent = { disarmed = "poisoned", blast_by = "demolitions", blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" } }
+change.gla_cycle_terrorist = { better_blast = { upgrade = "demolitions", blast = { damage = 800, kind = "explosion", radius = 18, outer = { damage = 500, radius = 50 }, spares = "side" } } }
 change.gla_radar_van = { abilities = ["radar_scan", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
-change.gla_artillery = { abilities = ["toxin_warhead", "self_destruct"], blast_by = "demolitions", blast = { damage = 50, kind = "explosion", radius = 60, outer = { damage = 10, radius = 70 }, spares = "side" } }
-change.gla_bomb_truck = { cost = 1000 }
-change.gla_battle_bus = { cost = 1200 }
+change.gla_artillery = { drop = ["other_weapon"], abilities = ["self_destruct"], blast_by = "demolitions", blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "side" }, salvage = [{ weapon = { damage = 300, kind = "explosion", outer = { damage = 50, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } } }, { weapon = { damage = 400, kind = "explosion", outer = { damage = 75, radius = 100 }, range = 450, min_range = 200, cooldown = 10, missile = true, aim = 0.5, scatter_infantry = 30, spares = "kin", shell = { radius = 50, arc = { heights = [140, 140], percent = [25, 80] }, speed = 200 } } }] }
+change.gla_bomb_truck = { cost = 1000, abilities = ["bomb_disguise", "detonate_now", "high_explosive"] }
+change.gla_bomb_truck_he = { abilities = ["bomb_disguise", "detonate_now"] }
+change.gla_battle_bus = { cost = 1200, abilities = ["self_destruct_bus"] }
 
 # ---- AOC -------------------------------------------------------------------------------------
 # What the sides' generals trade in Zero Hour, for a side it never had (docs/AOC.md).

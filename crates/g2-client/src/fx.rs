@@ -37,8 +37,8 @@ pub enum Look {
     /// A tank or cannon round: a glowing shell that flies there, a big flash with smoke, a burst of
     /// fire where it lands.
     Cannon { heavy: bool },
-    /// What a mob has: pistols, stones and bottles of fire.
-    Mob,
+    /// What a mob throws: stones and, with `fire`, bottles with a rag alight.
+    Thrown { fire: bool },
     /// A rocket or missile fired straight: a body with a glowing tail that draws a thin bright line
     /// through the air; `big` for those of aircraft and defences.
     Rocket { big: bool },
@@ -77,9 +77,6 @@ impl Look {
 
     pub fn of_def(d: &g2_sim::Def, deployed: bool) -> Look {
         let Some(w) = d.weapon_for(deployed) else { return Look::Bullets { heavy: false } };
-        if d.crowd > 0 {
-            return Look::Mob;
-        }
         let name = d.name;
         let has = |s: &str| name.contains(s);
         if w.mark.is_some() || w.kind.subdues() {
@@ -87,6 +84,9 @@ impl Look {
         }
         if w.speed.is_some() {
             return Look::of_bolt(d);
+        }
+        if w.shell.is_some() && w.kind == g2_sim::defs::DamageKind::Molotov {
+            return Look::Thrown { fire: w.shell.is_some_and(|s| s.radius > g2_sim::Fx::ONE) };
         }
         if w.shell.is_some() {
             let fire = |c: g2_sim::defs::Residue| c.kind == g2_sim::defs::DamageKind::Flame;
@@ -138,7 +138,8 @@ impl Look {
             ShellSource::Blast { def } => {
                 let d = world.rules.def(def);
                 let name = d.name;
-                if d.blast.is_some_and(|b| b.damage == 0 && b.cloud.is_some()) {
+                let toxin = |b: g2_sim::defs::Blast| b.damage == 0 && b.cloud.is_some();
+                if d.blast.or(d.parting.map(|p| p.0)).is_some_and(toxin) {
                     // All that is left of a Scud Storm is its poison.
                     Look::Strike { toxic: true, nuke: false, missile: false }
                 } else if d.role() == Some(g2_sim::defs::BuildingRole::Tunnel) {
@@ -1701,6 +1702,10 @@ pub fn spawn_shots(
                 if !seen(from) && !seen(at) {
                     continue;
                 }
+                if let Look::Thrown { fire } = look {
+                    throw(&mut s, sim, (from, at), flight, done, fire, arc);
+                    continue;
+                }
                 shell(&mut s, sim, from, at, flight, done, look, arc, gun, stand);
             }
             Shot::Blast { at, radius, look, .. } => {
@@ -1708,6 +1713,10 @@ pub fn spawn_shots(
                     continue;
                 }
                 let mut rng = Rng::at(at, 0xb1a5 ^ sim.world.tick());
+                if let Look::Thrown { fire } = look {
+                    lands(&mut s, sim.to_world(at) + Vec3::Y * 0.3, fire, &mut rng);
+                    continue;
+                }
                 let kind = blast_of(look);
                 let r = radius.to_f32() * if matches!(look, Look::Strike { .. }) { 0.85 } else { 0.7 };
                 let base = sim.to_world(at) + Vec3::Y * 0.4;
@@ -1804,55 +1813,65 @@ pub fn spawn_shots(
     kills
 }
 
+/// A stone or, with `fire`, a bottle on its way from one spot to the other (`shell`).
+fn throw(
+    s: &mut Spawner,
+    sim: &Sim,
+    (from, at): (SimVec2, SimVec2),
+    flight: u32,
+    done: f32,
+    fire: bool,
+    arc: Option<g2_sim::defs::Arc>,
+) {
+    let (a, b) = (sim.to_world(from) + Vec3::Y * SHELL_MUZZLE, sim.to_world(at) + Vec3::Y * 0.2);
+    let life = flight as f32 * TICK_SECS / (1.0 - done).max(0.05);
+    let (card, size) = if fire { (Fade::Flame, 0.5) } else { (Fade::Dust, 0.32) };
+    let smoke = Wake::Puffs { fade: Fade::Smoke, size: 0.25, every: 0.05 };
+    let mut f = Flight {
+        age: life * done,
+        life,
+        from: a,
+        to: b,
+        bend: arc.map(bend),
+        gains: None,
+        chase: None,
+        wake: if fire { smoke } else { Wake::None },
+        since: 0.0,
+        last: a,
+    };
+    f.last = f.at(done);
+    s.c.spawn((
+        crate::menu::MatchEntity,
+        Mesh3d(s.p.card.clone()),
+        MeshMaterial3d(s.p.stage(card, 0.0).clone()),
+        Transform::from_translation(f.last).with_scale(Vec3::splat(size)),
+        Billboard(0.0),
+        f,
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
+}
+
+/// Where a stone or, with `fire`, a bottle has come down.
+fn lands(s: &mut Spawner, at: Vec3, fire: bool, rng: &mut Rng) {
+    if !fire {
+        return s.puff(at, Vec3::Y * 0.8, 0.5, (0.3, 0.9), Fade::Dust, 0.0);
+    }
+    for _ in 0..6 {
+        let off = Vec3::new(rng.range(-1.6, 1.6), 0.0, rng.range(-1.6, 1.6));
+        s.puff(at + off, Vec3::Y * 1.6, rng.range(0.7, 1.3), (0.6, 1.3), Fade::Flame, -1.0);
+    }
+    s.puff(at + Vec3::Y * 0.5, Vec3::Y * 1.2, 1.1, (0.5, 1.8), Fade::Smoke, -0.5);
+}
+
 /// One direct-fire shot from `a` to `b`, and its `mark` there.
 fn direct_fire(s: &mut Spawner, a: Vec3, b: Vec3, look: Look, mark: Strike, still: bool, rng: &mut Rng) {
     let dir = (b - a).normalize_or_zero();
     // A frozen frame shows what flies somewhere on its way.
     let along = |rng: &mut Rng| if still { rng.next() } else { 0.0 };
     match look {
-        Look::Mob => {
-            // From somewhere in the crowd, at somewhere on the target.
-            let off = Vec3::new(rng.range(-1.6, 1.6), 0.0, rng.range(-1.6, 1.6));
-            let (from, kind) = (a + off, rng.next());
-            if kind < 0.6 {
-                return direct_fire(s, from, b, Look::Bullets { heavy: false }, mark, still, rng);
-            }
-            let fire = kind > 0.8;
-            let to = b + off * 0.4 - Vec3::Y * 0.6;
-            let life = (a.distance(b) / 24.0).clamp(0.3, 0.9);
-            let (card, size) = if fire { (Fade::Flame, 0.5) } else { (Fade::Dust, 0.32) };
-            let smoke = Wake::Puffs { fade: Fade::Smoke, size: 0.25, every: 0.05 };
-            s.c.spawn((
-                crate::menu::MatchEntity,
-                Mesh3d(s.p.card.clone()),
-                MeshMaterial3d(s.p.stage(card, 0.0).clone()),
-                Transform::from_translation(from).with_scale(Vec3::splat(size)),
-                Billboard(0.0),
-                Flight {
-                    age: 0.0,
-                    life,
-                    from,
-                    to,
-                    bend: lob(1.5 + a.distance(b) * 0.12),
-                    gains: None,
-                    chase: None,
-                    wake: if fire { smoke } else { Wake::None },
-                    since: 0.0,
-                    last: from,
-                },
-                NotShadowCaster,
-                NotShadowReceiver,
-            ));
-            if fire {
-                // What the last one set alight.
-                for _ in 0..3 {
-                    let off = Vec3::new(rng.range(-0.8, 0.8), 0.0, rng.range(-0.8, 0.8));
-                    s.puff(to + off, Vec3::Y * 1.6, rng.range(0.7, 1.3), (0.6, 1.3), Fade::Flame, -1.0);
-                }
-            } else {
-                s.puff(to, Vec3::Y * 0.8, 0.5, (0.3, 0.9), Fade::Dust, 0.0);
-            }
-        }
+        // It flies there as a shell does (`throw`).
+        Look::Thrown { .. } => {}
         Look::Bullets { heavy } => {
             s.muzzle(a, dir, if heavy { 1.1 } else { 0.8 }, Fade::Spark);
             s.case(a, dir, heavy, rng);
@@ -2245,7 +2264,7 @@ fn wounds(name: &str) -> [(usize, usize); 2] {
 /// damaged at least one wisp, where badly one blaze or, if it is big, two. What matters most comes
 /// first: with much burning in view the rest is left out (`SPARED`).
 fn ails(name: &str, r: f32, harm: Harm) -> Vec<Emitter> {
-    let [damaged, badly] = wounds(name);
+    let [damaged, badly] = wounds(crate::sculpt::real(name));
     let (main, n, smoke, fire) = match harm {
         Harm::Whole => return Vec::new(),
         Harm::Damaged => (Emitter::Wisp, 1, damaged.0, damaged.1),
@@ -3168,7 +3187,7 @@ fn status_cues(
     let world = &sim.world;
     let tick = world.tick();
     let shows = |e: &&g2_sim::Entity| !e.statuses.is_empty() || e.sick.is_some();
-    for e in world.entities().filter(shows).filter(|e| e.inside.is_none() && sim.sees(e)) {
+    for e in world.entities().filter(shows).filter(|e| e.about() && sim.sees(e)) {
         let def = world.rules.def(e.def);
         let ground = sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(sim, e);
         let at = roots(e.id).map_or(ground, |(at, _)| at);
@@ -3194,10 +3213,33 @@ fn status_cues(
     }
 }
 
-/// The clouds on the ground at work that the local player sees.
-pub fn clouds(sim: &Sim) -> impl Iterator<Item = &g2_sim::world::Cloud> {
+/// The clouds on the ground at work that the local player sees, and what spreads round one that is
+/// `soaking` the ground, in three steps until it is as wide as what stays there.
+pub fn clouds(sim: &Sim) -> impl Iterator<Item = g2_sim::world::Cloud> {
+    use g2_sim::{Fx, TICKS_PER_SECOND, Vec2, defs::AbilityKind, world::Cloud};
     let (tick, vision) = (sim.world.tick(), sim.world.vision(sim.local));
-    sim.world.clouds().iter().filter(move |c| c.from <= tick && (!sim.fog || vision.is_visible(c.at)))
+    let soaked = sim.world.entities().filter_map(move |e| {
+        let (from, ..) = e.soaking?;
+        let poison = sim.world.rules.def(e.def).abilities.iter().find_map(|a| match a.kind {
+            AbilityKind::Taint { weapon, .. } => weapon.residue,
+            _ => None,
+        })?;
+        let wide = (tick.saturating_sub(from) / TICKS_PER_SECOND + 1).min(3);
+        Some(Cloud {
+            owner: e.owner?,
+            at: e.pos,
+            radius: poison.radius * Fx::from_int(wide as i64) / Fx::from_int(3),
+            damage: poison.damage,
+            kind: poison.kind,
+            every: poison.every,
+            swells: 0,
+            drift: Vec2::ZERO,
+            from,
+            until: tick + 1,
+        })
+    });
+    let seen = move |c: &Cloud| c.from <= tick && (!sim.fog || vision.is_visible(c.at));
+    sim.world.clouds().iter().copied().chain(soaked).filter(seen)
 }
 
 /// What rises from the `clouds`: flames all over ground that burns, loose fire and smoke off a
@@ -3300,7 +3342,7 @@ fn beam_feet(s: &mut Spawner, living: &mut Living, sim: &Sim, frame: u32, dt: f3
     let burning = sim.world.beams().iter().filter(|b| (b.from..b.until).contains(&tick));
     for (k, b) in burning.enumerate() {
         let mut rng = Rng(tick.wrapping_mul(0x9e37_79b1) ^ frame.wrapping_mul(0x85eb_ca6b) ^ 0xbea3 ^ (k as u32) << 8);
-        let (at, r) = (sim.to_world(b.foot), b.radius.to_f32());
+        let (at, r) = (sim.to_world(b.foot), b.width(tick).to_f32().max(1.0));
         // One as wide as the foot for every half of it that it moves.
         let trail = !living.scorched.is_some_and(|p| p.distance(at) < r * 0.5);
         if trail && !sim.over_water(b.foot) {
@@ -3393,7 +3435,7 @@ fn sources(
     let world = &sim.world;
     let mut out = Vec::new();
     for e in world.entities() {
-        if !sim.sees(e) || e.inside.is_some() {
+        if !sim.sees(e) || !e.about() {
             continue;
         }
         let def = world.rules.def(e.def);

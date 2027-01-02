@@ -539,6 +539,35 @@ poison = 20
 radiation = 20
 microwave = 20
 
+# The gunship, thick enough to stay. src: Zero Hour's `SpectreGunshipArmor`, and with countermeasures.
+[gunship]
+small_arms = 40
+gatling = 40
+explosion = 40
+infantry_missile = 40
+jet_missile = 25
+poison = 25
+radiation = 25
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+
+[gunship_flares]
+small_arms = 30
+gatling = 30
+explosion = 40
+infantry_missile = 40
+jet_missile = 25
+poison = 25
+radiation = 25
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+
 # With countermeasures, which are more than flares.
 [plane_flares]
 small_arms = 75

@@ -1053,7 +1053,7 @@ fn controls(c: &mut ChildSpawnerCommands, kit: &Kit, mine: &Keys) {
         ),
         (
             "{deploy}, {unload}",
-            "Deploy or transform; everyone out; abilities: {ability-1}, {ability-2}, {ability-3}, {ability-4}",
+            "Deploy or transform; everyone out; abilities: {ability-1}, {ability-2}, {ability-3}, {ability-4}, {ability-5}",
         ),
         powers,
         ("{collector}, {builder}, {last-alert}", "Next collector; next idle constructor; go to the last attack"),

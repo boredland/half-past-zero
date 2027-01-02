@@ -274,7 +274,7 @@ impl World {
                 .iter()
                 .filter(|e| {
                     let ed = self.rules.def(e.def);
-                    ed.is_unit() && !ed.flies() && e.inside.is_none() && e.hp > 0 && {
+                    ed.is_unit() && !ed.flies() && e.about() && e.hp > 0 && {
                         let t = (e.pos - a).x * d.x + (e.pos - a).y * d.y;
                         let on = def.cells.binary_search(&(cell(e.pos.y) * w as u32 + cell(e.pos.x))).is_ok();
                         on && t >= Fx::ZERO && t <= len_sq

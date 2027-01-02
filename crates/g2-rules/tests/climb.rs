@@ -80,6 +80,24 @@ fn hands_are_slow_and_wheels_are_not() {
     }
 }
 
+/// Whoever rides the Combat Cycle, it gets over, with a Terrorist at half the speed.
+/// src: `CombatBikeCliffLocomotor` and `CombatBikeTerroristCliffLocomotor` in Locomotor.ini.
+#[test]
+fn a_cycle_climbs_with_every_rider() {
+    let riders = rules().def(GLA_CYCLE).riders;
+    assert_eq!(riders.len(), 7);
+    for &(rider, cycle) in riders {
+        let climb = rules().def(cycle).climbs.expect("climbs");
+        let slow = if rider == GLA_TERRORIST { 2 } else { 1 };
+        assert_eq!(climb.speed.0 * slow, rules().def(GLA_CYCLE).climbs.unwrap().speed.0, "{rider:?}");
+        let mut w = wall(&[Force::new(1, cycle, 170, 200)]);
+        let unit = first(&w, P1, cycle);
+        go(&mut w, &[(1, cycle)], Vec2::from_int(240, 200));
+        until(&mut w, 60 * S, "there", |w| w.entity(unit).unwrap().order == Order::Idle);
+        assert!(at(&w, cycle).x > Fx::from_int(230), "{rider:?}");
+    }
+}
+
 /// Along a cliff a step counts nearly eight times, so there they go beside it.
 #[test]
 fn nobody_climbs_along_a_cliff() {

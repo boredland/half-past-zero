@@ -266,7 +266,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | I | Scatter: the selected units run apart, each away from the middle of them all |
 | Y | Formation: from now on the selected units keep their places when they are sent somewhere together, and the slowest one's pace; without one everybody goes at their own. Again, and they fall out. Not for aircraft |
 | T | Deploy what is selected and can be (a Battle Bus turns into its bunker), or pack it up |
-| R / F / C / G | The selected units' first to fourth ability, also cells of the build grid, or, where that is full, buttons in the selection's card. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
+| R / F / C / G / , | The selected units' first to fifth ability, also cells of the build grid, or, where that is full, buttons in the selection's card. One used in place goes now; one aimed at something is armed and the next left click aims it, right click / Esc disarms |
 | U | Everyone out of the selected buildings and vehicles. One man alone: the cell with his picture in the building's or vehicle's own grid |
 | B | Open the sheet your general's points are spent on |
 | F1-F9 | Arm a power, in the order of the tiles up the right edge, once a point has bought it and it is charged; left click aims it, right click / Esc disarms. A superweapon is one of them once it stands. While an orbital beam or a gunship is at work, its key gives it a new aim |
@@ -275,7 +275,7 @@ add `"wayland"` on a host that has them. It keeps the profile, saves, replays an
 | Esc | Pause menu (save, options, surrender, quit to menu, resume); in the main menu, Esc goes back |
 | Online page | Click a text field (player name, code) to type in it (a phone asks in a dialog); while typing, keys go to the field alone (M doesn't mute); Enter, Esc or a click elsewhere ends typing. Click a game in the list, then Join game; or Host game, or join by code |
 
-**Your own keys**: Options, then Keys (or Change the keys on the Controls page) lists the 32 actions that have a letter or
+**Your own keys**: Options, then Keys (or Change the keys on the Controls page) lists the 33 actions that have a letter or
 another free key; click one and press its new key. Two actions never share a key: taking another's key hands that one the
 old key. Number keys, F1 to F10, the arrows, `+`/`-`, Esc, Enter and the modifiers stay as they are. The table above
 gives the usual ones, by their place on a US keyboard (`crates/g2-client/src/keys.rs`).
