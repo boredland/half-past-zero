@@ -591,7 +591,8 @@ fn the_computer_buys_the_bomb() {
         Force::new(1, def("EU Command Center"), 370, 30),
     ];
     let sides = [(Faction::Apa, Some(g2_sim::AiLevel::Normal)), (Faction::Eu, None)];
-    let mut w = seated(crater_ridge(), &sides, forces).w;
+    let mut w = seated(g2_rules::crater_ridge(), &sides, forces).w;
+for _ in 0..40 { run(&mut w, 3 * S); for e in w.entities().filter(|e| rules().def(e.def).name.contains("Air Transport")) { eprintln!("DBG {} {} {} {:?} {:?} {:?} {:?}", w.tick(), w.player(P0).credits, rules().def(e.def).name, e.fitting, e.fitted, e.inside, e.order); } }
     until(&mut w, 120 * S, "the bomb", |w| {
         w.entities().any(|e| e.fitted && rules().def(e.def).name.starts_with("APA Air Transport"))
     });
