@@ -1310,6 +1310,8 @@ impl Ai {
                     AbilityKind::Act { act: Act::Disguise, .. } if u.disguise.is_some() => None,
                     // Its traps are for people to lay.
                     AbilityKind::Act { act: Act::Trap { .. }, .. } => None,
+                    // Nor do Zero Hour's scripts have a Tank Hunter plant TNT.
+                    AbilityKind::Act { act: Act::Charge { flees, .. }, .. } if flees > Fx::ZERO => None,
                     AbilityKind::Act { act: Act::Tow, .. } => {
                         let near = world
                             .entities()
@@ -1670,7 +1672,7 @@ impl Ai {
                 let run = spacing * Fx::from_int(count as i64) / Fx::from_int(3);
                 best(&all, b.radius.max(b.cloud.map_or(Fx::ZERO, |c| c.radius)).max(run), least, true)
             }
-            PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, false),
+            PowerKind::Flyby { cargo: Cargo::Field(f), .. } => best(&units, f.radius, least, f.emp),
             PowerKind::Flyby { cargo: Cargo::Unit(_), .. } => landing(),
             PowerKind::Ambush { def, .. } if rules.def(def).weapon().is_some() => landing(),
             // The drone looks at what an attack would head for.
