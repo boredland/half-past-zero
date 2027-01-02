@@ -6605,6 +6605,8 @@ impl World {
                         blast,
                         on: None,
                         launch: None,
+                        missile: false,
+                        falls: None,
                     });
                 }
                 if let (Some(blast), Some(owner), false) = (e.rigged.or(own), e.owner, owner_out)
