@@ -744,14 +744,14 @@ mod tests {
             let tall = built.near.iter().flat_map(|p| &p.shape.pos).map(|p| p.y).fold(0.0, f32::max);
             let whole: f32 = plan.stands(&built).map(|(p, _)| p.shape.area()).sum();
             let stands = plan.stands(&built).map(|(p, _)| (p.slot, &p.shape)).collect();
-            let cut = now(carve(&plan, faction(k as u8), stands, false, &[]));
+            let cut = now(carve(&plan, faction(k as u16), stands, false, &[]));
             let dealt: f32 = cut.iter().map(|s| s.plain.area() + s.team.area()).sum();
             check((dealt / whole - 1.0).abs() < 0.01, format!("{dealt} of {whole} square metres"));
             // A strip here and there has nothing left to take where two halls meet.
             let empty = |s: &&Sheets| s.plain.pos.is_empty() && s.team.pos.is_empty();
             let missing = cut.iter().filter(empty).count();
             check(missing <= 2, format!("{missing} cuts come out empty"));
-            let fall = now(fall(name, faction(k as u8), &built, None)).unwrap();
+            let fall = now(fall(name, faction(k as u16), &built, None)).unwrap();
             let count = |far: usize| -> usize {
                 let mesh = |m: &(bool, [Mesh; 2])| m.1[far].indices().map_or(0, |i| i.len() / 3);
                 fall.chunks.iter().flat_map(|c| &c.meshes).map(mesh).sum()
@@ -837,7 +837,7 @@ mod tests {
         }
     }
 
-    fn k_of(name: &str) -> u8 {
+    fn k_of(name: &str) -> u16 {
         model_of(name).unwrap()
     }
 }

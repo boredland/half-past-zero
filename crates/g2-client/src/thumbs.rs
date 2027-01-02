@@ -59,7 +59,7 @@ pub(crate) struct Key {
     pub faction: Option<Faction>,
     pub team: usize,
     /// The model drawn for it where that isn't the def's own: a house of an imported map.
-    pub model: Option<u8>,
+    pub model: Option<u16>,
 }
 
 impl Key {

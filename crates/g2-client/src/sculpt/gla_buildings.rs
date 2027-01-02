@@ -14,7 +14,7 @@ pub(super) fn wood() -> Vec3 {
 }
 
 /// Iron sheets are never two alike.
-fn scrap(k: u32) -> Vec3 {
+pub(super) fn scrap(k: u32) -> Vec3 {
     [rust(), blue(), tan(), green(), primer(), sand() * 0.8][(scatter(k) * 5.99) as usize]
 }
 

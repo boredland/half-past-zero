@@ -2316,6 +2316,10 @@ pub enum Emitter {
     Camp,
     /// Coloured smoke that marks a landing zone.
     Flare,
+    /// Sparks that spit from a power plant run above what it was built for.
+    Sparks,
+    /// The blue flashes of a drone that welds.
+    Weld,
     /// An engine's exhaust: little while it idles, `dark` from a bulldozer's.
     Exhaust {
         hard: bool,
@@ -2356,6 +2360,8 @@ impl Emitter {
             Emitter::Hearth => 1.4,
             Emitter::Camp => 6.0,
             Emitter::Flare => 2.2,
+            Emitter::Sparks => 3.0,
+            Emitter::Weld => 4.0,
             Emitter::Exhaust { hard, .. } => {
                 if hard {
                     5.0
@@ -2380,6 +2386,8 @@ impl Emitter {
             Emitter::Hearth => 4.5,
             Emitter::Camp => 0.6,
             Emitter::Flare => 2.4,
+            Emitter::Sparks => 0.7,
+            Emitter::Weld => 0.6,
             Emitter::Exhaust { .. } => 1.3,
             Emitter::Smoulder { .. } => 5.0,
         }
@@ -2941,6 +2949,25 @@ fn emit(s: &mut Spawner, e: Emitter, at: Vec3, scale: f32, age: f32, rng: &mut R
             let p = haze(e.life(), Vec3::Y * 2.2, (0.3, 1.5), Fade::Pink, 0.4);
             card(s, at + jitter * 0.1, p);
         }
+        Emitter::Sparks => {
+            // They come in spurts: most of the time nothing, then a handful at once.
+            if rng.next() < 0.3 {
+                let glow = haze(0.16, Vec3::ZERO, (1.0, 0.3), Fade::Spark, 0.0);
+                card(s, at, glow);
+                for _ in 0..3 {
+                    let d = rng.dir(0.9);
+                    let p = haze(e.life(), d * 5.0 + Vec3::Y * 1.5, (0.2, 0.06), Fade::Spark, 0.0);
+                    card(s, at, Particle { drag: 0.3, gravity: 12.0, ..p });
+                }
+            }
+        }
+        Emitter::Weld => {
+            card(s, at, haze(0.14, Vec3::ZERO, (0.9, 0.4), Fade::Plasma, 0.0));
+            for _ in 0..3 {
+                let p = haze(e.life(), rng.dir(0.6).with_y(-0.4) * 3.0, (0.15, 0.06), Fade::Plasma, 0.0);
+                card(s, at, Particle { drag: 0.4, gravity: 9.0, ..p });
+            }
+        }
         Emitter::Trail => {
             let p = haze(e.life(), Vec3::Y * 1.5, (0.6 * scale, 2.6 * scale), Fade::Soot, 0.5);
             card(s, at + jitter * 0.3, p);
@@ -3412,6 +3439,12 @@ fn sources(
             if !alpha(def.name) {
                 emitters.extend(crate::sculpt::hearths(def.name, r).into_iter().map(|(vent, p)| (vent.into(), p)));
             }
+        }
+        if building && running && !alpha(def.name) && (e.fitted || e.switched) {
+            emitters.extend(crate::sculpt::arcs(def.name, r).into_iter().map(|p| (Emitter::Sparks, p)));
+        }
+        if crate::view::mends(world, e) {
+            emitters.push((Emitter::Weld, Vec3::new(0.0, -0.7, 0.3)));
         }
         let gait = (!building).then(|| Gait::of(def)).filter(|&g| g != Gait::Airborne);
         if !building && e.is_complete() {

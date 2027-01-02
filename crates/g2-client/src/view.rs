@@ -23,9 +23,9 @@ use crate::sim::{Previous, Sim, to_world};
 pub struct SimRef(pub EntityId);
 
 /// What the model under a root was made for: the def, in whose colours. Another one is made when a
-/// unit is refitted, changes hands, or drops its disguise.
+/// unit is refitted, changes hands, drops its disguise, or gets something put on it (`worn.rs`).
 #[derive(Component, Clone, Copy, PartialEq)]
-struct Made(g2_sim::DefId, Option<g2_sim::PlayerId>, Look);
+struct Made(g2_sim::DefId, Option<g2_sim::PlayerId>, Look, u8);
 
 /// Which of a def's looks something has: how much it has made of salvage, or that it is a hole.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -444,16 +444,16 @@ struct PartMeshes {
 #[derive(Default)]
 struct SculptMeshes {
     /// And whether with the snow on it.
-    made: BTreeMap<u8, bool>,
+    made: BTreeMap<u16, bool>,
     /// The far version of each mesh, by the near one's id.
     far: BTreeMap<AssetId<Mesh>, Handle<Mesh>>,
     pieces: PartMeshes,
     /// What those are made of (`Slot::index`).
     slots: BTreeSet<u8>,
     /// How high each model stands where, for its building site.
-    reliefs: BTreeMap<u8, Relief>,
+    reliefs: BTreeMap<u16, Relief>,
     /// What each model that falls apart breaks into, with the meshes of each chunk.
-    falls: BTreeMap<u8, (Fall, Vec<ChunkMeshes>)>,
+    falls: BTreeMap<u16, (Fall, Vec<ChunkMeshes>)>,
 }
 
 /// The meshes of a chunk: whether in the owner's colour, near and far.
@@ -473,11 +473,11 @@ impl SculptMeshes {
         }
     }
 
-    fn has(&self, model: u8, snow: bool) -> bool {
+    fn has(&self, model: u16, snow: bool) -> bool {
         self.made.get(&model).is_some_and(|&with| with >= (snow && crate::sculpt::holds_snow(model)))
     }
 
-    fn stock_model(&mut self, model: u8, snow: bool, meshes: &mut Assets<Mesh>) {
+    fn stock_model(&mut self, model: u16, snow: bool, meshes: &mut Assets<Mesh>) {
         if !self.has(model, snow) {
             self.put(crate::chores::now(crate::sculpt::make(model, snow)), meshes);
         }
@@ -521,7 +521,7 @@ impl SculptMeshes {
 }
 
 /// Sculpted models, and whether each is wanted with the snow on it.
-type Models = Vec<(u8, bool)>;
+type Models = Vec<(u16, bool)>;
 
 #[derive(Resource)]
 pub(crate) struct Assets3d {
@@ -658,8 +658,9 @@ impl Assets3d {
         }
         let own = crate::sculpt::model_of(def.name).map(|m| (m, snow));
         let wired = (def.name == "AOC FPV Drone").then(|| crate::sculpt::model_of(crate::sculpt::WIRED_FPV)).flatten();
+        let worn = crate::worn::stock(def.name).filter_map(crate::sculpt::model_of);
         let geared = (1..=def.salvage.len() as u8).filter_map(|g| crate::sculpt::geared(def.name, g));
-        own.into_iter().chain(wired.into_iter().chain(geared).map(|m| (m, false))).collect()
+        own.into_iter().chain(wired.into_iter().chain(worn).chain(geared).map(|m| (m, false))).collect()
     }
 
     /// Makes the meshes that `def`'s model needs and that aren't there yet; whether any were.
@@ -1228,7 +1229,8 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
         Look::Geared(g) => crate::sculpt::geared(def.name, g),
         _ => None,
     };
-    let parts = match (stand, wired.or(geared)) {
+    let on = crate::worn::on(&sim.world, e);
+    let mut parts = match (stand, wired.or(geared)) {
         _ if e.is_hole() => hole_parts(def),
         _ if alpha.is_some() => Vec::new(),
         (Some(stand), _) => stand.parts(),
@@ -1238,10 +1240,14 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
             models::parts_for(def).into_iter().chain(snow.flatten()).collect()
         }
     };
+    if alpha.is_none() {
+        parts = crate::worn::on_chassis(def, e.id.index, parts);
+        parts.extend(crate::worn::parts(e.def, on, def.radius.to_f32()));
+    }
     let mut root = commands.spawn((
         crate::menu::MatchEntity,
         SimRef(e.id),
-        Made(what, owner, Look::of(e)),
+        Made(what, owner, Look::of(e), on),
         crate::procanim::Drive::new(e.id),
         Transform::from_translation(sim.to_world(e.pos) + Vec3::Y * flight_height(sim, e)).with_rotation(
             // A plane comes into view on its course.
@@ -1386,7 +1392,9 @@ fn sync_entities(
         // Kept as it was last seen while it is out of sight.
         if (sim.sees(e) || e.disguise.is_some())
             && let Some(&old) = mirror.0.get(&e.id)
-            && made.get(old).is_ok_and(|&Made(what, owner, look)| (what, owner) != sim.looks(e) || look != Look::of(e))
+            && made.get(old).is_ok_and(|&Made(what, owner, look, on)| {
+                (what, owner) != sim.looks(e) || look != Look::of(e) || on != crate::worn::on(world, e)
+            })
         {
             commands.entity(old).despawn();
             mirror.0.remove(&e.id);
@@ -1583,6 +1591,11 @@ fn interpolate(
                 let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
                 at.y = ground + was + (want - was).clamp(-14.0 * dt, 14.0 * dt);
             }
+            if def.mends > 0 {
+                // It comes down to its vehicle and goes up again.
+                let dt = if sim.speed == 0 { 0.0 } else { time.delta_secs() * sim.speed as f32 };
+                at.y = ground + was + (want - was).clamp(-9.0 * dt, 9.0 * dt);
+            }
             let hull = prev.bearings(e, alpha)[0];
             (tf.translation, tf.rotation) =
                 crate::leave::on_the_way(&sim, e, alpha, hull).unwrap_or_else(|| (at, Quat::from_rotation_y(hull)));
@@ -1710,10 +1723,26 @@ pub fn drawn_at(sim: &Sim, e: &g2_sim::Entity) -> Vec3 {
         + Vec3::Y * (flight_height(sim, e) + hovers)
 }
 
+/// How high above its vehicle's ground a drone hovers that mends it.
+///
+/// src: Zero Hour's `RepairMinAltitude` 18 and `RepairMaxAltitude` 24.
+const MENDING_HEIGHT: f32 = 5.25;
+
+/// Whether `e` is a drone at work on the vehicle it goes with.
+pub fn mends(world: &g2_sim::World, e: &g2_sim::Entity) -> bool {
+    let g2_sim::Order::Escort { leader } = e.order else { return false };
+    let hurt =
+        |l: &g2_sim::Entity| l.hp > 0 && (l.hp as i64) * 100 < world.max_hp(l) as i64 * g2_sim::World::DRONE_MENDS;
+    world.rules.def(e.def).mends > 0 && world.entity(leader).is_some_and(hurt)
+}
+
 /// How high `e` is above the ground: `FLIGHT_HEIGHT` for aircraft, 0 for ground units, and for a
 /// plane in between as it comes in to land. The collector's model hovers of itself; this is how
 /// much higher it goes.
 pub fn flight_height(sim: &Sim, e: &g2_sim::Entity) -> f32 {
+    if mends(&sim.world, e) {
+        return MENDING_HEIGHT;
+    }
     use g2_sim::entity::FlightPhase;
     let def = sim.world.rules.def(e.def);
     match e.flight {
