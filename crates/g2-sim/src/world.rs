@@ -3241,7 +3241,7 @@ impl World {
 
     /// Building `id` is finished: what it brings along (`Def::comes_with`) steps out, a
     /// collector straight to work, and its crew (`Def::payload`) is inside.
-    fn bring_along(&mut self, id: EntityId, again: bool) {
+    pub(crate) fn bring_along(&mut self, id: EntityId, again: bool) {
         let b = self.entities.get(id).unwrap();
         let (pos, owner, d, way) = (b.pos, b.owner.unwrap(), self.rules.def(b.def), exit_way(b.hull));
         if d.fitted {

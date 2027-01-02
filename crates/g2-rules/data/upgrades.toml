@@ -258,7 +258,7 @@ id = "fortified_structures"
 name = "Fortified Structures"
 cost = 1000
 research_time = 30
-effects = [{ units = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market"], effect = "resists", resists = "structure_fortified" }, { unit = "gla_cc", effect = "resists", resists = "structure_tough_fortified" }]
+effects = [{ units = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market", "gla_fake_stash", "gla_fake_barracks", "gla_fake_factory", "gla_fake_black_market"], effect = "resists", resists = "structure_fortified" }, { units = ["gla_cc", "gla_fake_cc"], effect = "resists", resists = "structure_tough_fortified" }]
 
 [[upgrade]]
 id = "junk_repair"

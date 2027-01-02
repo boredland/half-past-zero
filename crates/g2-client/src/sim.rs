@@ -44,6 +44,8 @@ pub struct Sim {
     pub selling: Option<g2_sim::EntityId>,
     /// The sheet generals' points are spent on is open.
     pub points_open: bool,
+    /// The constructor whose menu shows the fake buildings instead of the real ones.
+    pub fakes: Option<g2_sim::EntityId>,
     /// Vehicles coming out of their factories.
     pub exits: crate::leave::Exits,
     /// Who is held by a phone and not by a discharge.
@@ -111,6 +113,7 @@ impl Sim {
             playback: None,
             selling: None,
             points_open: false,
+            fakes: None,
             exits: default(),
             feeds: default(),
         }
@@ -198,16 +201,22 @@ impl Sim {
     }
 
     /// Whose `e` looks to be and what: one in disguise passes for a unit of the side that has such,
-    /// the local player's own if that is theirs.
+    /// the local player's own if that is theirs. A fake building looks like a real one to everybody
+    /// (`knows_fake`).
     pub fn looks(&self, e: &g2_sim::Entity) -> (g2_sim::DefId, Option<g2_sim::PlayerId>) {
         if self.keeps_quiet(e) {
             return (e.def, None);
         }
-        let Some(def) = self.guise(e) else { return (e.def, e.owner) };
+        let Some(def) = self.guise(e) else { return (self.world.passes_for(e), e.owner) };
         let side = self.world.rules.def(def).faction;
         let has = |p: &g2_sim::PlayerId| Some(self.world.player(*p).faction) == side;
         let all = (0..self.world.players().len() as u8).map(g2_sim::PlayerId);
         (def, Some([self.local].into_iter().chain(all).find(has).unwrap_or(self.local)))
+    }
+
+    /// Whether `e` is a fake building and the local player's own side's or nobody's, who know it for one.
+    pub fn knows_fake(&self, e: &g2_sim::Entity) -> bool {
+        self.world.rules.def(e.def).fakes.is_some() && !self.world.hostile(self.local, e.owner)
     }
 
     /// Whether the local player's fog still remembers entity `id` (an enemy building, possibly
@@ -445,6 +454,7 @@ struct Standing(
 /// radians, and which battle plans were set up (`rubble::Chunk::when`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stood {
+    pub def: g2_sim::DefId,
     pub owner: Option<PlayerId>,
     pub facing: f32,
     pub aim: f32,
@@ -499,7 +509,7 @@ impl Fire {
         let stand = world
             .entities()
             .filter(whole)
-            .map(|e| (e.id, Stood { owner: e.owner, facing: facing(e), aim: aim(e), plans: plans(e) }));
+            .map(|e| (e.id, Stood { def: e.def, owner: e.owner, facing: facing(e), aim: aim(e), plans: plans(e) }));
         let now = stand.collect();
         self.2.0 = std::mem::replace(&mut self.2.1, now);
         self.0.retain(|_, (t, ..)| *t + FIRE_MEMORY_TICKS >= tick);
@@ -653,6 +663,30 @@ impl Shot {
         let (killed, tracer, target, look, air) = (false, true, None, Some(look), (0.0, 0.0));
         let (top, nth, hull, crushed, death, stood) = (false, 0, 0.0, false, None, None);
         Shot::Hit { from, at, killed, tracer, target, look, air, gun, top, on: None, nth, hull, crushed, death, stood }
+    }
+
+    /// The building `id` at `at` came down without being hit.
+    fn gone(fire: &Fire, id: g2_sim::EntityId, at: g2_sim::Vec2) -> Option<Shot> {
+        let stood = fire.stood(id, at)?;
+        let (killed, tracer, target, look, air) = (true, false, Some(stood.def), None, (0.0, 0.0));
+        let (gun, top, on, nth, hull, crushed, stood) = (None, false, Some(id), 0, 0.0, false, Some(stood));
+        Some(Shot::Hit {
+            from: at,
+            at,
+            killed,
+            tracer,
+            target,
+            look,
+            air,
+            gun,
+            top,
+            on,
+            nth,
+            hull,
+            crushed,
+            death: None,
+            stood,
+        })
     }
 
     /// `b` as it is `now`: how far it has flown and whether its muzzle flash still shows.
@@ -862,6 +896,17 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     hits.0.push(Shot::line(s.pos, at, crate::fx::Look::of_unit(world, s), Some(s.def)));
                 }
             }
+            // A building that is set off, or a fake one sabotaged, comes down as one that is shot, and its
+            // own blast follows.
+            g2_sim::world::Event::AbilityUsed { unit: id, at, .. } if world.entity(id).is_none() => {
+                hits.0.extend(Shot::gone(fire, id, at))
+            }
+            g2_sim::world::Event::Done { unit, target: id, at, act: g2_sim::defs::Act::Sabotage { .. }, .. }
+                if world.entity(id).is_none() =>
+            {
+                hits.0.push(Shot::Left { man: unit, at });
+                hits.0.extend(Shot::gone(fire, id, at));
+            }
             g2_sim::world::Event::Done {
                 unit,
                 at,
@@ -964,6 +1009,7 @@ mod tests {
         assert_eq!(
             stood,
             Some(Stood {
+                def,
                 owner: Some(PlayerId(0)),
                 facing: facing(sim.world.entity(id).unwrap()),
                 aim: 0.0,

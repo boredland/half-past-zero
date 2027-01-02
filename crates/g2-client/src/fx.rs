@@ -2246,7 +2246,7 @@ fn wounds(name: &str) -> [(usize, usize); 2] {
 /// damaged at least one wisp, where badly one blaze or, if it is big, two. What matters most comes
 /// first: with much burning in view the rest is left out (`SPARED`).
 fn ails(name: &str, r: f32, harm: Harm) -> Vec<Emitter> {
-    let [damaged, badly] = wounds(name);
+    let [damaged, badly] = wounds(crate::sculpt::real(name));
     let (main, n, smoke, fire) = match harm {
         Harm::Whole => return Vec::new(),
         Harm::Damaged => (Emitter::Wisp, 1, damaged.0, damaged.1),

@@ -62,6 +62,10 @@ pub(crate) struct Outriggers;
 #[derive(Component)]
 struct StealthHalo;
 
+/// The stripes round a fake building, shown to those who know it for one (`Sim::knows_fake`).
+#[derive(Component)]
+struct FakeMark;
+
 /// What a kill leaves behind: it sits on the ground for `life` seconds, then sinks out of sight
 /// over the last `SINK_SECS` and goes.
 #[derive(Component, Clone, Copy)]
@@ -540,6 +544,8 @@ pub(crate) struct Assets3d {
     sites: BTreeMap<&'static str, SiteMeshes>,
     /// A flat unit-radius ring, the team marker under alpha models.
     ring: Handle<Mesh>,
+    /// The broken line round a fake building, a unit across to either side, and its paint.
+    fake: (Handle<Mesh>, Handle<StandardMaterial>),
 }
 
 impl Assets3d {
@@ -900,6 +906,10 @@ pub(crate) fn setup_scene(
         }),
         alpha: cache.map_or_else(BTreeMap::new, |c| alpha_models(&c, &server)),
         ring: meshes.add(Torus::new(0.94, 1.0)),
+        fake: (
+            meshes.add(stripes()),
+            materials.add(StandardMaterial { base_color: Color::srgb(0.95, 0.72, 0.12), unlit: true, ..default() }),
+        ),
     };
     if let Some(sim) = sim {
         assets.stock_match(&sim, &mut meshes);
@@ -1180,6 +1190,17 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
             c.spawn((Outriggers, Transform::default(), Visibility::Hidden))
                 .with_children(|s| spawn_parts(s, assets, Some(owner), faction, team, vehicle, &legs));
         }
+        if sim.world.rules.def(e.def).fakes.is_some() {
+            let [x, z] = def.body.unwrap_or([def.radius; 2]).map(|b| b.to_f32() + 1.2);
+            c.spawn((
+                FakeMark,
+                Mesh3d(assets.fake.0.clone()),
+                MeshMaterial3d(assets.fake.1.clone()),
+                Transform::from_xyz(0.0, 0.14, 0.0).with_scale(Vec3::new(x, 1.0, z)),
+                bevy::light::NotShadowCaster,
+                Visibility::Hidden,
+            ));
+        }
         // Stealth units, and any unit a cloaking power may cover: a dark ring on the ground
         // while hidden, so their owner sees which ones the enemy can't.
         if def.is_unit() && !def.is_support_jet() {
@@ -1194,6 +1215,30 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
         }
     });
     root.id()
+}
+
+/// A square's rim, a unit from the middle to each side, broken into slanted stripes like a hazard tape.
+fn stripes() -> Mesh {
+    const EACH: usize = 10;
+    const WIDE: f32 = 0.07;
+    let (mut at, mut faces) = (Vec::new(), Vec::new());
+    for side in 0..4 {
+        let turn = Quat::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2);
+        for k in 0..EACH {
+            let step = 2.0 / EACH as f32;
+            let x = -1.0 + step * k as f32;
+            let n = at.len() as u32;
+            // Each leans forward by as much as it is wide.
+            let corners = [(x, 1.0), (x + step * 0.5, 1.0), (x + step, 1.0 - WIDE), (x + step * 0.5, 1.0 - WIDE)];
+            at.extend(corners.map(|(x, z)| (turn * Vec3::new(x, 0.0, z)).to_array()));
+            faces.extend([0, 1, 2, 0, 2, 3].map(|i| n + i));
+        }
+    }
+    let up = vec![[0.0, 1.0, 0.0]; at.len()];
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up)
+        .with_inserted_indices(bevy::mesh::Indices::U32(faces))
 }
 
 /// The alpha's models for our defs, at the alpha's own size: our footprints are its blueprints'
@@ -1264,9 +1309,13 @@ fn sync_entities(
     mut scaffolds: Query<&mut Visibility, (With<Scaffold>, Without<SimRef>, Without<Outriggers>)>,
     mut legs: Query<(&mut Transform, &mut Visibility), (With<Outriggers>, Without<SimRef>, Without<Body>)>,
     mut halos: Query<&mut Visibility, (With<StealthHalo>, Without<SimRef>, Without<Scaffold>, Without<Outriggers>)>,
+    mut fakes: Query<
+        &mut Visibility,
+        (With<FakeMark>, Without<StealthHalo>, Without<SimRef>, Without<Scaffold>, Without<Outriggers>),
+    >,
     mut root_tf: Query<
         (&mut Transform, &mut Visibility),
-        (With<SimRef>, Without<Body>, Without<Scaffold>, Without<Outriggers>, Without<StealthHalo>),
+        (With<SimRef>, Without<Body>, Without<Scaffold>, Without<Outriggers>, Without<StealthHalo>, Without<FakeMark>),
     >,
 ) {
     let world = &sim.world;
@@ -1339,6 +1388,9 @@ fn sync_entities(
             if let Ok((mut tf, mut v)) = legs.get_mut(child) {
                 tf.scale = Vec3::new(0.4 + 0.6 * out, 1.0, 1.0);
                 v.set_if_neq(if out > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+            }
+            if let Ok(mut v) = fakes.get_mut(child) {
+                v.set_if_neq(if sim.knows_fake(e) { Visibility::Inherited } else { Visibility::Hidden });
             }
             if let Ok(mut v) = halos.get_mut(child) {
                 v.set_if_neq(if hidden { Visibility::Inherited } else { Visibility::Hidden });
@@ -2271,6 +2323,7 @@ mod tests {
         };
         let kill = |stood| kill_at(at, stood);
         let stood = Some(crate::sim::Stood {
+            def,
             owner: Some(PlayerId(1)),
             facing: 0.5,
             aim: 0.0,

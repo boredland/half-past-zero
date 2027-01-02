@@ -609,7 +609,7 @@ impl Ai {
                 && !d.floats
         };
         let prey: Vec<(i64, &Entity)> =
-            world.entities().filter(there).map(|e| (prize(world.rules, e.def), e)).collect();
+            world.entities().filter(there).map(|e| (prize(world.rules, world.passes_for(e)), e)).collect();
         // Who goes for the same one goes together.
         let mut after: Vec<(EntityId, Vec<&Entity>)> = Vec::new();
         let mut lost: Vec<&Entity> = Vec::new();

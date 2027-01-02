@@ -66,7 +66,8 @@ impl Key {
     /// `def` as `owner`'s (no owner: neutral, in the first palette entry, as `view.rs` draws it).
     pub(crate) fn of(sim: &Sim, def: DefId, owner: Option<PlayerId>) -> Key {
         Key {
-            def,
+            // A fake has the same picture.
+            def: sim.world.def_passes_for(def, owner),
             faction: owner.map(|o| sim.world.player(o).faction),
             team: owner.map_or(0, |o| sim.teams[o.0 as usize]),
             model: None,

@@ -713,3 +713,95 @@ fn mirages_hijacker_walks_unseen() {
         assert_eq!(w.hidden(w.entity(man).unwrap()), unseen, "{general}");
     }
 }
+
+/// With the hit points of each.
+const FAKES: [(&str, i32); 5] =
+    [("Command Center", 1250), ("Barracks", 125), ("Supply Stash", 250), ("War Factory", 500), ("Black Market", 125)];
+
+/// A fake is a quarter of the real one's price, and the rest makes it real. No rule takes it for one.
+#[test]
+fn a_fake_is_a_quarter_of_the_price() {
+    let r = rules();
+    for (name, left) in FAKES {
+        let (fake, real) = (r.def(def(&format!("GLA Fake {name}"))), def(&format!("GLA {name}")));
+        let AbilityKind::Refit { into, credits, .. } = fake.abilities[0].kind else { panic!("{name}") };
+        assert_eq!((into, fake.fakes, fake.like), (real, Some(real), None), "{name}");
+        let whole = r.def(real).cost.credits;
+        assert_eq!((fake.cost.credits * 4, credits), (whole, whole * 3 / 4), "{name}");
+        assert_eq!(fake.hp, left * HP_SCALE, "{name}");
+        assert_eq!((fake.body, fake.radius), (r.def(real).body, r.def(real).radius));
+        assert!(fake.produces.is_empty() && fake.researches.is_empty() && fake.income.is_none(), "{name}");
+        assert!(fake.rebuilt.is_none() && fake.counts_for_victory() && !r.names(&[real], def(fake.name)), "{name}");
+    }
+}
+
+/// A fake stash doesn't open the War Factory and brings no Worker; paid for, it is a stash in full health,
+/// with its Worker, and everything that takes one is open.
+#[test]
+fn a_fake_becomes_real() {
+    let mut w = scene([Gla, Eu], &[(0, "GLA Fake Supply Stash", 200, 200)]);
+    let (stash, factory) = (the(&w, P0, "GLA Fake Supply Stash"), def("GLA War Factory"));
+    run(&mut w, 5);
+    assert!(!w.has_needs(P0, factory) && all(&w, P0, def("GLA Worker")).is_empty());
+    let before = w.player(P0).credits;
+    assert_eq!(does(&mut w, stash, "Become Real", Aim::Here), vec![]);
+    assert_eq!(before - w.player(P0).credits, 1_125);
+    let took = until(&mut w, 12 * S, "the real one", |w| w.entity(stash).unwrap().def == def("GLA Supply Stash"));
+    assert!((10 * S - 2..=10 * S + 2).contains(&took), "{took}");
+    assert_eq!(hp(&w, stash), 2_000);
+    assert_eq!(all(&w, P0, def("GLA Worker")).len(), 1);
+    assert!(w.has_needs(P0, factory));
+}
+
+/// What a fake has in it goes off as it is destroyed or as its owner says so, 200 within 50 and 50 within
+/// 200, at its own side too; not as it is sold, nor while it goes up.
+#[test]
+fn a_fake_is_a_bomb() {
+    let near = [
+        (0, "GLA Fake Barracks", 200, 200),
+        (1, "EU Aegis Tank", 200, 217),
+        (0, "GLA Scorpion Tank", 235, 200),
+        (0, "GLA Worker", 60, 370),
+    ];
+    let hurt = |w: &World, name: &str, who| {
+        let e = w.entity(the(w, who, name)).unwrap();
+        (w.max_hp(e) - e.hp) / HP_SCALE
+    };
+    let mut w = scene([Gla, Eu], &near);
+    let fake = the(&w, P0, "GLA Fake Barracks");
+    assert_eq!(does(&mut w, fake, "Blow Up", Aim::Here), vec![]);
+    run(&mut w, 3);
+    assert!(w.entity(fake).is_none());
+    assert!(hurt(&w, "EU Aegis Tank", P1) > 0 && hurt(&w, "GLA Scorpion Tank", P0) > 0);
+
+    let mut w = scene([Gla, Eu], &near);
+    let fake = the(&w, P0, "GLA Fake Barracks");
+    assert_eq!(order(&mut w, P0, CommandKind::Sell { building: fake }), vec![]);
+    until(&mut w, 20 * S, "the sale", |w| w.entity(fake).is_none());
+    run(&mut w, 3);
+    assert_eq!(hurt(&w, "GLA Scorpion Tank", P0), 0);
+}
+
+/// Sabotage finds it out the hard way.
+///
+/// src: `SabotageFakeBuilding`.
+#[test]
+fn a_sabotaged_fake_goes_off() {
+    let near =
+        [(0, "GLA Saboteur", 200, 200), (1, "GLA Fake War Factory", 235, 200), (0, "GLA Scorpion Tank", 200, 230)];
+    let mut w = scene([Gla, Gla], &near);
+    let fake = sabotage(&mut w, "GLA Fake War Factory");
+    run(&mut w, 3);
+    assert!(w.entity(fake).is_none());
+    assert!(hp(&w, the(&w, P0, "GLA Scorpion Tank")) < rules().def(def("GLA Scorpion Tank")).hp / HP_SCALE);
+}
+
+/// A general's fake looks like their own version of the building, and becomes that.
+#[test]
+fn a_fake_is_its_generals_own() {
+    let mut w = under("Mirage", [Gla, Eu], &[(0, "GLA Fake Barracks", 200, 200)]);
+    let (fake, own) = (the(&w, P0, "GLA Fake Barracks"), general_def("Mirage", "GLA Barracks"));
+    assert_eq!(w.passes_for(w.entity(fake).unwrap()), own);
+    assert_eq!(does(&mut w, fake, "Become Real", Aim::Here), vec![]);
+    until(&mut w, 12 * S, "the real one", |w| w.entity(fake).unwrap().def == own);
+}

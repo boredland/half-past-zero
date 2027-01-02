@@ -428,7 +428,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
         Slot::Def(d) => crate::about::made(rules.def(d)),
         Slot::Upgrade(u) => crate::about::research(side, rules.upgrade(u).name),
         Slot::Ability(d, _) => crate::about::ability(rules.def(d).faction, slot.name(rules)),
-        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => None,
+        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => None,
     };
     out.extend(purpose.map(Line::Purpose));
     let (cost, ticks) = match slot {
@@ -449,6 +449,14 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             if let Some(u) = a.needs.filter(|u| !world.player(me).upgrades.contains(u)) {
                 out.push(Line::Warn(format!("Needs {} researched", rules.upgrade(u).name)));
             }
+            return out;
+        }
+        Slot::Page(turned) => {
+            out.push(Line::Purpose(if turned {
+                "Back to what you really build."
+            } else {
+                "Cheap copies that fool the enemy, and blow up when they are destroyed."
+            }));
             return out;
         }
         Slot::Unload => {
@@ -587,7 +595,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             out.push(Line::Info(what));
         }
         // Answered above, before the price line.
-        Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => {}
+        Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => {}
     }
     if let Slot::Def(d) = slot
         && let Some((_, why)) = crate::hud::locked(world, me, d)

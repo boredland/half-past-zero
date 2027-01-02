@@ -58,6 +58,7 @@ const CHASSIS: [&str; 3] = ["GLA Technical", "GLA Technical +Open", "GLA Technic
 
 /// The models the def called `name` may have on.
 pub fn names(name: &str) -> impl Iterator<Item = &'static str> {
+    let name = crate::sculpt::real(name);
     ALL.iter().filter(move |w| w.0 == name).map(|w| w.2)
 }
 
@@ -73,7 +74,8 @@ fn known(def: DefId) -> &'static [(Option<UpgradeId>, u16)] {
     static KNOWN: OnceLock<Vec<Known>> = OnceLock::new();
     let rules = g2_rules::rules();
     let of = |d: &Def| -> Known {
-        let own = ALL.iter().filter(|w| w.0 == d.name);
+        // A fake has on what the real one would.
+        let own = ALL.iter().filter(|w| w.0 == crate::sculpt::real(d.name));
         let id = |by| match by {
             By::Bought(name) => {
                 let k = rules.upgrades.iter().position(|u| u.name == name);

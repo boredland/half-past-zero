@@ -837,6 +837,79 @@ needs = ["gla_tech_lab"]
 # What is in its rockets runs out as it falls: `OCL_PoisonFieldMedium`.
 blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 80, damage = 2, every = 0.5, kind = "poison", duration = 30 } }
 
+# What looks like another building and is none: cheap, weak, soon built, and a bomb for whoever destroys it.
+# Its owner can set it off or pay the rest and have the real one.
+# src: `FakeGLA*` in `FactionBuilding.ini`, `FakeStructureDetonationWeapon`.
+[[building]]
+id = "gla_fake_cc"
+name = "GLA Fake Command Center"
+like = "gla_cc"
+role = "fake"
+drop = ["produces", "rebuilt"]
+hp = 1250
+cost = 500
+build_time = 30
+experience = 50
+needs = ["gla_cc"]
+abilities = ["real_cc", "blow_up_fake"]
+blast = { damage = 200, kind = "explosion", radius = 50, outer = { damage = 50, radius = 200 } }
+
+[[building]]
+id = "gla_fake_barracks"
+name = "GLA Fake Barracks"
+like = "gla_barracks"
+role = "fake"
+drop = ["produces", "researches", "rebuilt"]
+hp = 125
+cost = 125
+build_time = 5
+experience = 25
+needs = ["gla_cc"]
+abilities = ["real_barracks", "blow_up_fake"]
+blast = { damage = 200, kind = "explosion", radius = 50, outer = { damage = 50, radius = 200 } }
+
+[[building]]
+id = "gla_fake_stash"
+name = "GLA Fake Supply Stash"
+like = "gla_stash"
+role = "fake"
+drop = ["produces", "comes_with", "rebuilt"]
+hp = 250
+cost = 375
+build_time = 5
+experience = 50
+needs = ["gla_cc"]
+abilities = ["real_stash", "blow_up_fake"]
+blast = { damage = 200, kind = "explosion", radius = 50, outer = { damage = 50, radius = 200 } }
+
+[[building]]
+id = "gla_fake_factory"
+name = "GLA Fake War Factory"
+like = "gla_factory"
+role = "fake"
+drop = ["produces", "researches", "rebuilt"]
+hp = 500
+cost = 625
+build_time = 10
+experience = 50
+needs = ["gla_stash"]
+abilities = ["real_factory", "blow_up_fake"]
+blast = { damage = 200, kind = "explosion", radius = 50, outer = { damage = 50, radius = 200 } }
+
+[[building]]
+id = "gla_fake_black_market"
+name = "GLA Fake Black Market"
+like = "gla_black_market"
+role = "fake"
+drop = ["researches", "income", "rebuilt"]
+hp = 125
+cost = 625
+build_time = 20
+experience = 50
+needs = ["gla_tech_lab"]
+abilities = ["real_black_market", "blow_up_fake"]
+blast = { damage = 200, kind = "explosion", radius = 50, outer = { damage = 50, radius = 200 } }
+
 # What is left of a destroyed Battle Bus: those inside fight on from it.
 [[building]]
 id = "gla_bus_wreck"

@@ -737,7 +737,7 @@ experience = 0
 # minute with eleven workers. That decides more than any weapon how strong the side is ("Balance" in
 # docs/ZERO_HOUR.md).
 collector = { capacity = 75, load_time = 1.3, unload_time = 0.5 }
-builds = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market", "gla_tunnel", "gla_rocket_site", "gla_demo_trap", "gla_scud", "gla_cc"]
+builds = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market", "gla_tunnel", "gla_rocket_site", "gla_demo_trap", "gla_scud", "gla_cc", "gla_fake_cc", "gla_fake_barracks", "gla_fake_stash", "gla_fake_factory", "gla_fake_black_market"]
 abilities = ["clear_mines"]
 
 [[unit]]

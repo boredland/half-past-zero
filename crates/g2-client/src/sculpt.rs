@@ -450,8 +450,21 @@ pub fn all_parts() -> Vec<Part> {
     (0..MODELS.len()).flat_map(|k| parts(k, None)).copied().collect()
 }
 
+/// The building the one called `name` looks like: itself, but for a fake.
+pub fn real(name: &str) -> &str {
+    match name {
+        "GLA Fake Command Center" => "GLA Command Center",
+        "GLA Fake Barracks" => "GLA Barracks",
+        "GLA Fake Supply Stash" => "GLA Supply Stash",
+        "GLA Fake War Factory" => "GLA War Factory",
+        "GLA Fake Black Market" => "GLA Black Market",
+        _ => name,
+    }
+}
+
 /// Which sculpted model the def called `name` has, if any.
 pub fn model_of(name: &str) -> Option<u16> {
+    let name = real(name);
     MODELS.iter().position(|m| m.name == name).map(|k| k as u16)
 }
 
@@ -569,7 +582,7 @@ fn muzzles_of(model: u16, r: f32) -> Vec<Muzzle> {
 /// where it steams.
 pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
     let Some(model) = model_of(name) else { return Vec::new() };
-    let at: &[[f32; 3]] = match name {
+    let at: &[[f32; 3]] = match real(name) {
         "EU Power Plant" => &[[-1.95, 5.7, -1.95], [1.95, 5.7, -1.95]],
         "EU War Factory" => &[[-8.35, 9.7, -7.0], [-8.35, 9.0, -5.55], [-8.35, 8.3, -4.1]],
         "APA Power Plant" => &[[-1.9, 6.9, -1.9], [4.1, 5.9, 0.4]],
@@ -613,7 +626,7 @@ pub enum Vent {
 /// src: Zero Hour's GLA buildings, the barracks of China and the supply drop zone.
 pub fn hearths(name: &str, r: f32) -> Vec<(Vent, Vec3)> {
     use Vent::*;
-    let at: &[(Vent, [f32; 3])] = match name {
+    let at: &[(Vent, [f32; 3])] = match real(name) {
         "GLA Command Center" => &[(Steam, [1.2, 6.0, -2.6]), (Smoke, [-5.2, 5.8, -0.6])],
         "GLA Supply Stash" => &[(Steam, [-3.4, 3.9, -4.6])],
         "GLA Barracks" => &[(Fire, [-0.6, 0.45, 0.9]), (Smoke, [-0.6, 1.6, 0.9])],
@@ -1942,6 +1955,18 @@ impl Belt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake is drawn as what it is a fake of.
+    #[test]
+    fn fakes_look_real() {
+        let r = g2_rules::rules();
+        for d in r.defs {
+            assert_eq!(real(d.name), d.fakes.map_or(d.name, |f| r.def(f).name));
+            // Nor does its smoke give it away, or what is put on it.
+            assert!(hearths(d.name, 5.0) == hearths(real(d.name), 5.0), "{}", d.name);
+            assert!(crate::worn::names(d.name).eq(crate::worn::names(real(d.name))), "{}", d.name);
+        }
+    }
 
     /// Every sculpted model stands for a def, is closed over real numbers, and keeps to its
     /// budget: triangles for phones, pieces because each is a draw.

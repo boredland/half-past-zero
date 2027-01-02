@@ -271,6 +271,9 @@ fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>) {
     if sim.selling.is_some() && sim.selling != sel.0.first().copied() {
         sim.selling = None;
     }
+    if sim.fakes.is_some() && sim.fakes != sel.0.first().copied() {
+        sim.fakes = None;
+    }
 }
 
 /// The first selected entity whose def is a constructor, if any.
@@ -612,6 +615,10 @@ fn press_slot(sim: &mut Sim, sel: &Selection, placing: &mut Placement, aim: &mut
     }
     if let Slot::Ability(_, n) = slot {
         use_ability(sim, &sel.0, placing, aim, n);
+        return;
+    }
+    if let Slot::Page(turned) = slot {
+        sim.fakes = sel.0.first().copied().filter(|_| !turned);
         return;
     }
     if let (Slot::Out(man, _), Some(&container)) = (slot, sel.0.first()) {

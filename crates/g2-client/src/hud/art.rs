@@ -249,7 +249,9 @@ impl Icon {
                 BuildingRole::Tech(Tech::Artillery) => Icon::Defense,
                 BuildingRole::Tech(Tech::Pad) => Icon::Supply,
                 BuildingRole::Tech(Tech::Silo) => Icon::Missile,
-                BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel => Icon::Building,
+                BuildingRole::Civilian | BuildingRole::Bunker | BuildingRole::Tunnel | BuildingRole::Fake => {
+                    Icon::Building
+                }
             },
             Class::SupplyPile => Icon::Supply,
         }

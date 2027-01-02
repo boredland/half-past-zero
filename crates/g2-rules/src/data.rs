@@ -167,7 +167,10 @@ pub fn parse(files: Files) -> Res<Rules> {
     let mut bases = Vec::with_capacity(def_list.len());
     for (o, like) in def_list.into_iter().zip(likes) {
         bases.push((o.id, o.pos >= first_unit, o.entry.fields.clone()));
-        defs.push(Def { like, ..def(o.entry, &ids, o.pos >= first_unit)? });
+        let d = def(o.entry, &ids, o.pos >= first_unit)?;
+        // A fake only looks like it, and no rule that names it means the fake.
+        let (like, fakes) = if d.role() == Some(BuildingRole::Fake) { (None, like) } else { (like, None) };
+        defs.push(Def { like, fakes, ..d });
     }
     let upgrades = upgrade_list.into_iter().map(|o| upgrade(o.entry, &ids)).collect::<Res<Vec<_>>>()?;
     // Their own versions of their side's defs come after all of those, so a def keeps its id
@@ -1321,6 +1324,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 ("superweapon", Some(BuildingRole::Superweapon)),
                 ("bunker", Some(BuildingRole::Bunker)),
                 ("tunnel", Some(BuildingRole::Tunnel)),
+                ("fake", Some(BuildingRole::Fake)),
                 ("derrick", Some(BuildingRole::Tech(Tech::Derrick))),
                 ("refinery", Some(BuildingRole::Tech(Tech::Refinery))),
                 ("hospital", Some(BuildingRole::Tech(Tech::Hospital))),
@@ -1539,6 +1543,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         crowd: t.or("crowd", 0, Val::int)?,
         science: t.get("science", |v| v.science(ids))?,
         like: None,
+        fakes: None,
         version_of: None,
         drain: t.or("drain", 0, Val::int)?,
         turret: t.get("turret", turret)?,

@@ -362,6 +362,54 @@ name = "Detonate Now"
 kind = "detonate"
 cooldown = 0
 
+# A fake building is made the one it looks like.
+# src: `Upgrade_BecomeReal*`, `Upgrade.ini`.
+[real_cc]
+name = "Become Real"
+kind = "refit"
+into = "gla_cc"
+cost = 1500
+takes = 30
+cooldown = 0
+
+[real_barracks]
+name = "Become Real"
+kind = "refit"
+into = "gla_barracks"
+cost = 375
+takes = 10
+cooldown = 0
+
+[real_stash]
+name = "Become Real"
+kind = "refit"
+into = "gla_stash"
+cost = 1125
+takes = 10
+cooldown = 0
+
+[real_factory]
+name = "Become Real"
+kind = "refit"
+into = "gla_factory"
+cost = 1875
+takes = 10
+cooldown = 0
+
+[real_black_market]
+name = "Become Real"
+kind = "refit"
+into = "gla_black_market"
+cost = 1875
+takes = 20
+cooldown = 0
+
+# src: `Command_DetonateFakeBuilding`.
+[blow_up_fake]
+name = "Blow Up"
+kind = "detonate"
+cooldown = 0
+
 # The other one on top of the first.
 [high_explosive_too]
 name = "High Explosive Bomb"

@@ -831,6 +831,8 @@ pub enum Sabotaged {
     Stops,
     /// It stops for a shorter while, and who works in it too.
     Offline,
+    /// It was only a fake, and goes off.
+    Destroyed,
 }
 
 /// What an ability is aimed at, and from how far.
@@ -990,6 +992,9 @@ pub enum BuildingRole {
     /// may come out at any other. While one tunnel stands the units inside live on; they die
     /// with the last.
     Tunnel,
+    /// Looks like another building of its side (`Def::fakes`) and does nothing of what that does, but go off
+    /// as it is destroyed.
+    Fake,
 }
 
 #[derive(Clone, Debug)]
@@ -1156,6 +1161,8 @@ pub struct Def {
     /// (`General::changes`). Wherever a rule names the side's, this one counts as well
     /// (`Rules::kind`).
     pub like: Option<DefId>,
+    /// The building this only looks like (`BuildingRole::Fake`): no rule that names that one means this one.
+    pub fakes: Option<DefId>,
     /// The def a general's own version is of, which may itself be `like` another: a tank as it is
     /// fitted out.
     pub version_of: Option<DefId>,
@@ -1453,6 +1460,7 @@ impl Def {
             BuildingRole::Lab if plans => Some(Sabotaged::Recharges),
             BuildingRole::Lab if self.taps.is_some() => Some(Sabotaged::Offline),
             BuildingRole::Factory => Some(Sabotaged::Stops),
+            BuildingRole::Fake => Some(Sabotaged::Destroyed),
             _ => None,
         }
     }

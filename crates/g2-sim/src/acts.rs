@@ -215,6 +215,8 @@ impl World {
                         }
                     }
                     Some(Sabotaged::Stops) => self.stun(target, ticks),
+                    // src: Zero Hour's `SabotageFakeBuilding`.
+                    Some(Sabotaged::Destroyed) => self.go_off(target),
                     None => {}
                 }
                 self.spend(unit);
@@ -301,5 +303,6 @@ impl World {
         e.queue.clear();
         e.route = Route::default();
         e.busy_until = 0;
+        e.fitting = None;
     }
 }
