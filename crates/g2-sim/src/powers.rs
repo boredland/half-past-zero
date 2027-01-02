@@ -589,7 +589,7 @@ impl World {
         }
     }
 
-    /// What an electromagnetic pulse (`Field::emp`) does to enemy `id`.
+    /// What an electromagnetic pulse (`Field::emp`) does to `id`, whosever it is.
     pub(crate) fn pulse(&mut self, id: EntityId, owner: PlayerId, ticks: u32) {
         let tick = self.tick;
         let e = self.entities.get(id).unwrap();
@@ -623,6 +623,11 @@ impl World {
 fn heading(from: Vec2, at: Vec2) -> Vec2 {
     let line = at - from;
     if line.length() < Fx::ONE { Vec2::from_int(1, 0) } else { line.scale(Fx::ONE / line.length()) }
+}
+
+/// The point `far` from `from` on the line through `to`.
+pub(crate) fn beyond(from: Vec2, to: Vec2, far: Fx) -> Vec2 {
+    from + heading(from, to).scale(far)
 }
 
 /// Where a beam is `part` of the way (0 to 1) along its S through `at`.

@@ -904,6 +904,7 @@ impl World {
             laid: 0,
             laying: None,
             busy_until: 0,
+            packing: 0,
             second_at: 0,
             flight: None,
             switched: false,
@@ -1861,7 +1862,7 @@ impl World {
         let spot = self.nav.free_point(self.map.clamp(at + around(k, ring)));
         let e = self.entities.get_mut(unit).unwrap();
         (e.inside, e.leaves) = (None, None);
-        e.busy_until = 0;
+        (e.busy_until, e.packing) = (0, 0);
         e.pos = spot;
         e.order = Order::Idle;
         e.route = Route::default();
@@ -3730,6 +3731,9 @@ impl World {
         }
         self.next_step(id);
         self.look_for_work(id);
+        if self.packs_up(id) {
+            return;
+        }
         let e = self.entities.get(id).unwrap();
         if let Order::Sortie { aim, exit, slot, dropped } = e.order {
             self.fly_sortie(id, aim, exit, slot, dropped);
@@ -5280,7 +5284,7 @@ impl World {
                 if e.hp <= 0 || e.inside.is_some() || e.pos.distance(p.at) - d.radius > f.radius {
                     continue;
                 }
-                if f.emp && self.hostile(owner, e.owner) && (!d.is_support_jet() || e.sent.is_some()) {
+                if f.emp && e.owner.is_some() && (!d.is_support_jet() || e.sent.is_some()) {
                     self.pulse(id, owner, f.ticks);
                     continue;
                 }

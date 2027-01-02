@@ -188,9 +188,10 @@
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must be left in peace until it is done."
 "Mines" = "Lays mines around this building, against whoever comes too close. Your own army can pass."
 "Overcharge" = "Gets more power out of this plant at once, but wears it down until it blows up. Switch it off again in time."
-"Disable Building" = "Shuts down an enemy building for as long as the Saboteur keeps at it: a turret, or a power plant, just before you attack."
+"TNT" = "Sticks a charge to a vehicle or a building, and it rides along until it goes off ten seconds later. They run off by themselves; keep your own away from it too."
+"Disable Building" = "Shuts down an enemy building for as long as the Saboteur keeps at it: a power plant, or a factory, just before you attack. Turrets and bunkers are out of reach."
 "Disable Vehicle" = "Stops an enemy vehicle for a while, so that others can catch up with it or it can't join a fight."
-"Hack for Cash" = "Earns a little money again and again, from any quiet place. The more experience the Saboteur has, the more it brings."
+"Hack for Cash" = "Earns a little money again and again, from any quiet place. Told to leave, the Saboteur has to pack up first. The more experience the Saboteur has, the more it brings."
 "Steal Cash" = "Moves money from an enemy to you. It works again and again, for as long as nobody notices."
 "Fire Wall" = "Puts a strip of fire across a road or a gate, so that no soldier gets through."
 "Storm" = "One order for the whole squad aboard: attack that. Those who are hurt come back to be treated and go out again."
@@ -213,7 +214,7 @@
 "Infantry Drop" = "Drops Minigunners by parachute on a spot you have explored, to help out there or to open a second front. The plane can be shot down."
 "Tank Drop" = "Drops battle tanks by parachute on a spot you have explored, to attack where nobody expects it. The plane can be shot down."
 "Nuclear Missile" = "Your superweapon: one missile that destroys the better part of a base, anywhere on the map, and leaves radiation. Keep your own army away."
-"Pulse Bomb" = "Shuts down enemy buildings and vehicles around a spot for a while, so that your army can move in. Aircraft in the air there crash."
+"Pulse Bomb" = "Shuts down the buildings and vehicles around a spot for a while, yours too, so keep your army away until it has gone off. Aircraft in the air there crash."
 
 [gla.made]
 # Buildings.
