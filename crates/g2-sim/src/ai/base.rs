@@ -1150,7 +1150,7 @@ impl Ai {
         let most = |level: usize| rules.hackers.most[level] as usize;
         let invaded = || {
             world.entities().any(|e| {
-                let foe = world.hostile(self.player, e.owner) && e.hp > 0 && world.sees(self.player, e);
+                let foe = world.known_foe(self.player, e) && e.hp > 0 && world.sees(self.player, e);
                 foe && strength(world, e) > 0 && near_base(world, look.mine, e.pos)
             })
         };
