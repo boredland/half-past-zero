@@ -595,3 +595,72 @@ pub(in crate::sculpt) fn eu_commando(c: &mut Clay) -> Finish {
     });
     done(eu::finish())
 }
+
+/// The EU Pilot: a flight suit with a harness over it, a life vest in the owner's colour, a round
+/// helmet with its visor down and the hose of a mask hanging from it, a map case at the belt.
+pub(in crate::sculpt) fn eu_pilot(c: &mut Clay) -> Finish {
+    let (suit, dark) = (rgb(0.34, 0.37, 0.27), eu::dark());
+    let strapping = rgb(0.22, 0.22, 0.19);
+    stand(c, Legs { cloth: suit, boot: dark, shin: Shin::Pads(suit * 0.8), sides: 12 });
+    // Pockets on the thighs, a knee board on the right one.
+    for s in [1.0, -1.0] {
+        c.moving(on(if s > 0.0 { Limb::LeftLeg } else { Limb::RightLeg }));
+        c.bevel = 0.015;
+        c.matte(suit * 0.82).cuboid(v(s * 0.3, 0.86, 0.06), v(0.09, 0.24, 0.17));
+        if s < 0.0 {
+            c.matte(eu::pale()).cuboid(v(-0.19, 0.94, 0.2), v(0.17, 0.2, 0.03));
+        }
+    }
+    hips(c, suit, dark);
+    pouches(c, strapping, &[(1.35, 0.2), (-2.3, 0.22)]);
+    // He stands at ease: the chest to the front.
+    ribs(c, suit, 16, 0.02);
+    c.matte(strapping);
+    c.both(|c| {
+        strap(
+            c,
+            &[v(0.13, 1.36, 0.27), v(0.17, 1.7, 0.285), v(0.2, 2.0, 0.17), v(0.2, 2.07, 0.0)],
+            Vec3::X,
+            0.06,
+            0.03,
+        );
+        strap(
+            c,
+            &[v(0.13, 1.36, -0.27), v(0.17, 1.7, -0.28), v(0.2, 2.0, -0.16), v(0.2, 2.07, 0.0)],
+            Vec3::X,
+            0.06,
+            0.03,
+        );
+    });
+    c.matte(steel()).cuboid(v(0.0, 1.5, 0.3), v(0.1, 0.1, 0.04));
+    strap(c, &[v(-0.17, 1.5, 0.285), v(0.0, 1.5, 0.3), v(0.17, 1.5, 0.285)], Vec3::Y, 0.05, 0.025);
+    // The life vest, rolled round the neck and down the chest.
+    c.team();
+    c.both(|c| {
+        c.wire(
+            &[v(0.05, 2.06, -0.17), v(0.17, 2.07, -0.06), v(0.2, 2.0, 0.14), v(0.17, 1.82, 0.28), v(0.15, 1.6, 0.31)],
+            0.065,
+            8,
+        );
+    });
+    c.matte(suit * 0.8);
+    rounds(c, &[(2.03, 0.0, 0.16, 0.15), (2.12, 0.02, 0.135, 0.13)], 12, 2.0, 0.05);
+    face(c, skin(0), rgb(0.2, 0.13, 0.08), false, 12);
+    // The helmet, its visor, and the mask that hangs open at the side.
+    c.matte(eu::pale());
+    rounds(c, &SHELL, 18, 2.05, 0.0);
+    rounds(c, &[(2.17, -0.05, 0.14, 0.13), (2.25, -0.05, 0.175, 0.17), (2.4, -0.03, 0.195, 0.195)], 16, 2.1, 0.0);
+    c.both(|c| c.turned(v(0.14, 2.28, 0.0), Vec3::X, &[(0.0, 0.1), (0.055, 0.1), (0.07, 0.07)], 10));
+    c.matte(black());
+    rounds(c, &[(2.3, 0.05, 0.16, 0.175), (2.36, 0.045, 0.178, 0.197), (2.44, 0.03, 0.19, 0.21)], 16, 2.1, 0.0);
+    c.matte(dark).lump(v(0.13, 2.17, 0.2), FLAT, v(0.1, 0.11, 0.1), 8);
+    c.wire(&[v(0.13, 2.13, 0.22), v(0.16, 1.95, 0.34), v(0.07, 1.75, 0.35), v(0.1, 1.55, 0.3)], 0.022, 6);
+    c.team();
+    c.cuboid(v(0.0, 2.63, 0.0), v(0.07, 0.05, 0.2));
+    // Empty hands.
+    c.moving(on(Limb::Body));
+    let sleeves = Sleeve { pad: None, ..sleeve(suit, dark) };
+    arm(c, -1.0, shoulder(FLAT, -1.0), v(-0.52, 1.06, 0.14), FLAT, sleeves);
+    arm(c, 1.0, shoulder(FLAT, 1.0), v(0.52, 1.06, 0.14), FLAT, sleeves);
+    done(eu::finish())
+}

@@ -233,3 +233,24 @@ fn the_elite_mend_themselves_in_peace() {
     }
     assert!(healed[2] + healed[3] > 0, "it never mended: {healed:?}");
 }
+
+/// The Fire Base lobs its shells: the nearer the target, the slower they fly.
+#[test]
+fn a_lobbed_shell_is_slower_near_by() {
+    let w = rules().def(EU_CANNON_TURRET).weapon().unwrap();
+    let pace = |far: i64| far * S as i64 / w.bolt_ticks(w.speed.unwrap(), Fx::from_ratio(far, 4)) as i64;
+    assert!((70..=80).contains(&pace(50)), "{}", pace(50));
+    assert!((270..=310).contains(&pace(275)), "{}", pace(275));
+}
+
+/// What the drones are worth and how fast they fly, and what becomes of a spy drone.
+#[test]
+fn drones_are_zero_hours() {
+    for (name, speed, damaged, worth) in
+        [("EU Battle Drone", 40, 20, 10), ("EU Scout Drone", 60, 30, 5), ("EU Hellfire Drone", 60, 30, 5)]
+    {
+        let d = rules().def(rules().find(name).unwrap());
+        let pace = |v: Fx| ((v.0 * 4 * S as i64) + (1 << 15)) >> 16;
+        assert_eq!((pace(d.speed()), pace(d.damaged_speed), d.experience[0]), (speed, damaged, worth), "{name}");
+    }
+}

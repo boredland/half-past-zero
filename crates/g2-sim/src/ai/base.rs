@@ -237,7 +237,7 @@ pub(super) fn hand(d: &Def) -> Option<usize> {
 /// the way. Nobody is, while an army that attacks as one (not in `waves`) is too small to spare them.
 pub(super) fn posts<'a>(world: &World, mine: &[&'a Entity], waves: bool) -> Vec<(&'a Entity, [usize; 2])> {
     let field = mine.iter().filter(|e| e.inside.is_none()).map(|e| world.rules.def(e.def));
-    let field = field.filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d));
+    let field = field.filter(|d| d.is_unit() && d.is_armed() && !roles::apart(d));
     let army = field.map(|d| d.cost.credits / d.batch.max(1) as i64).sum::<i64>() / FIGHTER;
     let missing = |t: &'a Entity, men: [usize; 2]| {
         let mut left = if !waves && army < POSTS_FROM as i64 { [0; 2] } else { men };
@@ -430,7 +430,7 @@ impl Ai {
             .map(|e| e.def)
             .chain(trained)
             .map(|d| world.rules.def(d))
-            .filter(|d| d.is_unit() && d.weapon().is_some() && !roles::apart(d))
+            .filter(|d| d.is_unit() && d.is_armed() && !roles::apart(d))
             .collect();
         let price: i64 = fighters.iter().map(|d| d.cost.credits / d.batch.max(1) as i64).sum();
         let look = Look { world, mine, home, heads: fighters.len(), army: (price / FIGHTER) as usize };
@@ -1106,7 +1106,7 @@ impl Ai {
                 add(b, 1);
                 for u in rules.offers_for(p.1.general, b) {
                     let ud = rules.def(u);
-                    if ud.needs.is_empty() && ud.science.is_none() && ud.weapon().is_some() {
+                    if ud.needs.is_empty() && ud.science.is_none() && ud.is_armed() {
                         add(u, 1);
                     }
                 }
@@ -1383,7 +1383,7 @@ impl Ai {
             let crew = special.is_none().then(crew).flatten();
             let pick = special.or(crew).or_else(|| {
                 let extra = || {
-                    let coming = chosen.iter().filter(|&&c| rules.def(c).weapon().is_some()).count();
+                    let coming = chosen.iter().filter(|&&c| rules.def(c).is_armed()).count();
                     self.loose(look) + coming < self.extra(world)
                 };
                 let room = (!waves || extra()) && (!airfield(rules, f.def) || planes * 3 <= army);
@@ -1399,18 +1399,50 @@ impl Ai {
                 credits -= price;
                 chosen.push(unit);
                 let apart = roles::apart(rules.def(unit));
-                army += (rules.def(unit).weapon().is_some() && !apart) as usize;
+                army += (rules.def(unit).is_armed() && !apart) as usize;
                 planes += rules.def(unit).flies() as usize;
                 out.push(CommandKind::Train { producer: f.id, def: unit });
             }
         }
     }
 
+    /// Idle pilots get into a vehicle near them that isn't badly damaged and would gain a rank by it, and
+    /// walk home with none about.
+    ///
+    /// src: Zero Hour's `PilotFindVehicleUpdate` (`ScanRange = 300`, `MinHealth = 0.5`), whatever its level.
+    fn pilots(&self, look: &Look, out: &mut Vec<CommandKind>) -> Vec<EntityId> {
+        let (world, me, rules) = (look.world, self.player, look.world.rules);
+        let crews = |a: &crate::defs::Ability| matches!(a.kind, AbilityKind::Act { act: Act::Crew, .. });
+        let mut taken: Vec<EntityId> = Vec::new();
+        let mut sent = Vec::new();
+        for u in look.mine.iter().filter(|e| e.hp > 0 && e.inside.is_none() && !e.stunned()) {
+            let Some(slot) = rules.def(u.def).abilities.iter().position(crews) else { continue };
+            sent.push(u.id);
+            if u.order != Order::Idle {
+                continue;
+            }
+            let near = look
+                .mine
+                .iter()
+                .filter(|t| t.inside.is_none() && world.can_do(Act::Crew, t.id) && world.open_to(Act::Crew, me, t.id))
+                .filter(|t| t.hp as i64 * 2 >= world.max_hp(t) as i64 && !taken.contains(&t.id))
+                .filter(|t| t.pos.distance(u.pos) <= Fx::from_int(75))
+                .min_by_key(|t| (t.pos.distance(u.pos), t.id));
+            if let Some(t) = near {
+                taken.push(t.id);
+                out.push(CommandKind::Ability { units: vec![u.id], slot: slot as u8, aim: Aim::Unit(t.id) });
+            } else if u.pos.distance(look.home) > Fx::from_int(75) {
+                out.push(CommandKind::Move { units: vec![u.id], target: look.home });
+            }
+        }
+        sent
+    }
+
     /// Units that do something with their hands (`Act`): money and vehicles stolen, buildings
     /// taken, stopped, bugged and blown up; and hackers, who earn at home. `builders` have other
     /// work.
     fn specialists(&self, look: &Look, builders: &[EntityId], out: &mut Vec<CommandKind>) -> Vec<EntityId> {
-        let mut sent = Vec::new();
+        let mut sent = self.pilots(look, out);
         // In a skirmish Easy has its hackers, and nobody else of the kind.
         let easy = self.level == AiLevel::Easy;
         if easy && !self.teams {
@@ -1431,12 +1463,15 @@ impl Ai {
         let guarded = |p: Vec2| {
             known.iter().any(|e| {
                 let d = rules.def(e.def);
-                d.weapon().is_some() && e.is_complete() && world.sees(me, e) && e.pos.distance(p) < Fx::from_int(45)
+                d.is_armed() && e.is_complete() && world.sees(me, e) && e.pos.distance(p) < Fx::from_int(45)
             })
         };
         for u in look.mine.iter().filter(|e| e.inside.is_none() && !e.stunned() && e.hp > 0) {
             let d = rules.def(u.def);
-            if d.abilities.is_empty() || easy && !hacks(d) || !matches!(u.order, Order::Idle | Order::AttackMove { .. })
+            if d.abilities.is_empty()
+                || sent.contains(&u.id)
+                || easy && !hacks(d)
+                || !matches!(u.order, Order::Idle | Order::AttackMove { .. })
             {
                 continue;
             }
@@ -1477,8 +1512,10 @@ impl Ai {
                     AbilityKind::Act { act: Act::Disguise, .. } if u.disguise.is_some() => None,
                     // Its traps are for people to lay.
                     AbilityKind::Act { act: Act::Trap { .. }, .. } => None,
+                    // Whom a mission's raid leads lays its charges when that says so.
+                    AbilityKind::Act { act: Act::Charge { .. }, .. } if world.scripted(u.id) => None,
                     // Nor do Zero Hour's scripts have a Tank Hunter plant TNT.
-                    AbilityKind::Act { act: Act::Charge { flees, .. }, .. } if flees > Fx::ZERO => None,
+                    AbilityKind::Act { act: Act::Charge { most: 0, .. }, .. } => None,
                     AbilityKind::Act { act: Act::Tow, .. } => {
                         let near = world
                             .entities()
@@ -1505,15 +1542,26 @@ impl Ai {
                         // How far it goes for it: those with a gun take what they pass.
                         // A disguise is put on from anywhere.
                         let stays = guns(d).next().is_some() && act != Act::Disguise;
-                        let far = if stays && errand.is_none() { Fx::from_int(40) } else { Fx::from_int(1_000) };
+                        let lock = matches!(act, Act::Lock { .. });
+                        // src: "USA Hunt" is what the teams of a wave do once it goes out; those who guard the base don't.
+                        let out = if self.waves { self.campaign.away(u.id) } else { u.order != Order::Idle };
+                        if lock && !out {
+                            continue;
+                        }
+                        let far = match stays && errand.is_none() {
+                            // src: `TEAM_HUNT_WITH_COMMAND_BUTTON`; those in the reach of it.
+                            true if lock => Fx::from_int(50),
+                            true => Fx::from_int(40),
+                            false => Fx::from_int(1_000),
+                        };
                         let target = known
                             .iter()
-                            .filter(|t| world.can_do(act, t.id) && !taken.contains(&t.id))
-                            .filter(|t| t.pos.distance(u.pos) <= far)
+                            .filter(|t| world.can_do(act, t.id) && (lock || !taken.contains(&t.id)))
+                            .filter(|t| t.pos.distance(u.pos) <= far && world.may_lay(u.id, act, t.id))
                             .filter(|t| act != Act::Storm || self.storms(look, u, t))
                             .filter(|t| match act {
                                 Act::Capture => !guarded(t.pos),
-                                Act::Disguise => world.sees(me, t) && rules.def(t.def).weapon().is_some(),
+                                Act::Disguise => world.sees(me, t) && rules.def(t.def).is_armed(),
                                 Act::Bug { .. } => {
                                     let works = [BuildingRole::Lab, BuildingRole::Factory, BuildingRole::CommandCenter];
                                     !guarded(t.pos)
@@ -1523,6 +1571,7 @@ impl Ai {
                                 // She sees more than she breaks.
                                 Act::Sabotage { .. } if roles::points(d) => false,
                                 Act::Charge { .. } => rules.def(t.def).is_building(),
+                                Act::Lock { .. } => world.sees(me, t),
                                 Act::Disable { vehicle: true, .. } | Act::Hijack | Act::Unman => {
                                     rules.def(t.def).cost.credits >= 800
                                 }

@@ -70,7 +70,8 @@ writing the same thing and need a check, not a fix:
 - Howitzer and Rocket Artillery: the wait between shots is written as a cooldown, in the original as a reload
 - Terrorist, Bomb Truck: our own blast figures instead of the original's "kill itself" weapon
 - Angry Mob: one body with 500 hit points, against a nexus with separate people
-- **EU Spy Drone: 200 hit points against 100**. This one was a real difference. **Fixed**
+- **EU Spy Drone: 200 hit points against 100.** It is the Spy Drone of the power that has 200 and sees 250; for a while
+  ours had another drone's 100 and 500. **Fixed**
 
 ### Sight was wrong for most units
 
@@ -90,7 +91,7 @@ added unit radius:
 | EU Commando | 185 | 500 | | GLA Rocket Artillery | 410 | 300 |
 | EU Harvester | 300 | 600 | | APA Bunker | 300 | 200 |
 | EU Tech Lab | 120 | 400 | | APA Fighter | 380 | 300 |
-| EU Spy Drone | 250 | 500 | | APA Thunderfist, GLA Rocket Buggy, EU Assault APC | 360 | 300 |
+| EU Scout Drone | 250 | 500 | | APA Thunderfist, GLA Rocket Buggy, EU Assault APC | 360 | 300 |
 | EU Recon Trooper | 160 | 400 | | APA Sunstorm | 410 | 350 |
 | APA Crane and Harvester | 100 | 300 | | APA Heavy Tank | 235 | 200 |
 | Command centers | 120 | 300 | | | | |
@@ -209,6 +210,20 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
 | EU Harvester | Carries eight, drops men by rope | **Done** (`ropes.rs`): eight places, three for a vehicle, and its Recon Troopers come down on four ropes, to the ground or into a held house, where each takes on two. It hovers to take people in and doesn't land; stop it first, as it won't wait for them while it collects |
+| EU Fox | Five men ride in it and fire out; they die with it | **Done** (`garrison` in `units.toml`) |
+| Skyhammer's two Harvesters | A plain one for $950, and one for $1,200 with more armour, once there is a War Factory, whose eight passengers fire out | **Done** (`eu_combat_harvester`) |
+| Men ride to the attack | The USA's and the Superweapon General's computer loads its men before each attack on a base, and lets them out of what is nearly destroyed | **Done** (`loads` in `opponent.toml`), Normal and Hard |
+| EU Battle Drone | Comes down to its vehicle, welds at once below 60% and up to the full while that neither fights nor drives | **Done** (`World::welds`), and the drones fly at Zero Hour's 40 and 60 |
+| EU Cannon Turret | Lobs its shells, slower the nearer the target (75 to 300 a second); they follow it, as a tank's do | **Done** (`near` in `speed`) |
+| Skyhammer's carpet bombing | Costs a point, from the first rank on | **Done** |
+| Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
+| Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
+| Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
+| EU Rocket Trooper | Guided missiles: within 200 of a vehicle or aircraft and after a second's aim, 40 twice a second until it is destroyed or 250 away; the computer's use them | **Done** (`lock` in `abilities.toml`) |
+| EU Sentry Drone | Sets up for a second before it fires, packs up for one before it drives, and gains no rank | **Done** (`deploy`) |
+| EU Heavy Assault Laser | While no missile comes its point laser burns soldiers within 65, 100 a second | **Done** (`burns` in `guard`) |
+| EU Commando's charges | 8 remote and 10 timed at most, one of them on a target, whichever kind; he walks 100 away from each | **Done** (`most`, `flees`) |
+| EU APC | Can be sent to clean an area, 300 around a spot | **Done** (`wash`) |
 | EU Sniper | Hidden while still, even shooting; detects at 200 | **Done** |
 
 ### The GLA's own
@@ -315,6 +330,7 @@ Read again in January 2027, each against the 1.04 data.
 | A building site | Starts at one hit point and gains as it is built | **Done.** Nor does anybody learn from knocking one down |
 | Building without a power plant | Half speed, the GLA all game (measured) | **Done** |
 | Short of power | What Zero Hour marks `POWERED` stops: Patriots and Gattling Cannons neither fire nor find who hides, Speaker Towers help nobody, superweapons neither charge nor fire and the particle beam goes out. All else works on, and everything still sees | **Done** (`needs_power`), the Eavesdropper too. The Gattling Cannon finds who hides within 200, ours as well |
+| Shock waves | Some explosions throw the units near them through the air: the bombs of two generals' Auroras, the Demolition General's trap, bunker busters, the largest powers. They fly off at the wave's force over their mass, tumble, and bounce; the drowned and the overturned die only if a second wave catches them in the air | **Done** (`thrown.rs`) for the bombs of Zenith and Skyhammer, the Blast Trap and Bunker Busters. Ours hold their fire meanwhile, and parked planes stay where they are |
 | Selling | About 6 s, the money at the end | **Done:** it can be shot down meanwhile, and then pays nothing |
 | Idle bulldozers | Repair what is damaged within 150 (the computer's 300) after 5 s, or clear mines there | **Done**, the GLA's workers too. Told to hold their position they stay |
 | Shut down | Microwave, interference, pulse bomb, hacker, saboteur, leaflets, a change of battle plan, a crew that is gone: the engine skips every update of what is disabled, unless it is only being carried (`GameLogic::update`, `getDisabledTypesToProcess`). So units and buildings find nobody who hides (`StealthDetectorUpdate`), though they still see, superweapons neither charge nor fire (`SpecialPowerModule`), the particle beam goes out and a Scud Storm's next rockets wait, as the building fires them itself. A nuclear missile that is off is off | **Done**, one rule for all (`Entity::works`). There a disabled command center can't call its powers either; ours only stops charging them |
