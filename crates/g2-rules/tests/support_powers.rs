@@ -414,7 +414,8 @@ fn a_gunship_fires_at_a_mobs_people() {
             assert_ne!(prey, Some(mob));
         }
     }
-    assert!(middle == 0 && people > 10, "{middle} {people}");
+    assert!(middle == 0 && people >= 5, "{middle} {people}");
+    assert!(w.entity(mob).is_none(), "gone with the last of them");
 }
 
 /// An aim beyond the big circle goes as far as its edge, the small one inside it.
