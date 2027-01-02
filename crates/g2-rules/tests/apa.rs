@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use g2_rules::generals::CRITICAL_MASS;
+use g2_rules::generals::{CRITICAL_MASS, IRON_TIDE, TEN_THOUSAND};
 use g2_rules::rules;
 use g2_sim::command::{Aim, Reject};
 use g2_sim::defs::{DamageKind, GeneralId, HP_SCALE, UpgradeId};
@@ -269,4 +269,191 @@ fn a_sunstorm_leaks() {
     let left = radiation(&w);
     assert_eq!(left.len(), 1);
     assert_eq!((left[0].radius, left[0].damage), (Fx::from_ratio(15, 4), 10 * HP_SCALE));
+}
+
+/// The slots of `who`'s powers and sciences are theirs to buy from the start.
+fn rich(general: GeneralId, forces: &[(u8, &str, i64, i64)]) -> World {
+    let mut w = scene(Some(general), forces);
+    let rules = Box::leak(Box::new(g2_sim::Rules {
+        ranks: &[(0, 30), (0, 0), (0, 0), (0, 0), (0, 0)],
+        missions: w.rules.missions,
+        ..*rules()
+    }));
+    let mut setup = rules.missions[0].setup(g2_rules::crater_ridge(), 1, None);
+    setup.players[0].general = Some(general);
+    w = World::with_mission(&setup, rules, g2_sim::mission::MissionId(0), g2_sim::mission::Difficulty::Normal);
+    w
+}
+
+fn drop_in(w: &mut World, sciences: &[&str], power: &str, unit: &str) -> Vec<EntityId> {
+    for s in sciences {
+        let science = w.rules.find_science(s).unwrap_or_else(|| panic!("no {s}"));
+        assert_eq!(order(w, P0, CommandKind::BuyScience { science }), vec![]);
+    }
+    let p = w.player(P0);
+    let slot = w.rules.support_powers(p.faction, p.general).iter().position(|p| p.name == power).unwrap() as u8;
+    assert_eq!(order(w, P0, CommandKind::Power { slot, at: V(200, 200) }), vec![]);
+    let unit = w.rules.own(w.player(P0).general, def(unit));
+    until(w, 60 * S, "the first", |w| !all(w, P0, unit).is_empty());
+    run(w, 10 * S);
+    all(w, P0, unit)
+}
+
+/// A general's veterans are veterans however they come: by parachute, and inside a new carrier. The third Infantry
+/// Drop brings eight and seven.
+#[test]
+fn whoever_comes_along_is_trained() {
+    let spotter = [(0, "APA Crane", 200, 225)];
+    let mut w = rich(IRON_TIDE, &spotter);
+    let tanks = drop_in(&mut w, &["Tank Drop 1"], "Tank Drop", "APA Warlord Tank");
+    assert!(!tanks.is_empty());
+    assert!(tanks.iter().all(|&t| w.rank(w.entity(t).unwrap()) == 1));
+
+    let mut w = rich(TEN_THOUSAND, &spotter);
+    let three = ["Infantry Drop 1", "Infantry Drop 2", "Infantry Drop 3"];
+    let men = drop_in(&mut w, &three, "Infantry Drop", "APA Red Guard");
+    assert_eq!(men.len(), 15);
+    assert!(men.iter().all(|&m| w.rank(w.entity(m).unwrap()) == 1));
+
+    let mut w = scene(Some(TEN_THOUSAND), &[(0, "APA War Factory", 60, 330), (0, "APA Power Plant", 110, 330)]);
+    let factory = the(&w, P0, "APA War Factory");
+    for (name, rider, count) in
+        [("APA Troop Carrier", "APA Red Guard", 8), ("APA Listening Post", "APA Tank Hunter", 3)]
+    {
+        let own = |n| rules().own(Some(TEN_THOUSAND), def(n));
+        let it = train(&mut w, factory, own(name));
+        let men = w.occupants(it);
+        assert_eq!(men.len(), count, "{name}");
+        for m in men {
+            let e = w.entity(m).unwrap();
+            assert_eq!((e.def, w.rank(e)), (own(rider), 1), "{name}");
+        }
+    }
+}
+
+/// Ten Thousand's carrier mends 2% a second of what is beside it, 4% once Subliminal Messaging is there, and has it
+/// fire a quarter faster.
+#[test]
+fn assault_carriers_cheer_those_beside_them() {
+    for subliminal in [false, true] {
+        let mut w = scene(
+            Some(TEN_THOUSAND),
+            &[
+                (0, "APA Troop Carrier", 200, 200),
+                (0, "APA Gatling Tank", 200, 210),
+                (0, "APA Tech Lab", 60, 300),
+                (0, "APA Power Plant", 110, 300),
+                (1, "EU Barracks", 230, 215),
+            ],
+        );
+        if subliminal {
+            research(&mut w, "Subliminal Messaging");
+        }
+        // They are cheered on once a second.
+        (0..S).for_each(|_| w.step());
+        let d = rules().def(w.entity(the(&w, P0, "APA Troop Carrier")).unwrap().def);
+        assert_eq!(d.aura.map(|a| (a.share, a.rate)), Some((2, 125)));
+        let (tank, target) = (first(&w, P0, def("APA Gatling Tank")), the(&w, P1, "EU Barracks"));
+        attack(&mut w, P0, vec![tank], target);
+        let at: Vec<u32> = hits(&mut w, tank, 4 * S).iter().map(|h| h.0).collect();
+        // 0.4 s over 1.25, then over 1.5.
+        assert_eq!(at[1] - at[0], if subliminal { 8 } else { 9 }, "{at:?}");
+    }
+}
+
+/// Ten Thousand's Air Transport takes eight soldiers and no vehicle, and only a bunker on top.
+#[test]
+fn their_transport_takes_eight_men() {
+    let mut forces = vec![(0, "APA Air Transport", 200, 200), (0, "APA Dragon Tank", 200, 230)];
+    forces.extend((0..9).map(|k| (0, "APA Red Guard", 170 + 6 * k, 215)));
+    let mut w = scene(Some(TEN_THOUSAND), &forces);
+    let (it, tank) = (the(&w, P0, "APA Air Transport"), the(&w, P0, "APA Dragon Tank"));
+    let men = all(&w, P0, rules().own(Some(TEN_THOUSAND), def("APA Red Guard")));
+    assert_eq!(
+        order(&mut w, P0, CommandKind::Garrison { units: vec![tank], container: it }),
+        vec![Reject::CannotGarrison]
+    );
+    order(&mut w, P0, CommandKind::Garrison { units: men, container: it });
+    until(&mut w, 30 * S, "eight inside", |w| w.occupants(it).len() == 8);
+    let names: Vec<_> = rules().def(w.entity(it).unwrap().def).abilities.iter().map(|a| a.name).collect();
+    assert_eq!(names, ["Battle Bunker", "Napalm Bomb"]);
+    let before = w.player(P0).credits;
+    assert_eq!(does(&mut w, it, "Battle Bunker", Aim::Here), vec![]);
+    assert_eq!(before - w.player(P0).credits, 500);
+    run(&mut w, 20 * S);
+    assert_eq!(rules().def(w.entity(it).unwrap().def).name, "APA Air Transport (Bunker)");
+    assert_eq!(w.occupants(it).len(), 8);
+}
+
+/// Their Commando gets $1500 and disables a vehicle from 300 away for 20 s; anybody else's $1000, and 150.
+#[test]
+fn their_commando_is_better() {
+    for (general, stolen, reaches) in [(None, 1_000, false), (Some(TEN_THOUSAND), 1_500, true)] {
+        let mut w = scene(
+            general,
+            &[
+                (0, "APA Commando", 200, 200),
+                (0, "APA Crane", 255, 215),
+                (1, "EU Aegis Tank", 268, 200),
+                (1, "EU Supply Center", 200, 255),
+            ],
+        );
+        let (him, depot) = (the(&w, P0, "APA Commando"), the(&w, P1, "EU Supply Center"));
+        let tank = the(&w, P1, "EU Aegis Tank");
+        let at = w.entity(him).unwrap().pos;
+        assert_eq!(does(&mut w, him, "Disable Vehicle", Aim::Unit(tank)), vec![]);
+        run(&mut w, 6 * S);
+        assert_eq!(w.entity(tank).unwrap().stunned() && w.entity(him).unwrap().pos == at, reaches, "{general:?}");
+        if reaches {
+            until(&mut w, 21 * S, "its end", |w| !w.entity(tank).unwrap().stunned());
+        }
+        let before = w.player(P0).credits;
+        assert_eq!(does(&mut w, him, "Steal Cash", Aim::Unit(depot)), vec![]);
+        until(&mut w, 60 * S, "the money", |w| w.player(P0).credits > before);
+        assert_eq!(w.player(P0).credits - before, stolen);
+    }
+}
+
+/// The three generals' Shadow Tanks stop a vehicle nobody pointed out to them, the APA's own wait to be told.
+#[test]
+fn generals_shadow_tanks_need_no_telling() {
+    for general in [None, Some(IRON_TIDE), Some(TEN_THOUSAND), Some(CRITICAL_MASS)] {
+        let mut w = scene(general, &[(0, "APA Shadow Tank", 200, 200), (1, "EU Bulldozer", 235, 200)]);
+        let it = the(&w, P1, "EU Bulldozer");
+        let stopped = (0..10 * S).any(|_| {
+            w.step();
+            w.entity(it).unwrap().stunned()
+        });
+        assert_eq!(stopped, general.is_some(), "{general:?}");
+    }
+}
+
+/// Tactical Nukes, from the silo: a Fighter's missile hits everybody within 50 for 150 and leaves radiation.
+#[test]
+fn tactical_nukes_are_small_nukes() {
+    let mut w = scene(
+        Some(CRITICAL_MASS),
+        &[
+            (0, "APA Airfield", 120, 200),
+            (0, "APA Nuclear Silo", 60, 270),
+            (0, "APA Power Plant", 60, 330),
+            (0, "APA Power Plant", 110, 330),
+            (0, "APA Crane", 260, 225),
+            (1, "EU Barracks", 260, 170),
+            (1, "EU Aegis Tank", 276, 170),
+        ],
+    );
+    research(&mut w, "Tactical Nukes");
+    let at = rules().own(Some(CRITICAL_MASS), def("APA Nuclear Silo"));
+    let upgrade = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Tactical Nukes").unwrap() as u16);
+    assert!(rules().def(at).researches.contains(&upgrade));
+    let (field, target, tank) = (the(&w, P0, "APA Airfield"), the(&w, P1, "EU Barracks"), the(&w, P1, "EU Aegis Tank"));
+    let whole = hp(&w, tank);
+    let plane = train(&mut w, field, rules().own(Some(CRITICAL_MASS), def("APA Fighter")));
+    attack(&mut w, P0, vec![plane], target);
+    until(&mut w, 60 * S, "the glow", |w| !radiation(w).is_empty());
+    let c = radiation(&w)[0];
+    assert_eq!((c.radius, c.damage, c.until - c.from), (Fx::from_ratio(25, 2), 15 * HP_SCALE, 30 * S));
+    run(&mut w, 2);
+    assert!(hp(&w, tank) < whole - 50, "{} of {whole}", hp(&w, tank));
 }
