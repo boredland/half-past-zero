@@ -89,7 +89,7 @@ fn a_cycle_climbs_with_every_rider() {
     for &(rider, cycle) in riders {
         let climb = rules().def(cycle).climbs.expect("climbs");
         let slow = if rider == GLA_TERRORIST { 2 } else { 1 };
-        assert_eq!(climb.speed.0 * slow, rules().def(GLA_CYCLE).climbs.unwrap().speed.0, "{rider:?}");
+        assert_eq!(climb.speed[0].0 * slow, rules().def(GLA_CYCLE).climbs.unwrap().speed[0].0, "{rider:?}");
         let mut w = wall(&[Force::new(1, cycle, 170, 200)]);
         let unit = first(&w, P1, cycle);
         go(&mut w, &[(1, cycle)], Vec2::from_int(240, 200));
