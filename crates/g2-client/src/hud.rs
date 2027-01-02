@@ -1761,6 +1761,10 @@ impl Slot {
             AbilityKind::Switch => (rules.def(d).other.as_ref().map_or(Icon::Missile, Icon::of_weapon), None),
             AbilityKind::Salvo { .. } if rules.def(d).floats => (Icon::Howitzer, None),
             AbilityKind::Salvo { blast, .. } => (Icon::of_bomb(&blast), None),
+            // Short Fuse's, beside what some of them set off already.
+            AbilityKind::Detonate { .. } if rules.def(d).abilities[n as usize].needs.is_some() => {
+                (Icon::ShortFuse, None)
+            }
             AbilityKind::Detonate { .. } | AbilityKind::TouchOff => (Icon::Blast, None),
             AbilityKind::Lay { .. } => (Icon::Mine, None),
             AbilityKind::Wall { .. } => (Icon::Fire, None),
