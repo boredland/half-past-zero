@@ -143,6 +143,8 @@ teams = [
 # it is dead, and only if what it can't do without (the fewest, where two numbers are given) can be trained. With
 # those it waits for the rest, `wait` seconds (100). `task`: "attack" leaves at the signal, "rush" as soon as it
 # is complete, "raid" for the enemy's collectors, "guard" stays. `way`: which of the map's ways to the enemy it goes.
+# `prey`: what it goes for first at the end of it, "supply" or "power"; what costs most and is near otherwise. `fitted`: what
+# those of it that can be fitted out are made into.
 # `gifts`: money out of nowhere, [when, how much]; `pays`: the same as it comes to build its first, second, ... of a
 # building; `expansion`: and a new supply center, `expands`: how long until the next one (Hard's GLA takes 45 to 90
 # seconds, this is the middle).
@@ -461,7 +463,7 @@ teams = [
     { wave = 5, task = "attack", way = "center", wait = 16, units = { eu_howitzer = [0, 2] } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { eu_howitzer = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { eu_howitzer = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", wait = 33, units = { eu_bomber = [2, 4] } },
+    { wave = 5, task = "attack", way = "back", wait = 33, prey = "power", units = { eu_bomber = [2, 4] } },
 ]
 
 [[hard]]
@@ -487,7 +489,7 @@ teams = [
     { wave = 5, task = "attack", way = "center", wait = 16, units = { eu_howitzer = [0, 2], eu_assault_apc = [0, 1], eu_railgun = [0, 1], eu_fox = [0, 2] } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { eu_howitzer = [0, 2], eu_assault_apc = [0, 1], eu_railgun = [0, 1], eu_fox = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { eu_howitzer = [0, 2], eu_assault_apc = [0, 1], eu_railgun = [0, 1], eu_fox = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", wait = 20, units = { eu_bomber = [2, 4] } },
+    { wave = 5, task = "attack", way = "back", wait = 20, prey = "power", units = { eu_bomber = [2, 4] } },
     { wave = 5, task = "guard", units = { eu_stealth = 2 } },
     { wave = 5, task = "guard", wait = 33, units = { eu_longbow = 2, eu_fighter = 1 } },
 ]
@@ -521,7 +523,7 @@ teams = [
     { wave = 5, task = "attack", way = "flank", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 5, task = "attack", way = "back", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
     { wave = 5, task = "attack", way = "center", units = { eu_aegis = [2, 5], eu_assault_apc = 1 } },
-    { wave = 5, task = "attack", way = "back", wait = 20, units = { eu_bomber = [2, 4] } },
+    { wave = 5, task = "attack", way = "back", wait = 20, prey = "power", units = { eu_bomber = [2, 4] } },
     { wave = 5, task = "guard", wait = 66, units = { eu_longbow = 2 } },
 ]
 
@@ -581,7 +583,7 @@ teams = [
     { wave = 3, task = "attack", way = "flank", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_fighter = [0, 4] } },
-    { wave = 3, task = "guard", wait = 33, units = { apa_transport = [0, 1] } },
+    { wave = 3, task = "guard", wait = 33, fitted = "apa_transport_gatling", units = { apa_transport = [0, 1] } },
     { wave = 3, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 3, task = "guard", units = { apa_shadow = 1 } },
     { wave = 4, task = "attack", way = "flank", units = { apa_warlord = [0, 4], apa_heavy_tank = [0, 1] } },
@@ -589,7 +591,7 @@ teams = [
     { wave = 4, task = "attack", way = "flank", units = { apa_sunstorm = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { apa_sunstorm = [0, 1] } },
     { wave = 4, task = "attack", way = "back", units = { apa_fighter = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { apa_transport = [0, 1], apa_gatling = [0, 2] } },
+    { wave = 4, task = "guard", wait = 66, fitted = "apa_transport_gatling", units = { apa_transport = [0, 1], apa_gatling = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_shadow = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { apa_warlord = [2, 4], apa_heavy_tank = 1, apa_shadow = 1 } },
@@ -599,8 +601,8 @@ teams = [
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { apa_sunstorm = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { apa_sunstorm = [0, 2] } },
     { wave = 5, task = "guard", units = { apa_shadow = 1 } },
-    { wave = 5, task = "attack", wait = 16, units = { apa_transport = 2 } },
-    { wave = 5, task = "guard", wait = 66, units = { apa_transport = [0, 1], apa_gatling = [0, 1] } },
+    { wave = 5, task = "attack", wait = 16, prey = "power", fitted = "apa_transport_gatling", units = { apa_transport = 2 } },
+    { wave = 5, task = "guard", wait = 66, fitted = "apa_transport_gatling", units = { apa_transport = [0, 1], apa_gatling = [0, 1] } },
     { wave = 5, task = "guard", units = { apa_fighter = [0, 2] } },
 ]
 
@@ -661,7 +663,7 @@ teams = [
     { wave = 3, task = "attack", way = "flank", units = { apa_tank_hunter = [0, 5], apa_red_guard = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_troop_carrier = [0, 2], apa_tank_hunter = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_fighter = [0, 4] } },
-    { wave = 3, task = "guard", wait = 33, units = { apa_transport = [0, 1] } },
+    { wave = 3, task = "guard", wait = 33, fitted = "apa_transport_speaker", units = { apa_transport = [0, 1] } },
     { wave = 3, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 3, task = "guard", units = { apa_shadow = 1 } },
     { wave = 4, task = "attack", way = "flank", units = { apa_red_guard = [0, 8], apa_troop_carrier = [0, 1] } },
@@ -697,7 +699,7 @@ teams = [
     { wave = 3, task = "attack", way = "flank", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_warlord = [0, 5] } },
     { wave = 3, task = "attack", way = "center", units = { apa_fighter = [0, 4] } },
-    { wave = 3, task = "guard", wait = 33, units = { apa_transport = [0, 1] } },
+    { wave = 3, task = "guard", wait = 33, fitted = "apa_transport_speaker", units = { apa_transport = [0, 1] } },
     { wave = 3, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 3, task = "guard", units = { apa_shadow = 1 } },
     { wave = 4, task = "attack", way = "flank", units = { apa_warlord = [0, 4], apa_heavy_tank = [0, 1] } },
@@ -705,7 +707,7 @@ teams = [
     { wave = 4, task = "attack", way = "flank", units = { apa_sunstorm = [0, 1], apa_tank_hunter = [0, 2] } },
     { wave = 4, task = "attack", way = "back", units = { apa_sunstorm = [0, 1], apa_tank_hunter = [0, 2] } },
     { wave = 4, task = "attack", way = "back", units = { apa_fighter = [0, 2] } },
-    { wave = 4, task = "guard", wait = 66, units = { apa_transport = [0, 1] } },
+    { wave = 4, task = "guard", wait = 66, fitted = "apa_transport_speaker", units = { apa_transport = [0, 1] } },
     { wave = 4, task = "guard", units = { apa_fighter = [0, 2] } },
     { wave = 4, task = "guard", units = { apa_shadow = 1 } },
     { wave = 5, task = "attack", way = "flank", units = { apa_warlord = [2, 4], apa_heavy_tank = 1, apa_shadow = 1 } },
@@ -750,11 +752,11 @@ teams = [
     { wave = 5, task = "attack", way = "back", units = { gla_battle_bus = 1, gla_rpg = 8 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_artillery = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_artillery = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", units = { gla_cycle = 1 } },
-    { wave = 5, task = "attack", way = "flank", units = { gla_cycle = 1 } },
-    { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "center", wait = 16, units = { gla_bomb_truck = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", prey = "power", units = { gla_cycle = 1 } },
+    { wave = 5, task = "attack", way = "flank", prey = "power", units = { gla_cycle = 1 } },
+    { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 2] } },
     { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { gla_mob = [0, 2] } },
 ]
@@ -804,11 +806,11 @@ teams = [
     { wave = 5, task = "attack", way = "back", units = { gla_battle_bus = 1, gla_rpg = 8 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_artillery = [0, 3] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_artillery = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", units = { gla_terrorist = 1 } },
-    { wave = 5, task = "attack", way = "flank", units = { gla_terrorist = 1 } },
-    { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "center", wait = 16, units = { gla_bomb_truck = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", prey = "power", units = { gla_terrorist = 1 } },
+    { wave = 5, task = "attack", way = "flank", prey = "power", units = { gla_terrorist = 1 } },
+    { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 2] } },
     { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { gla_mob = [1, 2] } },
 ]
@@ -849,11 +851,11 @@ teams = [
     { wave = 5, task = "attack", way = "back", units = { gla_gun_truck = [2, 6] } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_rocket_buggy = [0, 3] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_rocket_buggy = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", units = { gla_terrorist = 1 } },
-    { wave = 5, task = "attack", way = "flank", units = { gla_terrorist = 1 } },
-    { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "center", wait = 16, units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", prey = "power", units = { gla_terrorist = 1 } },
+    { wave = 5, task = "attack", way = "flank", prey = "power", units = { gla_terrorist = 1 } },
+    { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 1] } },
     { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { gla_mob = [1, 2] } },
 ]
@@ -904,11 +906,11 @@ teams = [
     { wave = 5, task = "attack", way = "back", units = { gla_cycle = 3 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_artillery = [0, 3] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_artillery = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", units = { gla_terrorist = 1 } },
-    { wave = 5, task = "attack", way = "flank", units = { gla_terrorist = 1 } },
-    { wave = 5, task = "attack", way = "flank", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "back", wait = 16, units = { gla_bomb_truck = [0, 1] } },
-    { wave = 5, task = "attack", way = "center", wait = 16, units = { gla_bomb_truck = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", prey = "power", units = { gla_terrorist = 1 } },
+    { wave = 5, task = "attack", way = "flank", prey = "power", units = { gla_terrorist = 1 } },
+    { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { gla_bomb_truck = [0, 1] } },
+    { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { gla_bomb_truck = [0, 2] } },
     { wave = 5, task = "guard", wait = 66, units = { gla_gun_truck = [0, 2] } },
     { wave = 5, task = "attack", way = "center", units = { gla_mob = [1, 2] } },
 ]
@@ -945,11 +947,11 @@ teams = [
     { wave = 5, task = "attack", way = "back", units = { aoc_hand_me_down = 1, aoc_can_opener = 8 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { aoc_budget_cruise = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { aoc_budget_cruise = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", units = { aoc_doorstop = 1 } },
-    { wave = 5, task = "attack", way = "flank", units = { aoc_doorstop = 1 } },
-    { wave = 5, task = "attack", way = "flank", wait = 16, units = { aoc_delivery = [0, 1] } },
-    { wave = 5, task = "attack", way = "back", wait = 16, units = { aoc_delivery = [0, 1] } },
-    { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_delivery = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", prey = "power", units = { aoc_doorstop = 1 } },
+    { wave = 5, task = "attack", way = "flank", prey = "power", units = { aoc_doorstop = 1 } },
+    { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { aoc_delivery = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { aoc_delivery = [0, 1] } },
+    { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { aoc_delivery = [0, 2] } },
     { wave = 5, task = "guard", wait = 66, units = { aoc_doorstop = [0, 2] } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_gamer = [0, 2] } },
 ]
@@ -988,18 +990,19 @@ teams = [
     { wave = 5, task = "attack", way = "back", units = { aoc_doorstop = 1, aoc_can_opener = 8 } },
     { wave = 5, task = "attack", way = "flank", wait = 16, units = { aoc_budget_cruise = [0, 2] } },
     { wave = 5, task = "attack", way = "back", wait = 16, units = { aoc_budget_cruise = [0, 2] } },
-    { wave = 5, task = "attack", way = "back", units = { aoc_doorstop = 1 } },
-    { wave = 5, task = "attack", way = "flank", units = { aoc_doorstop = 1 } },
-    { wave = 5, task = "attack", way = "flank", wait = 16, units = { aoc_delivery = [0, 1] } },
-    { wave = 5, task = "attack", way = "back", wait = 16, units = { aoc_delivery = [0, 1] } },
-    { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_delivery = [0, 2] } },
+    { wave = 5, task = "attack", way = "back", prey = "power", units = { aoc_doorstop = 1 } },
+    { wave = 5, task = "attack", way = "flank", prey = "power", units = { aoc_doorstop = 1 } },
+    { wave = 5, task = "attack", way = "flank", wait = 16, prey = "power", units = { aoc_delivery = [0, 1] } },
+    { wave = 5, task = "attack", way = "back", wait = 16, prey = "power", units = { aoc_delivery = [0, 1] } },
+    { wave = 5, task = "attack", way = "center", wait = 16, prey = "supply", units = { aoc_delivery = [0, 2] } },
     { wave = 5, task = "guard", wait = 66, units = { aoc_doorstop = [0, 2] } },
     { wave = 5, task = "attack", way = "center", wait = 16, units = { aoc_gamer = [0, 2] } },
 ]
 
 # Teams of Normal's and Hard's that answer what the enemy does, before any wave's: `inside`: once so many of a kind are in
 # the base, or `has`: once the enemy has so many. "guard" stays, "join" goes along with the next that attacks, and of
-# those there is one at a time. `many`: so many such teams at once; `refills`: each it loses is replaced at once.
+# those there is one at a time. `many`: so many such teams at once; `refills`: each it loses is replaced at once. To anything
+# "crewless" on the map it sends somebody who gets in ("board") and fights with it.
 #
 # src: the "Alert Invasion", "Complimentary" and "Air Defender" teams in Zero Hour's SkirmishScripts.scb. Generals whose
 # teams differ in a unit or two share their side's. Those against stealth are left to the one that looks for it.
@@ -1007,6 +1010,7 @@ teams = [
 [[answers]]
 faction = "eu"
 teams = [
+    { to = "crewless", task = "board", units = { eu_ranger = 1 } },
     { to = "tanks", inside = 3, task = "guard", many = 5, refills = true, wait = 6, units = { eu_rockets = [0, 2] } },
     { to = "vehicles", inside = 3, task = "guard", many = 2, refills = true, wait = 6, units = { eu_rockets = [0, 1], eu_aegis = [0, 1] } },
     { to = "soldiers", inside = 5, task = "guard", many = 5, refills = true, wait = 6, units = { eu_ranger = [0, 2] } },
@@ -1027,6 +1031,7 @@ teams = [
 faction = "eu"
 generals = ["skyhammer"]
 teams = [
+    { to = "crewless", task = "board", units = { eu_ranger = 1 } },
     { to = "tanks", inside = 3, task = "guard", many = 5, refills = true, wait = 6, units = { eu_rockets = [0, 2] } },
     { to = "vehicles", inside = 3, task = "guard", many = 2, refills = true, wait = 6, units = { eu_rockets = [0, 1], eu_fox = [0, 1] } },
     { to = "soldiers", inside = 5, task = "guard", many = 5, refills = true, wait = 6, units = { eu_ranger = [0, 2] } },
@@ -1046,6 +1051,7 @@ teams = [
 [[answers]]
 faction = "apa"
 teams = [
+    { to = "crewless", task = "board", units = { apa_red_guard = 2 } },
     { to = "soldiers", inside = 5, task = "guard", many = 2, units = { apa_red_guard = 2 } },
     { to = "tanks", inside = 3, task = "guard", units = { apa_tank_hunter = 2, apa_warlord = 1 } },
     { to = "tanks", inside = 3, task = "guard", many = 2, units = { apa_tank_hunter = 2 } },
@@ -1066,6 +1072,7 @@ teams = [
 faction = "apa"
 generals = ["iron_tide"]
 teams = [
+    { to = "crewless", task = "board", units = { apa_red_guard = 2 } },
     { to = "soldiers", inside = 5, task = "guard", many = 2, units = { apa_red_guard = 2 } },
     { to = "tanks", inside = 3, task = "guard", units = { apa_tank_hunter = 2, apa_warlord = 1 } },
     { to = "tanks", inside = 3, task = "guard", many = 2, units = { apa_tank_hunter = 2 } },
@@ -1084,6 +1091,7 @@ teams = [
 faction = "apa"
 generals = ["ten_thousand"]
 teams = [
+    { to = "crewless", task = "board", units = { apa_red_guard = 2 } },
     { to = "soldiers", inside = 1, task = "guard", many = 2, units = { apa_red_guard = 2 } },
     { to = "tanks", inside = 1, task = "guard", units = { apa_tank_hunter = 3 } },
     { to = "tanks", inside = 1, task = "guard", many = 2, units = { apa_tank_hunter = 2 } },
@@ -1101,6 +1109,7 @@ teams = [
 [[answers]]
 faction = "gla"
 teams = [
+    { to = "crewless", task = "board", units = { gla_rebel = 1 } },
     { to = "tanks", inside = 1, task = "guard", many = 2, units = { gla_rpg = 2 } },
     { to = "vehicles", inside = 1, task = "guard", units = { gla_rpg = 2, gla_scorpion = 1 } },
     { to = "soldiers", inside = 1, task = "guard", units = { gla_mobile_chemist = 2, gla_rebel = 2 } },
@@ -1121,6 +1130,7 @@ teams = [
 [[answers]]
 faction = "aoc"
 teams = [
+    { to = "crewless", task = "board", units = { aoc_volunteer = 1 } },
     { to = "tanks", inside = 1, task = "guard", many = 2, units = { aoc_can_opener = 2 } },
     { to = "vehicles", inside = 1, task = "guard", units = { aoc_can_opener = 2, aoc_hand_me_down = 1 } },
     { to = "soldiers", inside = 1, task = "guard", units = { aoc_beekeeper = 2, aoc_volunteer = 2 } },
@@ -1142,6 +1152,7 @@ teams = [
 faction = "aoc"
 generals = ["hive_mind"]
 teams = [
+    { to = "crewless", task = "board", units = { aoc_volunteer = 1 } },
     { to = "tanks", inside = 1, task = "guard", many = 2, units = { aoc_can_opener = 2 } },
     { to = "vehicles", inside = 1, task = "guard", units = { aoc_can_opener = 2, aoc_doorstop = 1 } },
     { to = "soldiers", inside = 1, task = "guard", units = { aoc_beekeeper = 2, aoc_volunteer = 2 } },
@@ -1156,4 +1167,109 @@ teams = [
     { to = "soldiers", has = 25, task = "join", wait = 166, units = { aoc_volunteer = [0, 2] } },
     { to = "aircraft", has = 5, task = "join", wait = 100, units = { aoc_doorstop = [0, 2] } },
     { to = "aircraft", has = 5, task = "join", wait = 100, units = { aoc_can_opener = [2, 4] } },
+]
+
+# What each spends its general's points on in a skirmish, Easy too: one of its lists, drawn at the start, each thing on
+# it as soon as it can be bought, the first first.
+#
+# src: `SkillSet1` and `SkillSet2` of each side in Zero Hour's Default/AIData.ini, without what its general can't buy here
+# (green_wind's SCUD Launcher). The AntiOrcCoalition's are ours, after the GLA's.
+
+[[sciences]]
+faction = "eu"
+lists = [
+    ["eu_laser", "eu_stealth", "eu_strike_1", "eu_strike_2", "eu_strike_3", "eu_gunship", "eu_fuel_air_bomb"],
+    ["eu_laser", "eu_stealth", "eu_sniper", "eu_paradrop_1", "eu_paradrop_2", "eu_paradrop_3", "eu_fuel_air_bomb"],
+]
+
+[[sciences]]
+faction = "eu"
+generals = ["skyhammer"]
+lists = [
+    ["eu_strike_1", "eu_strike_2", "eu_strike_3", "eu_gunship_1", "eu_gunship_2", "eu_gunship_3", "eu_fuel_air_bomb"],
+    ["eu_gunship_1", "eu_gunship_2", "eu_paradrop_1", "eu_paradrop_2", "eu_paradrop_3", "eu_gunship_3", "eu_fuel_air_bomb"],
+]
+
+[[sciences]]
+faction = "eu"
+generals = ["prism"]
+lists = [
+    ["eu_stealth", "eu_sniper", "eu_strike_1", "eu_strike_2", "eu_strike_3", "eu_gunship", "eu_fuel_air_bomb"],
+]
+
+[[sciences]]
+faction = "eu"
+generals = ["zenith"]
+lists = [
+    ["eu_stealth", "eu_strike_1", "eu_strike_2", "eu_gunship_1", "eu_gunship_2", "eu_gunship_3", "eu_fuel_air_bomb"],
+    ["eu_stealth", "eu_gunship_1", "eu_gunship_2", "eu_gunship_3", "eu_strike_1", "eu_strike_2", "eu_fuel_air_bomb"],
+]
+
+[[sciences]]
+faction = "apa"
+lists = [
+    ["apa_sunstorm", "apa_artillery", "apa_mines", "apa_barrage_1", "apa_barrage_2", "apa_barrage_3", "apa_emp"],
+    ["apa_red_guard", "apa_sunstorm", "apa_barrage_1", "apa_barrage_2", "apa_barrage_3", "apa_carpet", "apa_emp"],
+]
+
+[[sciences]]
+faction = "apa"
+generals = ["iron_tide"]
+lists = [
+    ["apa_warlord", "apa_tank_drop_1", "apa_tank_drop_2", "apa_tank_drop_3", "apa_frenzy_1", "apa_carpet", "apa_emp"],
+    ["apa_warlord", "apa_tank_drop_1", "apa_tank_drop_2", "apa_tank_drop_3", "apa_barrage_1", "apa_carpet", "apa_emp"],
+]
+
+[[sciences]]
+faction = "apa"
+generals = ["ten_thousand"]
+lists = [
+    ["apa_red_guard", "apa_infantry_drop_1", "apa_infantry_drop_2", "apa_infantry_drop_3", "apa_barrage_1", "apa_carpet", "apa_emp"],
+    ["apa_red_guard", "apa_infantry_drop_1", "apa_infantry_drop_2", "apa_infantry_drop_3", "apa_mines", "apa_carpet", "apa_emp"],
+]
+
+[[sciences]]
+faction = "apa"
+generals = ["critical_mass"]
+lists = [
+    ["apa_red_guard", "apa_mines", "apa_barrage_1", "apa_frenzy_1", "apa_frenzy_2", "apa_frenzy_3", "apa_emp"],
+    ["apa_red_guard", "apa_mines", "apa_barrage_1", "apa_barrage_2", "apa_barrage_3", "apa_carpet", "apa_emp"],
+]
+
+[[sciences]]
+faction = "gla"
+lists = [
+    ["gla_artillery", "gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_sneak_attack", "gla_scrambler", "gla_anthrax"],
+    ["gla_artillery", "gla_bounty_1", "gla_bounty_2", "gla_ambush_1", "gla_sneak_attack", "gla_anthrax", "gla_scrambler"],
+]
+
+[[sciences]]
+faction = "gla"
+generals = ["short_fuse"]
+lists = [
+    ["gla_artillery", "gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_ambush_1", "gla_sneak_attack", "gla_anthrax"],
+    ["gla_artillery", "gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_ambush_1", "gla_anthrax", "gla_sneak_attack"],
+]
+
+[[sciences]]
+faction = "gla"
+generals = ["mirage"]
+lists = [
+    ["gla_scrambler", "gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_ambush_1", "gla_sneak_attack", "gla_anthrax"],
+    ["gla_scrambler", "gla_ambush_1", "gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_sneak_attack", "gla_anthrax"],
+]
+
+[[sciences]]
+faction = "gla"
+generals = ["green_wind"]
+lists = [
+    ["gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_ambush_1", "gla_sneak_attack", "gla_anthrax"],
+    ["gla_ambush_1", "gla_bounty_1", "gla_bounty_2", "gla_bounty_3", "gla_anthrax", "gla_sneak_attack"],
+]
+
+[[sciences]]
+faction = "aoc"
+lists = [
+    ["aoc_basic_training", "aoc_loot_1", "aoc_loot_2", "aoc_loot_3", "aoc_attack_1", "aoc_run", "aoc_cobweb"],
+    ["aoc_swarm_practice", "aoc_attack_1", "aoc_loot_1", "aoc_loot_2", "aoc_loot_3", "aoc_cobweb", "aoc_run"],
 ]
