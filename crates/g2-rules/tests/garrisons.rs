@@ -237,9 +237,11 @@ fn some_get_out_of_a_wreck() {
     ] {
         let side = |d| rules().def(d).faction.unwrap();
         // The tanks are too close to turn on the men before they are counted.
+        // An empty wreck is gone in a second.
+        let beside = if lost.is_none() { 189 } else { 180 };
         let forces = [
             Force::new(0, hold, 200, 120),
-            Force::new(0, man, 180, 120).times(2),
+            Force::new(0, man, beside, 120).times(2),
             Force::new(1, foe, 200, 160).times(4),
         ];
         let mut w = town([side(hold), side(foe)], &forces).w;

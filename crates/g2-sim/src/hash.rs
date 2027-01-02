@@ -314,6 +314,7 @@ impl World {
                 (8, e.launch_at.map(u64::from)),
                 (9, e.fitted.then_some(1)),
                 (10, (e.gun_at != 0).then_some(e.gun_at as u64)),
+                (12, e.soaking.map(|s| (s.0 as u64) << 32 | (s.1 as u64) << 16 ^ s.2 as u64)),
                 (11, e.trap.map(|t| (t.0.0 as u64) << 32 | t.1.damage as u64)),
                 (12, e.leaves.map(|c| (c.index as u64) << 32 | c.generation as u64)),
                 (13, (e.exit_at != 0).then_some(e.exit_at as u64)),

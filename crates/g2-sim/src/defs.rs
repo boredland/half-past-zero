@@ -148,6 +148,29 @@ pub enum DamageKind {
 }
 
 impl DamageKind {
+    /// Whether who dies of it takes what they carry along (`Def::disarmed`).
+    ///
+    /// src: the `DeathType` of Zero Hour's weapons by their `DamageType`, and the `DeathTypes` of the
+    /// Terrorist's `FireWeaponWhenDeadBehavior`: SUICIDED, CRUSHED, SPLATTED, LASERED, BURNED and EXPLODED. All
+    /// but one or two weapons of each kind agree.
+    pub fn sets_off(self) -> bool {
+        use DamageKind::*;
+        matches!(
+            self,
+            InfantryMissile
+                | JetMissile
+                | StealthJetMissile
+                | Explosion
+                | Bomb
+                | Flame
+                | Microwave
+                | Laser
+                | ParticleBeam
+                | Crush
+                | Mine
+        )
+    }
+
     pub const ALL: [DamageKind; 23] = [
         DamageKind::SmallArms,
         DamageKind::Gatling,
@@ -670,6 +693,10 @@ pub enum AbilityKind {
     /// order, its turret swinging `sweep` to either side of it. What each shot leaves there moves on
     /// the way it was fired by `creeps` a tick (`World::spray`).
     Wall { weapon: &'static Weapon, sweep: Angle, creeps: Fx },
+    /// Poisoned ground: the unit fires `weapon` at a point until it gets another order, and then leaves what
+    /// the weapon leaves (`Weapon::residue`) where it stands, for `stays` times as long as it fired and `most`
+    /// at most (`World::soak`).
+    Taint { weapon: &'static Weapon, stays: u32, most: u32 },
     /// A combat drop: those aboard who can go down ropes to a spot or onto a house (`ropes.rs`).
     Drop,
 }
@@ -801,7 +828,7 @@ impl AbilityKind {
             | AbilityKind::Plan(_) => AbilityAim::Here,
             AbilityKind::Scan { .. } | AbilityKind::Clear { .. } => AbilityAim::At(None),
             AbilityKind::Salvo { range, .. } | AbilityKind::Lay { range, .. } => AbilityAim::At(Some(range)),
-            AbilityKind::Wall { weapon, .. } => AbilityAim::At(Some(weapon.range)),
+            AbilityKind::Wall { weapon, .. } | AbilityKind::Taint { weapon, .. } => AbilityAim::At(Some(weapon.range)),
             AbilityKind::Act { range, act, .. } => AbilityAim::Do(range, act),
             AbilityKind::Drop => AbilityAim::Down,
         }
@@ -1066,6 +1093,10 @@ pub struct Def {
     pub armed_by: Option<UpgradeId>,
     /// What it leaves standing where it is destroyed, its occupants inside (the Battle Bus).
     pub wreck: Option<DefId>,
+    /// What those inside lose as it becomes its `wreck`, in percent of their hit points when whole.
+    pub wreck_harm: i32,
+    /// How long it stands with nobody in it: for good if zero.
+    pub crumbles: u32,
     /// Destroyed, it leaves a hole and goes up again by itself (`crate::holes`).
     pub rebuilt: Option<Rebuilt>,
     /// What it makes of salvage crates, one after the other (`crate::salvage`).
@@ -1119,6 +1150,13 @@ pub struct Def {
     pub blast_by: Option<UpgradeId>,
     /// How long after it is gone its `blast` goes off: at once without it.
     pub blast_delay: u32,
+    /// Whoever shoots, poisons or stabs it has disarmed it: its `blast` goes off only by its own doing, or
+    /// with what blows up, burns or crushes it (`DamageKind::sets_off`).
+    pub disarmed: bool,
+    /// At the top rank it has what this research does for it, researched or not.
+    pub masters: Option<UpgradeId>,
+    /// What it learns from a building captured and from money stolen (Zero Hour's `AwardXPForTriggering`).
+    pub learns: u32,
     /// What its `blast` is once its player has researched this.
     pub better_blast: Option<(UpgradeId, Blast)>,
     /// The weapon it has in place of the first once switched over (`AbilityKind::Switch`).

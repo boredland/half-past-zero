@@ -78,7 +78,7 @@ id = "anthrax_beta"
 name = "Anthrax Beta"
 cost = 2500
 research_time = 30
-effects = [{ unit = "gla_mobile_chemist", effect = "damage", percent = 125 }, { unit = "gla_artillery", effect = "clouds", percent = 125 }]
+effects = [{ unit = "gla_mobile_chemist", effect = "damage", percent = 125 }, { units = ["gla_artillery", "gla_mobile_chemist", "gla_bomb_truck"], effect = "clouds", percent = 125 }]
 
 # src: Zero Hour, as all that follow.
 [[upgrade]]

@@ -79,6 +79,11 @@ fn lies(c: g2_sim::defs::Residue) -> String {
     format!("{what}, {} a second for {}", shown(a_second), seconds(c.ticks))
 }
 
+/// The same of ground that somebody has poisoned: how bad it is, not for how long.
+fn lies_there(c: g2_sim::defs::Residue) -> String {
+    format!("poisoned, {} a second,", shown(c.damage * g2_sim::TICKS_PER_SECOND as i32 / c.every as i32))
+}
+
 /// What a kind of damage is for, by Zero Hour's armour tables.
 fn against(kind: g2_sim::defs::DamageKind) -> &'static str {
     use g2_sim::defs::DamageKind::*;
@@ -194,6 +199,15 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
     let r = |f: g2_sim::Fx| f.to_f32().round();
     match kind {
         AbilityKind::Detonate { .. } => "self-destruct".to_owned(),
+        AbilityKind::Taint { weapon: w, stays, most } => {
+            let c = w.residue.map_or(String::new(), lies_there);
+            format!(
+                "sprays the ground around until told otherwise, {} a second to all there; afterwards the ground stays {c} \
+                 for {stays} times as long, {} at most",
+                shown(w.damage * g2_sim::TICKS_PER_SECOND as i32 / w.cooldown_ticks.max(1) as i32),
+                seconds(most)
+            )
+        }
         AbilityKind::Act { range, ticks, act } => {
             use g2_sim::defs::Act;
             let what = match act {

@@ -8,9 +8,6 @@ use crate::entity::{EntityId, Order, PlayerId, Route};
 use crate::fixed::Fx;
 use crate::world::{Event, PendingBlast, ShellSource, World};
 
-/// src: Zero Hour's `AwardXPForTriggering` for a building captured and for money stolen.
-const EXPERIENCE: u32 = 20;
-
 impl World {
     /// Whether `act` can be done to `target` as it stands.
     pub(crate) fn can_do(&self, act: Act, target: EntityId) -> bool {
@@ -154,13 +151,14 @@ impl World {
             let t = self.entities.get(target).unwrap();
             (t.pos, t.def)
         };
+        let learns = self.rules.def(self.entities.get(unit).unwrap().def).learns;
         match act {
             Act::Trap { blast } => self.entities.get_mut(target).unwrap().trap = Some((player, blast)),
             Act::Capture if self.spring_trap(target, Some(unit)) => return,
             Act::Capture => {
                 self.hand_over(target, Some(player));
                 self.took(target, player);
-                self.gain_experience(unit, EXPERIENCE);
+                self.gain_experience(unit, learns);
             }
             Act::Hijack => {
                 self.hand_over(target, Some(player));
@@ -180,7 +178,7 @@ impl World {
             Act::Disable { ticks, .. } => self.stun(target, ticks),
             Act::Steal { credits } => {
                 self.steal(player, victim, credits);
-                self.gain_experience(unit, EXPERIENCE);
+                self.gain_experience(unit, learns);
             }
             Act::Sabotage { ticks, network, credits } => {
                 use crate::defs::Sabotaged;

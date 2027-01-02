@@ -156,6 +156,9 @@ impl World {
         if let (AbilityKind::Wall { weapon, sweep, creeps }, Aim::Point(at)) = (a.kind, aim) {
             return (self.spray(id, slot, at, *weapon, [sweep.0 as i64, creeps.0], speed), order);
         }
+        if let (AbilityKind::Taint { weapon, .. }, Aim::Point(at)) = (a.kind, aim) {
+            return (self.soak(id, slot, at, *weapon, speed), order);
+        }
         if a.kind == AbilityKind::Drop {
             return self.drop_step(id, slot, aim, pos, speed);
         }
@@ -260,9 +263,11 @@ impl World {
                     b.lands = tick + 1;
                 }
             }
-            AbilityKind::Earn { .. } | AbilityKind::Clear { .. } | AbilityKind::Wall { .. } | AbilityKind::Drop => {
-                unreachable!("done step by step")
-            }
+            AbilityKind::Earn { .. }
+            | AbilityKind::Clear { .. }
+            | AbilityKind::Wall { .. }
+            | AbilityKind::Taint { .. }
+            | AbilityKind::Drop => unreachable!("done step by step"),
             _ => self.use_outfit(id, a, aim, owner),
         }
         self.events.push(Event::AbilityUsed { player: owner, unit: id, def, slot, at });

@@ -566,6 +566,8 @@ pub struct World {
     pub(crate) shots: Vec<Shot>,
     /// Interference and marks dealt this tick, applied with the shots. Empty between ticks.
     pub(crate) touches: Vec<(EntityId, Touch)>,
+    /// Who was killed this tick without what sets them off (`Def::disarmed`), for `cleanup`.
+    pub(crate) disarmed: Vec<EntityId>,
     /// What units have done with their hands this tick (`Act`): who, to what.
     pub(crate) acts: Vec<(EntityId, EntityId, crate::defs::Act)>,
     /// Shells in flight, in firing order.
@@ -756,6 +758,7 @@ impl World {
             roads: Default::default(),
             shots: Vec::new(),
             touches: Vec::new(),
+            disarmed: Vec::new(),
             acts: Vec::new(),
             shells: Vec::new(),
             bolts: Vec::new(),
@@ -910,6 +913,7 @@ impl World {
             switched: false,
             disguise: None,
             fitting: None,
+            soaking: None,
             rigged: None,
             carrier: None,
             crew_lost: 0,
@@ -1280,6 +1284,12 @@ impl World {
         self.first_weapon(e).map(|w| self.unit_weapon(e, w))
     }
 
+    /// The research `e` does without, having reached the top rank (`Def::masters`).
+    pub(crate) fn mastered(&self, e: &Entity) -> Option<crate::defs::UpgradeId> {
+        let owner = e.owner?;
+        self.rules.def(e.def).masters.filter(|&u| self.rank(e) >= 3 && !self.has(owner, u))
+    }
+
     /// `unit_weapon`, or with `on_top` for one of its guns on top (`Def::guns`).
     fn bettered(&self, e: &Entity, mut w: crate::defs::Weapon, on_top: bool) -> crate::defs::Weapon {
         let (mut damage, mut rate, mut range) = (100, 100, 100);
@@ -1299,7 +1309,9 @@ impl World {
         let horde = self.rules.def(e.def).horde.filter(|_| e.massed);
         rate += horde.map_or(0, |h| h.rate - 100);
         if let Some(owner) = e.owner {
-            for x in self.effects(owner, e.def) {
+            let mastered = self.mastered(e).into_iter().flat_map(|u| self.rules.upgrade(u).effects.iter());
+            let mastered = mastered.filter(|&&(d, _)| self.rules.counts_as(e.def, d)).map(|&(_, x)| x);
+            for x in self.effects(owner, e.def).chain(mastered) {
                 match x {
                     Effect::Horde { percent } if horde.is_some() => rate += percent - 100,
                     Effect::Damage { percent, top, ground } if top == on_top => {
@@ -1325,7 +1337,8 @@ impl World {
         }
         if let Some(g) = self.gear_of(e) {
             damage += g.percent - 100;
-            damage += g.with.filter(|w| e.owner.is_some_and(|o| self.has(o, w.0))).map_or(0, |w| w.1 - 100);
+            let has = |u| e.owner.is_some_and(|o| self.has(o, u)) || self.mastered(e) == Some(u);
+            damage += g.with.filter(|w| has(w.0)).map_or(0, |w| w.1 - 100);
         }
         damage += e.status_percent(StatusKind::Damage) - 100;
         rate += e.status_percent(StatusKind::Rate) - 100;
@@ -1635,6 +1648,7 @@ impl World {
                 }
             }
         }
+        self.let_soak();
         self.make_way();
         self.step_ropes();
         // Shells fired on earlier ticks land before this tick's shots are applied, so their
@@ -1910,9 +1924,17 @@ impl World {
         };
         let occupants = self.occupants(id);
         let new = self.spawn_owned(into, owner, pos);
-        self.entities.get_mut(new).unwrap().gear = gear;
+        let (w, down) = (self.entities.get_mut(new).unwrap(), self.tick + THROWN);
+        w.gear = gear;
+        w.busy_until = down;
+        let harm = self.rules.def(def).wreck_harm as i64;
         for u in occupants {
-            self.entities.get_mut(u).unwrap().inside = Some(new);
+            let lost = (self.max_hp(self.entities.get(u).unwrap()) as i64 * harm / 100) as i32;
+            let m = self.entities.get_mut(u).unwrap();
+            m.inside = Some(new);
+            let lived = m.hp > 0;
+            m.hp -= lost;
+            self.stats[owner.0 as usize].units_lost += (lived && m.hp <= 0) as u32;
         }
         self.entities.despawn(id);
         self.events.push(Event::Transformed { player: owner, from: def, into, at: pos });
@@ -5321,7 +5343,7 @@ impl World {
 
     /// Unit `id` gains `ranks` veterancy ranks, as far as rank 3: its experience rises to the
     /// new rank's threshold.
-    pub(crate) fn promote(&mut self, id: EntityId, ranks: u8) {
+    pub fn promote(&mut self, id: EntityId, ranks: u8) {
         let e = self.entities.get(id).unwrap();
         let Some(v) = self.rules.def(e.def).veterancy.filter(|_| ranks > 0) else { return };
         let before = self.rank(e);
@@ -5636,6 +5658,9 @@ impl World {
             }
             let t = self.entities.get(target).unwrap();
             let killed = was_alive && t.hp <= 0;
+            if killed && self.rules.def(t.def).disarmed && !shot.kind.sets_off() {
+                self.disarmed.push(target);
+            }
             // What a weapon has sent is no unit: nobody has built, lost or beaten one.
             // Nor is what goes up again in a hole a building, until it stands.
             let counts = t.sent.is_none() && t.hole.is_none();
@@ -6313,7 +6338,29 @@ impl World {
         }
     }
 
+    /// What stands only as long as somebody is in it (`Def::crumbles`) is gone a while after the last has left:
+    /// nobody has lost it, and nobody destroyed it.
+    ///
+    /// src: Zero Hour's `EmptyHulkDestructionDelay`.
+    fn crumble(&mut self) {
+        for id in self.entities.ids() {
+            let e = self.entities.get(id).unwrap();
+            let after = self.rules.def(e.def).crumbles;
+            if after == 0 || e.hp <= 0 {
+                continue;
+            }
+            // Not before it is down again (`transform`).
+            let empty = self.occupants(id).is_empty() && e.busy_until <= self.tick;
+            let e = self.entities.get_mut(id).unwrap();
+            e.income_ticks = if empty { e.income_ticks + 1 } else { 0 };
+            if e.income_ticks > after {
+                (e.hp, e.owner) = (0, None);
+            }
+        }
+    }
+
     fn cleanup(&mut self) {
+        self.crumble();
         self.cut_ropes();
         // A unit that leaves something standing (the Battle Bus) does so when destroyed, its
         // occupants inside the new entity.
@@ -6356,6 +6403,7 @@ impl World {
                 }
             }
         }
+        let disarmed = core::mem::take(&mut self.disarmed);
         for id in self.entities.ids() {
             let e = self.entities.get(id).unwrap();
             let d = self.rules.def(e.def);
@@ -6377,7 +6425,8 @@ impl World {
             if depleted || e.hp <= 0 || owner_out {
                 // A unit with a parting blast sets it off as it dies (not as its player leaves).
                 let better = d.better_blast.filter(|b| e.owner.is_some_and(|o| self.player(o).upgrades.contains(&b.0)));
-                let own = better.map(|b| b.1).or(d.blast).filter(|_| !self.made_safe(e));
+                let own = better.map(|b| b.1).or(d.blast).filter(|_| !self.made_safe(e) && !disarmed.contains(&id));
+                let own = own.map(|b| self.heated(e, b));
                 if let (Some(blast), Some(owner), false) = (e.rigged.or(own), e.owner, owner_out)
                     && (e.rigged.is_some() || d.blast_by.is_none_or(|u| self.player(owner).upgrades.contains(&u)))
                     && e.hp <= 0
@@ -6409,6 +6458,18 @@ impl World {
                 self.abandon(id);
             }
         }
+    }
+
+    /// `blast` of `e`, its cloud as bad as its owner's research makes it (`Effect::Clouds`).
+    fn heated(&self, e: &Entity, mut blast: crate::defs::Blast) -> crate::defs::Blast {
+        if let (Some(c), Some(owner)) = (&mut blast.cloud, e.owner) {
+            for x in self.effects(owner, e.def) {
+                if let Effect::Clouds { percent } = x {
+                    c.damage = c.damage * percent / 100;
+                }
+            }
+        }
+        blast
     }
 
     fn update_defeat(&mut self) {
@@ -6544,6 +6605,12 @@ pub(crate) fn edge_point(map: &crate::map::MapDef, from: Vec2, dir: Vec2, far: F
         Vec2::new(p.x, ey)
     }
 }
+
+/// How long what becomes a wreck (`Def::wreck`) is in the air first, which is only to be seen
+/// (`Entity::busy_until`).
+///
+/// src: Zero Hour's `ThrowForce = 100` on a `Mass` of 40, which is 75 a second upwards, and its gravity of 64.
+pub const THROWN: u32 = 75 * 2 * TICKS_PER_SECOND / 64;
 
 /// How far ahead a collector on its way sees what it has to step aside for.
 const PASSING: Fx = Fx::from_int(8);

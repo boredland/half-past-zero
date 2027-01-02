@@ -75,6 +75,7 @@ fn of_ability(sim: &Sim, sel: &Selection, slot: u8, at: Vec3) -> Option<Target> 
         AbilityKind::Scan { radius, .. } | AbilityKind::Clear { radius, .. } => (radius.to_f32(), LOOK),
         AbilityKind::Lay { spread, .. } => (spread.to_f32(), HARM),
         AbilityKind::Salvo { spread, blast, .. } => ((spread + blast.radius).to_f32(), HARM),
+        AbilityKind::Taint { weapon, .. } => (weapon.splash.to_f32(), HARM),
         AbilityKind::Drop => (6.0, HELP),
         _ => (6.0, HARM),
     };

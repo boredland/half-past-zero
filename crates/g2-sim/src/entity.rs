@@ -360,6 +360,8 @@ pub struct Entity {
     pub disguise: Option<DefId>,
     /// What it is being fitted out as, or with, and the tick that is done.
     pub fitting: Option<(DefId, u32)>,
+    /// It poisons the ground (`AbilityKind::Taint`): since when, how many shots, and the tick of its last there.
+    pub soaking: Option<(u32, u32, u32)>,
     /// A car with a bomb in it (`Act::Rig`).
     pub rigged: Option<crate::defs::Blast>,
     /// The carrier it came out of to storm something (`Act::Storm`) and goes back to.
@@ -748,6 +750,7 @@ mod tests {
             switched: false,
             disguise: None,
             fitting: None,
+            soaking: None,
             rigged: None,
             carrier: None,
             crew_lost: 0,

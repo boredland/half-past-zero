@@ -371,7 +371,7 @@ mod tests {
                 assert!(!g.changes.iter().any(|c| c.0 == w));
             }
         }
-        assert_eq!(versions, r.defs.len() - ids::KEYS.len());
+        assert_eq!(versions, r.defs.iter().filter(|d| d.version_of.is_some()).count());
     }
 
     /// A general is never left with a science that brings them nothing, nor with a unit, a

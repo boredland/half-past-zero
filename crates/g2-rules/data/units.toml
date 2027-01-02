@@ -111,6 +111,7 @@ experience = [20, 20, 40, 60]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture", "flash_bangs"]
+learns = 15
 ropes = true
 other_weapon = { damage = 35, kind = "explosion", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, empties = 10 }
 
@@ -434,6 +435,7 @@ ranks = { at = [20, 40, 80] }
 weapon = { damage = 15, kind = "small_arms", range = 100, cooldown = 1 }
 batch = 2
 abilities = ["capture"]
+learns = 4
 horde = { count = 5, radius = 30, rub_off = 60, rate = 150 }
 
 [[unit]]
@@ -755,6 +757,7 @@ experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture", "booby_trap"]
+learns = 12
 stealth_by = "camouflage"
 
 [[unit]]
@@ -790,6 +793,8 @@ sight = 200
 experience = 20
 weapon = { damage = 500, kind = "explosion", range = 12, cooldown = 1, suicidal = true }
 blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "kin" }
+# src: the `DeathTypes` his blast needs.
+disarmed = true
 abilities = ["car_bomb"]
 
 # Ten people in one unit: fewer as it is hurt, and one more joins every half minute or so. Its
@@ -902,6 +907,8 @@ turret = 240
 experience = [25, 25, 50, 100]
 ranks = { at = [50, 75, 150] }
 weapon = { damage = 10, kind = "gatling", range = 150, cooldown = 0.2 }
+# src: `TransportContain` of `GLAVehicleTechnicalChassisOne`; nobody fires out.
+garrison = { capacity = 5, harm = 10 }
 # Each crate it finds is another gun (docs/RULES.md): a cannon, then rockets.
 salvage = [
   { weapon = { damage = 45, kind = "gatling", splash = 25, scatter_infantry = 10, range = 150, speed = 300, cooldown = 1 } },
@@ -1005,6 +1012,11 @@ experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 weapon = { empties = 2, damage = 10, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
 salvage = [{ percent = 125 }, { percent = 150, with = { upgrade = "anthrax_beta", percent = 125 } }]
+abilities = ["contaminate"]
+# src: `WeaponSetUpgrade`, `TriggeredBy = ... Upgrade_Veterancy_HEROIC`.
+masters = "anthrax_beta"
+# What is in the tank runs out: `ToxinShellWeapon`, which leaves `PoisonFieldSmall`.
+blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 12, damage = 2, every = 0.5, kind = "poison", duration = 10 } }
 
 [[unit]]
 id = "gla_gun_truck"
@@ -1095,6 +1107,8 @@ sight = 200
 experience = 50
 garrison = { capacity = 8, fires = true, exit = 0.25 }
 wreck = "gla_bus_wreck"
+# src: `PercentDamageToPassengers` of `BattleBusSlowDeathBehavior`.
+wreck_harm = 50
 needs = ["gla_tech_lab"]
 # Plates on its sides, which stay on the wreck.
 salvage = [{ resists = "battle_bus_1" }, { resists = "battle_bus_2" }]
@@ -1120,7 +1134,7 @@ strikes_back = "never"
 weapon = { damage = 1000, kind = "explosion", range = 18, cooldown = 1, suicidal = true }
 blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 } }
 needs = ["gla_tech_lab"]
-abilities = ["bomb_disguise", "high_explosive", "bio_bomb"]
+abilities = ["bomb_disguise", "detonate_now", "high_explosive", "bio_bomb"]
 
 [[unit]]
 id = "gla_artillery"
@@ -1328,12 +1342,13 @@ like = "apa_transport"
 abilities = ["napalm_bomb"]
 garrison = { capacity = 5, fires = true, fort = true, vehicles = 3, exit = 0.1 }
 
-# The bomb truck's two other bombs.
+# The bomb truck's two other bombs, and both in one.
+# src: the `FireWeaponWhenDeadBehavior`s of `GLAVehicleBombTruck`; the bio bomb leaves `PoisonFieldMedium`.
 [[unit]]
 id = "gla_bomb_truck_he"
 name = "GLA Bomb Truck (High Explosive)"
 like = "gla_bomb_truck"
-abilities = ["bomb_disguise"]
+abilities = ["bomb_disguise", "detonate_now", "bio_bomb_too"]
 weapon = { damage = 2000, kind = "explosion", range = 18, cooldown = 1, suicidal = true }
 blast = { damage = 2000, kind = "explosion", radius = 50, outer = { damage = 200, radius = 85 } }
 
@@ -1341,8 +1356,16 @@ blast = { damage = 2000, kind = "explosion", radius = 50, outer = { damage = 200
 id = "gla_bomb_truck_bio"
 name = "GLA Bomb Truck (Bio)"
 like = "gla_bomb_truck"
-abilities = ["bomb_disguise"]
-blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 140, damage = 15, every = 0.5, kind = "poison", duration = 45 } }
+abilities = ["bomb_disguise", "detonate_now", "high_explosive_too"]
+blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 80, damage = 2, every = 0.5, kind = "poison", duration = 30 } }
+
+[[unit]]
+id = "gla_bomb_truck_both"
+name = "GLA Bomb Truck (Both Bombs)"
+like = "gla_bomb_truck"
+abilities = ["bomb_disguise", "detonate_now"]
+weapon = { damage = 2000, kind = "explosion", range = 18, cooldown = 1, suicidal = true }
+blast = { damage = 2000, kind = "explosion", radius = 50, outer = { damage = 200, radius = 85 }, cloud = { radius = 80, damage = 2, every = 0.5, kind = "poison", duration = 30 } }
 
 # The drones that follow an EU vehicle (abilities.toml). `mends`: what they give it back a second.
 [[unit]]
@@ -1592,6 +1615,7 @@ experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture"]
+learns = 12
 
 # The Tunnel Defender.
 [[unit]]

@@ -848,6 +848,8 @@ sight = 200
 body = [31, 52]
 experience = 50
 garrison = { capacity = 8, fires = true }
+# src: `EmptyHulkDestructionDelay`.
+crumbles = 1
 salvage = [{ resists = "bus_wreck_1" }, { resists = "bus_wreck_2" }]
 
 # ---- AOC (AntiOrcCoalition) -----------------------------------------------------------------

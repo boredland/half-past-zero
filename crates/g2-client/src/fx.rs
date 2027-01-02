@@ -3194,10 +3194,33 @@ fn status_cues(
     }
 }
 
-/// The clouds on the ground at work that the local player sees.
-pub fn clouds(sim: &Sim) -> impl Iterator<Item = &g2_sim::world::Cloud> {
+/// The clouds on the ground at work that the local player sees, and what spreads round one that is
+/// `soaking` the ground, in three steps until it is as wide as what stays there.
+pub fn clouds(sim: &Sim) -> impl Iterator<Item = g2_sim::world::Cloud> {
+    use g2_sim::{Fx, TICKS_PER_SECOND, Vec2, defs::AbilityKind, world::Cloud};
     let (tick, vision) = (sim.world.tick(), sim.world.vision(sim.local));
-    sim.world.clouds().iter().filter(move |c| c.from <= tick && (!sim.fog || vision.is_visible(c.at)))
+    let soaked = sim.world.entities().filter_map(move |e| {
+        let (from, ..) = e.soaking?;
+        let poison = sim.world.rules.def(e.def).abilities.iter().find_map(|a| match a.kind {
+            AbilityKind::Taint { weapon, .. } => weapon.residue,
+            _ => None,
+        })?;
+        let wide = (tick.saturating_sub(from) / TICKS_PER_SECOND + 1).min(3);
+        Some(Cloud {
+            owner: e.owner?,
+            at: e.pos,
+            radius: poison.radius * Fx::from_int(wide as i64) / Fx::from_int(3),
+            damage: poison.damage,
+            kind: poison.kind,
+            every: poison.every,
+            swells: 0,
+            drift: Vec2::ZERO,
+            from,
+            until: tick + 1,
+        })
+    });
+    let seen = move |c: &Cloud| c.from <= tick && (!sim.fog || vision.is_visible(c.at));
+    sim.world.clouds().iter().copied().chain(soaked).filter(seen)
 }
 
 /// What rises from the `clouds`: flames all over ground that burns, loose fire and smoke off a

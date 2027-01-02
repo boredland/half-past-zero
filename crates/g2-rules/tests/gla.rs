@@ -325,3 +325,193 @@ fn only_sides_buildings_are_sabotaged() {
     });
     assert!(rules().defs.iter().filter(|d| act.unwrap().takes(d)).all(|d| d.is_building() && d.faction.is_some()));
 }
+
+/// A Technical takes five soldiers along, who don't fire; a tenth of their hit points is what they
+/// lose with it.
+#[test]
+fn a_technical_carries_five() {
+    let mut all_of_it = forces([Gla, Eu], &[(0, "GLA Technical", 200, 200)]);
+    all_of_it.push(Force::new(0, def("GLA Rebel"), 200, 215).times(6));
+    all_of_it.push(Force::new(1, def("EU Aegis Tank"), 200, 260).times(3));
+    let mut w = stage(&[Gla, Eu], all_of_it).w;
+    let (car, men) = (the(&w, P0, "GLA Technical"), all(&w, P0, def("GLA Rebel")));
+    order(&mut w, P0, CommandKind::Garrison { units: men, container: car });
+    until(&mut w, 20 * S, "five aboard", |w| w.occupants(car).len() == 5);
+    assert!(!rules().def(def("GLA Technical")).garrison.unwrap().fires);
+    let aboard = w.occupants(car);
+    let tanks = all(&w, P1, def("EU Aegis Tank"));
+    order(&mut w, P1, CommandKind::Attack { units: tanks.clone(), target: car });
+    // Some were hit on the way in.
+    let of = |w: &World| aboard.iter().map(|&m| hp(w, m)).collect::<Vec<_>>();
+    let before = of(&w);
+    until(&mut w, 60 * S, "its end", |w| w.entity(car).is_none());
+    assert_eq!(of(&w), before.iter().map(|b| b - 12).collect::<Vec<_>>());
+}
+
+/// Both bombs fit into one truck, whichever comes first, and it goes off at a word.
+#[test]
+fn a_bomb_truck_takes_both_bombs() {
+    for (first_bomb, then) in [("High Explosive Bomb", "Bio Bomb"), ("Bio Bomb", "High Explosive Bomb")] {
+        let mut w = scene([Gla, Eu], &[(0, "GLA Bomb Truck", 200, 200), (1, "EU War Factory", 200, 222)]);
+        let (truck, goal) = (the(&w, P0, "GLA Bomb Truck"), the(&w, P1, "EU War Factory"));
+        for bomb in [first_bomb, then] {
+            assert_eq!(does(&mut w, truck, bomb, Aim::Here), vec![]);
+            until(&mut w, 8 * S, bomb, |w| w.entity(truck).unwrap().fitting.is_none());
+        }
+        assert_eq!(w.player(P0).credits, 49_000);
+        assert_eq!(w.entity(truck).unwrap().def, def("GLA Bomb Truck (Both Bombs)"));
+        let before = hp(&w, goal);
+        assert_eq!(does(&mut w, truck, "Detonate Now", Aim::Here), vec![]);
+        run(&mut w, 3);
+        assert!(w.entity(truck).is_none() && hp(&w, goal) < before);
+        let c = w.clouds()[0];
+        assert_eq!((c.radius, c.damage), (Fx::from_int(20), 2 * HP_SCALE));
+    }
+}
+
+/// The poison in a truck's bomb is the worse for Anthrax Beta.
+#[test]
+fn anthrax_beta_makes_the_bio_bomb_worse() {
+    let near = [(0, "GLA Bomb Truck (Bio)", 200, 200), (0, "GLA Tech Lab", 60, 300)];
+    let mut w = scene([Gla, Eu], &near);
+    let (truck, lab) = (the(&w, P0, "GLA Bomb Truck (Bio)"), the(&w, P0, "GLA Tech Lab"));
+    let upgrade = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Anthrax Beta").unwrap() as u16);
+    assert_eq!(order(&mut w, P0, CommandKind::Research { producer: lab, upgrade }), vec![]);
+    until(&mut w, 90 * S, "research", |w| w.player(P0).upgrades.contains(&upgrade));
+    assert_eq!(does(&mut w, truck, "Detonate Now", Aim::Here), vec![]);
+    run(&mut w, 2);
+    assert_eq!(w.clouds()[0].damage, 5 * HP_SCALE / 2);
+}
+
+/// Green Wind's truck starts with the plain bomb, and can only have the other one with poison.
+#[test]
+fn green_winds_truck_starts_plain() {
+    let r = rules();
+    let g = r.generals.iter().position(|g| g.name == "Green Wind").unwrap() as u16;
+    let own = |name| r.def(r.own(Some(g2_sim::defs::GeneralId(g)), def(name)));
+    let truck = own("GLA Bomb Truck");
+    assert_eq!(truck.blast.unwrap().cloud, None);
+    let names: Vec<_> = truck.abilities.iter().map(|a| a.name).collect();
+    assert_eq!(names, ["Disguise", "Detonate Now", "Bio Bomb"]);
+    assert_eq!(own("GLA Bomb Truck (Bio)").blast.unwrap().cloud.unwrap().damage, 5 * HP_SCALE / 2);
+}
+
+/// A Mobile Chemist poisons the ground at a spot for as long as it is left to, 2 each fifth of a second
+/// within 75. Afterwards it stays poisoned ten times as long, and after a few shots not at all.
+#[test]
+fn contaminated_ground_stays_so() {
+    let spot = Vec2::from_int(200, 200);
+    for seconds in [3, 1, 0] {
+        let mut w = scene([Gla, Eu], &[(0, "GLA Mobile Chemist", 200, 210), (1, "EU Recon Trooper", 200, 188)]);
+        let (car, man) = (the(&w, P0, "GLA Mobile Chemist"), the(&w, P1, "EU Recon Trooper"));
+        assert_eq!(does(&mut w, car, "Contaminate Ground", Aim::Point(spot)), vec![]);
+        until(&mut w, 10 * S, "the first of it", |w| {
+            w.events().iter().any(|e| matches!(*e, Event::Sprayed { shooter, .. } if shooter == car))
+        });
+        let whole = hp(&w, man);
+        run(&mut w, seconds * S);
+        assert!(w.clouds().is_empty(), "not before it stops");
+        if seconds == 3 {
+            assert!(hp(&w, man) < whole, "{whole}");
+        }
+        order(&mut w, P0, CommandKind::Stop { units: vec![car] });
+        run(&mut w, 2);
+        if seconds == 0 {
+            assert!(w.clouds().is_empty());
+            continue;
+        }
+        let c = w.clouds()[0];
+        assert_eq!((c.radius, c.damage), (Fx::from_int(20), 2 * HP_SCALE));
+        let stays = (c.until - c.from) as i64 - (seconds * 10 * S) as i64;
+        assert!((0..=6 * 10).contains(&stays), "{seconds}: {stays} more");
+    }
+}
+
+/// Destroyed, it leaves a small pool of it.
+#[test]
+fn a_mobile_chemist_leaks() {
+    let mut all_of_it = forces([Gla, Eu], &[(0, "GLA Mobile Chemist", 200, 200)]);
+    all_of_it.push(Force::new(1, def("EU Aegis Tank"), 200, 235).times(3));
+    let mut w = stage(&[Gla, Eu], all_of_it).w;
+    let (car, tanks) = (the(&w, P0, "GLA Mobile Chemist"), all(&w, P1, def("EU Aegis Tank")));
+    order(&mut w, P1, CommandKind::Attack { units: tanks, target: car });
+    until(&mut w, 30 * S, "its end", |w| w.entity(car).is_none());
+    run(&mut w, 2);
+    let c = w.clouds()[0];
+    assert_eq!((c.radius, c.damage, c.until - c.from), (Fx::from_int(3), 2 * HP_SCALE, 10 * S));
+}
+
+/// At the top rank it sprays what Anthrax Beta gives it, and has nothing more of the research then.
+#[test]
+fn a_heroic_chemist_has_the_stronger_toxin() {
+    let near = [(0, "GLA Mobile Chemist", 200, 200), (0, "GLA Tech Lab", 60, 300)];
+    let mut w = scene([Gla, Eu], &near);
+    let (car, lab) = (the(&w, P0, "GLA Mobile Chemist"), the(&w, P0, "GLA Tech Lab"));
+    let harm = |w: &World| w.weapon_of(w.entity(car).unwrap()).unwrap().damage;
+    w.promote(car, 2);
+    let elite = harm(&w);
+    w.promote(car, 1);
+    let heroic = harm(&w);
+    assert!(heroic - elite >= 5 * HP_SCALE / 2, "{elite} {heroic}");
+    let upgrade = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Anthrax Beta").unwrap() as u16);
+    order(&mut w, P0, CommandKind::Research { producer: lab, upgrade });
+    until(&mut w, 90 * S, "research", |w| w.player(P0).upgrades.contains(&upgrade));
+    assert_eq!(harm(&w), heroic);
+}
+
+/// Whoever rides in a Battle Bus loses half of their hit points when it is destroyed the first time. The
+/// wreck is gone a second after the last has left it.
+#[test]
+fn a_battle_bus_shakes_its_riders() {
+    let mut all_of_it = forces([Gla, Eu], &[(0, "GLA Battle Bus", 200, 200), (0, "GLA Rebel", 200, 215)]);
+    all_of_it.push(Force::new(1, def("EU Aegis Tank"), 200, 235).times(4));
+    let mut w = stage(&[Gla, Eu], all_of_it).w;
+    let (bus, man) = (the(&w, P0, "GLA Battle Bus"), the(&w, P0, "GLA Rebel"));
+    let tanks = all(&w, P1, def("EU Aegis Tank"));
+    order(&mut w, P0, CommandKind::Garrison { units: vec![man], container: bus });
+    until(&mut w, 20 * S, "aboard", |w| w.entity(man).unwrap().inside.is_some());
+    order(&mut w, P1, CommandKind::Attack { units: tanks.clone(), target: bus });
+    let before = hp(&w, man);
+    until(&mut w, 60 * S, "its first end", |w| w.entity(bus).is_none());
+    assert_eq!(before - hp(&w, man), 60);
+    order(&mut w, P1, CommandKind::Move { units: tanks, target: Vec2::from_int(200, 380) });
+    let wreck = the(&w, P0, "GLA Battle Bus Wreck");
+    run(&mut w, 6 * S);
+    assert!(w.entity(wreck).is_some(), "somebody is in it");
+    let lost = w.stats(P0).buildings_lost;
+    order(&mut w, P0, CommandKind::Evacuate { container: wreck });
+    let took = until(&mut w, 3 * S, "its second end", |w| w.entity(wreck).is_none());
+    assert!((S - 8..=S + 2).contains(&took), "{took}");
+    assert_eq!(w.stats(P0).buildings_lost, lost);
+}
+
+/// A Terrorist shot down by riflemen takes nobody with him; one that is blown up does.
+#[test]
+fn a_terrorist_shot_dead_does_not_go_off() {
+    for (killer, off, goes_off) in [("EU Recon Trooper", 22, false), ("EU Howitzer", 40, true)] {
+        let near = [(0, "GLA Terrorist", 200, 200), (0, "GLA Radar Van", 200, 208), (1, killer, 200, 200 + off)];
+        let mut w = scene([Gla, Eu], &near);
+        let (man, gun) = (the(&w, P0, "GLA Terrorist"), the(&w, P1, killer));
+        order(&mut w, P0, CommandKind::Hold { units: vec![man] });
+        order(&mut w, P1, CommandKind::Attack { units: vec![gun], target: man });
+        let mut blown = false;
+        until(&mut w, 60 * S, "his end", |w| w.entity(man).is_none());
+        for _ in 0..3 {
+            w.step();
+            blown |= w.events().iter().any(
+                |e| matches!(*e, Event::Landed { source: g2_sim::world::ShellSource::Blast { def: d }, .. } if d == def("GLA Terrorist")),
+            );
+        }
+        assert_eq!(blown, goes_off, "{killer}");
+    }
+}
+
+/// What a Rebel learns from a building taken, and how soon he can lay the next trap.
+#[test]
+fn rebels_learn_and_lay_traps_as_there() {
+    let r = rules();
+    let learns = ["GLA Rebel", "EU Recon Trooper", "APA Red Guard", "APA Commando"].map(|n| r.def(def(n)).learns);
+    assert_eq!(learns, [12, 15, 4, 20]);
+    let trap = r.def(def("GLA Rebel")).abilities.iter().find(|a| a.name == "Booby Trap").unwrap();
+    assert_eq!(trap.cooldown_ticks, 15 * S / 2);
+}

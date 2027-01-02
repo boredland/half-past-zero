@@ -1241,6 +1241,18 @@ fn stock(
     assets.thread(&mut materials, &mut images);
 }
 
+/// How far above the ground the wreck `e` is, thrown up by what destroyed it, and how it is turned by that;
+/// below the ground once it goes for want of anybody in it.
+fn tossed(tick: f32, e: &g2_sim::Entity, def: &g2_sim::Def) -> (f32, Quat) {
+    let t = (e.busy_until as f32 - tick) / g2_sim::world::THROWN as f32;
+    if t <= 0.0 {
+        return (-5.0 * e.income_ticks as f32 / def.crumbles as f32, Quat::IDENTITY);
+    }
+    // 44 of Zero Hour's units at the top.
+    let (up, sway) = (4.0 * t * (1.0 - t), (t * std::f32::consts::PI).sin());
+    (up * 11.0, Quat::from_rotation_x(sway * 0.35) * Quat::from_rotation_z(sway * 0.6))
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn sync_entities(
     mut commands: Commands,
@@ -1283,6 +1295,10 @@ fn sync_entities(
         if let Ok((mut tf, mut vis)) = root_tf.get_mut(root) {
             if !def.is_unit() {
                 tf.translation = sim.to_world(e.pos);
+                if def.crumbles > 0 {
+                    let (up, turned) = tossed(world.tick() as f32, e, def);
+                    (tf.translation.y, tf.rotation) = (tf.translation.y + up, turned);
+                }
                 if def.shore {
                     tf.rotation = sim.quay(def, e.pos);
                 }
@@ -1850,7 +1866,7 @@ fn collapse(
 
 /// A drawn toxin cloud, by its centre.
 #[derive(Component)]
-struct CloudHaze(g2_sim::Vec2);
+struct CloudHaze(g2_sim::Vec2, g2_sim::Fx);
 
 /// One soft pool per active cloud of poison or radiation the local player can see, rebuilt whenever
 /// the set of them changes; the fumes over it are `fx::live`'s, and so is ground on fire.
@@ -1861,17 +1877,19 @@ fn sync_clouds(
     drawn: Query<(Entity, &CloudHaze)>,
 ) {
     let Some(palette) = palette else { return };
-    let mut pools = Vec::new();
+    let mut pools: Vec<g2_sim::world::Cloud> = Vec::new();
     for c in crate::fx::clouds(&sim).filter(|c| c.kind != g2_sim::defs::DamageKind::Flame) {
         // One in another shows nothing more: a toxin tank leaves one with every shot.
-        let covers = |o: &&g2_sim::world::Cloud| {
+        let covers = |o: &g2_sim::world::Cloud| {
             o.kind == c.kind && o.radius >= c.radius && o.at.distance(c.at).to_f32() < c.radius.to_f32() * 0.6
         };
         if !pools.iter().any(covers) {
             pools.push(c);
         }
     }
-    if pools.len() == drawn.iter().count() && drawn.iter().all(|(_, h)| pools.iter().any(|c| c.at == h.0)) {
+    if pools.len() == drawn.iter().count()
+        && drawn.iter().all(|(_, h)| pools.iter().any(|c| (c.at, c.radius) == (h.0, h.1)))
+    {
         return;
     }
     for (e, _) in &drawn {
@@ -1883,7 +1901,7 @@ fn sync_clouds(
         commands.spawn((
             crate::menu::MatchEntity,
             crate::terrain::Lying,
-            CloudHaze(c.at),
+            CloudHaze(c.at, c.radius),
             Mesh3d(palette.decal.clone()),
             MeshMaterial3d(if radiation { palette.fallout.clone() } else { palette.poison.clone() }),
             // The sprite is clear well before its rim.

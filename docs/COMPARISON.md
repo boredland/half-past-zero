@@ -223,6 +223,13 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Saboteur | Command center, superweapon and Strategy Center: what they charge starts over. Internet Center: off for 15 s, its hackers too. Factories 30 s, power for all plants 30 s, $1000 from a supply center. Nothing else can be entered; the drop zone's module is commented out | **Done** (`Def::sabotaged`), the AntiOrcCoalition's buildings by what they do |
 | Scud Storm destroyed | Leaves a medium pool of toxin: 2 each half second within 80, 30 s | **Done** |
 | Hidden men in a house | One with only Jarmen Kell, a Hijacker or a Pathfinder in it stays nobody's to look at, even as they fire, until a detector finds them | **Done** (`furtive`). Who suspects it can have it fired at, and the computer doesn't know either |
+| Technical | Carries five soldiers, who don't fire out of it and lose 10% with it | **Done** |
+| Bomb Truck | High explosive and bio bomb can both be bought; a button sets it off. The bio bomb leaves 2 each half second within 80 for 30 s, 2.5 with Anthrax Beta. The Toxin General's starts plain and buys it | **Done**; ours was 15 within 140 for 45 s |
+| Toxin Tractor | Sprays a spot for as long as it is told to, 2 each fifth of a second within 75, and the ground stays poisoned ten times as long, 180 s at most. Destroyed it leaves a small pool; at the top rank it has the improved toxin | **Done** (`taint`, `masters`) |
+| Battle Bus | Its first end throws it into the air and costs those inside half their health; the wreck goes a second after the last has left | **Done** (`wreck_harm`, `crumbles`) |
+| Terrorist | Goes off by himself, or when blown up, burnt, lasered or run over; shot or poisoned he just dies | **Done** (`disarmed`) |
+| Booby trap, capturing | 7.5 s between two traps; a building taken teaches a Rebel 12, a Ranger 15, a Red Guard 4, Black Lotus 20 | **Done** |
+| Car bombs | Only out of civilian cars, which stand about on the maps | Out of any vehicle without a crew: our maps have no cars yet, and by the original's rule nobody could ever make one |
 
 ### Different, and it shows
 

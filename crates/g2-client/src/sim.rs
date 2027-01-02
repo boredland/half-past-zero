@@ -791,6 +791,8 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
     let tick = world.tick();
     let nth = |id| fire.nth(id).unwrap_or(0);
     hits.0.extend(world.bolts().iter().filter(|b| b.fired + 1 == tick).map(|b| Shot::bolt(world, b, nth(b.shooter))));
+    let down = |e: &&g2_sim::Entity| e.busy_until == tick && world.rules.def(e.def).crumbles > 0;
+    hits.0.extend(world.entities().filter(down).map(|e| Shot::DigIn { at: e.pos }));
     for e in world.events() {
         match *e {
             g2_sim::world::Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, .. } => {
@@ -905,7 +907,11 @@ pub fn collect_shots(world: &g2_sim::World, fire: &Fire, hits: &mut Hits) {
                     top: false,
                 });
             }
-            g2_sim::world::Event::Transformed { at, .. } => hits.0.push(Shot::DigIn { at }),
+            g2_sim::world::Event::Transformed { at, .. } => {
+                let look = crate::fx::Look::Strike { toxic: false, nuke: false, missile: false };
+                let radius = g2_sim::Fx::from_int(3);
+                hits.0.push(Shot::Blast { at, radius, wide: radius, look })
+            }
             g2_sim::world::Event::FieldLanded { player, slot, at, radius, hostile } => {
                 let pulse = crate::fx::is_pulse(world, player, slot);
                 hits.0.push(Shot::Field { at, radius, hostile, pulse })

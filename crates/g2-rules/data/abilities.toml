@@ -341,6 +341,49 @@ range = 5
 act = { do = "rig", blast = { damage = 700, kind = "explosion", radius = 20, outer = { damage = 100, radius = 50 } } }
 cooldown = 0
 
+# src: `Command_BombTruckDetonateNow`.
+[detonate_now]
+name = "Detonate Now"
+kind = "detonate"
+cooldown = 0
+
+# The other one on top of the first.
+[high_explosive_too]
+name = "High Explosive Bomb"
+kind = "refit"
+into = "gla_bomb_truck_both"
+cost = 500
+takes = 5
+cooldown = 0
+
+[bio_bomb_too]
+name = "Bio Bomb"
+kind = "refit"
+into = "gla_bomb_truck_both"
+cost = 500
+takes = 5
+cooldown = 0
+
+# A `taint`: it fires `weapon` at a spot until it is told something else, and then leaves the weapon's `cloud`
+# where it stands, for `stays` times as long as it was at it and `most` at most.
+# src: `ToxinTruckSprayer` and the two `FireOCLAfterWeaponCooldownUpdate` of `GLAVehicleToxinTruck`.
+[contaminate]
+name = "Contaminate Ground"
+kind = "taint"
+weapon = { damage = 2, kind = "poison", splash = 75, range = 15, cooldown = 0.2, cloud = { radius = 80, damage = 2, every = 0.5, duration = 30, kind = "poison" } }
+stays = 10
+most = 180
+cooldown = 0
+
+# Green Wind's: src `ToxinTruckSprayerUpgraded` and `OCL_PoisonFieldUpgradedMedium`.
+[contaminate_strong]
+name = "Contaminate Ground"
+kind = "taint"
+weapon = { damage = 2.5, kind = "poison", splash = 75, range = 15, cooldown = 0.2, cloud = { radius = 80, damage = 2.5, every = 0.5, duration = 30, kind = "poison" } }
+stays = 10
+most = 180
+cooldown = 0
+
 [radar_scan]
 name = "Radar Scan"
 kind = "scan"
@@ -473,7 +516,8 @@ name = "Booby Trap"
 kind = "act"
 range = 5
 act = { do = "trap", blast = { damage = 200, kind = "explosion", radius = 5, outer = { damage = 50, radius = 15 }, spares = "side" } }
-cooldown = 0
+# src: `ReloadTime` of `SpecialAbilityBoobyTrap`.
+cooldown = 7.5
 needs = "booby_trap"
 
 # ---- Ours, of the AntiOrcCoalition (docs/AOC.md) ---------------------------------------------

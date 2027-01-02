@@ -1764,6 +1764,7 @@ impl Slot {
             AbilityKind::Detonate { .. } | AbilityKind::TouchOff => (Icon::Blast, None),
             AbilityKind::Lay { .. } => (Icon::Mine, None),
             AbilityKind::Wall { .. } => (Icon::Fire, None),
+            AbilityKind::Taint { .. } => (Icon::Barrage, None),
             AbilityKind::Drop => (Icon::Rope, None),
             AbilityKind::Clear { .. } => (Icon::Dozer, None),
             AbilityKind::Fit { what, .. } => (

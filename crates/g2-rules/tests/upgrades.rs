@@ -405,6 +405,7 @@ fn a_trap_waits_for_the_enemy() {
     let (rebel, barracks) = (the(&w, P0, "GLA Rebel"), the(&w, P0, "GLA Barracks"));
     assert_eq!(does(&mut w, P0, rebel, "Booby Trap", Aim::Unit(barracks)), vec![]);
     until(&mut w, 60 * S, "the trap", |w| w.entity(barracks).unwrap().trap.is_some());
+    run(&mut w, 8 * S);
     assert_eq!(
         does(&mut w, P0, rebel, "Booby Trap", Aim::Unit(barracks)),
         vec![Reject::InvalidTarget],

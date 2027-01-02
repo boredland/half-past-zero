@@ -895,6 +895,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             ("lay", 13),
             ("wall", 14),
             ("drop", 15),
+            ("taint", 16),
         ])
     })?;
     let kind = match kind {
@@ -946,6 +947,11 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             creeps: t.or("creeps", Fx::ZERO, Val::speed)?,
         },
         15 => AbilityKind::Drop,
+        16 => AbilityKind::Taint {
+            weapon: Box::leak(Box::new(t.need("weapon", |v| weapon(v, ids))?)),
+            stays: t.need("stays", Val::int)?,
+            most: t.need("most", Val::time)?,
+        },
         11 => AbilityKind::Spy { ticks: t.need("lasts", Val::time)? },
         12 => AbilityKind::Fit {
             what: match t.need("fitting", |v| v.pick(&[("rods", 0), ("netting", 1), ("mines", 2)]))? {
@@ -1480,6 +1486,8 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         armed_by: t.get("armed_by", |v| v.upgrade(ids))?,
         wreck: t.get("wreck", |v| v.def(ids))?,
+        wreck_harm: t.or("wreck_harm", 0, percent)?,
+        crumbles: t.or("crumbles", 0, Val::time)?,
         salvage: t
             .or("salvage", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| gear(v, ids)).collect::<Res<_>>()?)))?,
         burns: t.or("burns", -1, Val::points)?,
@@ -1564,6 +1572,9 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
             .or("ignores", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| v.upgrade(ids)).collect::<Res<_>>()?)))?,
         blast_by: t.get("blast_by", |v| v.upgrade(ids))?,
         blast_delay: t.or("blast_delay", 0, Val::time)?,
+        disarmed: t.or("disarmed", false, Val::bool)?,
+        masters: t.get("masters", |v| v.upgrade(ids))?,
+        learns: t.or("learns", 20, Val::int)?,
         better_blast: t.get("better_blast", |v| {
             let mut b = v.table()?;
             let better = (b.need("upgrade", |v| v.upgrade(ids))?, b.need("blast", blast)?);
