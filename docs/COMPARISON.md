@@ -279,6 +279,8 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | A Hacker who leaves | Packs up first, 2.6 to 7.7 s, if at work on the internet in the open | **Done.** Breaking off any other hack is as quick there as here |
 | The EMP bomb | Takes no sides | **Done** |
 | What a Hacker can shut down | What can be captured: no turrets, bunkers, Speaker Towers, Internet Centers | **Done** |
+| The Helix's bomb | Bought for each, 800 and 20 s | **Done.** Before, researched once for all for 1500 |
+| Chain Guns | At China's War Factory | **Done.** Before, at the tech lab |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A formation goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | **Done**, with the formation (Y; the original's Ctrl+F), which keeps its shape on an attack-move too. The computer's teams keep together on their way to the enemy and hunt each at its own pace, as the original's scripts have them do |

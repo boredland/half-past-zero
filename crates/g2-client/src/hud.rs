@@ -1461,7 +1461,7 @@ fn grid_faces(
                 return switched(world, e, n);
             }
             let open = !matches!(slot, Slot::Def(d) if locked(world, sim.local, d).is_some());
-            open && (researching(slot) || slot_cost(&sim, slot) <= credits)
+            open && (researching(slot) || slot_cost(&sim, focus, slot) <= credits)
         })
     };
     let mut pictured = [false; SLOTS];
@@ -1781,6 +1781,7 @@ impl Slot {
                     g2_sim::defs::Fitting::Rods { .. } => Icon::Power,
                     g2_sim::defs::Fitting::Netting => Icon::Cloak,
                     g2_sim::defs::Fitting::Mines { .. } => Icon::Mine,
+                    g2_sim::defs::Fitting::Bought => Icon::Missile,
                 },
                 None,
             ),
@@ -1832,7 +1833,7 @@ fn switched(world: &g2_sim::World, e: &g2_sim::Entity, slot: u8) -> bool {
 /// Why the local player's `e` can't use ability `slot` now, in a word for its button: the upgrade
 /// it takes, the time until it is ready, a dash where it makes no sense. `None`: it can.
 fn unready(world: &g2_sim::World, e: &g2_sim::Entity, slot: u8) -> Option<String> {
-    let a = world.rules.def(e.def).abilities.get(slot as usize)?;
+    let a = world.ability(e, slot)?;
     if let Some(u) = a.needs.filter(|u| !e.owner.is_some_and(|o| world.player(o).upgrades.contains(u))) {
         let _ = u;
         return Some("Research".into());
@@ -1898,18 +1899,24 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     }
     menu.extend(way_out((GRID_CELLS - 1).saturating_sub(menu.len())));
     if ours && world.sale_price(e.id).is_some() {
-        // Always the grid's last cell, so it is never where a thing to build was: what has no room before it
-        // comes after, in the selection's card.
-        menu.resize(menu.len().max(GRID_CELLS - 1), None);
-        menu.insert(GRID_CELLS - 1, Some(Slot::Sell));
+        sell_last(&mut menu, Some(Slot::Sell));
     }
     menu
 }
 
+/// Puts `sell` into the grid's last cell, so it is never where a thing to build was. What has no place before
+/// it goes to the cells of the selection's card.
+fn sell_last<T: Clone>(menu: &mut Vec<Option<T>>, sell: Option<T>) {
+    let over = menu.split_off(menu.len().min(GRID_CELLS - 1));
+    menu.resize(GRID_CELLS - 1, None);
+    menu.push(sell);
+    menu.extend(over);
+}
+
 /// Cells in the build grid: two rows of six, a phone's four of three.
 pub(crate) const GRID_CELLS: usize = 12;
-/// Those and the ones in the selection's card, for what is left over: a constructor's last
-/// abilities, or the War Factory's research. They stay out of the grid, so that every cell there keeps its place.
+/// Those and the ones in the selection's card, for what is left over: a constructor's or
+/// a war factory's last abilities. They stay out of the grid, so that every cell there keeps its place.
 pub(crate) const SLOTS: usize = GRID_CELLS + 2;
 
 /// Why `player` can't have a `def` yet, whatever their money: in a word for its button, and in
@@ -1948,12 +1955,12 @@ pub(crate) fn queued_here(building: &g2_sim::Entity, upgrade: g2_sim::defs::Upgr
     building.queue.iter().any(|p| p.item == Product::Upgrade(upgrade))
 }
 
-/// What a slot costs the local player (a cancel pays back instead: 0 here).
-fn slot_cost(sim: &Sim, slot: Slot) -> i64 {
+/// What a slot of `focus`'s costs the local player (a cancel pays back instead: 0 here).
+fn slot_cost(sim: &Sim, focus: Option<&g2_sim::Entity>, slot: Slot) -> i64 {
     match slot {
         Slot::Def(d) => sim.world.price(sim.local, d),
         Slot::Upgrade(u) => sim.world.rules.upgrade(u).cost.credits,
-        Slot::Ability(d, n) => sim.world.rules.def(d).abilities[n as usize].kind.price(),
+        Slot::Ability(_, n) => focus.and_then(|e| sim.world.ability(e, n)).map_or(0, |a| a.kind.price()),
         Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => 0,
     }
 }
@@ -2263,7 +2270,7 @@ fn update_fields(
                     t.0 = word;
                     color.set_if_neq(TextColor(MUTED));
                 } else if let (Some(Slot::Ability(_, n)), Some(e)) = (slot, focus) {
-                    let price = slot_cost(&sim, slot.unwrap());
+                    let price = slot_cost(&sim, focus, slot.unwrap());
                     let wait = unready(world, e, n);
                     color.set_if_neq(TextColor(match wait {
                         Some(_) if switched(world, e, n) => ACCENT,
@@ -2277,7 +2284,7 @@ fn update_fields(
                         p => format!("${}", thousands(p)),
                     });
                 } else {
-                    let cost = slot.map(|slot| slot_cost(&sim, slot));
+                    let cost = slot.map(|slot| slot_cost(&sim, focus, slot));
                     t.0 = cost.map_or(String::new(), |c| format!("${}", thousands(c)));
                     color.set_if_neq(TextColor(if cost.is_some_and(|c| c > me.credits) { BAD } else { MUTED }));
                 }
@@ -2287,8 +2294,8 @@ fn update_fields(
                     Some(Slot::Cancel | Slot::Sell) => {
                         refund(&sim, &sel).filter(|&c| c > 0).map_or(String::new(), |c| format!("+${c}"))
                     }
-                    Some(&slot) if slot_cost(&sim, slot) == 0 => slot.name(rules).to_owned(),
-                    Some(&slot) => format!("${}", slot_cost(&sim, slot)),
+                    Some(&slot) if slot_cost(&sim, focus, slot) == 0 => slot.name(rules).to_owned(),
+                    Some(&slot) => format!("${}", slot_cost(&sim, focus, slot)),
                     None => String::new(),
                 }
             }
@@ -2782,8 +2789,8 @@ mod tests {
         fakes.max(offers.len() - fakes) + (fakes > 0) as usize
     }
 
-    /// Every building's units and upgrades fit beside Sell, which has the last cell of the build grid, whichever
-    /// general the player has.
+    /// The last cell of the build grid is Sell's, and there is a cell for every unit and upgrade of a building,
+    /// whichever general the player has.
     #[test]
     fn sell_always_has_the_last_cell_to_itself() {
         for rules in [g2_rules::rules(), g2_rules::rules()] {
@@ -2798,6 +2805,12 @@ mod tests {
                     assert!(entries <= super::SLOTS, "{}: {entries} entries", d.name);
                 }
             }
+        }
+        for n in 0..super::SLOTS {
+            let mut menu: Vec<_> = (1..=n).map(Some).collect();
+            super::sell_last(&mut menu, Some(0));
+            assert_eq!(menu[super::GRID_CELLS - 1], Some(0));
+            assert!((1..=n).all(|k| menu.contains(&Some(k))) && menu.len() <= super::SLOTS);
         }
     }
 
