@@ -296,8 +296,8 @@ fn who_is_thrown_off_a_deck_lies_beside_it() {
     let forces = vec![
         Force::new(0, GLA_CC, 60, 60),
         Force::new(1, APA_CC, 350, 60),
-        Force::new(0, GLA_DEMO_TRAP, 200, 189),
-        Force::new(1, APA_HEAVY_TANK, 200, 202),
+        Force::new(0, GLA_DEMO_TRAP, 200, 190),
+        Force::new(1, APA_HEAVY_TANK, 200, 203),
     ];
     let side = |faction, general| Side { faction, credits: 0, ai: None, general, builds: None };
     let mission = Mission {
@@ -311,14 +311,18 @@ fn who_is_thrown_off_a_deck_lies_beside_it() {
         objectives: &[],
         triggers: &[],
     };
-    let rules: &'static Rules = Box::leak(Box::new(Rules { missions: Box::leak(Box::new([mission])), ..*rules() }));
+    // So light that it flies some way.
+    let mut defs = rules().defs.to_vec();
+    defs[APA_HEAVY_TANK.0 as usize].mass = 15;
+    let missions = Box::leak(Box::new([mission]));
+    let rules: &'static Rules = Box::leak(Box::new(Rules { missions, defs: defs.leak(), ..*rules() }));
     let mut w =
         World::with_mission(&rules.missions[0].setup(valley(), 1, None), rules, MissionId(0), Difficulty::Normal);
+    // The trap goes off by itself, with an enemy that near.
+    w.step();
     let tank = first(&w, P1, APA_HEAVY_TANK);
     let e = w.entity(tank).unwrap();
     assert_eq!(w.bridge_of(e), Some(0), "{:?}", e.pos);
-    let trap = w.entities().find(|e| w.rules.def(e.def).name == "GLA Blast Trap").unwrap().id;
-    w.submit(P0, CommandKind::Ability { units: vec![trap], slot: 0, aim: g2_sim::command::Aim::Here });
     until(&mut w, 3 * S, "the blast", |w| w.entity(tank).unwrap().thrown.is_some());
     until(&mut w, 10 * S, "it lies still", |w| w.entity(tank).unwrap().thrown.is_none());
     let e = w.entity(tank).unwrap();
