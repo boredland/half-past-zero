@@ -258,6 +258,13 @@ impl World {
             for (slot, &at) in e.ability_at.iter().enumerate().filter(|&(_, &at)| at != 0) {
                 h.u64(0x6162_0000_0000 | (slot as u64) << 40 | at as u64);
             }
+            // Only while a shock wave has it in the air.
+            if let Some(t) = e.thrown {
+                for v in [t.speed.x.0, t.speed.y.0, t.climb.0, t.height.0, t.spin[0] as i64, t.spin[1] as i64] {
+                    h.i64(v);
+                }
+                h.u64(0x7468_0000_0000 | (t.dazed as u64) << 32 | (t.tilt[0].0 as u64) << 16 | t.tilt[1].0 as u64);
+            }
             // Only while a status is on it, so matches without them hash as before.
             for s in &e.statuses {
                 h.u64(0x7374_0000_0000_0000 | (s.kind as u64) << 40 | s.until as u64);
@@ -269,6 +276,9 @@ impl World {
             }
             if e.busy_until != 0 {
                 h.u64(0x6275_7379_0000_0000 | e.busy_until as u64);
+            }
+            if e.packing != 0 {
+                h.u64(0x7061_636b_0000_0000 | e.packing as u64);
             }
             if e.second_at != 0 {
                 h.u64(0x7365_636f_0000_0000 | e.second_at as u64);
@@ -403,6 +413,9 @@ impl World {
             if s.neutron != crate::fixed::Fx::ZERO {
                 h.i64(s.neutron.0);
             }
+            if let Some(k) = s.shock {
+                h.i64(k.force.0);
+            }
             if let Some(r) = s.residue {
                 h.i64(r.radius.0);
                 h.u64((r.damage as u64) << 32 | r.ticks as u64);
@@ -423,6 +436,9 @@ impl World {
             h.i64(b.weapon.damage as i64);
             if b.lured {
                 h.u64(0x6c75_7265);
+            }
+            if let Some(w) = b.weapon.wave {
+                h.i64(w.damage as i64);
             }
         }
         h.u64(self.formations as u64);
@@ -492,6 +508,9 @@ impl World {
             if let Some(o) = x.outer {
                 h.i64(o.damage as i64);
                 h.i64(o.radius.0 << o.fades as u32);
+            }
+            if let Some(k) = x.shock {
+                h.i64(k.force.0);
             }
             if let Some(on) = b.on {
                 id(&mut h, on);
@@ -563,6 +582,9 @@ impl World {
             h.i64(d.at.x.0);
             h.i64(d.at.y.0);
             h.u64(d.lands as u64);
+            if d.rank > 0 {
+                h.u64(0x7261_6e6b_0000 | d.rank as u64);
+            }
             h.u64(match d.cargo {
                 crate::defs::Cargo::Unit(def) => def.0 as u64,
                 crate::defs::Cargo::Supplies(credits) => 2 << 32 | credits as u64,

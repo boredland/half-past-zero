@@ -97,7 +97,12 @@ pub fn improves(r: &Rules, side: Faction, general: Option<GeneralId>, upgrade: U
     // Who gets the same out of it are named together.
     let mut said: Vec<(String, Vec<&str>)> = Vec::new();
     for &(d, effect) in effects {
-        let (what, name) = (does(effect), short(r.def(r.own(general, d)).name));
+        let d = r.def(r.own(general, d));
+        // Only some generals' Troop Carriers have a speaker that can get better.
+        if matches!(effect, g2_sim::defs::Effect::Aura { .. }) && d.aura.is_none() {
+            continue;
+        }
+        let (what, name) = (does(effect), short(d.name));
         match said.iter_mut().find(|s| s.0 == what) {
             Some(s) if s.1.contains(&name) => {}
             Some(s) => s.1.push(name),
@@ -167,7 +172,7 @@ fn does(effect: g2_sim::defs::Effect) -> String {
         Effect::Clouds { percent } => format!("{} damage of what they leave on the ground", more(percent)),
         Effect::Aura { .. } => "its propaganda does more".into(),
         Effect::Safe => "no longer blows up when destroyed".into(),
-        Effect::Busts { .. } => "drives soldiers out of buildings".into(),
+        Effect::Busts { .. } => "drives soldiers out of buildings and throws about what stands near".into(),
     }
 }
 
@@ -203,5 +208,17 @@ mod tests {
         assert!(line("Own powers").contains("Tank Drop"));
         assert!(line("Veterans at once").contains("Warlord Tank"));
         assert!(line("Without").contains("Thunderfist"));
+    }
+
+    /// Only Ten Thousand's Troop Carriers and Listening Posts have a speaker for Subliminal Messaging to better.
+    #[test]
+    fn better_speakers_are_for_who_has_one() {
+        let r = g2_rules::rules();
+        let it = UpgradeId(r.upgrades.iter().position(|u| u.name == "Subliminal Messaging").unwrap() as u16);
+        let says = |general| improves(r, Faction::Apa, general, it);
+        assert!(says(None).contains("propaganda") && !says(None).contains("more:"), "{}", says(None));
+        assert!(!says(None).contains("Troop Carrier"), "{}", says(None));
+        let theirs = says(Some(g2_rules::generals::TEN_THOUSAND));
+        assert!(theirs.contains("and 2 more:"), "{theirs}");
     }
 }

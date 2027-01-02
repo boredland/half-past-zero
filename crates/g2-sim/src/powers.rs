@@ -22,6 +22,8 @@ pub struct PendingDrop {
     pub at: Vec2,
     pub lands: u32,
     pub cargo: Cargo,
+    /// The rank a pilot had, and has on the ground (`crate::bail`).
+    pub rank: u8,
 }
 
 /// `Order::Sortie`: it has let go of all it carried.
@@ -366,10 +368,22 @@ impl World {
                 let victim = Some(self.hacked_at(player, at).ok_or(Reject::InvalidTarget)?);
                 self.steal(player, victim, credits);
             }
-            PowerKind::Raise { def, delay_ticks } => {
+            PowerKind::Raise { def, delay_ticks, quakes } => {
                 self.may_build(player, None, def, at, crate::fixed::Angle(0)).map_err(|_| Reject::InvalidTarget)?;
                 let lands = tick + delay_ticks;
-                self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo: Cargo::Unit(def) });
+                self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo: Cargo::Unit(def), rank: 0 });
+                for &(after, blast) in quakes {
+                    self.blasts.push(PendingBlast {
+                        shooter: POWER_SOURCE,
+                        owner: player,
+                        source: ShellSource::Blast { def },
+                        at,
+                        lands: tick + after,
+                        blast,
+                        on: None,
+                        launch: None,
+                    });
+                }
             }
             PowerKind::Scramble { radius } => {
                 for e in self.entities.iter_mut() {
@@ -497,7 +511,7 @@ impl World {
             Cargo::Field(field) => {
                 self.fields.push(PendingField { owner: player, slot, at, lands: lands + field.delay_ticks, field });
             }
-            cargo => self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo }),
+            cargo => self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo, rank: 0 }),
         }
     }
 
@@ -532,6 +546,11 @@ impl World {
                     let at = self.nav.free_point(d.at);
                     let id = self.spawn_owned(def, d.owner, at);
                     let def = self.entities.get(id).unwrap().def;
+                    if d.slot == crate::bail::BAILED {
+                        self.events.push(Event::GotOut { unit: id });
+                        self.promote(id, d.rank);
+                        continue;
+                    }
                     self.stats[d.owner.0 as usize].units_built += 1;
                     self.drill(id, d.owner);
                     // As it comes out of a factory.
@@ -704,6 +723,7 @@ impl World {
                     kind: howitzer.kind,
                     outer: howitzer.outer,
                     spares: howitzer.spares,
+                    shock: howitzer.shock,
                     residue: shell.residue,
                     neutron: howitzer.neutron,
                     storm: howitzer.storm,
@@ -737,7 +757,7 @@ impl World {
         }
     }
 
-    /// What an electromagnetic pulse (`Field::emp`) does to enemy `id`.
+    /// What an electromagnetic pulse (`Field::emp`) does to `id`, whosever it is.
     pub(crate) fn pulse(&mut self, id: EntityId, owner: PlayerId, ticks: u32) {
         let tick = self.tick;
         let e = self.entities.get(id).unwrap();

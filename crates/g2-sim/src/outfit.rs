@@ -18,7 +18,7 @@ pub const SUPPLIES: u8 = u8::MAX;
 /// The slot of a plane that brings vehicles to a pad (`Def::brings`), and of what hangs on the parachutes.
 pub const FLOWN_IN: u8 = SUPPLIES - 1;
 /// Ours: a parachute's time to the ground, as in powers.toml.
-const PARACHUTE: u32 = 4 * TICKS_PER_SECOND;
+pub(crate) const PARACHUTE: u32 = 4 * TICKS_PER_SECOND;
 /// How far apart several of one load come down.
 const APART: Fx = Fx::from_int(8);
 /// Ours: how long the crates take to come down.
@@ -31,6 +31,10 @@ const ASSIST: Fx = Fx::from_int(50);
 const AT_WORK: u32 = TICKS_PER_SECOND;
 /// How far from its vehicle a drone keeps (Zero Hour: anywhere within 35 of its units).
 const DRONE_KEEPS: Fx = Fx::from_int(6);
+/// How fast a drone goes to its vehicle to mend it (src: `BattleDronePanicLocomotor`, 140 a second), and from how
+/// near it does (src: `SlavedUpdate::doRepairLogic`, 12).
+const WELDS_AT: Fx = Fx::from_ratio(140, 4 * TICKS_PER_SECOND as i64);
+const WELDS_FROM: Fx = Fx::from_int(3);
 /// A bomb in a car goes off this near to what it is sent at, from its centre.
 const CAR_REACH: Fx = Fx::from_ratio(9, 2);
 
@@ -55,6 +59,7 @@ impl Weapon {
             cooldown_ticks: TICKS_PER_SECOND,
             shell: None,
             speed: None,
+            near: None,
             targets: Targets::Ground,
             air_range: None,
             suicidal: true,
@@ -74,6 +79,8 @@ impl Weapon {
             scatter_infantry: Fx::ZERO,
             aim_ticks: 0,
             spares: blast.spares,
+            shock: blast.shock,
+            wave: None,
             air_damage: None,
             clears: None,
             jolt_radius: Fx::ZERO,
@@ -92,7 +99,7 @@ pub fn drilled(d: &Def) -> bool {
 }
 
 impl World {
-    /// Percent of its hit points below which a drone mends its vehicle.
+    /// Percent of its hit points at which a drone mends its vehicle whatever that does.
     pub const DRONE_MENDS: i64 = 60;
 
     /// Spots being looked at from above.
@@ -185,7 +192,14 @@ impl World {
         for k in 0..load.count {
             let at = at.step_toward(exit, APART * Fx::from_int(k as i64));
             let lands = self.tick + PARACHUTE;
-            self.drops.push(PendingDrop { owner: player, slot: FLOWN_IN, at, lands, cargo: Cargo::Unit(load.unit) });
+            self.drops.push(PendingDrop {
+                owner: player,
+                slot: FLOWN_IN,
+                at,
+                lands,
+                cargo: Cargo::Unit(load.unit),
+                rank: 0,
+            });
         }
     }
 
@@ -321,6 +335,24 @@ impl World {
         }
     }
 
+    /// Takes `hp` from `id`, whoever it is, for tests.
+    #[doc(hidden)]
+    pub fn hurt(&mut self, id: EntityId, hp: i32) {
+        self.entities.get_mut(id).unwrap().hp -= hp;
+    }
+
+    /// Whether the drone `e` is at its vehicle to mend it, or on its way down to it: at once when that has 60%
+    /// of its hit points or less, and all the way up while it neither fights nor drives.
+    ///
+    /// src: Zero Hour's `SlavedUpdate` (`RepairWhenBelowHealth%`, then attack, scout and repair in that order).
+    pub fn welds(&self, e: &Entity) -> bool {
+        let Order::Escort { leader } = e.order else { return false };
+        let Some(l) = self.entity(leader).filter(|l| l.hp > 0) else { return false };
+        let (hp, most) = (l.hp as i64, self.max_hp(l) as i64);
+        let free = l.order.target().is_none() && l.vel == Vec2::ZERO;
+        self.rules.def(e.def).mends > 0 && (hp * 100 <= most * Self::DRONE_MENDS || (free && hp < most))
+    }
+
     /// A drone's tick: beside its vehicle, a little ahead of it when that attacks something. It
     /// shoots at what is in reach, mends the vehicle, and goes with it.
     pub(crate) fn escort(&mut self, id: EntityId, leader: EntityId) {
@@ -335,12 +367,15 @@ impl World {
         let centre = front.map_or(l.pos, |t| l.pos.step_toward(t.pos, DRONE_KEEPS));
         let round = (tick / (3 * TICKS_PER_SECOND)).wrapping_add(id.index);
         let post = self.map.clamp(centre + around(round % 6, DRONE_KEEPS));
-        let hurt = (l.hp as i64) * 100 < self.max_hp(l) as i64 * Self::DRONE_MENDS;
-        if d.mends > 0 && hurt && tick.is_multiple_of(TICKS_PER_SECOND) {
-            self.entities.get_mut(leader).unwrap().hp += d.mends;
+        let (most, welds) = (self.max_hp(l), self.welds(e));
+        let there = pos.distance(l.pos) - self.rules.def(l.def).radius <= WELDS_FROM;
+        let (post, speed) = if welds { (l.pos, WELDS_AT) } else { (post, self.speed_of(e)) };
+        if welds && there && tick.is_multiple_of(TICKS_PER_SECOND) {
+            let l = self.entities.get_mut(leader).unwrap();
+            l.hp = (l.hp + d.mends).min(most);
         }
         let e = self.entities.get_mut(id).unwrap();
-        e.pos = pos.step_toward(post, d.speed());
+        e.pos = pos.step_toward(post, speed);
         e.cooldown = e.cooldown.saturating_sub(1);
         if let Some(w) = d.weapon()
             && let Some(t) = self.enemy_in_band(id, owner, pos, w, Fx::ZERO)
@@ -502,7 +537,6 @@ impl World {
             }
             if washes {
                 let end = tick + TICKS_PER_SECOND;
-                let foul = |k: DamageKind| matches!(k, DamageKind::Poison | DamageKind::Radiation);
                 for c in self.clouds.iter_mut().filter(|c| c.from <= tick && c.until > end && foul(c.kind)) {
                     if c.at.distance(pos) - c.radius <= d.cleans {
                         c.until = end;
@@ -606,7 +640,14 @@ impl World {
         let zone = self.supplied(player, at);
         let Some((credits, _)) = zone.and_then(|z| self.rules.def(self.entity(z)?.def).income) else { return };
         let lands = self.tick + CRATE_TICKS;
-        self.drops.push(PendingDrop { owner: player, slot: SUPPLIES, at, lands, cargo: Cargo::Supplies(credits) });
+        self.drops.push(PendingDrop {
+            owner: player,
+            slot: SUPPLIES,
+            at,
+            lands,
+            cargo: Cargo::Supplies(credits),
+            rank: 0,
+        });
     }
 
     /// `player`'s building at `at` that a plane supplies.
@@ -646,6 +687,29 @@ impl World {
         (p, false)
     }
 
+    /// A tick of washing what is foul around `at`, within `radius` and its own reach of it: it drives up to the
+    /// nearest and stands until that is gone (`outfit_ticks`), then goes to the next, in the end back to `at`.
+    ///
+    /// src: Zero Hour's `CleanupAreaPower` and `CleanupHazardUpdate`; done within 25 of the point.
+    pub(crate) fn wash_step(&mut self, id: EntityId, at: Vec2, radius: Fx, speed: Fx) -> (Vec2, bool) {
+        let e = self.entities.get(id).unwrap();
+        let (pos, reach) = (e.pos, self.rules.def(e.def).cleans);
+        let left = self.clouds.iter().filter(|c| c.from <= self.tick && c.until > self.tick && foul(c.kind));
+        let next = left
+            .filter(|c| c.at.distance(at) - c.radius <= radius + reach)
+            .min_by_key(|c| (c.at.distance(pos), c.at.x, c.at.y))
+            .map(|c| (c.at, c.radius));
+        let Some((spot, r)) = next else {
+            let (p, _) = self.approach(id, at, Fx::ZERO, speed);
+            return (p, p.distance(at) < Fx::from_ratio(25, 4));
+        };
+        if spot.distance(pos) - r <= reach {
+            self.entities.get_mut(id).unwrap().route = Route::default();
+            return (pos, false);
+        }
+        (self.approach(id, spot, (r + reach - SLACK).max(Fx::ZERO), speed).0, false)
+    }
+
     /// What `e` looks like to `viewer`: one in disguise, to an enemy who hasn't seen through it,
     /// is what it pretends to be. `None`: not to be seen at all.
     pub fn seen_as(&self, viewer: PlayerId, e: &Entity) -> Option<DefId> {
@@ -654,4 +718,9 @@ impl World {
         }
         e.disguise.filter(|_| e.hp > 0 && e.inside.is_none() && self.vision(viewer).is_visible(e.pos))
     }
+}
+
+/// What is washed away (`Def::cleans`).
+fn foul(k: DamageKind) -> bool {
+    matches!(k, DamageKind::Poison | DamageKind::Radiation)
 }

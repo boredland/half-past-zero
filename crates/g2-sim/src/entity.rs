@@ -344,6 +344,8 @@ pub struct Entity {
     /// On its way to a spot to fire from: at whom, where, and when it
     /// looked for that spot (`World::fan_out`, `World::close_in`).
     pub spot: Option<(EntityId, Vec2, u32)>,
+    /// In the air after a shock wave (`World::throw`).
+    pub thrown: Option<crate::thrown::Thrown>,
     /// Timed changes from powers and abilities (`Status`), at most one raising and one
     /// lowering entry per kind, in `(kind, raising)` order. Every entry is active: an entry
     /// is dropped as the tick it ends on begins (`World::step`).
@@ -355,6 +357,9 @@ pub struct Entity {
     /// When what it is busy with (`Order::Cast` of an ability that takes time) is done; 0 while
     /// it isn't at it yet.
     pub busy_until: u32,
+    /// Until when it packs up before it does anything else (`AbilityKind::Earn`); `u32::MAX` while it is unpacked
+    /// and at work, 0 else.
+    pub packing: u32,
     /// The tick from which its second weapon has a full magazine again (`Def::second_leads`).
     pub second_at: u32,
     /// Planes (`Def::jet`): their airfield and what they are doing about it.
@@ -540,6 +545,11 @@ impl Entity {
     /// Stunned: it neither moves nor fires.
     pub fn stunned(&self) -> bool {
         self.statuses.iter().any(|s| s.kind == StatusKind::Stun)
+    }
+
+    /// Whether nothing can harm it for now.
+    pub fn unharmed(&self) -> bool {
+        self.statuses.iter().any(|s| s.kind == StatusKind::Unharmed)
     }
 
     /// Whether it is at work: neither stunned, by whatever means, nor without power it needs. What doesn't work
@@ -738,6 +748,7 @@ mod tests {
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
+            thrown: None,
             statuses: Vec::new(),
             subdued: 0,
             guard_at: 0,
@@ -748,6 +759,7 @@ mod tests {
             laying: None,
             flares: None,
             busy_until: 0,
+            packing: 0,
             second_at: 0,
             flight: None,
             switched: false,

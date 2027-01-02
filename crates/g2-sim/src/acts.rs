@@ -3,8 +3,9 @@
 //! while it is busy (`Entity::busy_until`) this keeps the time, and what everyone finished in a
 //! tick is done together after the shots (`World::resolve_acts`).
 
-use crate::defs::{Act, BuildingRole, StatusEffect, StatusKind};
+use crate::defs::{AbilityKind, Act, BuildingRole, StatusEffect, StatusKind};
 use crate::entity::{EntityId, Order, PlayerId, Route};
+use crate::fixed::{Fx, Vec2};
 use crate::world::{Event, PendingBlast, ShellSource, World};
 
 /// src: Zero Hour's `AwardXPForTriggering` for a building captured and for money stolen.
@@ -14,6 +15,11 @@ impl World {
     /// Whether `act` can be done to `target` as it stands.
     pub(crate) fn can_do(&self, act: Act, target: EntityId) -> bool {
         self.entities.get(target).is_some_and(|t| t.hp > 0 && t.is_complete() && act.takes(self.rules.def(t.def)))
+    }
+
+    /// Whether one of `player`'s can do `act` to `target`, which is no enemy's.
+    pub fn would_do(&self, act: Act, player: PlayerId, target: EntityId) -> bool {
+        act.any_side() && self.can_do(act, target) && self.open_to(act, player, target)
     }
 
     /// Whether `vehicle` stands about with its crew dead (`Act::Unman`), for any infantry to get
@@ -31,6 +37,9 @@ impl World {
                 self.entities.get(target).is_some_and(|t| !self.hostile(player, t.owner) && t.trap.is_none())
             }
             Act::Capture => self.up_for_grabs(target),
+            Act::Crew => {
+                self.entities.get(target).is_some_and(|t| t.owner == Some(player) && t.hp > 0 && self.rank(t) < 3)
+            }
             _ => self.crewless(target),
         }
     }
@@ -59,6 +68,36 @@ impl World {
             e.busy_until = tick + ticks;
         }
         tick >= e.busy_until
+    }
+
+    /// Whether unit `id` is packing up what it worked with, which comes before whatever it has been told since.
+    ///
+    /// src: Zero Hour's `HackInternetAIUpdate::aiDoCommand`, which keeps an order back until then, and only the last.
+    pub(crate) fn packs_up(&mut self, id: EntityId) -> bool {
+        let e = self.entities.get(id).unwrap();
+        if e.packing == 0 {
+            return false;
+        }
+        let (tick, abilities) = (self.tick, self.rules.def(e.def).abilities);
+        let packs = |a: &crate::defs::Ability| match a.kind {
+            AbilityKind::Earn { packs, .. } => Some(packs),
+            _ => None,
+        };
+        if e.packing == u32::MAX {
+            if matches!(e.order, Order::Cast { slot, .. } if abilities.get(slot as usize).and_then(packs).is_some()) {
+                return false;
+            }
+            let ticks = abilities.iter().find_map(packs).unwrap_or(0);
+            let until = tick + ticks / 2 + self.rng.below(ticks + 1);
+            self.entities.get_mut(id).unwrap().packing = until;
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        if tick < e.packing {
+            e.route = Route::default();
+            return true;
+        }
+        e.packing = 0;
+        false
     }
 
     /// One tick of `AbilityKind::Earn`.
@@ -137,6 +176,11 @@ impl World {
             }
             Act::Unman => self.hand_over(target, None),
             Act::Tow => self.hand_over(target, Some(player)),
+            Act::Crew => {
+                let ranks = self.rank(self.entities.get(unit).unwrap());
+                self.promote(target, ranks);
+                self.spend(unit);
+            }
             Act::Bug { ticks } => self.bug(player, target, ticks),
             Act::Rig { .. } if !self.crewless(target) => return,
             Act::Rig { .. } => {
@@ -151,10 +195,11 @@ impl World {
                 self.steal(player, victim, credits);
                 self.gain_experience(unit, EXPERIENCE);
             }
-            Act::Sabotage { ticks, credits } => {
-                match self.rules.def(def).role() {
-                    Some(BuildingRole::SupplyCenter) => self.steal(player, victim, credits),
-                    Some(BuildingRole::PowerPlant) => {
+            Act::Sabotage { ticks, network, credits } => {
+                use crate::defs::Sabotaged;
+                match self.rules.def(def).sabotaged() {
+                    Some(Sabotaged::Robbed) => self.steal(player, victim, credits),
+                    Some(Sabotaged::Dark) => {
                         let plants: Vec<EntityId> = self
                             .entities
                             .iter()
@@ -167,20 +212,20 @@ impl World {
                             self.stun(p, ticks);
                         }
                     }
-                    // It has to start over.
-                    Some(BuildingRole::Superweapon) => {
-                        let kind = self.rules.kind(def);
-                        let powers = victim.map_or(Vec::new(), |v| self.powers_of(v));
-                        let wait = powers.iter().flatten().find(|p| p.requires == Some(kind)).map(|p| p.cooldown_ticks);
-                        if let Some(wait) = wait {
-                            self.entities.get_mut(target).unwrap().launch_at = Some(tick + wait);
+                    Some(Sabotaged::Recharges) => self.recharge(target),
+                    Some(Sabotaged::Offline) => {
+                        for who in self.occupants(target).into_iter().chain([target]) {
+                            self.stun(who, network);
                         }
                     }
-                    _ => self.stun(target, ticks),
+                    Some(Sabotaged::Stops) => self.stun(target, ticks),
+                    None => {}
                 }
                 self.spend(unit);
             }
-            Act::Charge { fuse, blast } => {
+            Act::Lock { .. } => unreachable!("done step by step"),
+            Act::Charge { .. } if !self.may_lay(unit, act, target) => return,
+            Act::Charge { fuse, blast, flees, .. } => {
                 let lands = fuse.map_or(u32::MAX, |f| tick + f);
                 let source = ShellSource::Blast { def: self.entities.get(unit).unwrap().def };
                 self.blasts.push(PendingBlast {
@@ -195,9 +240,66 @@ impl World {
                     missile: false,
                     falls: None,
                 });
+                self.flee(unit, at, flees);
             }
         }
         self.events.push(Event::Done { player, unit, target, at, act });
+    }
+
+    /// Whether `unit` has a charge left to set on `target`: not when one of its own is on it, of either kind.
+    ///
+    /// src: Zero Hour's `ActionManager::canDoSpecialPowerAtObject` for timed and remote charges, and `MaxSpecialObjects`.
+    pub(crate) fn may_lay(&self, unit: EntityId, act: Act, target: EntityId) -> bool {
+        let Act::Charge { fuse, most, .. } = act else { return true };
+        let out: Vec<_> = self.blasts.iter().filter(|b| b.shooter == unit && b.on.is_some()).collect();
+        let like = out.iter().filter(|b| (b.lands == u32::MAX) == fuse.is_none()).count();
+        most == 0 || (like as u32) < most && out.iter().all(|b| b.on != Some(target))
+    }
+
+    /// Who has set a charge at `at` gets `far` away from it, and from any other of his side's near there.
+    ///
+    /// src: Zero Hour's `FleeRangeAfterCompletion` (`SpecialAbilityUpdate::finishAbility`).
+    fn flee(&mut self, unit: EntityId, at: Vec2, far: Fx) {
+        let e = self.entities.get(unit).unwrap();
+        if far <= Fx::ZERO || !e.steps.is_empty() || e.order != Order::Idle {
+            return;
+        }
+        let (pos, owner, pace) = (e.pos, e.owner, self.speed_of(e));
+        let off = |from: Vec2, p: Vec2| {
+            let way = p - from;
+            let way = if way == Vec2::ZERO { Vec2::new(Fx::ONE, Fx::ZERO) } else { way };
+            way.scale(far / way.length())
+        };
+        let mut to = pos + off(at, pos);
+        let others = self.blasts.iter().filter(|b| b.on.is_some() && Some(b.owner) == owner).map(|b| b.at);
+        let near = others.map(|o| (o.distance(to), o.x, o.y)).min().filter(|n| n.0 < far);
+        if let Some((_, x, y)) = near {
+            let o = Vec2::new(x, y);
+            to = o + off(o, to);
+        }
+        let target = self.nav.free_point(self.map.clamp(to));
+        self.give(unit, Order::Move { target, pace });
+    }
+
+    /// Every power and ability that hangs on building `id` starts charging again from now.
+    ///
+    /// src: Zero Hour's `SabotageCommandCenterCrateCollide` and `SabotageSuperweaponCrateCollide`.
+    fn recharge(&mut self, id: EntityId) {
+        let (tick, e) = (self.tick, self.entities.get(id).unwrap());
+        let (Some(owner), d, kind) = (e.owner, self.rules.def(e.def), self.rules.kind(e.def)) else { return };
+        for (slot, p) in self.powers_of(owner).into_iter().enumerate() {
+            let Some(p) = p.filter(|p| p.requires == Some(kind)) else { continue };
+            let ready = tick + p.cooldown_ticks;
+            if d.role() == Some(BuildingRole::Superweapon) {
+                self.entities.get_mut(id).unwrap().launch_at = Some(ready);
+            } else if let Some(at) = &mut self.players[owner.0 as usize].power_ready[slot] {
+                *at = ready;
+            }
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        for (at, a) in e.ability_at.iter_mut().zip(d.abilities).filter(|(_, a)| a.cooldown_ticks > 0) {
+            *at = tick + a.cooldown_ticks;
+        }
     }
 
     fn stun(&mut self, id: EntityId, ticks: u32) {

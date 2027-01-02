@@ -136,8 +136,15 @@ impl Look {
             // A unit's own blast: the Dragon Tank's firestorm burns on as napalm does, the
             // Sunstorm's core breach flashes white like the neutron bomb, the rest is a big fire.
             ShellSource::Blast { def } => {
-                let name = world.rules.def(def).name;
-                if name.contains("Dragon") {
+                let d = world.rules.def(def);
+                let name = d.name;
+                if d.blast.is_some_and(|b| b.damage == 0 && b.cloud.is_some()) {
+                    // All that is left of a Scud Storm is its poison.
+                    Look::Strike { toxic: true, nuke: false, missile: false }
+                } else if d.role() == Some(g2_sim::defs::BuildingRole::Tunnel) {
+                    // The ground over a tunnel being dug.
+                    Look::Shell { toxic: false, napalm: false }
+                } else if name.contains("Dragon") {
                     Look::Shell { toxic: false, napalm: true }
                 } else {
                     Look::Strike { toxic: false, nuke: name.contains("Sunstorm"), missile: false }
@@ -3362,6 +3369,7 @@ pub fn status_text(world: &g2_sim::World, e: &g2_sim::Entity) -> String {
             (StatusKind::Damage, false) => "damage down",
             (StatusKind::Stun, _) => "stunned",
             (StatusKind::Marked, _) => "marked",
+            (StatusKind::Unharmed, _) => "can't be harmed",
             (StatusKind::Rate, true) => "firing faster",
             (StatusKind::Rate, false) => "firing slower",
         };
@@ -3432,7 +3440,7 @@ fn sources(
         if building && running && !alpha(def.name) && (e.fitted || e.switched) {
             emitters.extend(crate::sculpt::arcs(def.name, r).into_iter().map(|p| (Emitter::Sparks, p)));
         }
-        if crate::view::mends(world, e) {
+        if world.welds(e) {
             emitters.push((Emitter::Weld, Vec3::new(0.0, -0.7, 0.3)));
         }
         let gait = (!building).then(|| Gait::of(def)).filter(|&g| g != Gait::Airborne);

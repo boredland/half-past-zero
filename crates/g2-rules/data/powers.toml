@@ -780,6 +780,12 @@ recharge = 150
 kind = "raise"
 building = "gla_sneak_tunnel"
 delay = 5
+# src: `GLASneakAttackTunnelNetworkStart`: `SneakAttackShockwaveWeaponSmall` after 10 ms and `...Big` after 1 and 2.5 s.
+quakes = [
+    { after = 0.01, blast = { damage = 10, kind = "melee", radius = 35 } },
+    { after = 1, blast = { damage = 50, kind = "melee", radius = 50 } },
+    { after = 2.5, blast = { damage = 50, kind = "melee", radius = 50 } },
+]
 
 [[support]]
 faction = "gla"
@@ -1205,12 +1211,21 @@ sway = 50
 speed = 20
 leaves = { damage = 15, kind = "particle_beam", radius = 10, every = 0.25, duration = 4 }
 
-# From the Tech Lab, for no point.
+# src: SCIENCE_AirF_CarpetBomb, a point from rank 1 on; AirF_Command_CarpetBomb is on the Strategy Center.
+[[science]]
+id = "eu_carpet"
+name = "Carpet Bombing"
+text = "A line of bombs across the target"
+faction = "eu"
+generals = ["skyhammer"]
+rank = 1
+
 [[support]]
 faction = "eu"
 generals = ["skyhammer"]
 name = "Carpet Bombing"
 circle = 180
+science = "eu_carpet"
 requires = "eu_tech_lab"
 recharge = 240
 reveals = 40

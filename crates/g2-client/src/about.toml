@@ -35,24 +35,26 @@
 
 # On foot.
 "Recon Trooper" = "Your basic rifleman: quickly trained, and good against other soldiers. With research, Recon Troopers also take over buildings or clear them of soldiers."
-"Rocket Trooper" = "Your soldier against tanks and aircraft, with rockets from the shoulder. Keep riflemen beside them for everything smaller."
+"Rocket Trooper" = "Your soldier against tanks and aircraft, with rockets from the shoulder, and faster ones along a laser. Keep riflemen beside them for everything smaller."
 "Sniper" = "Picks off enemy soldiers from far away and is hard to notice. Keep Snipers clear of vehicles, for they can do nothing about those."
 "Commando" = "Your best soldier, made to work alone behind the enemy's lines: against soldiers with a rifle or a knife, against buildings and vehicles with charges."
+"Pilot" = "Gets out when a vehicle or plane of some experience is destroyed. He has no gun, but sent to another of your vehicles he gives it his rank."
 
 # On the ground.
 "Bulldozer" = "Puts up all your buildings, repairs them and clears mines. Keep at least two, in case one is lost."
-"Fox LRV" = "A fast, light vehicle for scouting and for chasing soldiers. With research it gets a missile for bigger targets."
-"APC" = "Goes along with your army and mends the soldiers and vehicles around it. Where it stands, it also washes poison and radiation away."
+"Fox LRV" = "A fast, light vehicle for scouting and for chasing soldiers. Five soldiers fit in and fire out of it, and with research it gets a missile for bigger targets."
+"APC" = "Goes along with your army and mends the soldiers and vehicles around it. Where it stands, or where you send it, it also washes poison and radiation away."
 "Aegis Tank" = "Your standard battle tank, for fights with other vehicles. Leave soldiers and aircraft to somebody else."
 "Laser Tank" = "Your battle tank, with a laser in place of a cannon. It runs on your base's power, so build plants along with your army."
-"Heavy Assault Laser" = "A battle tank with a small laser that shoots down rockets on their way to it and its neighbours. Good at the head of an attack."
+"Heavy Assault Laser" = "A battle tank with a small laser that shoots down rockets on their way to it and its neighbours and burns soldiers who come close. Good at the head of an attack."
 "Assault APC" = "Protects those around it: its lasers shoot down aircraft and missiles. On the ground it does no harm itself, but shows the others where to fire."
 "Railgun Tank" = "Shuts an enemy building down, turrets too, so that your army can move in. Soldiers who come near it burn, even those inside a building."
 "Howitzer" = "Fires missiles at buildings and groups from beyond the reach of most turrets. It can't hit what is close, so keep it behind the others."
-"Sentry Drone" = "A robot on guard: it waits by a road or a base, unnoticed, and finds hidden enemies. It only watches until research gives it a gun."
+"Sentry Drone" = "A robot on guard: it waits by a road or a base, unnoticed, and finds hidden enemies. It only watches until research gives it a gun, which it sets up before it fires."
 
 # In the air.
 "Harvester" = "Flies supplies from the piles on the map to your Supply Center, which makes money of them. It can also carry soldiers and vehicles."
+"Combat Harvester" = "A tougher Harvester with open doors, from which the soldiers in it fire as it flies. It brings in supplies as well."
 "Longbow" = "An attack helicopter that hunts vehicles with missiles and soldiers with its gun. Watch out for anything that shoots upwards."
 "Fighter" = "A fast jet that strikes one target at a time, in the air or on the ground, and flies home to reload. It is your best answer to enemy aircraft."
 "Storm Fighter" = "A tougher jet with more missiles than most, for targets in the air or on the ground. Its lasers shoot down missiles that come after it."
@@ -71,7 +73,7 @@
 "Rocket Pods" = "Gives your Longbows rockets to cover a whole area, for groups and crowded bases."
 "Laser Missiles" = "Better missiles for your jets and Stealth Helicopters, so that the same target takes fewer flights."
 "Countermeasures" = "Flares for your aircraft, those you call in too, lead some of the missiles astray for a few seconds. Tougher hulls as well. Worth it once the enemy has many rockets."
-"Bunker Busters" = "Lets the missiles of your Stealth Helicopters harm the soldiers inside a building, not only its walls."
+"Bunker Busters" = "Lets the missiles of your Stealth Helicopters harm the soldiers inside a building, not only its walls. Each hit also throws whoever stands close by, friends too."
 "Longbow Stealth" = "Hides your Longbows until they open fire, so that they get to their target unhindered."
 "Heavy Fuel Air Bomb" = "Makes your Fuel Air Bomb destroy a wider area. It is of no use until you have bought that power with a point."
 "Composite Armour" = "Stronger plates for your tanks, so that more of them come back from a fight."
@@ -84,6 +86,9 @@
 "Clear Mines" = "Makes a mined spot safe to drive over again. Do it before the rest of your army follows."
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. The soldier must be left in peace until it is done."
 "Flash Bangs" = "Changes from the rifle to grenades, for soldiers in a building or close together. Press it again for the rifle."
+"Take the Wheel" = "Puts the pilot into one of your vehicles, which gains as many ranks as he has. Pick one you mean to keep."
+"Guided Missiles" = "Keeps a laser on a vehicle or an aircraft and fires along it, twice as fast as usual. It takes a second to aim, so don't wait until you are seen."
+"Clean Up Area" = "Drives around a spot and washes poison and radiation away until none is left. Soldiers can then cross it again."
 "Combat Drop" = "Lands Recon Troopers by rope, to clear a house of its defenders or to get behind the enemy."
 "Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
 "Remote Charge" = "A charge that waits for your word. Place several of them, then set them all off together."
@@ -188,9 +193,10 @@
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must be left in peace until it is done."
 "Mines" = "Lays mines around this building, against whoever comes too close. Your own army can pass."
 "Overcharge" = "Gets more power out of this plant at once, but wears it down until it blows up. Switch it off again in time."
-"Disable Building" = "Shuts down an enemy building for as long as the Saboteur keeps at it: a turret, or a power plant, just before you attack."
+"TNT" = "Sticks a charge to a vehicle or a building, and it rides along until it goes off ten seconds later. They run off by themselves; keep your own away from it too."
+"Disable Building" = "Shuts down an enemy building for as long as the Saboteur keeps at it: a power plant, or a factory, just before you attack. Turrets and bunkers are out of reach."
 "Disable Vehicle" = "Stops an enemy vehicle for a while, so that others can catch up with it or it can't join a fight."
-"Hack for Cash" = "Earns a little money again and again, from any quiet place. The more experience the Saboteur has, the more it brings."
+"Hack for Cash" = "Earns a little money again and again, from any quiet place. Told to leave, the Saboteur has to pack up first. The more experience the Saboteur has, the more it brings."
 "Steal Cash" = "Moves money from an enemy to you. It works again and again, for as long as nobody notices."
 "Fire Wall" = "Puts a strip of fire across a road or a gate, so that no soldier gets through."
 "Storm" = "One order for the whole squad aboard: attack that. Those who are hurt come back to be treated and go out again."
@@ -213,7 +219,7 @@
 "Infantry Drop" = "Drops Minigunners by parachute on a spot you have explored, to help out there or to open a second front. The plane can be shot down."
 "Tank Drop" = "Drops battle tanks by parachute on a spot you have explored, to attack where nobody expects it. The plane can be shot down."
 "Nuclear Missile" = "Your superweapon: one missile that destroys the better part of a base, anywhere on the map, and leaves radiation. Keep your own army away."
-"Pulse Bomb" = "Shuts down enemy buildings and vehicles around a spot for a while, so that your army can move in. Aircraft in the air there crash."
+"Pulse Bomb" = "Shuts down the buildings and vehicles around a spot for a while, yours too, so keep your army away until it has gone off. Aircraft in the air there crash."
 
 [gla.made]
 # Buildings.
@@ -226,8 +232,8 @@
 "Tunnel Network" = "All your tunnels are connected: go in at one, recover, and come out at another. The gun on top guards the entrance."
 "Sneak Tunnel" = "One more way out of your tunnels, right where you need it. It has no gun, so send somebody through to hold it."
 "Rocket Site" = "Guards your base with rockets, against vehicles and aircraft. Its crew falls one by one, and after a while others take their place."
-"Demo Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near."
-"Blast Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near. Cheap enough to build many."
+"Demo Trap" = "Guards a road without anybody there: it lies hidden and blows up a second after an enemy comes near, or on your word."
+"Blast Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near. Cheap enough to build many. What it does not destroy it throws aside."
 "Scud Storm" = "Launches your superweapon: a volley of rockets at any spot on the map."
 "Battle Bus Wreck" = "What is left of a Battle Bus. The soldiers inside can hold out in it, or get out and walk."
 
@@ -240,7 +246,7 @@
 "Terrorist" = "Runs up to a target and explodes, and so works only once. Vehicles and buildings suffer most, but a few riflemen stop the attack in time."
 "Angry Mob" = "A crowd that fights as one. It gets weaker as it loses people, but others keep joining, so pull it back in time."
 "Hijacker" = "Takes an enemy vehicle and drives it for you from then on. Unarmed, so wait in hiding and let the vehicle come close."
-"Saboteur" = "Slips into an enemy building and puts it out of action, or robs a supply center. Each one can do it only once."
+"Saboteur" = "Slips into an enemy building and puts it out of action, robs a supply center or makes their powers charge all over again. Each one can do it only once."
 "Agent" = "Your best soldier: picks off soldiers from far away, unnoticed, and stops a vehicle by killing its crew."
 
 # On the ground.
@@ -285,7 +291,7 @@
 "Booby Trap" = "Protects a building while you are away, your own or one that belongs to nobody."
 "Camouflage Netting" = "Hides this building, so that the enemy walks into its fire unwarned."
 "Hijack Vehicle" = "Makes an enemy vehicle yours for good, without a scratch. The Hijacker stays in it."
-"Sabotage Building" = "Stops a factory, puts all the power plants out at once or sets a superweapon back to the start. It uses up the Saboteur."
+"Sabotage Building" = "Stops a factory, puts all the power plants out at once, or sets a superweapon or all the powers of a command center back to the start. It uses up the Saboteur."
 "Kill Vehicle Crew" = "Leaves the vehicle standing without a scratch. Send a soldier in, and it is yours."
 "Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
 "Car Bomb" = "Turns a vehicle without a crew against the enemy, for one last drive."
@@ -294,14 +300,15 @@
 "Bio Bomb" = "Adds poison to the charge, against soldiers around the target. The truck takes only one of the two, and keeps it."
 "Toxin Warhead" = "Changes to a warhead that does less damage but leaves poison behind, against soldiers. Press it again for the usual one."
 "Radar Scan" = "Takes a short look at any spot on the map, to see what the enemy is doing there."
-"Set Off" = "Sets the trap off now, without waiting for the enemy to come closer."
+"Set Off" = "Sets the trap off now, without waiting for the enemy to come closer. It beeps for a second first."
+"Only on Command" = "Lets the first ones drive past: the trap waits until you set it off or somebody finds and destroys it. Press again and it guards by itself."
 "Self-destruct" = "Gives this unit up to harm the enemies around it. For when it is lost anyway."
 
 [gla.powers]
 "Rebel Ambush" = "Rebels appear at a spot you have explored, even in the middle of the enemy's base."
 "Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
 "GPS Scrambler" = "Hides your soldiers and vehicles around a spot for good. After that, only shooting gives them away, or somebody who finds hidden things."
-"Sneak Attack" = "Opens a tunnel at a spot you have explored. Whoever is in your tunnels can come out there, even behind the enemy's lines."
+"Sneak Attack" = "Opens a tunnel anywhere you have explored, for everybody in your tunnels. The ground shakes first and hurts whoever stands there. Once destroyed, it is gone."
 "Toxin Bomb" = "One bomb that leaves a large cloud of poison: deadly for soldiers, not for buildings. The plane that carries it can be shot down."
 "Scud Storm" = "Your superweapon: a volley of rockets on any spot on the map, best on the middle of a base. They spread out, so don't aim at one small thing."
 
@@ -366,7 +373,7 @@
 "Tow Vehicle" = "Makes a vehicle yours that has lost its crew, whoever drove it before. Farmers do this every day."
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must stand there until it is done."
 "Bug Building" = "Lets you look out of an enemy building without its owner knowing, to see who comes and goes around it."
-"Sabotage Building" = "Stops an enemy building when it hurts most, or robs a supply center. She doesn't come back from this one."
+"Sabotage Building" = "Stops a factory or all the power plants, robs a supply center, or sets a superweapon or a command center's powers back to the start. She doesn't come back from it."
 "Timed Charge" = "Blows up a building or a vehicle once you are well away from it. Plant it, walk off, don't look back."
 "Kill Vehicle Crew" = "Empties a vehicle without a scratch on it, so that your Tractor can tow it home. There are bees in the hatch."
 "Disguise" = "Point at any vehicle to look like it, and drive past the enemy's guns. Nobody ever checks a delivery truck."

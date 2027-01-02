@@ -225,7 +225,8 @@ fn a_spy_drone_watches_unseen() {
     let drone = w.entity(the(&w, P0, "EU Spy Drone")).unwrap();
     assert_eq!(drone.pos, Vec2::from_int(200, 200));
     assert!(!w.sees(P1, drone));
-    assert!(w.vision(P0).is_visible(Vec2::from_int(250, 200)));
+    assert_eq!(drone.hp, 200 * 100);
+    assert!(w.vision(P0).is_visible(Vec2::from_int(250, 200)) && !w.vision(P0).is_visible(Vec2::from_int(280, 200)));
 }
 
 /// Five, ten and twenty soldiers come down along the plane's path, the last twenty from two

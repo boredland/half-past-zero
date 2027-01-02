@@ -460,15 +460,25 @@ fn ability_ready(sim: &Sim, sel: &[EntityId], slot: u8) -> (Vec<EntityId>, bool)
 
 /// Those of `units` who can capture a building now, and in which slot they have it.
 fn captors(sim: &Sim, units: &[EntityId]) -> Option<(u8, Vec<EntityId>)> {
-    use g2_sim::defs::{AbilityAim, Act};
+    able(sim, units, g2_sim::defs::Act::Capture)
+}
+
+/// Those of `units` who can get into `vehicle` and bring it their rank, and in which slot they have that.
+fn pilots(sim: &Sim, units: &[EntityId], vehicle: EntityId) -> Option<(u8, Vec<EntityId>)> {
+    let act = g2_sim::defs::Act::Crew;
+    able(sim, units, act).filter(|_| sim.world.would_do(act, sim.local, vehicle))
+}
+
+fn able(sim: &Sim, units: &[EntityId], act: g2_sim::defs::Act) -> Option<(u8, Vec<EntityId>)> {
+    use g2_sim::defs::AbilityAim;
     let known = &sim.world.player(sim.local).upgrades;
-    let captures = |a: &g2_sim::defs::Ability| {
-        matches!(a.kind.aim(), AbilityAim::Do(_, Act::Capture)) && a.needs.is_none_or(|n| known.contains(&n))
+    let does = |a: &g2_sim::defs::Ability| {
+        matches!(a.kind.aim(), AbilityAim::Do(_, what) if what == act) && a.needs.is_none_or(|n| known.contains(&n))
     };
     (0..g2_sim::defs::MAX_ABILITIES as u8).find_map(|slot| {
         let can = |id: &EntityId| {
             let a = sim.world.entity(*id).and_then(|e| sim.world.rules.def(e.def).abilities.get(slot as usize));
-            a.is_some_and(captures) && ability_ready(sim, &[*id], slot).1
+            a.is_some_and(does) && ability_ready(sim, &[*id], slot).1
         };
         let who: Vec<EntityId> = units.iter().copied().filter(can).collect();
         (!who.is_empty()).then_some((slot, who))
@@ -480,7 +490,6 @@ fn captors(sim: &Sim, units: &[EntityId]) -> Option<(u8, Vec<EntityId>)> {
 fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<CommandKind> {
     use g2_sim::command::Aim;
     use g2_sim::defs::AbilityAim;
-    let me = sim.local;
     let world = &sim.world;
     let kinds = sel.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).abilities.get(slot as usize));
     let aim = match kinds.map(|a| a.kind.aim()).find(|k| *k != AbilityAim::Here)? {
@@ -490,9 +499,9 @@ fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<Co
             Aim::Unit(pick(sim, here, |e| !sel.contains(&e.id) && act.takes(world.rules.def(e.def)))?)
         }
         AbilityAim::Do(_, g2_sim::defs::Act::Capture) => {
-            Aim::Unit(pick(sim, here, |e| world.hostile(me, e.owner) || world.up_for_grabs(e.id))?)
+            Aim::Unit(pick(sim, here, |e| sim.theirs(e) || world.up_for_grabs(e.id))?)
         }
-        _ => Aim::Unit(pick(sim, here, |e| world.hostile(me, e.owner))?),
+        _ => Aim::Unit(pick(sim, here, |e| sim.theirs(e))?),
     };
     Some(CommandKind::Ability { units: sel.to_vec(), slot, aim })
 }
@@ -1004,9 +1013,9 @@ fn give_orders(
         .collect();
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
-    let enemy = pick(sim, at, |e| sim.world.hostile(me, e.owner));
+    let enemy = pick(sim, at, |e| sim.theirs(e));
     let force = way == Way::Force;
-    let target = enemy.or_else(|| pick(sim, at, |e| !(force && sel.0.contains(&e.id))));
+    let target = enemy.or_else(|| pick(sim, at, |e| !sim.theirs(e) && !(force && sel.0.contains(&e.id))));
     if target.is_none() {
         for producer in selected_producers(sim, sel) {
             let kind = CommandKind::SetRally { producer, at: here };
@@ -1015,7 +1024,8 @@ fn give_orders(
         }
     }
     // Turrets and bunkers fire at an enemy in their reach, and with Ctrl at what is nobody's.
-    let unclaimed = |t: &EntityId| attack_move && sim.world.entity(*t).is_some_and(|t| sim.world.unclaimed(t));
+    let unclaimed =
+        |t: &EntityId| attack_move && sim.world.entity(*t).is_some_and(|t| sim.world.looks_unclaimed(me, t));
     if let Some(t) = enemy.or(target.filter(unclaimed)) {
         let guns: Vec<_> =
             sel.0.iter().copied().filter(|&id| !units.contains(&id) && sim.world.takes_on(id, t)).collect();
@@ -1033,7 +1043,7 @@ fn give_orders(
     let kinds = match target.and_then(|t| sim.world.entity(t)) {
         // Armed units attack; the rest of a mixed selection walks to the spot instead of
         // having the whole order rejected.
-        Some(t) if sim.world.hostile(me, t.owner) => {
+        Some(t) if sim.theirs(t) => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| armed_at(u, t.id));
             [
                 (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
@@ -1049,6 +1059,14 @@ fn give_orders(
         }
         Some(t) if t.owner == Some(me) && t.construction.is_some() && t.hole.is_none() => {
             [Some(CommandKind::Construct { units, site: t.id }), None]
+        }
+        // A pilot takes the wheel; the rest move there.
+        Some(t) if !attack_move && let Some((slot, who)) = pilots(sim, &units, t.id) => {
+            let others: Vec<_> = units.into_iter().filter(|u| !who.contains(u)).collect();
+            [
+                Some(CommandKind::Ability { units: who, slot, aim: g2_sim::command::Aim::Unit(t.id) }),
+                (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
+            ]
         }
         // Constructors mend a damaged building of our side's, damaged units have themselves mended
         // at one for their sort; the rest move there.
@@ -1072,7 +1090,7 @@ fn give_orders(
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
-        Some(t) if attack_move && sim.world.unclaimed(t) => {
+        Some(t) if attack_move && sim.world.looks_unclaimed(me, t) => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| sim.world.takes_on(*u, t.id));
             [
                 (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
@@ -1149,7 +1167,7 @@ fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool 
     let rules = sim.world.rules;
     let has_units = sel.0.iter().any(|&id| sim.world.entity(id).is_some_and(|e| rules.def(e.def).is_unit()));
     if !has_units {
-        let enemy = pick(sim, here, |e| sim.world.hostile(me, e.owner));
+        let enemy = pick(sim, here, |e| sim.theirs(e));
         let fires = enemy.is_some_and(|t| sel.0.iter().any(|&id| sim.world.takes_on(id, t)));
         return fires || !selected_producers(sim, sel).is_empty() && pick(sim, here, |_| true).is_none();
     }
@@ -1160,6 +1178,7 @@ fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool 
     let infantry = sel.0.iter().any(|&id| sim.world.admits(own.id, id));
     let mends = sel.0.iter().any(|&id| sim.world.repairs_at(id, own.id));
     own.owner == Some(me) && own.construction.is_some() && own.hole.is_none()
+        || pilots(sim, &sel.0, own.id).is_some()
         || mends
         || (infantry && sim.world.garrison_room(me, own.id).is_some_and(|room| room > 0))
 }

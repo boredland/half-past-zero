@@ -77,7 +77,7 @@ impl Ai {
         let of = |f: fn(&Def) -> bool| {
             look.mine.iter().filter(move |e| f(rules.def(e.def)) && e.hp > 0 && !world.scripted(e.id))
         };
-        let enemies = || world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e));
+        let enemies = || world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && world.sees(me, e));
 
         // Those that fly wait at home for what flies in.
         let mut near: Vec<&Entity> = enemies()

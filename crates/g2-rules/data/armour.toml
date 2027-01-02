@@ -447,6 +447,29 @@ stun = 0
 
 # ---- Those of single generals ---------------------------------------------------------------
 
+# Skyhammer's helicopter, and the same with countermeasures.
+# src: AFG_ComancheArmor and AFG_CountermeasuresComancheArmor.
+[helicopter_tough]
+poison = 25
+radiation = 25
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+
+[helicopter_tough_flares]
+default = 90
+small_arms = 62
+gatling = 62
+poison = 25
+radiation = 25
+microwave = 0
+sniper = 0
+laser = 0
+melee = 0
+stun = 0
+
 # Ten Thousand's.
 [infantry_drilled]
 armour_piercing = 10

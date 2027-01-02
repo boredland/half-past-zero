@@ -12,13 +12,33 @@ act = { do = "capture" }
 cooldown = 15
 needs = "capture"
 
+# ---- EU Rocket Trooper (the Missile Defender) --------------------------------------------
+# src: SpecialAbilityMissileDefenderLaserGuidedMissiles: StartAbilityRange 200, AbilityAbortRange 250,
+# PreparationTime 1000; MissileDefenderLaserGuidedMissileWeapon.
+[guided_missiles]
+name = "Guided Missiles"
+kind = "act"
+range = 200
+takes = 1
+act = { do = "lock", lost = 250, weapon = { damage = 40, kind = "armour_piercing", splash = 5, scatter_infantry = 10, range = 300, cooldown = 0.5, speed = 600, targets = "both", missile = true } }
+cooldown = 0
+
+# ---- EU APC (the Ambulance) --------------------------------------------------------------
+# src: CleanupAreaPower, MaxMoveDistanceFromLocation = 300.
+[clean_area]
+name = "Clean Up Area"
+kind = "wash"
+radius = 300
+cooldown = 0
+
 # ---- EU Commando (Colonel Burton) -------------------------------------------------------
+# src: MaxSpecialObjects 10 and 8, FleeRangeAfterCompletion 100.
 [timed_charge]
 name = "Timed Charge"
 kind = "act"
 range = 5
 takes = 5.5
-act = { do = "charge", fuse = 20, blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
+act = { do = "charge", fuse = 20, most = 10, flees = 100, blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
 cooldown = 0
 
 [remote_charge]
@@ -26,13 +46,25 @@ name = "Remote Charge"
 kind = "act"
 range = 5
 takes = 5.5
-act = { do = "charge", blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
+act = { do = "charge", most = 8, flees = 100, blast = { damage = 2000, kind = "explosion", radius = 25, outer = { damage = 150, radius = 75 } } }
 cooldown = 0
 
 [touch_off]
 name = "Detonate Charges"
 kind = "touch_off"
 cooldown = 0
+
+# ---- APA Tank Hunter --------------------------------------------------------------------
+# They run off once it is planted. It doesn't choose between friend and enemy. src: `SpecialAbilityTankHunterTNTAttack`,
+# `TNTStickyBomb` and `TNTDetonationWeapon`. Its limits of eight out and one a target come to nothing there either: a
+# charge is gone after 10 s and the next ready after 7.5, and no code reads `UniqueSpecialObjectTargets`.
+[tnt]
+name = "TNT"
+kind = "act"
+range = 5
+takes = 0
+act = { do = "charge", fuse = 10, flees = 100, blast = { damage = 500, kind = "explosion", radius = 10, outer = { damage = 150, radius = 50 } } }
+cooldown = 7.5
 
 # ---- APA Saboteur (the Hacker) ----------------------------------------------------------
 [hack_building]
@@ -43,13 +75,15 @@ takes = 10.3
 act = { do = "disable_building", lasts = 2, hold = true }
 cooldown = 0
 
-# By rank, from recruit to heroic.
+# By rank, from recruit to heroic. `packs`: how long it takes to pack up before they can leave, give or take half.
+# src: `HackInternetAIUpdate`.
 [hack_money]
 name = "Hack for Cash"
 kind = "earn"
 takes = 7.3
 credits = [5, 6, 8, 10]
 every = 2
+packs = 5.133
 cooldown = 0
 
 # ---- APA Commando (Black Lotus) ---------------------------------------------------------
@@ -122,6 +156,13 @@ sweep = 60
 creeps = 25
 cooldown = 0
 
+[crew]
+name = "Take the Wheel"
+kind = "act"
+range = 2
+act = { do = "crew" }
+cooldown = 0
+
 # ---- GLA --------------------------------------------------------------------------------
 [hijack]
 name = "Hijack Vehicle"
@@ -134,13 +175,20 @@ cooldown = 0
 name = "Sabotage Building"
 kind = "act"
 range = 5
-act = { do = "sabotage", lasts = 30, credits = 1000 }
+# src: `SabotageDuration`, `SabotagePowerDuration` and `StealCashAmount` of `GLAInfantrySaboteur`.
+act = { do = "sabotage", lasts = 30, network = 15, credits = 1000 }
 cooldown = 0
 
 # The Demo Trap's, for when its owner won't wait.
 [set_off]
 name = "Set Off"
 kind = "detonate"
+cooldown = 0
+
+# src: `Command_SetDemoTrapManualDetonation` and the proximity one it goes back to.
+[on_command]
+name = "Only on Command"
+kind = "switch"
 cooldown = 0
 
 # The GLA Agent's (Jarmen Kell's) other round.
