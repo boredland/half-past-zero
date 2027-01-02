@@ -13,6 +13,7 @@ mod aboard;
 mod acts;
 pub mod ai;
 mod avenge;
+pub mod bail;
 pub mod bridge;
 mod climb;
 pub mod command;
@@ -44,6 +45,7 @@ pub mod salvage;
 pub mod sea;
 mod sent;
 pub mod sight;
+pub mod thrown;
 pub mod train;
 pub mod world;
 

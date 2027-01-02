@@ -226,6 +226,12 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
                     format!("shows what the building sees for {}, unless a detector finds the bug", seconds(ticks))
                 }
                 Act::Tow => "brings home a vehicle whose crew is dead".to_owned(),
+                Act::Lock { weapon, .. } => format!(
+                    "{} every {} at a vehicle or aircraft, for as long as the laser is on it",
+                    shown(weapon.damage),
+                    seconds(weapon.cooldown_ticks)
+                ),
+                Act::Crew => "gets into a vehicle of yours, which gains as many ranks".to_owned(),
                 Act::Rig { blast } => format!("turns an empty vehicle into a bomb of {}", shown(blast.damage)),
             };
             let takes = if ticks > 0 { format!(", takes {}", seconds(ticks)) } else { String::new() };
@@ -262,6 +268,9 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
         }
         AbilityKind::Spy { ticks } => format!("shows all that any enemy sees for {}", seconds(ticks)),
         AbilityKind::Clear { ticks, .. } => format!("digs up the mines around a spot, {} each", seconds(ticks)),
+        AbilityKind::Wash { radius } => {
+            format!("drives about within {} of a spot and washes poison and radiation away", r(radius))
+        }
         AbilityKind::Plan(plan) => {
             use g2_sim::defs::{PLAN_DAMAGE, PLAN_RANGE, PLAN_TAKEN, Plan};
             match plan {

@@ -44,6 +44,7 @@ fn only(faction: Faction, squad: Squad) -> &'static Rules {
         extra: 0,
         gifts: &[],
         pays: &[],
+        loads: false,
         squads: Box::leak(Box::new([squad])),
     };
     let waves: &'static [Waves] = Box::leak(Box::new([waves]));

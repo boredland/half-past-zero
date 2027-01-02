@@ -1,5 +1,6 @@
 //! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
 
+use g2_rules::generals::{PRISM, ZENITH};
 use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
 use g2_sim::command::Aim;
@@ -82,6 +83,35 @@ fn normal_comes_at_the_signal_and_finishes_it() {
         assert_eq!(w.winner(), Some(FOE), "{f:?}");
     };
     std::thread::scope(|s| Faction::ALL.map(|f| s.spawn(move || finish(f))).map(|t| t.join().unwrap()));
+}
+
+/// The EU's computer has its men ride to the attack, and so has Zenith's; Prism's walk, as the scripts of
+/// Zero Hour's Laser General never load anybody.
+#[test]
+fn the_eus_men_ride_to_the_attack() {
+    // With a few starts, as in one of them they may fall before they are in.
+    let rides = |general, more: i64| {
+        // Against somebody who lasts until its men attack, with the second wave.
+        let mut s = setup(Faction::Eu, general, AiLevel::Normal);
+        s.players[0].ai = Some(AiLevel::Normal);
+        s.players.iter_mut().for_each(|p| p.starting_credits += more);
+        let mut w = World::new(&s, rules());
+        let mut most = 0;
+        while w.winner().is_none() && w.tick() < 10 * 60 * S {
+            w.step();
+            let aboard = |e: &&g2_sim::Entity| {
+                e.owner == Some(FOE)
+                    && e.inside.and_then(|c| w.entity(c)).is_some_and(|c| rules().kind(c.def) == EU_FOX)
+            };
+            most = most.max(w.entities().filter(aboard).count());
+        }
+        most
+    };
+    for (general, ride) in [(None, true), (Some(ZENITH), true), (Some(PRISM), false)] {
+        let n: Vec<_> = (0..4).map(|k| rides(general, 200 * k)).collect();
+        println!("{general:?}: {n:?}");
+        assert_eq!(n.iter().any(|&n| n > 0), ride, "{general:?}: {n:?}");
+    }
 }
 
 /// Hard is given its money at Zero Hour's times, the GLA half of it at first and of all that only its share

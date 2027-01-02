@@ -4,6 +4,7 @@
 use super::aircraft::{apa_transport, hull, slung};
 use super::apa_buildings::horns;
 use super::apa_vehicles::heavy_tank;
+use super::eu_vehicles::harvester;
 use super::gla_vehicles::bomb_truck;
 use super::kit::*;
 use super::own::{colossus, toxin};
@@ -328,6 +329,34 @@ pub(super) fn transport_bunker(c: &mut Clay) -> Finish {
             gunmetal(c).rod(v(0.0, 4.02, z + s * 0.6), v(0.0, 4.02, z + s * 1.2), 0.045, 6);
         }
     }
+    fin
+}
+
+/// Skyhammer's other harvester: an armoured gallery on each flank with the men's guns out of it, plates round the
+/// canopy, and the laser against missiles in a ball on the roof.
+pub(super) fn combat_harvester(c: &mut Clay) -> Finish {
+    use eu::*;
+    let fin = harvester(c);
+    let y = 7.2;
+    c.bevel = 0.03;
+    c.both(|c| {
+        // Between the ducts, where the harvester has its loading doors.
+        let side = [(-0.72, y + 0.02), (0.72, y + 0.02), (0.6, y + 0.74), (-0.6, y + 0.74)];
+        c.paint(slate()).slab(0.72, 1.14, &side);
+        c.matte(rgb(0.04, 0.04, 0.04)).cuboid(v(1.14, y + 0.46, 0.0), v(0.03, 0.18, 1.04));
+        c.paint(orange()).cuboid(v(1.145, y + 0.61, 0.0), v(0.04, 0.05, 1.04));
+        c.team().cuboid(v(1.145, y + 0.2, 0.0), v(0.04, 0.16, 0.8));
+        for z in [-0.36, 0.0, 0.36] {
+            gunmetal(c).rod(v(1.0, y + 0.45, z), v(1.62, y + 0.42, z), 0.04, 6);
+            c.turned(v(1.5, y + 0.425, z), Vec3::X, &[(0.0, 0.06), (0.16, 0.06)], 8);
+        }
+        // Armour hung on the nose.
+        c.paint(pale());
+        c.set(v(0.93, y + 0.32, 1.9), turn(-0.22, 0.0, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.07, 0.34, 0.9)));
+    });
+    gunmetal(c).turned(v(0.0, y + 1.03, 0.82), Vec3::Y, &[(0.0, 0.2), (0.08, 0.2), (0.1, 0.13)], 14);
+    c.paint(pale()).lump(v(0.0, y + 1.22, 0.82), FLAT, v(0.3, 0.3, 0.3), 12);
+    c.glow().turned(v(0.0, y + 1.24, 0.92), v(0.0, 0.2, 1.0), &[(0.0, 0.08), (0.07, 0.07), (0.08, 0.0)], 10);
     fin
 }
 

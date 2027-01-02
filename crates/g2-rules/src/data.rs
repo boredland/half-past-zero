@@ -15,9 +15,9 @@ use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Climb, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
     Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hackers, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
-    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares,
-    Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech, Timing,
-    Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Shock, Sort,
+    Spares, Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech,
+    Timing, Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -722,6 +722,7 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
         })?,
         speed: flown.map(|f| f.0),
         thrust: flown.and_then(|f| f.1),
+        near: flown.and_then(|f| f.2),
         targets: t.or("targets", Targets::Ground, |v| {
             v.pick(&[("ground", Targets::Ground), ("air", Targets::Air), ("both", Targets::Both)])
         })?,
@@ -750,6 +751,8 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
         scatter_infantry: t.or("scatter_infantry", Fx::ZERO, Val::dist)?,
         aim_ticks: t.or("aim", 0, Val::time)?,
         spares: t.or("spares", Spares::Nobody, spares)?,
+        shock: t.get("shock", shock)?,
+        wave: None,
         air_damage: t.get("air_damage", Val::points)?,
         empties: t.or("empties", 0, Val::int)?,
         storm: t.get("storm", storm)?,
@@ -763,17 +766,22 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
     Ok(w)
 }
 
-/// A shot's speed: one figure, or a rocket's `{ from, to, gain }`.
+/// A shot's speed: one figure, a rocket's `{ from, to, gain }`, or a lobbed shell's `{ near, far }`.
 #[allow(clippy::type_complexity)]
-fn flown(v: &Val) -> Res<(Fx, Option<(Fx, Fx)>)> {
-    let Ok(mut t) = v.table() else { return Ok((v.speed()?, None)) };
+fn flown(v: &Val) -> Res<(Fx, Option<(Fx, Fx)>, Option<Fx>)> {
+    let Ok(mut t) = v.table() else { return Ok((v.speed()?, None, None)) };
+    if let Some(near) = t.get("near", Val::speed)? {
+        let far = t.need("far", Val::speed)?;
+        t.done()?;
+        return Ok((far, None, Some(near)));
+    }
     let (from, to) = (t.need("from", Val::speed)?, t.need("to", Val::speed)?);
     let gain = t.need("gain", Val::speed)? / Fx::from_int(TICKS_PER_SECOND as i64);
     if from >= to || gain <= Fx::ZERO {
         return Err(t.err("a rocket gets faster"));
     }
     t.done()?;
-    Ok((to, Some((from, gain))))
+    Ok((to, Some((from, gain)), None))
 }
 
 /// The curve a shell flies.
@@ -814,6 +822,21 @@ fn outer(v: &Val) -> Res<Outer> {
     Ok(o)
 }
 
+/// A shock wave, in the original's figures: `force` over a unit's `mass` is how far it flies in a tick.
+fn shock(v: &Val) -> Res<Shock> {
+    let mut t = v.table()?;
+    let s = Shock {
+        force: t.need("force", Val::dist)?,
+        radius: t.need("radius", Val::dist)?,
+        edge: t.need("edge", percent)?,
+    };
+    if s.force <= Fx::ZERO || s.radius <= Fx::ZERO {
+        return Err(t.err("a shock wave has a force and a radius"));
+    }
+    t.done()?;
+    Ok(s)
+}
+
 fn blast(v: &Val) -> Res<Blast> {
     let mut t = v.table()?;
     let b = Blast {
@@ -823,6 +846,7 @@ fn blast(v: &Val) -> Res<Blast> {
         outer: t.get("outer", outer)?,
         cloud: t.get("cloud", residue)?,
         spares: t.or("spares", Spares::Nobody, spares)?,
+        shock: t.get("shock", shock)?,
     };
     t.done()?;
     Ok(b)
@@ -918,6 +942,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             ("lay", 13),
             ("wall", 14),
             ("drop", 15),
+            ("wash", 16),
         ])
     })?;
     let kind = match kind {
@@ -926,7 +951,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
         2 => AbilityKind::Act {
             range: t.need("range", Val::dist)?,
             ticks: t.or("takes", 0, Val::time)?,
-            act: t.need("act", act)?,
+            act: t.need("act", |v| act(v, ids))?,
         },
         3 => AbilityKind::Earn {
             ticks: t.need("takes", Val::time)?,
@@ -969,6 +994,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
             creeps: t.or("creeps", Fx::ZERO, Val::speed)?,
         },
         15 => AbilityKind::Drop,
+        16 => AbilityKind::Wash { radius: t.need("radius", Val::dist)? },
         11 => AbilityKind::Spy { ticks: t.need("lasts", Val::time)? },
         12 => AbilityKind::Fit {
             what: match t.need("fitting", |v| v.pick(&[("rods", 0), ("netting", 1), ("mines", 2)]))? {
@@ -994,7 +1020,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
 }
 
 /// What an "act" ability does to its target.
-fn act(v: &Val) -> Res<Act> {
+fn act(v: &Val, ids: &Ids) -> Res<Act> {
     let mut t = v.table()?;
     let what = t.need("do", |v| {
         v.pick(&[
@@ -1013,6 +1039,8 @@ fn act(v: &Val) -> Res<Act> {
             ("trap", 12),
             ("bug", 13),
             ("tow", 14),
+            ("crew", 15),
+            ("lock", 16),
         ])
     })?;
     let a = match what {
@@ -1036,10 +1064,16 @@ fn act(v: &Val) -> Res<Act> {
         11 => Act::Rig { blast: t.need("blast", blast)? },
         13 => Act::Bug { ticks: t.need("lasts", Val::time)? },
         14 => Act::Tow,
+        15 => Act::Crew,
         12 => Act::Trap { blast: t.need("blast", blast)? },
+        16 => Act::Lock {
+            weapon: Box::leak(Box::new(t.need("weapon", |v| weapon(v, ids))?)),
+            lost: t.need("lost", Val::dist)?,
+        },
         _ => Act::Charge {
             fuse: t.get("fuse", Val::time)?,
             blast: t.need("blast", blast)?,
+            most: t.or("most", 0, Val::int)?,
             flees: t.or("flees", Fx::ZERO, Val::dist)?,
         },
     };
@@ -1395,6 +1429,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         faction,
         class,
         resists: t.need("resists", |v| v.lookup(&ids.resists, "armour table"))?,
+        resists_bettered: t.get("resists_bettered", |v| v.lookup(&ids.resists, "armour table"))?,
         hp: t.need("hp", Val::points)?,
         armour,
         cost: Cost { credits: t.or("cost", 0, Val::int)? },
@@ -1498,6 +1533,7 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
                 range: g.need("range", Val::dist)?,
                 ticks: g.need("every", Val::time)?,
                 jams: g.or("jams", false, Val::bool)?,
+                burns: g.or("burns", 0, Val::points)?,
             };
             g.done()?;
             Ok(guard)
@@ -1510,6 +1546,14 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         armed_by: t.get("armed_by", |v| v.upgrade(ids))?,
         wreck: t.get("wreck", |v| v.def(ids))?,
+        pilot: t.get("pilot", |v| v.def(ids))?,
+        survivors: t.get("survivors", |v| {
+            let mut s = v.table()?;
+            let survivors = (s.need("unit", |v| v.def(ids))?, s.need("count", Val::int)?);
+            s.done()?;
+            Ok(survivors)
+        })?,
+        outdoors: t.or("outdoors", false, Val::bool)?,
         salvage: t
             .or("salvage", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| gear(v, ids)).collect::<Res<_>>()?)))?,
         burns: t.or("burns", -1, Val::points)?,
@@ -1573,6 +1617,17 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         exit: t.or("exit", Fx::ZERO, Val::dist)?,
         within: t.or("within", Angle::degrees(2), |v| Ok(Angle::degrees(v.int()?)))?,
         crusher,
+        mass: t.or(
+            "mass",
+            if vehicle {
+                50
+            } else if matches!(class, Class::Unit { .. }) {
+                5
+            } else {
+                0
+            },
+            Val::int,
+        )?,
         crushable: t.or("crushable", if vehicle { 2 } else { 0 }, Val::int)?,
         hull,
         wary: t.or("wary", false, Val::bool)?,
@@ -1757,7 +1812,9 @@ fn effects(v: &Val, ids: &Ids) -> Res<&'static [(DefId, Effect)]> {
             15 => Effect::Safe,
             17 => Effect::Wired,
             18 => Effect::Clouds { percent: t.need("percent", Val::int)? },
-            _ => Effect::Busts { damage: t.need("damage", Val::points)? },
+            _ => {
+                Effect::Busts { damage: t.need("damage", Val::points)?, wave: t.get("wave", blast)?.map(|b| b.burst()) }
+            }
         };
         t.done()?;
         out.extend(defs.iter().map(|&d| (d, effect)));
@@ -1995,6 +2052,7 @@ fn waves(
             n if (0..=100).contains(&n) => Ok(n as usize),
             _ => Err(v.err("a number of units from 0 to 100")),
         })?,
+        loads: t.or("loads", false, Val::bool)?,
         gifts: t.or("gifts", &[][..], |v| {
             let gift = |v: &Val| match &v.array()?[..] {
                 [at, credits] => Ok((at.time()?, credits.int()?)),

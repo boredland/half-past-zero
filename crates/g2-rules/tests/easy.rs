@@ -1,9 +1,13 @@
 //! The skirmish's Easy opponent, which plays by Zero Hour's teams (`opponent.toml`).
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 
+use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
 use g2_sim::defs::GeneralId;
+use g2_sim::mission::Force;
 use g2_sim::world::Event;
 use g2_sim::{AiLevel, DefId, Faction, MatchSetup, PlayerId, PlayerSetup, Rules, World};
 
@@ -132,31 +136,29 @@ fn easy_uses_no_generals_powers() {
 /// Its shots do what anybody's do: no weaker against people.
 #[test]
 fn easy_has_no_handicap() {
-    let r = rules();
-    // What a green unit's shot takes, by who shot and what armour it hit.
-    let hits = |level: AiLevel| {
-        // Nobody in Easy's way, or its few men don't get to the buildings.
-        let mut s = setup((Faction::Gla, None), (level != AiLevel::Easy).then_some(AiLevel::Normal));
-        s.players[1].ai = Some(level);
-        let mut w = World::new(&s, r);
-        let mut hits: BTreeMap<(DefId, String), i32> = BTreeMap::new();
-        while w.winner().is_none() && w.tick() < 20 * 60 * S {
+    let hit = |level: AiLevel, shooter: DefId, target: DefId| {
+        let forces = vec![
+            Force::new(0, EU_CC, 60, 340),
+            Force::new(0, target, 200, 200),
+            Force::new(1, APA_CC, 340, 60),
+            Force::new(1, shooter, 222, 200),
+        ];
+        let mut w = common::seated(crater_ridge(), &[(Faction::Eu, None), (Faction::Apa, Some(level))], forces).w;
+        let gun = common::first(&w, EASY, shooter);
+        for _ in 0..20 * S {
             w.step();
             for e in w.events() {
-                if let Event::Hit {
-                    shooter, victim: Some(US), damage, target_def, splash: false, killed: false, ..
-                } = *e
-                    && let Some(by) = w.entity(shooter).filter(|s| s.experience == 0)
+                if let Event::Hit { shooter, victim: Some(US), damage, .. } = *e
+                    && shooter == gun
                 {
-                    let most = hits.entry((by.def, format!("{:?}", r.def(target_def).armour))).or_default();
-                    *most = damage.max(*most);
+                    return damage;
                 }
             }
         }
-        hits
+        panic!("{level:?}: no shot");
     };
-    let (easy, normal) = (hits(AiLevel::Easy), hits(AiLevel::Normal));
-    let both: Vec<_> = easy.iter().filter_map(|(k, d)| Some((k, d, normal.get(k)?))).collect();
-    assert!(!both.is_empty(), "{easy:?} {normal:?}");
-    assert!(both.iter().all(|(_, a, b)| a == b), "{both:?}");
+    for (shooter, target) in [(APA_WARLORD, EU_POWER), (APA_RED_GUARD, EU_POWER), (APA_WARLORD, EU_AEGIS)] {
+        let [easy, normal] = [AiLevel::Easy, AiLevel::Normal].map(|level| hit(level, shooter, target));
+        assert_eq!(easy, normal, "{}", rules().def(shooter).name);
+    }
 }
