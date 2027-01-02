@@ -232,7 +232,7 @@
 "Tunnel Network" = "All your tunnels are connected: go in at one, recover, and come out at another. The gun on top guards the entrance."
 "Sneak Tunnel" = "One more way out of your tunnels, right where you need it. It has no gun, so send somebody through to hold it."
 "Rocket Site" = "Guards your base with rockets, against vehicles and aircraft. Its crew falls one by one, and after a while others take their place."
-"Demo Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near."
+"Demo Trap" = "Guards a road without anybody there: it lies hidden and blows up a second after an enemy comes near, or on your word."
 "Blast Trap" = "Guards a road without anybody there: it lies hidden and blows up when an enemy comes near. Cheap enough to build many."
 "Scud Storm" = "Launches your superweapon: a volley of rockets at any spot on the map."
 "Battle Bus Wreck" = "What is left of a Battle Bus. The soldiers inside can hold out in it, or get out and walk."
@@ -246,7 +246,7 @@
 "Terrorist" = "Runs up to a target and explodes, and so works only once. Vehicles and buildings suffer most, but a few riflemen stop the attack in time."
 "Angry Mob" = "A crowd that fights as one. It gets weaker as it loses people, but others keep joining, so pull it back in time."
 "Hijacker" = "Takes an enemy vehicle and drives it for you from then on. Unarmed, so wait in hiding and let the vehicle come close."
-"Saboteur" = "Slips into an enemy building and puts it out of action, or robs a supply center. Each one can do it only once."
+"Saboteur" = "Slips into an enemy building and puts it out of action, robs a supply center or makes their powers charge all over again. Each one can do it only once."
 "Agent" = "Your best soldier: picks off soldiers from far away, unnoticed, and stops a vehicle by killing its crew."
 
 # On the ground.
@@ -291,7 +291,7 @@
 "Booby Trap" = "Protects a building while you are away, your own or one that belongs to nobody."
 "Camouflage Netting" = "Hides this building, so that the enemy walks into its fire unwarned."
 "Hijack Vehicle" = "Makes an enemy vehicle yours for good, without a scratch. The Hijacker stays in it."
-"Sabotage Building" = "Stops a factory, puts all the power plants out at once or sets a superweapon back to the start. It uses up the Saboteur."
+"Sabotage Building" = "Stops a factory, puts all the power plants out at once, or sets a superweapon or all the powers of a command center back to the start. It uses up the Saboteur."
 "Kill Vehicle Crew" = "Leaves the vehicle standing without a scratch. Send a soldier in, and it is yours."
 "Timed Charge" = "Blows up a building or a vehicle a little while later. Place it, then get well away."
 "Car Bomb" = "Turns a vehicle without a crew against the enemy, for one last drive."
@@ -300,14 +300,15 @@
 "Bio Bomb" = "Adds poison to the charge, against soldiers around the target. The truck takes only one of the two, and keeps it."
 "Toxin Warhead" = "Changes to a warhead that does less damage but leaves poison behind, against soldiers. Press it again for the usual one."
 "Radar Scan" = "Takes a short look at any spot on the map, to see what the enemy is doing there."
-"Set Off" = "Sets the trap off now, without waiting for the enemy to come closer."
+"Set Off" = "Sets the trap off now, without waiting for the enemy to come closer. It beeps for a second first."
+"Only on Command" = "Lets the first ones drive past: the trap waits until you set it off or somebody finds and destroys it. Press again and it guards by itself."
 "Self-destruct" = "Gives this unit up to harm the enemies around it. For when it is lost anyway."
 
 [gla.powers]
 "Rebel Ambush" = "Rebels appear at a spot you have explored, even in the middle of the enemy's base."
 "Emergency Repair" = "Mends your vehicles around a spot, in the middle of a fight if need be."
 "GPS Scrambler" = "Hides your soldiers and vehicles around a spot for good. After that, only shooting gives them away, or somebody who finds hidden things."
-"Sneak Attack" = "Opens a tunnel at a spot you have explored. Whoever is in your tunnels can come out there, even behind the enemy's lines."
+"Sneak Attack" = "Opens a tunnel anywhere you have explored, for everybody in your tunnels. The ground shakes first and hurts whoever stands there. Once destroyed, it is gone."
 "Toxin Bomb" = "One bomb that leaves a large cloud of poison: deadly for soldiers, not for buildings. The plane that carries it can be shot down."
 "Scud Storm" = "Your superweapon: a volley of rockets on any spot on the map, best on the middle of a base. They spread out, so don't aim at one small thing."
 
@@ -372,7 +373,7 @@
 "Tow Vehicle" = "Makes a vehicle yours that has lost its crew, whoever drove it before. Farmers do this every day."
 "Capture Building" = "Makes a building yours without a shot, and everything it can do with it. Whoever does it must stand there until it is done."
 "Bug Building" = "Lets you look out of an enemy building without its owner knowing, to see who comes and goes around it."
-"Sabotage Building" = "Stops an enemy building when it hurts most, or robs a supply center. She doesn't come back from this one."
+"Sabotage Building" = "Stops a factory or all the power plants, robs a supply center, or sets a superweapon or a command center's powers back to the start. She doesn't come back from it."
 "Timed Charge" = "Blows up a building or a vehicle once you are well away from it. Plant it, walk off, don't look back."
 "Kill Vehicle Crew" = "Empties a vehicle without a scratch on it, so that your Tractor can tow it home. There are bees in the hatch."
 "Disguise" = "Point at any vehicle to look like it, and drive past the enemy's guns. Nobody ever checks a delivery truck."

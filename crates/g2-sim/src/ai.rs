@@ -151,7 +151,7 @@ impl Ai {
         };
         let enemies: Vec<&Entity> = world
             .entities()
-            .filter(|e| world.hostile(self.player, e.owner) && e.hp > 0 && world.sees(self.player, e))
+            .filter(|e| world.known_foe(self.player, e) && e.hp > 0 && world.sees(self.player, e))
             .filter(|e| world.rules.def(e.def).is_unit() && !world.rules.def(e.def).flies())
             .collect();
         let army: Vec<&&Entity> = mine
@@ -209,7 +209,7 @@ impl Ai {
             return;
         }
         let mut now: Vec<(DefId, i64)> = Vec::new();
-        for e in world.entities().filter(|e| world.hostile(self.player, e.owner) && world.sees(self.player, e)) {
+        for e in world.entities().filter(|e| world.known_foe(self.player, e) && world.sees(self.player, e)) {
             if strength(world, e) > 0 || e.sent.is_some() {
                 match now.iter_mut().find(|k| k.0 == e.def) {
                     Some(k) => k.1 += SEEN,
@@ -352,7 +352,7 @@ impl Ai {
         let armed: Vec<&Entity> = world
             .entities()
             .filter(|e| {
-                world.hostile(me, e.owner)
+                world.known_foe(me, e)
                     && e.inside.is_none()
                     && !rules.def(e.def).flies()
                     && strength(world, e) > 0
@@ -440,7 +440,7 @@ impl Ai {
         let Some(home) = home.or_else(|| mine.first().map(|e| e.pos)) else { return sent };
         let armed: Vec<&Entity> = world
             .entities()
-            .filter(|e| world.hostile(me, e.owner) && strength(world, e) > 0 && world.sees(me, e))
+            .filter(|e| world.known_foe(me, e) && strength(world, e) > 0 && world.sees(me, e))
             .collect();
         for c in mine.iter().filter(|e| rules.def(e.def).is_constructor() && e.inside.is_none()) {
             if c.pos.distance(home) <= Fx::from_int(20) {
@@ -521,7 +521,7 @@ impl Ai {
     fn defend(&self, world: &World, mine: &[&Entity], army: &[&Entity], out: &mut Vec<CommandKind>) -> bool {
         let (me, rules) = (self.player, world.rules);
         let intruder = world.entities().find(|e| {
-            world.hostile(me, e.owner)
+            world.known_foe(me, e)
                 && rules.def(e.def).is_unit()
                 && rules.def(e.def).is_armed()
                 && !rules.def(e.def).floats
@@ -642,7 +642,7 @@ impl Ai {
         // fight for a worse one than it is, turns back halfway and never breaks a camp (Cold Front).
         let watched = |e: &Entity| world.sees(me, e) && world.vision(me).is_watched(e.pos);
         let enemies: Vec<&Entity> =
-            world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && watched(e)).collect();
+            world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && watched(e)).collect();
         let sum = |units: &mut dyn Iterator<Item = &&Entity>| units.map(|e| strength(world, e)).sum::<i64>();
         // Boats are no army to outweigh: none comes ashore.
         let seen_now = sum(&mut enemies.iter().filter(|e| !rules.def(e.def).floats));

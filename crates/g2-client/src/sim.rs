@@ -186,9 +186,23 @@ impl Sim {
         self.guise(e).is_some()
     }
 
+    /// Whether `e` is an enemy's, as far as the local player knows: not a house whose holders
+    /// keep quiet about it.
+    pub fn theirs(&self, e: &g2_sim::Entity) -> bool {
+        self.world.hostile(self.local, e.owner) && !self.keeps_quiet(e)
+    }
+
+    /// Whether `e` is a house that looks empty to the local player and isn't.
+    pub fn keeps_quiet(&self, e: &g2_sim::Entity) -> bool {
+        self.fog && self.world.secret(self.local, e)
+    }
+
     /// Whose `e` looks to be and what: one in disguise passes for a unit of the side that has such,
     /// the local player's own if that is theirs.
     pub fn looks(&self, e: &g2_sim::Entity) -> (g2_sim::DefId, Option<g2_sim::PlayerId>) {
+        if self.keeps_quiet(e) {
+            return (e.def, None);
+        }
         let Some(def) = self.guise(e) else { return (e.def, e.owner) };
         let side = self.world.rules.def(def).faction;
         let has = |p: &g2_sim::PlayerId| Some(self.world.player(*p).faction) == side;
