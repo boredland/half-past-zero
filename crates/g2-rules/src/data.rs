@@ -1159,6 +1159,7 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
                 delay_ticks: t.or("delay", 0, Val::time)?,
                 release: t.or("release", Fx::ZERO, Val::dist)?,
                 count: t.or("count", 1, Val::int)?,
+                fewer: t.or("fewer", 0, Val::int)?,
                 together: t.or("together", 1, Val::int)?,
                 every_ticks: t.or("every", 0, Val::time)?,
                 spacing: t.or("spacing", Fx::ZERO, Val::dist)?,

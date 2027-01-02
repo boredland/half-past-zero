@@ -1617,9 +1617,11 @@ pub struct Flyby {
     pub delay_ticks: u32,
     /// Each lets go of `count` pieces, `together` at a time, the first this far short of its aim and the
     /// rest `every_ticks` after one another, for as long as it flies. They come down in a line centred on its
-    /// aim, `spacing` apart, each up to `strays` off along the line and across it.
+    /// aim, `spacing` apart, each up to `strays` off along the line and across it. The last plane to get there
+    /// carries `fewer` less.
     pub release: Fx,
     pub count: u32,
+    pub fewer: u32,
     pub together: u32,
     pub every_ticks: u32,
     pub spacing: Fx,

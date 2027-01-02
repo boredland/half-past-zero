@@ -2977,7 +2977,7 @@ impl World {
                 let unit = self.spawn_owned(def, owner, spawn_at);
                 let spawn_at = self.stand_on(unit, id).unwrap_or(spawn_at);
                 self.entities.get_mut(unit).unwrap().hull = (front - pos).bearing();
-                self.promote(unit, ud.veteran as u8 + self.trained(owner, def) as u8);
+                self.drill(unit, owner);
                 self.stats[owner.0 as usize].units_built += 1;
                 self.events.push(Event::Produced { player: owner, def, at: spawn_at });
                 self.events.push(Event::RolledOut { unit, from: id });
@@ -3209,10 +3209,23 @@ impl World {
         let e = self.entities.get(unit).unwrap();
         let (at, Some((rider, count))) = (e.pos, self.rules.def(e.def).payload) else { return };
         for _ in 0..count {
-            let rider = self.spawn_owned(rider, owner, at);
-            self.entities.get_mut(rider).unwrap().inside = Some(unit);
-            self.stats[owner.0 as usize].units_built += 1;
+            self.ride_along(rider, owner, at, unit);
         }
+    }
+
+    /// A `rider` of `owner`'s who is inside `container` from the start, trained as from a barracks: Zero Hour's
+    /// `VeterancyGainCreate` is the unit's own, wherever it comes from.
+    fn ride_along(&mut self, rider: DefId, owner: PlayerId, at: Vec2, container: EntityId) {
+        let rider = self.spawn_owned(rider, owner, at);
+        self.entities.get_mut(rider).unwrap().inside = Some(container);
+        self.drill(rider, owner);
+        self.stats[owner.0 as usize].units_built += 1;
+    }
+
+    /// What a new `unit` of `owner`'s is promoted to from the start, by what it is and what they have bought.
+    pub(crate) fn drill(&mut self, unit: EntityId, owner: PlayerId) {
+        let def = self.entities.get(unit).unwrap().def;
+        self.promote(unit, self.rules.def(def).veteran as u8 + self.trained(owner, def) as u8);
     }
 
     /// Building `id` is finished: what it brings along (`Def::comes_with`) steps out, a
@@ -3234,9 +3247,7 @@ impl World {
         if let Some((rider, count)) = d.payload {
             // As many as its network has room for.
             for _ in 0..count.min(self.garrison_room(owner, id).unwrap_or(0)) {
-                let rider = self.spawn_owned(rider, owner, pos);
-                self.entities.get_mut(rider).unwrap().inside = Some(id);
-                self.stats[owner.0 as usize].units_built += 1;
+                self.ride_along(rider, owner, pos, id);
             }
         }
         let Some(def) = d.comes_with else { return };
@@ -5449,6 +5460,7 @@ impl World {
                 for pos in spots {
                     let pos = if !flies { self.nav.free_point(pos) } else { pos };
                     let id = self.spawn_owned(def, player, pos);
+                    self.drill(id, player);
                     self.level_ground(id);
                     let def = self.entities.get(id).unwrap().def;
                     self.stats[player.0 as usize].units_built += 1;

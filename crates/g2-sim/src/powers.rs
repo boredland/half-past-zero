@@ -443,6 +443,13 @@ impl World {
                 self.events.push(Event::Raked { shooter: id, from: now, at });
             }
             if over || dropped > 0 || left <= f.release {
+                let full = |e: &Entity| {
+                    let to_come = matches!(e.order, Order::Sortie { slot: s, dropped: 0, .. } if s == slot);
+                    to_come && e.id != id && e.owner == Some(owner)
+                };
+                if dropped == 0 && f.fewer > 0 && !self.entities.iter().any(full) {
+                    dropped = f.fewer;
+                }
                 if self.tick >= next {
                     let along = if aim.distance(exit) > Fx::ONE { heading(aim, exit) } else { heading(now, exit) };
                     for k in dropped..(dropped + f.together).min(f.count) {
@@ -526,9 +533,9 @@ impl World {
                     let id = self.spawn_owned(def, d.owner, at);
                     let def = self.entities.get(id).unwrap().def;
                     self.stats[d.owner.0 as usize].units_built += 1;
+                    self.drill(id, d.owner);
                     // As it comes out of a factory.
                     if d.slot == crate::outfit::FLOWN_IN {
-                        self.promote(id, self.rules.def(def).veteran as u8 + self.trained(d.owner, def) as u8);
                         self.man(id, d.owner);
                     }
                     self.events.push(Event::Produced { player: d.owner, def, at });
