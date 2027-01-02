@@ -147,7 +147,49 @@ pub enum DamageKind {
     Molotov,
 }
 
+/// What keeps the `blast` of whoever is destroyed from going off (`Def::disarmed`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Disarmed {
+    /// Being shot, poisoned or stabbed: all but what blows up, burns or crushes it.
+    Hurt,
+    /// Poison only.
+    Poisoned,
+}
+
+impl Disarmed {
+    /// Whether who dies of `kind` is disarmed by it.
+    pub fn by(self, kind: DamageKind) -> bool {
+        match self {
+            Disarmed::Hurt => !kind.sets_off(),
+            Disarmed::Poisoned => kind == DamageKind::Poison,
+        }
+    }
+}
+
 impl DamageKind {
+    /// Whether who dies of it takes what they carry along (`Def::disarmed`).
+    ///
+    /// src: the `DeathType` of Zero Hour's weapons by their `DamageType`, and the `DeathTypes` of the
+    /// Terrorist's `FireWeaponWhenDeadBehavior`: SUICIDED, CRUSHED, SPLATTED, LASERED, BURNED and EXPLODED. All
+    /// but one or two weapons of each kind agree.
+    pub fn sets_off(self) -> bool {
+        use DamageKind::*;
+        matches!(
+            self,
+            InfantryMissile
+                | JetMissile
+                | StealthJetMissile
+                | Explosion
+                | Bomb
+                | Flame
+                | Microwave
+                | Laser
+                | ParticleBeam
+                | Crush
+                | Mine
+        )
+    }
+
     pub const ALL: [DamageKind; 23] = [
         DamageKind::SmallArms,
         DamageKind::Gatling,
@@ -396,6 +438,19 @@ pub struct Residue {
     pub swells: u32,
 }
 
+impl Residue {
+    /// It with `percent` of its damage, and `narrow` if it is one of the small ones: Zero Hour's small field of
+    /// anthrax is narrower than that of plain toxin, the others are as wide.
+    pub fn hotter(self, percent: i32, narrow: Option<Fx>) -> Residue {
+        let small = self.radius <= SMALL_CLOUD;
+        let radius = narrow.filter(|_| small).unwrap_or(self.radius);
+        Residue { radius, damage: self.damage * percent / 100, ..self }
+    }
+}
+
+/// Zero Hour's `SmallPoisonFieldWeapon`: 12 of its units.
+const SMALL_CLOUD: Fx = Fx::from_int(3);
+
 /// What shots of the same weapon set off together: the last of `count` of them that land `within` of each
 /// other in `ticks` leaves `cloud` as well (Zero Hour's `HistoricBonus`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -467,6 +522,26 @@ pub struct Shell {
     pub residue: Option<Residue>,
 }
 
+/// Who a mob is made of (`crate::mob`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct People {
+    pub count: u32,
+    /// Who they are, one after the other and then from the front again.
+    pub kinds: &'static [DefId],
+    /// How many come at once, and how long after one the next does.
+    pub first: u32,
+    pub every: u32,
+    /// How long after one has fallen another comes.
+    pub back: u32,
+    /// How far from the middle they go before they come back.
+    pub strays: Fx,
+    /// World units per tick while they wait for the others and while they run after them.
+    pub slow: Fx,
+    pub fast: Fx,
+    /// Who has been three times as far off for more than so many looks in a row is lost.
+    pub gives_up: u32,
+}
+
 /// The curve a shell flies, a cubic Bezier from the gun to where it lands (Zero Hour's
 /// `DumbProjectileBehavior`): its two inner points stand `heights` above the higher end,
 /// `percent` of the way along.
@@ -491,19 +566,10 @@ impl Weapon {
     /// How many ticks a shot that flies at `speed`, straight, takes to a point `run` away.
     pub fn bolt_ticks(&self, speed: Fx, run: Fx) -> u32 {
         let speed = self.scaled(self.near, speed, run);
-        let ticks = match self.thrust {
-            Some((start, gain)) => {
-                let spent = (speed - start) / gain;
-                let covered = (start + speed) * spent * Fx::from_ratio(1, 2);
-                if run > covered {
-                    spent + (run - covered) / speed
-                } else {
-                    ((start * start + gain * run * Fx::from_int(2)).sqrt() - start) / gain
-                }
-            }
-            None => run / speed,
-        };
-        ticks.floor_int().max(1) as u32
+        match self.thrust {
+            Some((start, gain)) => Flies { start, speed, gain }.ticks(run),
+            None => (run / speed).floor_int().max(1) as u32,
+        }
     }
 
     /// The speed of a shot to a point `run` away: `slow` at the shortest range, `speed` at the longest.
@@ -650,7 +716,7 @@ pub struct Ability {
 }
 
 /// The most abilities one unit has.
-pub const MAX_ABILITIES: usize = 4;
+pub const MAX_ABILITIES: usize = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AbilityKind {
@@ -699,6 +765,10 @@ pub enum AbilityKind {
     /// order, its turret swinging `sweep` to either side of it. What each shot leaves there moves on
     /// the way it was fired by `creeps` a tick (`World::spray`).
     Wall { weapon: &'static Weapon, sweep: Angle, creeps: Fx },
+    /// Poisoned ground: the unit fires `weapon` at a point until it gets another order, and then leaves what
+    /// the weapon leaves (`Weapon::residue`) where it stands, for `stays` times as long as it fired and `most`
+    /// at most (`World::soak`).
+    Taint { weapon: &'static Weapon, stays: u32, most: u32 },
     /// A combat drop: those aboard who can go down ropes to a spot or onto a house (`ropes.rs`).
     Drop,
 }
@@ -785,7 +855,7 @@ impl Act {
             Act::Charge { .. } => def.is_building() || vehicle,
             Act::Lock { .. } => def.is_unit() && def.armour != Armour::Infantry,
             Act::Trap { .. } => def.is_building(),
-            Act::Knife { .. } => def.is_unit() && def.armour == Armour::Infantry && def.crowd == 0,
+            Act::Knife { .. } => def.is_unit() && def.armour == Armour::Infantry,
             Act::Disguise | Act::Rig { .. } => {
                 vehicle && !def.is_constructor() && !(def.robot && *self != Act::Disguise)
             }
@@ -812,6 +882,8 @@ pub enum Sabotaged {
     Stops,
     /// It stops for a shorter while, and who works in it too.
     Offline,
+    /// It was only a fake, and goes off.
+    Destroyed,
 }
 
 /// What an ability is aimed at, and from how far.
@@ -841,7 +913,7 @@ impl AbilityKind {
             | AbilityKind::Plan(_) => AbilityAim::Here,
             AbilityKind::Scan { .. } | AbilityKind::Clear { .. } | AbilityKind::Wash { .. } => AbilityAim::At(None),
             AbilityKind::Salvo { range, .. } | AbilityKind::Lay { range, .. } => AbilityAim::At(Some(range)),
-            AbilityKind::Wall { weapon, .. } => AbilityAim::At(Some(weapon.range)),
+            AbilityKind::Wall { weapon, .. } | AbilityKind::Taint { weapon, .. } => AbilityAim::At(Some(weapon.range)),
             AbilityKind::Act { range, act, .. } => AbilityAim::Do(range, act),
             AbilityKind::Drop => AbilityAim::Down,
         }
@@ -995,6 +1067,9 @@ pub enum BuildingRole {
     /// may come out at any other. While one tunnel stands the units inside live on; they die
     /// with the last.
     Tunnel,
+    /// Looks like another building of its side (`Def::fakes`) and does nothing of what that does, but go off
+    /// as it is destroyed.
+    Fake,
 }
 
 #[derive(Clone, Debug)]
@@ -1128,10 +1203,16 @@ pub struct Def {
     pub within: Angle,
     /// Who is inside when it leaves the factory or is finished, and how many.
     pub payload: Option<(DefId, u32)>,
+    /// Who can ride it, by their side's def, and which def it is with each (`crate::riders`).
+    pub riders: &'static [(DefId, DefId)],
     /// It has its weapon only once its player has researched this.
     pub armed_by: Option<UpgradeId>,
     /// What it leaves standing where it is destroyed, its occupants inside (the Battle Bus).
     pub wreck: Option<DefId>,
+    /// What those inside lose as it becomes its `wreck`, in percent of their hit points when whole.
+    pub wreck_harm: i32,
+    /// How long it stands with nobody in it: for good if zero.
+    pub crumbles: u32,
     /// Who gets out of it once it is destroyed, if it had a rank, and keeps that rank (`crate::bail`).
     pub pilot: Option<DefId>,
     /// How many of whom run out of it where it is destroyed.
@@ -1156,15 +1237,16 @@ pub struct Def {
     /// The second weapon is the main one against vehicles and buildings while its magazine
     /// lasts, and the first fires while it is filled again.
     pub second_leads: bool,
-    /// How many people a crowd is that is one unit (0: not a crowd): with each part of its hit
-    /// points lost it is one fewer, and does that much less damage.
-    pub crowd: u8,
+    /// It is only the middle of so many people (`crate::mob`).
+    pub people: Option<People>,
     /// The science its player must have bought (`Science`).
     pub science: Option<ScienceId>,
     /// The def of its side it stands in for, if it is a general's own version of one
     /// (`General::changes`). Wherever a rule names the side's, this one counts as well
     /// (`Rules::kind`).
     pub like: Option<DefId>,
+    /// The building this only looks like (`BuildingRole::Fake`): no rule that names that one means this one.
+    pub fakes: Option<DefId>,
     /// The def a general's own version is of, which may itself be `like` another: a tank as it is
     /// fitted out.
     pub version_of: Option<DefId>,
@@ -1193,6 +1275,15 @@ pub struct Def {
     pub blast_by: Option<UpgradeId>,
     /// How long after it is gone its `blast` goes off: at once without it.
     pub blast_delay: u32,
+    /// What keeps its `blast` from going off when it is destroyed by it.
+    pub disarmed: Option<Disarmed>,
+    /// What goes off besides its `blast`, however it is destroyed, and what does in its place once its player
+    /// has researched something.
+    pub parting: Option<(Blast, Option<(UpgradeId, Blast)>)>,
+    /// At the top rank it has what this research does for it, researched or not.
+    pub masters: Option<UpgradeId>,
+    /// What it learns from a building captured and from money stolen (Zero Hour's `AwardXPForTriggering`).
+    pub learns: u32,
     /// What its `blast` is once its player has researched this.
     pub better_blast: Option<(UpgradeId, Blast)>,
     /// The weapon it has in place of the first once switched over (`AbilityKind::Switch`).
@@ -1442,7 +1533,7 @@ impl Def {
     /// constructors and collectors stay out).
     pub fn can_garrison(&self) -> bool {
         let able = self.weapon().is_some() || !self.abilities.is_empty();
-        self.is_unit() && !self.flies() && self.armour == Armour::Infantry && able && self.crowd == 0
+        self.is_unit() && !self.flies() && self.armour == Armour::Infantry && able && self.people.is_none()
     }
 
     /// What sabotaging it does; `None` for a building nobody can sabotage: labs, markets and drop zones
@@ -1460,6 +1551,7 @@ impl Def {
             BuildingRole::Lab if plans => Some(Sabotaged::Recharges),
             BuildingRole::Lab if self.taps.is_some() => Some(Sabotaged::Offline),
             BuildingRole::Factory => Some(Sabotaged::Stops),
+            BuildingRole::Fake => Some(Sabotaged::Destroyed),
             _ => None,
         }
     }
@@ -1491,6 +1583,8 @@ pub struct General {
     pub shut: &'static [ScienceId],
     /// Sciences they get at another rank than their side.
     pub ranks: &'static [(ScienceId, u8)],
+    /// Research that is theirs from the start, for nothing.
+    pub starts_with: &'static [UpgradeId],
     /// What a reinforcement pad brings them in place of what it brings their side.
     pub flown_in: Option<Flown>,
 }
@@ -1725,34 +1819,24 @@ pub enum Origin {
     Water,
 }
 
+// Few, and copied about: a plane's pass may be larger than the rest.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerKind {
     /// `shells` shells of `blast` come down on spots drawn at random within `spread` of the
     /// point, one every `every_ticks` after `delay_ticks`: fired from the building the power
     /// requires at `speed`, or, with a `speed` of zero, out of nowhere.
     Shelling { shells: u32, delay_ticks: u32, every_ticks: u32, speed: Fx, spread: Fx, blast: Blast },
-    /// `planes` aircraft of `def` fly in from the map edge behind the player's start, side by side `gap` apart, and out
-    /// the far edge. Each lets go
-    /// of `count` pieces of `cargo`, one every `every_ticks` and `spacing` further on, in a line
-    /// centred on its aim point; a piece takes `fall_ticks` to come down. A plane shot down
-    /// before it is there brings nothing.
-    /// The last of them carries `fewer` less.
-    Flyby {
-        def: DefId,
-        planes: u32,
-        gap: Fx,
-        count: u32,
-        fewer: u32,
-        every_ticks: u32,
-        spacing: Fx,
-        fall_ticks: u32,
-        cargo: Cargo,
-    },
-    /// From `delay_ticks` on, for `ticks`, a beam burns what is within `radius` of its foot,
-    /// `pulses` times `damage` in all. The foot winds through the point on an S `length` long and
+    /// `planes` aircraft of `def` come over the map edge nearest the building the power requires after
+    /// `delay_ticks`, fly straight over the point and out the far edge (`Flyby`).
+    Flyby(Flyby),
+    /// From `delay_ticks` on, for `ticks`, a beam burns whose middle is within `radius` of its foot,
+    /// on the ground or in the air, `pulses` times `damage` in all, and where its foot has been `leaves`
+    /// something each time. It takes `swell` ticks to grow to its `radius` and as long to fade. The foot
+    /// winds through the point on an S `length` long and
     /// `sway` wide to either side, along the line from the building that fires it; using the
-    /// power again meanwhile sends the foot to a new point at `speed`. The beam ends with its
-    /// building.
+    /// power again meanwhile sends the foot to a new point at `speed`, twice within half a second at twice
+    /// that. The beam ends with its building, and fades once that doesn't work.
     Beam {
         delay_ticks: u32,
         ticks: u32,
@@ -1763,11 +1847,12 @@ pub enum PowerKind {
         length: Fx,
         sway: Fx,
         speed: Fx,
+        swell: u32,
+        leaves: Option<Residue>,
     },
-    /// One aircraft of `def` circles the point at `orbit` from it for `ticks`, `speed` its pace on
-    /// the circle, and fires both its weapons at the enemies on the ground it sees within `area`
-    /// of the point, those nearest its aim first. Using the power again meanwhile moves its aim.
-    Gunship { def: DefId, ticks: u32, area: Fx, orbit: Fx, speed: Fx },
+    /// One aircraft of `def` comes over the corner of the map farthest from the point and circles it
+    /// (`Gunship`).
+    Gunship(Gunship),
     /// Aimed at an enemy supply center the player can see: its owner loses up to `credits` to
     /// them.
     CashHack { credits: i64 },
@@ -1785,6 +1870,94 @@ pub enum PowerKind {
     Field(Field),
     /// `count` units of `def` appear at and around the point, which must be open ground. Aircraft hover over the point instead.
     Ambush { def: DefId, count: u32 },
+}
+
+/// Planes that fly over a point and let go of what they carry on the way (`PowerKind::Flyby`).
+///
+/// src: Zero Hour's `DeliverPayload` and `DeliverPayloadAIUpdate`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flyby {
+    pub def: DefId,
+    pub planes: u32,
+    /// Each after the first flies this far to one side of the one before it on that side and as far
+    /// behind, and aims `converge` percent of that off the point.
+    pub gap: Fx,
+    pub converge: i32,
+    pub delay_ticks: u32,
+    /// Each lets go of `count` pieces, `together` at a time, the first this far short of its aim and the
+    /// rest `every_ticks` after one another, for as long as it flies. They come down in a line centred on its
+    /// aim, `spacing` apart, each up to `strays` off along the line and across it. The last plane to get there
+    /// carries `fewer` less.
+    pub release: Fx,
+    pub count: u32,
+    pub fewer: u32,
+    pub together: u32,
+    pub every_ticks: u32,
+    pub spacing: Fx,
+    pub strays: [Fx; 2],
+    /// What a piece takes to come down; a missile (`flies`) takes what its way takes it, and can be shot down.
+    pub fall_ticks: u32,
+    pub flies: Option<Flies>,
+    pub cargo: Cargo,
+    /// Its gun on the way.
+    pub strafe: Option<Strafe>,
+}
+
+/// How a missile a plane lets go of flies: from `start` to `speed`, gaining `gain` a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flies {
+    pub start: Fx,
+    pub speed: Fx,
+    pub gain: Fx,
+}
+
+impl Flies {
+    /// How many ticks it takes to a point `run` away.
+    pub fn ticks(&self, run: Fx) -> u32 {
+        let Flies { start, speed, gain } = *self;
+        let spent = (speed - start) / gain;
+        let covered = (start + speed) * spent * Fx::from_ratio(1, 2);
+        let ticks = if run > covered {
+            spent + (run - covered) / speed
+        } else {
+            ((start * start + gain * run * Fx::from_int(2)).sqrt() - start) / gain
+        };
+        ticks.floor_int().max(1) as u32
+    }
+}
+
+/// What a plane fires on its way in (`Flyby::strafe`): `blast` every so many ticks while it is between
+/// `from` and `to` short of its aim, walking from there to `reach` beyond.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strafe {
+    pub from: Fx,
+    pub to: Fx,
+    pub reach: Fx,
+    pub every_ticks: u32,
+    pub blast: Blast,
+}
+
+/// A gunship (`PowerKind::Gunship`): for `ticks` it circles the point at `orbit` from it, `speed` its pace on the
+/// circle and `damaged` that once it is badly hit. Its aim, which using the power again moves, stays within
+/// `area` less `reticle` of the point. Its gatling gun fires at the enemy on the ground nearest the aim within
+/// `reticle` of it, or, flown by the computer, at the one nearest the point within `area`; where there is none it
+/// strafes toward the aim, `stride` a tick. Once it has been on one spot for `lag` ticks the howitzer fires
+/// there too, up to `strays` off.
+///
+/// src: Zero Hour's `SpectreGunshipUpdate`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gunship {
+    pub def: DefId,
+    pub delay_ticks: u32,
+    pub ticks: u32,
+    pub area: Fx,
+    pub reticle: Fx,
+    pub orbit: Fx,
+    pub speed: Fx,
+    pub damaged: Fx,
+    pub stride: Fx,
+    pub lag: u32,
+    pub strays: Fx,
 }
 
 /// An area power acting once, `delay_ticks` after the order, on what stands within `radius`
@@ -1827,8 +2000,9 @@ pub struct Upgrade {
 pub enum Effect {
     /// Weapon damage, in percent of normal.
     /// Of `top`, the guns on top of it (`Def::guns`), else all the others. With `ground`, what it does
-    /// to aircraft stays what it is if that is another figure (`Weapon::air_damage`).
-    Damage { percent: i32, top: bool, ground: bool },
+    /// to aircraft stays what it is if that is another figure (`Weapon::air_damage`). With `missiles`, only
+    /// that of what it fires as such.
+    Damage { percent: i32, top: bool, ground: bool, missiles: bool },
     /// Rate of fire, in percent of normal (Zero Hour's `RATE_OF_FIRE`): the time between shots
     /// and a clip's reload are divided by it.
     Rate { percent: i32 },
@@ -1844,8 +2018,10 @@ pub enum Effect {
     Speed { speed: Fx, damaged: Fx },
     /// Other armour.
     Resists(&'static Resists),
-    /// This share of the missiles fired at it in the air, in percent, goes after its flares.
-    Evade { percent: i32 },
+    /// This share of the missiles fired at it in the air, in percent, goes after its flares. They last for
+    /// `ticks` from the first that does; then it has none left until it has landed, or, for one that makes
+    /// more in the air, until `again` ticks later.
+    Evade { percent: i32, ticks: u32, again: Option<u32> },
     /// Hit points regained a second.
     Mend { hp: i32 },
     /// Credits on top of what a collector brings home at a time, or a building pays (`Def::income`).
@@ -1857,8 +2033,9 @@ pub enum Effect {
     Second { weapon: &'static Weapon, leads: bool },
     /// What its shots leave where they hit.
     Leaves(Residue),
-    /// What its shots leave (`Residue`, `Storm`) harms so much more, in percent.
-    Clouds { percent: i32 },
+    /// What its shots leave (`Residue`, `Storm`) harms so much more, in percent. Small ones, up to
+    /// `SMALL_CLOUD` wide, are `narrow` then.
+    Clouds { percent: i32, narrow: Option<Fx> },
     /// Its aura mends this percent of what it does, and speeds its side's fire up by so many more.
     Aura { share: i32, rate: i32 },
     /// It no longer goes up when destroyed (`Def::blast`).
@@ -1998,6 +2175,13 @@ impl Rules {
     /// Whether `group`, a list of the sides' defs, names `def` or what it stands in for.
     pub fn names(&self, group: &[DefId], def: DefId) -> bool {
         group.contains(&self.kind(def))
+    }
+
+    /// What a new `def` of a player under `general` is once its rider is on it (`Def::riders`).
+    pub fn manned(&self, general: Option<GeneralId>, def: DefId) -> DefId {
+        let d = self.def(def);
+        let first = d.payload.and_then(|p| d.riders.iter().find(|r| r.0 == self.kind(p.0)));
+        first.map_or(def, |r| self.own(general, r.1))
     }
 
     pub fn mission(&self, id: crate::mission::MissionId) -> &crate::mission::Mission {

@@ -147,12 +147,12 @@ pub struct Chunk {
 
 /// Whether the building called `name` does.
 pub fn falls(name: &str) -> bool {
-    COLLAPSES.iter().any(|c| c.0 == name)
+    COLLAPSES.iter().any(|c| c.0 == super::real(name))
 }
 
 /// The chunks of `built`, the model called `name`, under `snow`, near and far.
 pub(super) fn fall(name: &str, faction: Option<Faction>, built: &Built, snow: Option<[&Shape; 2]>) -> Option<Fall> {
-    let which = COLLAPSES.iter().position(|c| c.0 == name)?;
+    let which = COLLAPSES.iter().position(|c| c.0 == super::real(name))?;
     let plan = COLLAPSES[which].1();
     let near = plan.stands(built).map(|(p, _)| (p.slot, &p.shape)).chain(snow.map(|s| (Slot::Matte, s[0])));
     let far = plan.stands(built).map(|(p, s)| (p.slot, s)).chain(snow.map(|s| (Slot::Matte, s[1])));

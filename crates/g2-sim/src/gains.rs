@@ -8,9 +8,11 @@ use crate::rng::Pcg32;
 use crate::world::World;
 
 impl World {
-    fn gains(&self, e: &Entity) -> impl Iterator<Item = Effect> + '_ {
+    pub(crate) fn gains(&self, e: &Entity) -> impl Iterator<Item = Effect> + '_ {
         let def = e.def;
-        e.owner.into_iter().flat_map(move |o| self.effects(o, def))
+        let mastered = self.mastered(e).into_iter().flat_map(|u| self.rules.upgrade(u).effects.iter());
+        let mastered = mastered.filter(move |&&(d, _)| self.rules.counts_as(def, d)).map(|&(_, x)| x);
+        e.owner.into_iter().flat_map(move |o| self.effects(o, def)).chain(mastered)
     }
 
     /// What share of each kind of damage `e` takes.
@@ -38,7 +40,7 @@ impl World {
     /// How far `e` goes in a tick.
     pub fn speed_of(&self, e: &Entity) -> Fx {
         let (whole, damaged) = self.speeds_of(e);
-        if self.battered(e) { damaged } else { whole }
+        if self.battered(e) { damaged } else { self.mob_pace(e, whole) }
     }
 
     /// How far `e` would go in a tick if it were whole: what a group sets its pace by, so that one
@@ -105,7 +107,7 @@ impl World {
     /// What a `def` of `player`'s leaves on the ground harms, in percent of normal (`Effect::Clouds`).
     pub(crate) fn hotter(&self, player: PlayerId, def: crate::DefId) -> i32 {
         let more =
-            self.effects(player, def).map(|x| if let Effect::Clouds { percent } = x { percent - 100 } else { 0 });
+            self.effects(player, def).map(|x| if let Effect::Clouds { percent, .. } = x { percent - 100 } else { 0 });
         100 + more.sum::<i32>()
     }
 
@@ -138,11 +140,25 @@ impl World {
 
     /// Whether the missile `shooter` fires at `target` this tick goes after its flares. Drawn as a
     /// stray shot is (`World::stray`), so the order in which units fire makes no difference.
-    pub(crate) fn evades(&self, target: EntityId, shooter: EntityId) -> bool {
+    pub(crate) fn evades(&mut self, target: EntityId, shooter: EntityId) -> bool {
+        let tick = self.tick();
         let Some(t) = self.entity(target).filter(|t| self.aloft(t)) else { return false };
-        let share: i32 = self.gains(t).map(|x| if let Effect::Evade { percent } = x { percent } else { 0 }).sum();
-        let seed = (self.tick() as u64) << 32 | shooter.index as u64;
-        share > 0 && (Pcg32::new(seed, target.index as u64).below(100) as i32) < share
+        let flares = self.gains(t).find_map(|x| match x {
+            Effect::Evade { percent, ticks, again } => Some((percent, ticks, again)),
+            _ => None,
+        });
+        let Some((share, lasts, again)) = flares else { return false };
+        // What is left of them: all, until the first that goes after one.
+        let since = t.flares.filter(|f| again.is_none_or(|a| tick < f + lasts + a));
+        if since.is_some_and(|f| tick >= f + lasts) {
+            return false;
+        }
+        let seed = (tick as u64) << 32 | shooter.index as u64;
+        let lured = (Pcg32::new(seed, target.index as u64).below(100) as i32) < share;
+        if lured {
+            self.entities.get_mut(target).unwrap().flares = since.or(Some(tick));
+        }
+        lured
     }
 
     pub(crate) fn has(&self, player: PlayerId, upgrade: crate::defs::UpgradeId) -> bool {

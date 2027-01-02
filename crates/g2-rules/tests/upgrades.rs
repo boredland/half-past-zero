@@ -158,9 +158,14 @@ fn a_fox_with_a_missile_hits_aircraft() {
 fn a_scorpion_opens_with_its_rocket() {
     let mut w = scene(
         [Gla, Eu],
-        &[(0, "GLA Tech Lab", 60, 300), (0, "GLA Scorpion Tank", 60, 200), (1, "EU Cannon Turret", 200, 200)],
+        &[
+            (0, "GLA Tech Lab", 60, 300),
+            (0, "GLA War Factory", 130, 330),
+            (0, "GLA Scorpion Tank", 60, 200),
+            (1, "EU Cannon Turret", 200, 200),
+        ],
     );
-    research(&mut w, P0, "GLA Tech Lab", "Scorpion Rocket");
+    research(&mut w, P0, "GLA War Factory", "Scorpion Rocket");
     research(&mut w, P0, "GLA Tech Lab", "Toxin Shells");
     let (tank, foe) = (the(&w, P0, "GLA Scorpion Tank"), the(&w, P1, "EU Cannon Turret"));
     let whole = hp(&w, foe);
@@ -448,6 +453,7 @@ fn a_trap_waits_for_the_enemy() {
     let (rebel, barracks) = (the(&w, P0, "GLA Rebel"), the(&w, P0, "GLA Barracks"));
     assert_eq!(does(&mut w, P0, rebel, "Booby Trap", Aim::Unit(barracks)), vec![]);
     until(&mut w, 60 * S, "the trap", |w| w.entity(barracks).unwrap().trap.is_some());
+    run(&mut w, 8 * S);
     assert_eq!(
         does(&mut w, P0, rebel, "Booby Trap", Aim::Unit(barracks)),
         vec![Reject::InvalidTarget],

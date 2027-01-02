@@ -286,13 +286,13 @@ fn fission_tanks_burn_the_ground() {
     assert!(hp(&w2, near) <= before - 100, "{before} to {}", hp(&w2, near));
 }
 
-/// Mirage's men and tunnels are hidden from the start, and one research hides the buildings that
-/// stand and those still to come.
+/// Mirage's men and tunnels are hidden from the start, and each of the buildings once it has its net.
 #[test]
-fn camouflage_netting_hides_the_base() {
+fn camouflage_netting_hides_one_building() {
     let forces = vec![
         Force::new(0, GLA_TECH_LAB, 60, 330),
         Force::new(0, GLA_BARRACKS, 200, 200),
+        Force::new(0, GLA_BLACK_MARKET, 140, 220),
         Force::new(0, GLA_REBEL, 200, 180),
         Force::new(1, EU_RANGER, 200, 220),
     ];
@@ -300,14 +300,17 @@ fn camouflage_netting_hides_the_base() {
     run(&mut w, 1);
     let sees = |w: &World, id| w.sees(P1, w.entity(id).unwrap());
     let (barracks, rebel) = (the(&w, P0, GLA_BARRACKS), the(&w, P0, GLA_REBEL));
-    assert!(sees(&w, barracks) && !sees(&w, rebel));
+    let market = the(&w, P0, GLA_BLACK_MARKET);
+    assert!(sees(&w, barracks) && sees(&w, market) && !sees(&w, rebel));
     let watcher = the(&w, P1, EU_RANGER);
     order(&mut w, P0, CommandKind::Move { units: vec![rebel], target: V(200, 100) });
-    research(&mut w, GLA_TECH_LAB, "Camouflage Netting");
+    let (before, net) = (w.player(P0).credits, CommandKind::Ability { units: vec![barracks], slot: 0, aim: Aim::Here });
+    assert_eq!(order(&mut w, P0, net), vec![]);
+    assert_eq!(before - w.player(P0).credits, 500);
+    let took = until(&mut w, 20 * S, "it to vanish", |w| !sees(w, barracks));
+    assert!((5 * S - 2..=6 * S).contains(&took), "{took}");
     assert!(w.entity(watcher).is_some_and(|e| e.pos.distance(V(200, 200)) < g2_sim::Fx::from_int(40)));
-    until(&mut w, 20 * S, "it to vanish", |w| !sees(w, barracks));
-    let e = w.entity(barracks).unwrap();
-    assert!(e.scrambled);
+    assert!(w.entity(barracks).unwrap().scrambled && sees(&w, market));
 }
 
 /// Short Fuse's trap throws what it doesn't destroy, the heavier the less far.
