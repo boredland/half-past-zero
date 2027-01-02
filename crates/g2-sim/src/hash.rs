@@ -274,6 +274,9 @@ impl World {
             if e.subdued != 0 {
                 h.u64(0x7375_6264_0000_0000 | e.subdued as u64);
             }
+            if e.eludes != 0 {
+                h.u64(0x656c_7564_0000_0000 | e.eludes as u64);
+            }
             if e.busy_until != 0 {
                 h.u64(0x6275_7379_0000_0000 | e.busy_until as u64);
             }
@@ -444,6 +447,9 @@ impl World {
             h.i64(b.weapon.damage as i64);
             if b.lured {
                 h.u64(0x6c75_7265);
+            }
+            if b.past {
+                h.u64(0x7061_7374);
             }
             if let Some(w) = b.weapon.wave {
                 h.i64(w.damage as i64);

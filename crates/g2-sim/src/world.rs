@@ -482,6 +482,8 @@ pub struct Bolt {
     pub lands: u32,
     /// It goes after its target's flares (`World::evades`), and does no harm.
     pub lured: bool,
+    /// It was aimed behind its target (`World::eluded`): it goes off there in the air and harms nobody.
+    pub past: bool,
 }
 
 /// A lingering cloud of poison, fire or radiation. Part of the state hash.
@@ -941,6 +943,7 @@ impl World {
             laid: 0,
             laying: None,
             flares: None,
+            eludes: 0,
             busy_until: 0,
             packing: 0,
             second_at: 0,
@@ -3967,6 +3970,10 @@ impl World {
         );
         let swoops = attacks || matches!(order, Order::Guard { engaged: Some(_), .. });
         let speed = self.jet_speeds(e).filter(|_| swoops).map_or(speed, |s| s[0]);
+        if swoops && let Some((_, lasts)) = self.rules.def(e.def).jet.and_then(|j| j.eludes) {
+            self.entities.get_mut(id).unwrap().eludes = self.tick + lasts;
+        }
+        let e = self.entities.get(id).unwrap();
         let weapon =
             self.first_weapon(e).filter(|_| armed && !self.spent(e)).map(|w| from_edge(self.unit_weapon(e, w)));
         // One that only fires set up: on the move it has the gun, with no reach at all.
@@ -4405,9 +4412,13 @@ impl World {
             w.range += d.radius;
             let told = self.told(id, w);
             let Some(t) = told.or_else(|| self.enemy_in_band(id, owner, e.pos, w, Fx::ZERO)) else { continue };
-            let victim = self.entities.get(t).unwrap();
-            let damage = w.damage_on(self.resists_of(victim), self.aloft(victim));
-            self.shots.push(Shot::of(gun.kind, id, owner, t, damage));
+            if let Some(spot) = self.eluded(t) {
+                self.show_miss(id, t, spot, gun.kind);
+            } else {
+                let victim = self.entities.get(t).unwrap();
+                let damage = w.damage_on(self.resists_of(victim), self.aloft(victim));
+                self.shots.push(Shot::of(gun.kind, id, owner, t, damage));
+            }
             let e = self.entities.get_mut(id).unwrap();
             e.gun_at = tick + e.shot(w, tick);
             return;
@@ -4893,6 +4904,13 @@ impl World {
             self.send(id, owner, def, target, w);
             return pos;
         }
+        if let Some(spot) = self.eluded(target) {
+            match w.speed {
+                Some(_) => self.loose(id, Some(target), spot, w, None),
+                None => self.show_miss(id, target, spot, w.kind),
+            }
+            return pos;
+        }
         let touch = match (w.mark, w.kind) {
             (Some(mark), _) => Some(Touch::Mark(mark)),
             (_, k) if k.subdues() => Some(Touch::Subdue(w.damage_to(tdef), id, owner)),
@@ -4934,24 +4952,19 @@ impl World {
         let strays = scatter > Fx::ZERO && !flying;
         let spot = if strays { self.stray(id, tpos, scatter) } else { tpos };
         if strays && w.shell.is_none() && w.speed.is_none() {
-            // Where the shot goes, to be drawn; its blast does the harm.
-            let t = self.entities.get(target).unwrap();
-            let (victim, target_def) = (t.owner, t.def);
-            self.events.push(Event::Hit {
-                shooter: id,
-                target,
-                at: spot,
-                damage: 0,
-                kind: w.kind,
-                killed: false,
-                splash: false,
-                target_def,
-                by: owner,
-                victim,
-            });
+            // Its blast does the harm.
+            self.show_miss(id, target, spot, w.kind);
         }
         self.loose(id, (!strays).then_some(target), spot, w, busts);
         pos
+    }
+
+    /// A shot of `id`'s at `target` that goes to `at` instead, to be drawn.
+    fn show_miss(&mut self, id: EntityId, target: EntityId, at: Vec2, kind: crate::defs::DamageKind) {
+        let by = self.entities.get(id).unwrap().owner.unwrap();
+        let t = self.entities.get(target).unwrap();
+        let (damage, killed, splash, target_def, victim) = (0, false, false, t.def, t.owner);
+        self.events.push(Event::Hit { shooter: id, target, at, damage, kind, killed, splash, target_def, by, victim });
     }
 
     /// Whether `id`, or somebody inside it, can fire at the ground (`Order::AttackGround`).
@@ -5043,7 +5056,8 @@ impl World {
                 if let Some(speed) = w.speed {
                     let lands = tick + w.bolt_ticks(speed, pos.distance(spot));
                     let aloft = |t: &EntityId| self.entities.get(*t).is_some_and(|t| self.aloft(t));
-                    let lured = w.is_missile() && hit.filter(aloft).is_some_and(|t| self.evades(t, id));
+                    let past = hit.is_some_and(|t| self.eluded(t).is_some());
+                    let lured = !past && w.is_missile() && hit.filter(aloft).is_some_and(|t| self.evades(t, id));
                     self.bolts.push(Bolt {
                         shooter: id,
                         owner,
@@ -5056,6 +5070,7 @@ impl World {
                         fired: tick,
                         lands,
                         lured,
+                        past,
                     });
                     self.events.push(Event::Loosed { shooter: id, def, target: hit, from: pos, at: spot, lands });
                     return;
@@ -5194,6 +5209,9 @@ impl World {
         }
         if w.splash > Fx::ZERO || w.outer.is_some() {
             self.burst(shooter, owner, Some(def), at, w.burst(), [Some(shooter), target]);
+            if let (Some((t, ..)), Some(shock)) = (hit, w.shock) {
+                self.throw(t, at, shock);
+            }
         }
         if let Some(wave) = w.wave.filter(|_| !flying) {
             self.burst(shooter, owner, Some(def), at, wave, [target, None]);
@@ -5211,7 +5229,7 @@ impl World {
         for b in &mut bolts {
             let live = b.target.and_then(|t| self.entities.get(t)).filter(|t| t.hp > 0 && t.about());
             b.target = live.map(|t| t.id);
-            b.at = live.map_or(b.at, |t| t.pos);
+            b.at = live.filter(|_| !b.past).map_or(b.at, |t| t.pos);
         }
         let (due, flying): (Vec<_>, Vec<_>) = bolts.into_iter().partition(|b| b.lands <= tick);
         self.bolts = flying;
@@ -5224,6 +5242,9 @@ impl World {
                 continue;
             }
             self.events.push(Event::Struck { def: b.def, target: b.target, at: b.at });
+            if b.past {
+                continue;
+            }
             self.strike(b.shooter, b.owner, b.def, b.target, b.weapon, b.at, b.busts, true);
         }
     }

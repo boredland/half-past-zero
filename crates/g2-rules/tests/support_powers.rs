@@ -302,6 +302,20 @@ fn a_fuel_air_bomb_levels_a_block() {
     assert_eq!((all(&w, P1, "APA Barracks").count(), all(&w, P1, "GLA Scorpion Tank").count()), (0, 1));
 }
 
+/// The Heavy Fuel Air Bomb comes with a shock wave, which the plain one lacks. Nobody near it lives to show that.
+#[test]
+fn a_heavy_fuel_air_bomb_has_a_shock_wave() {
+    use g2_sim::defs::{Cargo, Flyby, PowerKind, Shock};
+    let (_, p) = g2_rules::rules().support.iter().find(|(_, p)| p.name == "Fuel Air Bomb").unwrap();
+    let shock = |k: PowerKind| match k {
+        PowerKind::Flyby(Flyby { cargo: Cargo::Bomb(b), .. }) => b.shock,
+        _ => panic!("no bomb"),
+    };
+    let [(_, heavy)] = p.better else { panic!("one better") };
+    let wave = Shock { force: Fx::from_ratio(250, 4), radius: Fx::from_int(50), edge: 33 };
+    assert_eq!((shock(p.kind), shock(*heavy)), (None, Some(wave)));
+}
+
 /// Leaflets hold everyone they reach for twenty seconds, unhurt.
 #[test]
 fn leaflets_stop_an_army() {
@@ -889,6 +903,20 @@ fn a_sneak_attack_opens_a_tunnel() {
     assert_eq!(order(&mut w, P0, CommandKind::Evacuate { container: tunnel }), None);
     let out = all(&w, P0, "GLA RPG Trooper").filter(|e| e.pos.distance(Vec2::from_int(200, 200)) < Fx::from_int(20));
     assert_eq!(out.count(), 1);
+}
+
+/// The ground heaves as it comes up, and throws a tank that stands there.
+#[test]
+fn a_sneak_attack_throws_who_stands_there() {
+    let mut w = scene(Faction::Gla, ALL, &[(0, "GLA Worker", 200, 225), (1, "APA Warlord Tank", 210, 200)]);
+    let tank = the(&w, P1, "APA Warlord Tank");
+    use_new(&mut w, &["Sneak Attack"], "Sneak Attack");
+    let (at, mut flew) = (w.entity(tank).unwrap().pos, 0);
+    for _ in 0..4 * S {
+        w.step();
+        flew += w.entity(tank).unwrap().thrown.is_some() as u32;
+    }
+    assert!(flew > S / 2 && w.entity(tank).unwrap().pos.x > at.x, "{flew}");
 }
 
 /// Scrambled units are hidden for good: a shot gives one away, and then it hides again.

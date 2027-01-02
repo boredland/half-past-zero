@@ -239,6 +239,24 @@ fn pulse_missiles_stop_vehicles_and_down_aircraft() {
     until(&mut w, 40 * S, "its fall", |w| w.entity(plane).is_none());
 }
 
+/// Nor does a vehicle move on that only the missiles of a turret called to help have hit.
+#[test]
+fn a_helpers_missiles_stop_vehicles_too() {
+    let forces = vec![
+        Force::new(0, EU_POWER, 60, 330),
+        Force::new(0, EU_POWER, 60, 300),
+        Force::new(0, EU_ROCKET_TURRET, 200, 200),
+        Force::new(0, EU_ROCKET_TURRET, 200, 160),
+        Force::new(1, APA_WARLORD, 200, 240),
+    ];
+    let mut w = scene(ZENITH, Faction::Apa, forces);
+    let helper = all(&w, P0, EU_ROCKET_TURRET)[1];
+    let tank = the(&w, P1, APA_WARLORD);
+    let helps = w.rules.def(w.entity(helper).unwrap().def).assist.unwrap();
+    until(&mut w, 20 * S, "its help", |w| hits(w, helper) > 0 && w.entity(tank).unwrap().stunned());
+    assert!(helps.jolt == 10 * S && w.rules.def(w.entity(helper).unwrap().def).weapon().unwrap().jolt == helps.jolt);
+}
+
 /// Prism's tanks draw power, and hold their fire on a grid that is short of it.
 #[test]
 fn laser_tanks_need_power() {
@@ -478,4 +496,59 @@ fn nobody_sees_open_secret() {
     assert_eq!(order(&mut w, P0, use_it), vec![]);
     run(&mut w, 5 * S);
     assert!(!sees(&w, AOC_COMBINE));
+}
+
+/// Critical Mass's carpet of bombs throws the tanks that live through it; the side's own bombs don't.
+#[test]
+fn nuclear_carpets_throw_tanks() {
+    for (general, throws) in [(CRITICAL_MASS, true), (TEN_THOUSAND, false)] {
+        let forces = vec![Force::new(0, APA_CRANE, 200, 250), Force::new(1, APA_WARLORD, 200, 200)];
+        let mut w = scene(general, Faction::Apa, forces);
+        let tank = the(&w, P1, APA_WARLORD);
+        assert_eq!(buy(&mut w, "Carpet Bombing"), vec![]);
+        let slot = slot(&w, "Carpet Bombing");
+        until(&mut w, 400 * S, "its charge", |w| w.power_wait(P0, slot) == Some(0));
+        assert_eq!(order(&mut w, P0, CommandKind::Power { slot, at: V(200, 200) }), vec![]);
+        let (mut flew, whole) = (false, hp(&w, tank));
+        for _ in 0..30 * S {
+            w.step();
+            flew |= w.entity(tank).is_some_and(|t| t.thrown.is_some());
+        }
+        assert!(hp(&w, tank) < whole, "it is hit");
+        assert_eq!(flew, throws);
+    }
+}
+
+/// A tactical nuke throws what it hits as well as what stands beside that.
+#[test]
+fn tactical_nukes_throw_tanks() {
+    for bought in [false, true] {
+        let forces = vec![
+            Force::new(0, APA_SILO, 60, 330),
+            Force::new(0, APA_AIRFIELD, 100, 300),
+            Force::new(0, APA_POWER, 30, 320),
+            Force::new(0, APA_POWER, 30, 300),
+            Force::new(0, APA_FIGHTER, 110, 260),
+            // Unseen, she watches the tanks.
+            Force::new(0, EU_SNIPER, 200, 235),
+            Force::new(1, APA_WARLORD, 200, 200),
+            Force::new(1, APA_WARLORD, 209, 200),
+        ];
+        let mut w = scene(CRITICAL_MASS, Faction::Apa, forces);
+        if bought {
+            research(&mut w, APA_SILO, "Tactical Nukes");
+        }
+        let (plane, tanks) = (the(&w, P0, APA_FIGHTER), all(&w, P1, APA_WARLORD));
+        let whole = hp(&w, tanks[0]);
+        assert_eq!(order(&mut w, P0, CommandKind::Attack { units: vec![plane], target: tanks[0] }), vec![]);
+        let mut flew = [false; 2];
+        for _ in 0..40 * S {
+            w.step();
+            for (f, &t) in flew.iter_mut().zip(&tanks) {
+                *f |= w.entity(t).is_some_and(|t| t.thrown.is_some());
+            }
+        }
+        assert!(hp(&w, tanks[0]) < whole, "it is hit");
+        assert_eq!(flew, [bought; 2]);
+    }
 }
