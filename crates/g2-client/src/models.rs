@@ -51,7 +51,7 @@ pub enum Prim {
     Box,
     /// A piece of a sculpted model (`sculpt.rs`).
     Sculpt {
-        model: u8,
+        model: u16,
         piece: u8,
     },
 }
@@ -182,6 +182,8 @@ pub enum Motion {
     },
     /// Part of what a battle plan brings out, or of what makes way for it (`Pose::plans`).
     Plan(Stage),
+    /// Part of a superweapon that moves as it gets ready and once it has fired (`Pose::arms`).
+    Arms(Readied),
     /// Part of a pump jack: its crank turns about `axle` and by a link, whose pin is `throw` from
     /// there, rocks the beam on `beam` by its end, `tail` behind.
     Pump {
@@ -191,6 +193,32 @@ pub enum Motion {
         throw: f32,
         limb: Jack,
     },
+}
+
+/// A part of a superweapon, modelled as it stands while that is ready.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Readied {
+    /// Which of its rockets it is of: gone once that has left.
+    pub rocket: Option<u8>,
+    /// From when to when of the opening it moves, as shares.
+    pub span: (f32, f32),
+    /// How it is stowed: shrunk to `size` and turned by `tilt` (axis times radians) about `pivot`,
+    /// then moved `by`.
+    pub pivot: Vec3,
+    pub size: Vec3,
+    pub tilt: Vec3,
+    pub by: Vec3,
+}
+
+impl Readied {
+    pub const ALL: Readied = Readied {
+        rocket: None,
+        span: (0.0, 1.0),
+        pivot: Vec3::ZERO,
+        size: Vec3::ONE,
+        tilt: Vec3::ZERO,
+        by: Vec3::ZERO,
+    };
 }
 
 /// A part that is moved as a battle plan is set up or packed up, modelled as it stands once it is
@@ -363,6 +391,7 @@ impl Motion {
                 };
                 Motion::Plan(Stage { pivot: st.pivot * s, by: st.by * s, also, ..st })
             }
+            Motion::Arms(r) => Motion::Arms(Readied { pivot: r.pivot * s, by: r.by * s, ..r }),
             Motion::Pump { beam, axle, tail, throw, limb } => {
                 Motion::Pump { beam: beam * s, axle: axle * s, tail: tail * s, throw: throw * s, limb }
             }

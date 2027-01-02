@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn snow_is_no_heavier_than_a_house() {
         let mut heavy = Vec::new();
-        for (k, m) in MODELS.iter().enumerate().filter(|(k, _)| holds_snow(*k as u8)) {
+        for (k, m) in MODELS.iter().enumerate().filter(|(k, _)| holds_snow(*k as u16)) {
             let built = built(k);
             let manned = m.body.is_none();
             let near = over(built.near.iter().map(|p| (p.slot, p.motion, &p.shape)), manned);
