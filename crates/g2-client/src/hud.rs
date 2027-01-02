@@ -1461,7 +1461,7 @@ fn grid_faces(
                 return switched(world, e, n);
             }
             let open = !matches!(slot, Slot::Def(d) if locked(world, sim.local, d).is_some());
-            open && (researching(slot) || slot_cost(&sim, slot) <= credits)
+            open && (researching(slot) || slot_cost(&sim, focus, slot) <= credits)
         })
     };
     let mut pictured = [false; SLOTS];
@@ -1765,6 +1765,7 @@ impl Slot {
                     g2_sim::defs::Fitting::Rods { .. } => Icon::Power,
                     g2_sim::defs::Fitting::Netting => Icon::Cloak,
                     g2_sim::defs::Fitting::Mines { .. } => Icon::Mine,
+                    g2_sim::defs::Fitting::Bought => Icon::Missile,
                 },
                 None,
             ),
@@ -1811,7 +1812,7 @@ fn switched(world: &g2_sim::World, e: &g2_sim::Entity, slot: u8) -> bool {
 /// Why the local player's `e` can't use ability `slot` now, in a word for its button: the upgrade
 /// it takes, the time until it is ready, a dash where it makes no sense. `None`: it can.
 fn unready(world: &g2_sim::World, e: &g2_sim::Entity, slot: u8) -> Option<String> {
-    let a = world.rules.def(e.def).abilities.get(slot as usize)?;
+    let a = world.ability(e, slot)?;
     if let Some(u) = a.needs.filter(|u| !e.owner.is_some_and(|o| world.player(o).upgrades.contains(u))) {
         let _ = u;
         return Some("Research".into());
@@ -1912,12 +1913,12 @@ pub(crate) fn queued_here(building: &g2_sim::Entity, upgrade: g2_sim::defs::Upgr
     building.queue.iter().any(|p| p.item == Product::Upgrade(upgrade))
 }
 
-/// What a slot costs the local player (a cancel pays back instead: 0 here).
-fn slot_cost(sim: &Sim, slot: Slot) -> i64 {
+/// What a slot of `focus`'s costs the local player (a cancel pays back instead: 0 here).
+fn slot_cost(sim: &Sim, focus: Option<&g2_sim::Entity>, slot: Slot) -> i64 {
     match slot {
         Slot::Def(d) => sim.world.price(sim.local, d),
         Slot::Upgrade(u) => sim.world.rules.upgrade(u).cost.credits,
-        Slot::Ability(d, n) => sim.world.rules.def(d).abilities[n as usize].kind.price(),
+        Slot::Ability(_, n) => focus.and_then(|e| sim.world.ability(e, n)).map_or(0, |a| a.kind.price()),
         Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => 0,
     }
 }
@@ -2219,7 +2220,7 @@ fn update_fields(
                     t.0 = word;
                     color.set_if_neq(TextColor(MUTED));
                 } else if let (Some(Slot::Ability(_, n)), Some(e)) = (slot, focus) {
-                    let price = slot_cost(&sim, slot.unwrap());
+                    let price = slot_cost(&sim, focus, slot.unwrap());
                     let wait = unready(world, e, n);
                     color.set_if_neq(TextColor(match wait {
                         Some(_) if switched(world, e, n) => ACCENT,
@@ -2233,7 +2234,7 @@ fn update_fields(
                         p => format!("${}", thousands(p)),
                     });
                 } else {
-                    let cost = slot.map(|slot| slot_cost(&sim, slot));
+                    let cost = slot.map(|slot| slot_cost(&sim, focus, slot));
                     t.0 = cost.map_or(String::new(), |c| format!("${}", thousands(c)));
                     color.set_if_neq(TextColor(if cost.is_some_and(|c| c > me.credits) { BAD } else { MUTED }));
                 }
@@ -2243,8 +2244,8 @@ fn update_fields(
                     Some(Slot::Cancel | Slot::Sell) => {
                         refund(&sim, &sel).filter(|&c| c > 0).map_or(String::new(), |c| format!("+${c}"))
                     }
-                    Some(&slot) if slot_cost(&sim, slot) == 0 => slot.name(rules).to_owned(),
-                    Some(&slot) => format!("${}", slot_cost(&sim, slot)),
+                    Some(&slot) if slot_cost(&sim, focus, slot) == 0 => slot.name(rules).to_owned(),
+                    Some(&slot) => format!("${}", slot_cost(&sim, focus, slot)),
                     None => String::new(),
                 }
             }

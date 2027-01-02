@@ -246,8 +246,9 @@ pub fn upgrade_icon(upgrade: &str) -> Option<&'static str> {
         | "Fortified Structures"
         | "Isotope Stability" => "AbilitiesUpgrades/AdvancedAlloys",
         "Autoloader" | "Uranium Shells" | "Chain Guns" => "AbilitiesUpgrades/AdvancedBallistics",
-        "Tactical Nukes" | "Black Napalm" | "Air Transport Bomb" | "Nuclear Tanks" | "Neutron Shells"
-        | "Neutron Mines" => "AbilitiesUpgrades/FirestormShells",
+        "Tactical Nukes" | "Black Napalm" | "Nuclear Tanks" | "Neutron Shells" | "Neutron Mines" => {
+            "AbilitiesUpgrades/FirestormShells"
+        }
         "Stronger Toxins" | "Anthrax Beta" | "AP Bullets" | "Toxin Shells" => "AbilitiesUpgrades/HollowPoint",
         "Camouflage Netting" | "Camouflage" | "Junk Repair" => "AbilitiesUpgrades/ScrapRepair",
         "Demolitions" | "Booby Trap" | "Trap Explosives" => "AbilitiesUpgrades/shortenedFuses",

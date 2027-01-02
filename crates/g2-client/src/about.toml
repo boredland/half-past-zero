@@ -118,7 +118,7 @@
 "Breeder Reactor" = "Makes far more power than an ordinary plant, so a few supply a whole base. Guard each of them: destroyed, it blows up and leaves radiation."
 "Supply Center" = "Harvesters bring supplies here, and here they turn into money. Build it close to a supply pile, and another one when that pile runs low."
 "Barracks" = "Trains your soldiers, from riflemen to people who fight with a computer. Many of them together are your strength."
-"War Factory" = "Builds your vehicles, from troop carriers to artillery, and works on hotter fire for them."
+"War Factory" = "Builds your vehicles, from troop carriers to artillery, and works on hotter fire and better bullets for them."
 "Airfield" = "Builds your jets and transports. The jets come back here to load new missiles and be repaired."
 "Tech Lab" = "Opens the way to your strongest units and buildings, and teaches your soldiers and tanks to fight better in large groups."
 "Feed Tower" = "Plays one short clip after another to those around it, and they love it: soldiers and vehicles recover and fire faster. Put it where your army gathers or holds a line."
@@ -177,7 +177,6 @@
 "Chain Guns" = "Better ammunition for all your Gatling guns, on tanks, turrets and transports."
 "Neutron Mines" = "Turns the mines around your buildings into a way to win vehicles: the crew dies, and your soldiers can take over what is left."
 "Neutron Shells" = "Gives your Sunstorms a second kind of shell, which kills soldiers and crews and leaves buildings and vehicles whole."
-"Air Transport Bomb" = "Gives your Air Transports a bomb to drop on what is right below them."
 "Aircraft Armour" = "Stronger plates for your jets, so that more of them come home."
 "Tactical Nukes" = "Arms your jets with small nuclear missiles: they hit whatever is near the target too, leave radiation, and are loaded again sooner."
 "Satellite Hack 1" = "Shows you what your enemies see around their headquarters, for as long as the Network Center stands."
@@ -200,8 +199,8 @@
 "Battle Bunker" = "Adds a bunker, so that the soldiers aboard can fire out. Each takes only one such extra, and keeps it."
 "Gatling Gun" = "Adds a heavier gun, against soldiers and aircraft. A transport takes only one such extra, and keeps it."
 "Propaganda Speaker" = "Adds a loudspeaker, so that those who fight below recover and fire faster. A transport takes only one such extra, and keeps it."
-"Napalm Bomb" = "Drops a fire bomb on what is right below, best on a group. Fly there first."
-"Nuke Bomb" = "Drops a small nuclear bomb on what is right below. The ground stays deadly for a while, for your own soldiers too."
+"Napalm Bomb" = "A fire bomb for what is right below, best for a group. Pay for it once for each transport, then fly there and drop it again and again."
+"Nuke Bomb" = "A small nuclear bomb for what is right below, paid for once for each transport. The ground stays deadly for a while, for your own soldiers too."
 "Neutron Shells" = "Changes to shells that kill soldiers and crews and leave the rest whole for you to take. Press it again for the usual ones."
 
 [apa.powers]
