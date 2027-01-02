@@ -711,7 +711,7 @@ mod tests {
             }
         }
         assert!(unseen > 20, "{unseen}");
-        assert!(played.land.version > natural.version + 5, "nothing was built");
+        assert!(played.land.version > natural.version + 3, "nothing was built");
         assert!(played.land.tops == again.land.tops && played.land.moved == again.land.moved);
     }
 

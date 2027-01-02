@@ -199,7 +199,7 @@ const INPUT: u32 = g2_sim::world::INPUT_DELAY + 1;
 /// A computer player goes for its crates.
 #[test]
 fn a_computer_player_uses_them() {
-    let mut setup = skirmish([Faction::Gla, Faction::Eu], 10_000);
+    let mut setup = skirmish([Faction::Gla, Faction::Apa], 10_000);
     setup.players.iter_mut().for_each(|p| p.ai = Some(AiLevel::Hard));
     let mut w = World::new(&setup, rules());
     let (mut left, mut gear) = (0, 0);

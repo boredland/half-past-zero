@@ -1637,6 +1637,32 @@ pub struct Hackers {
     pub unpaid: &'static [GeneralId],
 }
 
+/// What `Normal` and `Hard` of a side, or of some of its generals, research in a skirmish.
+#[derive(Clone, Copy, Debug)]
+pub struct Shopping {
+    pub faction: Faction,
+    /// Empty: all of the side's who have none of their own.
+    pub generals: &'static [GeneralId],
+    pub list: &'static [Buy],
+}
+
+/// An upgrade they buy, and what has to be true for it: all of this.
+#[derive(Clone, Copy, Debug)]
+pub struct Buy {
+    pub upgrade: UpgradeId,
+    /// So many of this stand or are about (the side's def).
+    pub own: Option<(DefId, u32)>,
+    /// So much in hand.
+    pub money: i64,
+    /// The enemy has so many, or is of this side.
+    pub has: Option<(Sort, u32)>,
+    pub against: Option<Faction>,
+    pub after: Option<UpgradeId>,
+    pub science: Option<ScienceId>,
+    /// Only `Hard` does.
+    pub hard: bool,
+}
+
 /// What `Normal` or `Hard` of a side, or of some of its generals, sends and is given.
 #[derive(Clone, Copy, Debug)]
 pub struct Waves {
@@ -2079,6 +2105,10 @@ pub struct Rules {
     /// How `Normal` and `Hard` attack, and with what.
     pub waves: [(Timing, &'static [Waves]); 2],
     pub hackers: Hackers,
+    /// What `Normal` and `Hard` research in a skirmish.
+    pub shopping: &'static [Shopping],
+    /// What every computer opponent is given as a skirmish begins.
+    pub start: &'static [(Faction, i64)],
     /// What every computer opponent spends its points on in a skirmish.
     pub studies: &'static [Studies],
     /// The missions, by `MissionId` (`crate::mission`).
@@ -2172,6 +2202,13 @@ impl Rules {
         let own = self.studies.iter().find(|s| general.is_some_and(|g| s.generals.contains(&g)));
         let side = || self.studies.iter().find(|s| s.faction == faction && s.generals.is_empty());
         own.or_else(side).map_or(&[], |s| s.lists)
+    }
+
+    /// What `Normal` and `Hard` of `faction` under `general` research, if there is a list.
+    pub fn shopping_of(&self, faction: Faction, general: Option<GeneralId>) -> Option<&'static [Buy]> {
+        let own = self.shopping.iter().find(|s| general.is_some_and(|g| s.generals.contains(&g)));
+        let side = || self.shopping.iter().find(|s| s.faction == faction && s.generals.is_empty());
+        own.or_else(side).map(|s| s.list)
     }
 
     /// The teams of an Easy opponent of `faction` under `general`.
