@@ -87,6 +87,15 @@ enum Meter {
 #[derive(Component)]
 struct MinimapDot;
 
+/// The fog over the minimap, under its dots.
+#[derive(Component)]
+struct MinimapFog;
+
+type DotParts = (&'static mut Node, &'static mut UiTransform, &'static mut BackgroundColor, &'static ChildOf);
+type DotOnly = (With<MinimapDot>, Without<MinimapView>);
+type FogParts = (&'static mut Node, &'static ChildOf);
+type FogOnly = (With<MinimapFog>, Without<MinimapDot>, Without<MinimapView>);
+
 #[derive(Component)]
 pub(crate) struct MinimapView;
 
@@ -2317,7 +2326,9 @@ fn minimap(
     mut commands: Commands,
     sim: Res<Sim>,
     view: Query<(Entity, &ComputedNode, &Node), With<MinimapView>>,
-    dots: Query<Entity, With<MinimapDot>>,
+    mut parts: Query<DotParts, DotOnly>,
+    mut fog: Query<FogParts, FogOnly>,
+    mut drawn: Local<Vec<Entity>>,
     cam: Query<(&Camera, &RtsCamera)>,
     scale: Res<HudScale>,
     mut fog_image: Local<Option<Handle<Image>>>,
@@ -2326,9 +2337,6 @@ fn minimap(
 ) {
     let Ok((map_node, computed, node)) = view.single() else { return };
     let side = minimap_side(computed, node);
-    for d in &dots {
-        commands.entity(d).despawn();
-    }
     let world = &sim.world;
     let (w, h) = (world.map.width.to_f32(), world.map.height.to_f32());
     let v = world.vision(sim.local);
@@ -2339,87 +2347,103 @@ fn minimap(
     // The fog grid overshoots the map by part of a cell; scale it so cell edges line up.
     let cell = g2_sim::fog::CELL as f32;
     let (fw, fh) = (v.w as f32 * cell / w * side, v.h as f32 * cell / h * side);
-    commands.entity(map_node).with_children(|m| {
-        m.spawn((
+    let under = Node {
+        position_type: PositionType::Absolute,
+        left: px(0),
+        top: px(0),
+        width: px(fw),
+        height: px(fh),
+        ..default()
+    };
+    match fog.iter_mut().find(|f| f.1.parent() == map_node) {
+        Some((mut node, _)) => {
+            node.set_if_neq(under);
+        }
+        None => {
+            commands.spawn((under, ImageNode::new(handle), MinimapFog, ChildOf(map_node)));
+        }
+    }
+    let mut wanted: Vec<(Node, UiTransform, Color)> = Vec::new();
+    // Shown entities, plus ghosts: remembered buildings destroyed out of sight, drawn where
+    // they were seen.
+    let ghosts = world
+        .vision(sim.local)
+        .memory
+        .iter()
+        .filter(|(id, _)| sim.fog && world.entity(**id).is_none())
+        .map(|(_, s)| (s.def, Some(s.owner), s.pos));
+    let dots = world.entities().filter(|e| sim.shows(e)).map(|e| (sim.looks(e).0, sim.looks(e).1, e.pos)).chain(ghosts);
+    for (def_id, owner, pos) in dots {
+        let def = world.rules.def(def_id);
+        let (color, size) = match (def.class, owner) {
+            // Resources in neutral greys, so they never read as a faction.
+            (Class::SupplyPile, _) => (Color::srgb(0.80, 0.80, 0.78), 4.0),
+            (_, None) if matches!(def.role(), Some(g2_sim::BuildingRole::Tech(_))) => {
+                (Color::srgb(0.35, 0.35, 0.35), 4.0)
+            }
+            (_, Some(o)) => {
+                // Same team colours as the match bar and the models.
+                (sim.team_color(o), if def.is_building() { 6.0 } else { 3.0 })
+            }
+            _ => continue,
+        };
+        let (x, y) = (pos.x.to_f32() / w * side, pos.y.to_f32() / h * side);
+        wanted.push((
             Node {
                 position_type: PositionType::Absolute,
-                left: px(0),
-                top: px(0),
-                width: px(fw),
-                height: px(fh),
+                left: px(x - size / 2.0),
+                top: px(y - size / 2.0),
+                width: px(size),
+                height: px(size),
                 ..default()
             },
-            ImageNode::new(handle.clone()),
-            MinimapDot,
+            UiTransform::IDENTITY,
+            color,
         ));
-        // Shown entities, plus ghosts: remembered buildings destroyed out of sight, drawn where
-        // they were seen.
-        let ghosts = world
-            .vision(sim.local)
-            .memory
-            .iter()
-            .filter(|(id, _)| sim.fog && world.entity(**id).is_none())
-            .map(|(_, s)| (s.def, Some(s.owner), s.pos));
-        let dots =
-            world.entities().filter(|e| sim.shows(e)).map(|e| (sim.looks(e).0, sim.looks(e).1, e.pos)).chain(ghosts);
-        for (def_id, owner, pos) in dots {
-            let def = world.rules.def(def_id);
-            let (color, size) = match (def.class, owner) {
-                // Resources in neutral greys, so they never read as a faction.
-                (Class::SupplyPile, _) => (Color::srgb(0.80, 0.80, 0.78), 4.0),
-                (_, None) if matches!(def.role(), Some(g2_sim::BuildingRole::Tech(_))) => {
-                    (Color::srgb(0.35, 0.35, 0.35), 4.0)
-                }
-                (_, Some(o)) => {
-                    // Same team colours as the match bar and the models.
-                    (sim.team_color(o), if def.is_building() { 6.0 } else { 3.0 })
-                }
-                _ => continue,
-            };
-            let (x, y) = (pos.x.to_f32() / w * side, pos.y.to_f32() / h * side);
-            m.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(x - size / 2.0),
-                    top: px(y - size / 2.0),
-                    width: px(size),
-                    height: px(size),
-                    ..default()
-                },
-                BackgroundColor(color),
-                MinimapDot,
-            ));
+    }
+    // The ground in view. Cut to the map here: the panel's own clip doesn't work on turned nodes.
+    let outline = cam
+        .single()
+        .ok()
+        .and_then(|(camera, view)| view.footprint(camera.logical_viewport_size()?))
+        .map(|corners| corners.map(|c| Vec2::new(c.x / w, c.z / h) * side));
+    // Whole pixels, or rounding draws one side thicker than another.
+    let thick = (VIEW_LINE * scale.over()).round();
+    for (from, to) in outline.iter().flat_map(|c| (0..4).map(move |i| (c[i], c[(i + 1) % 4]))) {
+        let ends = clip_line(from, to, thick / 2.0, side - thick / 2.0);
+        let Some((a, b)) = ends else { continue };
+        let (middle, along) = ((a + b) / 2.0, b - a);
+        // Longer by its thickness, so the corners close.
+        let length = along.length() + thick;
+        wanted.push((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(middle.x - length / 2.0),
+                top: px(middle.y - thick / 2.0),
+                width: px(length),
+                height: px(thick),
+                ..default()
+            },
+            UiTransform::from_rotation(Rot2::radians(along.to_angle())),
+            TEXT,
+        ));
+    }
+    // The nodes of the last frame, changed where they differ: to make them all anew costs more than all else here.
+    drawn.retain(|e| parts.get(*e).is_ok_and(|d| d.3.parent() == map_node));
+    let most = wanted.len().min(drawn.len());
+    for left in drawn.drain(most..) {
+        commands.entity(left).despawn();
+    }
+    for (k, (node, turned, color)) in wanted.into_iter().enumerate() {
+        let kept = drawn.get(k).copied();
+        if let Some((mut n, mut t, mut c, _)) = kept.and_then(|e| parts.get_mut(e).ok()) {
+            n.set_if_neq(node);
+            t.set_if_neq(turned);
+            c.set_if_neq(BackgroundColor(color));
+        } else {
+            drawn.push(commands.spawn((node, turned, BackgroundColor(color), MinimapDot, ChildOf(map_node))).id());
         }
-        // The ground in view. Cut to the map here: the panel's own clip doesn't work on turned nodes.
-        let outline = cam
-            .single()
-            .ok()
-            .and_then(|(camera, view)| view.footprint(camera.logical_viewport_size()?))
-            .map(|corners| corners.map(|c| Vec2::new(c.x / w, c.z / h) * side));
-        let Some(corners) = outline else { return };
-        // Whole pixels, or rounding draws one side thicker than another.
-        let thick = (VIEW_LINE * scale.over()).round();
-        for i in 0..4 {
-            let ends = clip_line(corners[i], corners[(i + 1) % 4], thick / 2.0, side - thick / 2.0);
-            let Some((a, b)) = ends else { continue };
-            let (middle, along) = ((a + b) / 2.0, b - a);
-            // Longer by its thickness, so the corners close.
-            let length = along.length() + thick;
-            m.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(middle.x - length / 2.0),
-                    top: px(middle.y - thick / 2.0),
-                    width: px(length),
-                    height: px(thick),
-                    ..default()
-                },
-                UiTransform::from_rotation(Rot2::radians(along.to_angle())),
-                BackgroundColor(TEXT),
-                MinimapDot,
-            ));
-        }
-    });
+    }
 }
 
 /// World-anchored overlays: collector counts over own supply centers and health bars.
@@ -2948,11 +2972,8 @@ mod tests {
         }
     }
 
-    /// A window resize rebuilds the HUD in place: after the first build and after each
-    /// resize there is exactly one HUD (the same root count), and frames without a resize
-    /// leave it alone.
-    #[test]
-    fn a_resize_rebuilds_the_hud_once() {
+    /// A match with the HUD on it.
+    fn shown() -> bevy::prelude::App {
         use bevy::prelude::*;
         use bevy::window::WindowResized;
         let mut app = App::new();
@@ -2970,6 +2991,39 @@ mod tests {
             .init_resource::<crate::sim::Deliveries>()
             .init_resource::<crate::settings::Settings>()
             .add_plugins(super::HudPlugin);
+        app
+    }
+
+    /// The minimap keeps its nodes from frame to frame, and has one set of them after a resize too.
+    #[test]
+    fn the_minimap_keeps_its_dots() {
+        use bevy::prelude::*;
+        use bevy::window::WindowResized;
+        let mut app = shown();
+        let dots = |app: &mut App| {
+            let mut q =
+                app.world_mut().query_filtered::<Entity, Or<(With<super::MinimapDot>, With<super::MinimapFog>)>>();
+            q.iter(app.world()).collect::<std::collections::BTreeSet<_>>()
+        };
+        (0..3).for_each(|_| app.update());
+        let first = dots(&mut app);
+        assert!(first.len() > 2, "{}", first.len());
+        app.update();
+        assert_eq!(dots(&mut app), first);
+        let window = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(WindowResized { window, width: 1920.0, height: 1080.0 });
+        (0..3).for_each(|_| app.update());
+        assert_eq!(dots(&mut app).len(), first.len());
+    }
+
+    /// A window resize rebuilds the HUD in place: after the first build and after each
+    /// resize there is exactly one HUD (the same root count), and frames without a resize
+    /// leave it alone.
+    #[test]
+    fn a_resize_rebuilds_the_hud_once() {
+        use bevy::prelude::*;
+        use bevy::window::WindowResized;
+        let mut app = shown();
         let roots = |app: &mut App| {
             app.world_mut().query_filtered::<Entity, With<super::HudRoot>>().iter(app.world()).collect::<Vec<_>>()
         };

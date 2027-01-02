@@ -1388,10 +1388,11 @@ fn sync_entities(
         let root = *mirror.0.entry(e.id).or_insert_with(|| spawn_entity(&mut commands, &assets, &sim, e));
         if let Ok((mut tf, mut vis)) = root_tf.get_mut(root) {
             if !def.is_unit() {
-                tf.translation = sim.to_world(e.pos);
+                let mut stands = tf.with_translation(sim.to_world(e.pos));
                 if def.shore {
-                    tf.rotation = sim.quay(def, e.pos);
+                    stands.rotation = sim.quay(def, e.pos);
                 }
+                tf.set_if_neq(stands);
             }
             // Those in an open turret can be seen in it, though they can't be picked.
             let crew = || crate::crew::stands_in(world, e).is_some_and(|c| sim.sees(c)) && assets.sculpted_look();
@@ -1419,13 +1420,19 @@ fn sync_entities(
         };
         for &child in children {
             if let Ok(mut tf) = bodies.get_mut(child) {
-                tf.scale = Vec3::new(1.0, rise, 1.0);
+                let scale = Vec3::new(1.0, rise, 1.0);
+                if tf.scale != scale {
+                    tf.scale = scale;
+                }
             }
             if let Ok(mut v) = scaffolds.get_mut(child) {
-                *v = if !e.is_complete() { Visibility::Inherited } else { Visibility::Hidden };
+                v.set_if_neq(if !e.is_complete() { Visibility::Inherited } else { Visibility::Hidden });
             }
             if let Ok((mut tf, mut v)) = legs.get_mut(child) {
-                tf.scale = Vec3::new(0.4 + 0.6 * out, 1.0, 1.0);
+                let scale = Vec3::new(0.4 + 0.6 * out, 1.0, 1.0);
+                if tf.scale != scale {
+                    tf.scale = scale;
+                }
                 v.set_if_neq(if out > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
             }
         }
@@ -1492,16 +1499,12 @@ fn interpolate(
     mut q: Query<(&SimRef, &mut Transform)>,
 ) {
     let alpha = if sim.speed == 0 { 1.0 } else { fixed.overstep_fraction() };
-    for (r, mut tf) in &mut q {
-        let Some(e) = sim.world.entity(r.0) else { continue };
-        if !sim.world.rules.def(e.def).is_unit() {
-            continue;
-        }
+    let place = |e: &g2_sim::Entity, tf: &mut Transform| {
         if let Some((d, m)) = crate::ropes::on(&sim.world, e) {
             let yaw = sim.world.entity(d.carrier).map_or(0.0, |c| prev.bearings(c, alpha)[0]);
             let (at, way) = crate::ropes::slides(&sim, d, m, alpha, yaw);
             (tf.translation, tf.rotation) = (at, Quat::from_rotation_y(way));
-            continue;
+            return;
         }
         if let Some(c) = crate::crew::stands_in(&sim.world, e) {
             let gun: f32 = prev.bearings(c, alpha).iter().sum();
@@ -1514,13 +1517,14 @@ fn interpolate(
             let k = if first { 1.0 } else { (10.0 * time.delta_secs() * sim.speed as f32).min(1.0) };
             tf.translation = at;
             tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(way), k);
-            continue;
+            return;
         }
         // Lerp on the flat sim plane, then sample the ground once, so a unit follows the
         // terrain between ticks instead of cutting through it. Aircraft ride above it.
         let now = to_world(e.pos);
-        let before = prev.0.get(&r.0).map_or(now, |&p| to_world(p));
-        let mut at = before.lerp(now, alpha);
+        let before = prev.0.get(&e.id).map_or(now, |&p| to_world(p));
+        // To the bit where it stands, if it stands.
+        let mut at = if before == now { now } else { before.lerp(now, alpha) };
         let ground = sim.ground_y(at.x, at.z);
         let heading = now - before;
         let yaw = |d: Vec3| Quat::from_rotation_y(d.x.atan2(d.z));
@@ -1546,7 +1550,7 @@ fn interpolate(
             let dt = time.delta_secs() * sim.speed as f32;
             let k = if first || sim.speed == 0 { 1.0 } else { (12.0 * dt).min(1.0) };
             tf.rotation = tf.rotation.slerp(want, k);
-            continue;
+            return;
         }
         let Some(flight) = e.flight else {
             let want = flight_height(&sim, e);
@@ -1565,7 +1569,7 @@ fn interpolate(
                 tf.rotation = Quat::from_rotation_y(prev.bearings(e, alpha)[0])
                     * Quat::from_rotation_x(pitch)
                     * Quat::from_rotation_z(heave * 0.6 * (t * 1.55).cos());
-                continue;
+                return;
             }
             if def.flies() && def.collector().is_some() && (-0.1..=crate::ropes::HIGHEST).contains(&was) {
                 // It climbs from where it stood rather than jumping up.
@@ -1580,7 +1584,7 @@ fn interpolate(
             let hull = prev.bearings(e, alpha)[0];
             (tf.translation, tf.rotation) =
                 crate::leave::on_the_way(&sim, e, alpha, hull).unwrap_or_else(|| (at, Quat::from_rotation_y(hull)));
-            continue;
+            return;
         };
         // A plane climbs from its stand and comes down to it, leans into its turns, and is
         // pushed back to face the runway once it stands.
@@ -1598,7 +1602,7 @@ fn interpolate(
         } else if heading.length_squared() > 1e-6 {
             (heading.normalize(), 7.0)
         } else {
-            continue;
+            return;
         };
         let lag = nose.cross(to).y.clamp(-1.0, 1.0);
         let lean = if flight.aloft() { -lag * 2.2 } else { 0.0 };
@@ -1609,6 +1613,16 @@ fn interpolate(
         let rise = if jet && run > 1e-4 { (climbed / run).atan() * 0.8 } else { 0.0 };
         let want = yaw(to) * Quat::from_rotation_x(-rise) * Quat::from_rotation_z(lean.clamp(-0.9, 0.9));
         tf.rotation = tf.rotation.slerp(want, (haste * dt).min(1.0));
+    };
+    for (r, mut root) in &mut q {
+        let Some(e) = sim.world.entity(r.0) else { continue };
+        if !sim.world.rules.def(e.def).is_unit() {
+            continue;
+        }
+        // Written only if it has changed: all its parts are placed and sent to the graphics card anew for that.
+        let mut tf = *root;
+        place(e, &mut tf);
+        root.set_if_neq(tf);
     }
 }
 

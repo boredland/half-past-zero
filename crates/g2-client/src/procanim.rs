@@ -2000,12 +2000,56 @@ mod tests {
         assert!((worked(&app) - then - 1.0).abs() < 0.05, "it still turns");
     }
 
+    /// `sim` with all of the view on it.
+    fn drawn(sim: Sim) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<Image>()
+            .insert_resource(sim)
+            .init_resource::<crate::sim::Previous>()
+            .init_resource::<crate::sim::Hits>()
+            .add_plugins(crate::view::ViewPlugin);
+        app
+    }
+
+    /// `forces` on a map with the match stopped.
+    fn standing(forces: &[&str]) -> Sim {
+        let forces = forces.iter().map(|f| crate::scene::force(f).unwrap()).collect();
+        let mut sim =
+            crate::scene::set("Crater Ridge", [g2_sim::Faction::Eu, g2_sim::Faction::Gla], 1, forces).unwrap();
+        (sim.fog, sim.speed) = (false, 0);
+        sim
+    }
+
+    /// What stands still is not written again each frame, or every part of it would be placed and sent to the
+    /// graphics card anew.
+    #[test]
+    fn who_stands_still_is_left_alone() {
+        #[derive(Resource, Default)]
+        struct Moved(usize, usize);
+        type Placed = Or<(With<SimRef>, With<crate::view::Body>)>;
+        let mut app = drawn(standing(&["1:GLA Technical@100,100", "0:EU Recon Trooper@140,100"]));
+        app.init_resource::<Moved>().add_systems(
+            PostUpdate,
+            |mut n: ResMut<Moved>, all: Query<Ref<Transform>, Placed>| {
+                *n = Moved(all.iter().filter(|t| t.is_changed()).count(), all.iter().count());
+            },
+        );
+        for _ in 0..5 {
+            app.update();
+        }
+        let n = app.world().resource::<Moved>();
+        assert!(n.1 > 3, "{}", n.1);
+        assert_eq!(n.0, 0, "of {}", n.1);
+    }
+
     /// The mirror of a match at one tick shows every moving part in the same place however
     /// many frames were drawn before it, and a tick later, with the sim stepped, the parts of
     /// running fans and walking squads have moved. Poses come from the tick, not from frames.
     #[test]
     fn poses_come_from_the_tick_not_from_frames_drawn() {
-        use crate::sim::{Hits, Previous};
         use g2_sim::{Faction, PlayerSetup};
         let make = |frames: usize| {
             let players = Sim::players([Faction::Eu, Faction::Gla], false).map(|p| PlayerSetup { ai: None, ..p });
@@ -2015,15 +2059,7 @@ mod tests {
             for _ in 0..30 {
                 sim.world.step();
             }
-            let mut app = App::new();
-            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-                .init_asset::<Mesh>()
-                .init_asset::<StandardMaterial>()
-                .init_asset::<Image>()
-                .insert_resource(sim)
-                .init_resource::<Previous>()
-                .init_resource::<Hits>()
-                .add_plugins(crate::view::ViewPlugin);
+            let mut app = drawn(sim);
             for _ in 0..frames {
                 app.update();
             }
