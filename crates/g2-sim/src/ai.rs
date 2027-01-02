@@ -197,7 +197,9 @@ impl Ai {
         }
         let me = self.player;
         let rules = world.rules;
-        let mine: Vec<_> = world.entities().filter(|e| e.owner == Some(me) && !e.bound).collect();
+        // Who rides a cycle is part of it, and a mob's people are of the mob.
+        let part = |e: &Entity| world.riding(e) || world.mob_of(e).is_some();
+        let mine: Vec<_> = world.entities().filter(|e| e.owner == Some(me) && !e.bound && !part(e)).collect();
         let home = home_of(rules, &mine);
         // Endangered constructors get away first; one sent off this second builds nothing.
         let fleeing = self.protect_constructors(world, &mine, home, out);
@@ -717,7 +719,12 @@ impl Ai {
         let out_there: Vec<&&Entity> = army.iter().filter(|e| !at_home(e)).collect();
         let retreating = |e: &&Entity| matches!(e.order, Order::Move { target, .. } if target == home);
         let mut fleeing: Vec<EntityId> = Vec::new();
-        for e in out_there.iter().filter(|e| !retreating(e)) {
+        // Whom a train or a plane has brought where no way leads home from fights on.
+        let way_home = |e: &Entity| {
+            let d = rules.def(e.def);
+            d.flies() || world.grid_of(d).0.same_area(e.pos, home)
+        };
+        for e in out_there.iter().filter(|e| !retreating(e) && way_home(e)) {
             let near = |p: Vec2| p.distance(e.pos) <= BATTLE_RADIUS;
             let theirs = sum(&mut enemies.iter().filter(|x| near(x.pos)));
             if theirs == 0 {

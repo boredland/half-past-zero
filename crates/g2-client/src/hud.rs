@@ -1492,7 +1492,10 @@ fn grid_faces(
             continue;
         };
         let picture = match (slot, thumbs.as_deref_mut()) {
-            (Slot::Def(d) | Slot::Out(_, d), Some(t)) => t.get(crate::thumbs::Key::of(&sim, d, Some(sim.local))),
+            (Slot::Def(d) | Slot::Out(_, d), Some(t)) => {
+                let d = world.rules.manned(world.player(sim.local).general, d);
+                t.get(crate::thumbs::Key::of(&sim, d, Some(sim.local)))
+            }
             (_, Some(t)) => {
                 slot.ability_icon(world.rules).and_then(|i| t.get(crate::thumbs::Key::of(&sim, i.1?, Some(sim.local))))
             }
@@ -1518,7 +1521,7 @@ fn grid_faces(
                 Slot::Ability(..) => slot.ability_icon(world.rules).map_or(Icon::Upgrade, |i| i.0),
                 Slot::Unload => Icon::Infantry,
                 Slot::Out(_, d) => Icon::of_def(world.rules.def(d)),
-                Slot::Cancel | Slot::Sell => Icon::Building,
+                Slot::Cancel | Slot::Sell | Slot::Page(_) => Icon::Building,
             })
         });
         if img.image != want {
@@ -1695,6 +1698,8 @@ pub(crate) enum Slot {
     Cancel,
     /// What the selected do on command, by the slot of `Def::abilities`.
     Ability(g2_sim::DefId, u8),
+    /// Turns a constructor's menu over to the fake buildings, or (`true`) back to the real ones.
+    Page(bool),
     /// Everyone inside what is selected gets out.
     Unload,
     /// One of those inside what is selected gets out, and nobody else.
@@ -1712,6 +1717,8 @@ impl Slot {
             Slot::Unload => "Everyone out",
             Slot::Cancel => "Cancel construction",
             Slot::Sell => "Sell building",
+            Slot::Page(false) => "Fake Buildings",
+            Slot::Page(true) => "Real Buildings",
         }
     }
 
@@ -1721,7 +1728,7 @@ impl Slot {
             Slot::Def(d) | Slot::Out(_, d) => crate::alpha_hud::icon_for(rules.def(d).name).map(|(icon, _)| icon),
             Slot::Upgrade(u) => crate::alpha_hud::upgrade_icon(rules.upgrade(u).name),
             Slot::Ability(..) => Some("AbilitiesUpgrades/AdvancedOrdinance"),
-            Slot::Unload | Slot::Cancel | Slot::Sell => None,
+            Slot::Unload | Slot::Cancel | Slot::Sell | Slot::Page(_) => None,
         }
     }
 
@@ -1739,7 +1746,7 @@ impl Slot {
         match self {
             Slot::Def(d) => Some(Product::Unit(d)),
             Slot::Upgrade(u) => Some(Product::Upgrade(u)),
-            Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => None,
+            Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => None,
         }
     }
 
@@ -1761,9 +1768,14 @@ impl Slot {
             AbilityKind::Switch => (rules.def(d).other.as_ref().map_or(Icon::Missile, Icon::of_weapon), None),
             AbilityKind::Salvo { .. } if rules.def(d).floats => (Icon::Howitzer, None),
             AbilityKind::Salvo { blast, .. } => (Icon::of_bomb(&blast), None),
+            // Short Fuse's, beside what some of them set off already.
+            AbilityKind::Detonate { .. } if rules.def(d).abilities[n as usize].needs.is_some() => {
+                (Icon::ShortFuse, None)
+            }
             AbilityKind::Detonate { .. } | AbilityKind::TouchOff => (Icon::Blast, None),
             AbilityKind::Lay { .. } => (Icon::Mine, None),
             AbilityKind::Wall { .. } => (Icon::Fire, None),
+            AbilityKind::Taint { .. } => (Icon::Barrage, None),
             AbilityKind::Drop => (Icon::Rope, None),
             AbilityKind::Clear { .. } => (Icon::Dozer, None),
             AbilityKind::Wash { .. } => (Icon::Wash, None),
@@ -1864,6 +1876,19 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
         all.into_iter().chain(each).take(free).collect::<Vec<_>>()
     };
     if d.is_unit() {
+        let fake = |s: &Option<Slot>| matches!(s, Some(Slot::Def(d)) if world.rules.def(*d).fakes.is_some());
+        let (mut fakes, real): (Vec<_>, Vec<_>) = menu.into_iter().partition(fake);
+        menu = real;
+        if !fakes.is_empty() {
+            let turned = sim.fakes == Some(e.id);
+            if turned {
+                // The button that turns it stays where it is.
+                fakes.resize(fakes.len().max(menu.len()), None);
+                fakes.push(Some(Slot::Page(true)));
+                return fakes;
+            }
+            menu.push(Some(Slot::Page(false)));
+        }
         if ours {
             menu.extend(can);
         }
@@ -1939,7 +1964,7 @@ fn slot_cost(sim: &Sim, focus: Option<&g2_sim::Entity>, slot: Slot) -> i64 {
         Slot::Def(d) => sim.world.price(sim.local, d),
         Slot::Upgrade(u) => sim.world.rules.upgrade(u).cost.credits,
         Slot::Ability(_, n) => focus.and_then(|e| sim.world.ability(e, n)).map_or(0, |a| a.kind.price()),
-        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => 0,
+        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => 0,
     }
 }
 
@@ -2192,7 +2217,11 @@ fn update_fields(
                         s += &format!("  ·  crew {standing}/{men}");
                     }
                     s += &crate::fx::status_text(world, e);
-                    if let Some(g) = d.garrison {
+                    if world.ridden(e) {
+                        if e.owner == Some(sim.local) {
+                            s += "  ·  E: get off";
+                        }
+                    } else if let Some(g) = d.garrison {
                         let n = if sim.keeps_quiet(e) { 0 } else { world.occupants(e.id).len() };
                         s += &format!("  ·  garrison {n}/{}", g.capacity);
                         if n > 0 && e.owner == Some(sim.local) {
@@ -2221,7 +2250,7 @@ fn update_fields(
                     let name = slot.name(rules);
                     match slot {
                         Slot::Def(_) | Slot::Out(..) => name.split_once(' ').map_or(name, |(_, rest)| rest),
-                        Slot::Upgrade(_) | Slot::Ability(..) | Slot::Unload => name,
+                        Slot::Upgrade(_) | Slot::Ability(..) | Slot::Unload | Slot::Page(_) => name,
                         Slot::Cancel => "Cancel",
                         Slot::Sell if sim.selling == focus.map(|e| e.id) => "Sure?",
                         Slot::Sell => "Sell",
@@ -2240,6 +2269,8 @@ fn update_fields(
                 } else if matches!(slot, Some(Slot::Cancel | Slot::Sell)) {
                     t.0 = refund(&sim, &sel).map_or(String::new(), |c| format!("+${}", thousands(c)));
                     color.set_if_neq(TextColor(GOOD));
+                } else if let Some(Slot::Page(_)) = slot {
+                    t.0 = String::new();
                 } else if let Some(Slot::Def(d)) = slot
                     && let Some((word, _)) = locked(world, sim.local, d)
                 {
@@ -2478,7 +2509,12 @@ fn overlays(
         Some(Vec2::new(screen.x.clamp(lo, hi), screen.y))
     };
     let world = &sim.world;
-    for e in world.entities().filter(|e| sim.shows(e) && !sim.fooled_by(e)) {
+    // A mob has one bar for all its people.
+    let mob = |e: &g2_sim::Entity| world.rules.def(e.def).people.is_some() && sim.looks(e).1 == Some(sim.local);
+    let shown = |e: &&g2_sim::Entity| {
+        if world.mob_of(e).is_some() && e.owner == Some(sim.local) { false } else { sim.shows(e) || mob(e) }
+    };
+    for e in world.entities().filter(shown).filter(|e| !sim.fooled_by(e)) {
         let anchor = crate::view::overlay_anchor(&sim, e);
         // Raw placement is what decides whether an overlay is drawn at all: the HUD corners
         // (menu and clock along the top, minimap and selection panel at the bottom) would
@@ -2586,7 +2622,7 @@ fn overlays(
         }
         // Garrison pips over a building or vehicle with units inside: one per place, filled
         // in its holder's team colour.
-        if let (Some(g), Some(owner)) = (def.garrison, sim.looks(e).1) {
+        if let (Some(g), Some(owner), false) = (def.garrison, sim.looks(e).1, world.ridden(e)) {
             let n = world.occupants(e.id).len();
             if n > 0 {
                 let team = crate::models::TEAM_PALETTE[sim.teams[owner.0 as usize]];
@@ -2759,6 +2795,12 @@ mod tests {
         assert_eq!(super::cargo_pips(40, 40), 5, "a GLA worker's full 40-credit load");
     }
 
+    /// The cells `offers` take: a Worker's fakes are on a page of their own, and each page has the button that turns it.
+    fn on_a_page(rules: &g2_sim::Rules, offers: &[g2_sim::DefId]) -> usize {
+        let fakes = offers.iter().filter(|d| rules.def(**d).fakes.is_some()).count();
+        fakes.max(offers.len() - fakes) + (fakes > 0) as usize
+    }
+
     /// The last cell of the build grid is Sell's, and there is a cell for every unit and upgrade of a building,
     /// whichever general the player has.
     #[test]
@@ -2769,7 +2811,7 @@ mod tests {
                 let generals = std::iter::once(None)
                     .chain((0..rules.generals.len()).map(|g| Some(g2_sim::defs::GeneralId(g as u16))));
                 for general in generals {
-                    let offers = rules.offers_for(general, maker).len();
+                    let offers = on_a_page(rules, &rules.offers_for(general, maker));
                     // A constructor has nothing to sell.
                     let entries = offers + if d.is_building() { d.researches.len() + d.abilities.len() + 1 } else { 0 };
                     assert!(entries <= super::SLOTS, "{}: {entries} entries", d.name);
@@ -2797,7 +2839,7 @@ mod tests {
         // The most there can be of each: on a map with water, with nothing researched yet, whoever holds it.
         for (i, d) in r.defs.iter().enumerate() {
             for &general in &generals {
-                let offers = r.offers_for(general, g2_sim::DefId(i as u16)).len();
+                let offers = on_a_page(r, &r.offers_for(general, g2_sim::DefId(i as u16)));
                 let building = if d.is_building() { d.researches.len() + 1 } else { 0 };
                 let entries = offers + d.abilities.len() + building;
                 assert!(entries <= SLOTS, "{}: {entries} entries", d.name);
@@ -2956,6 +2998,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A Worker's fakes are on a page of their own, turned by a button that stays where it is, and every
+    /// cell of either has room.
+    #[test]
+    fn a_workers_fakes_are_on_a_page_of_their_own() {
+        use super::{SLOTS, Slot, build_menu};
+        let players = crate::sim::Sim::players([g2_sim::Faction::Gla, g2_sim::Faction::Eu], false);
+        let mut sim = crate::sim::Sim::new(g2_rules::crater_ridge(), None, 1, players);
+        let worker = sim.world.entities().find(|e| e.def == g2_rules::ids::GLA_WORKER).unwrap().id;
+        let sel = crate::input::Selection(vec![worker]);
+        let fake = |sim: &crate::sim::Sim, s: &Option<Slot>| matches!(s, Some(Slot::Def(d)) if sim.world.rules.def(*d).fakes.is_some());
+        let real = build_menu(&sim, &sel);
+        assert!(real.len() <= SLOTS && !real.iter().any(|s| fake(&sim, s)));
+        let at = real.iter().position(|s| *s == Some(Slot::Page(false))).unwrap();
+        sim.fakes = Some(worker);
+        let page = build_menu(&sim, &sel);
+        assert_eq!(page.iter().filter(|s| fake(&sim, s)).count(), 5);
+        assert_eq!(page.iter().position(|s| *s == Some(Slot::Page(true))), Some(at));
     }
 
     /// A window resize rebuilds the HUD in place: after the first build and after each

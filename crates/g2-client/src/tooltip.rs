@@ -79,6 +79,11 @@ fn lies(c: g2_sim::defs::Residue) -> String {
     format!("{what}, {} a second for {}", shown(a_second), seconds(c.ticks))
 }
 
+/// The same of ground that somebody has poisoned: how bad it is, not for how long.
+fn lies_there(c: g2_sim::defs::Residue) -> String {
+    format!("poisoned, {} a second,", shown(c.damage * g2_sim::TICKS_PER_SECOND as i32 / c.every as i32))
+}
+
 /// What a kind of damage is for, by Zero Hour's armour tables.
 fn against(kind: g2_sim::defs::DamageKind) -> &'static str {
     use g2_sim::defs::DamageKind::*;
@@ -188,6 +193,13 @@ pub fn ability_lines(def: &g2_sim::Def, keys: &Keys) -> Vec<String> {
     } else if let Some(c) = def.blast.and_then(|b| b.cloud) {
         out.push(format!("Leaves {} when destroyed", lies(c)));
     }
+    if let Some((b, _)) = def.parting {
+        let also =
+            if out.iter().any(|s| s.contains("when destroyed")) { "However it ends, also" } else { "Destroyed," };
+        let cloud = b.cloud.map(|c| format!("leaves {}", lies(c)));
+        let harm = (b.damage > 0).then(|| format!("does {} within {}", shown(b.damage), b.radius.to_f32().round()));
+        out.push(format!("{also} {}", harm.into_iter().chain(cloud).collect::<Vec<_>>().join(" and ")));
+    }
     out
 }
 
@@ -197,6 +209,15 @@ fn ability_effect(kind: g2_sim::defs::AbilityKind) -> String {
     let r = |f: g2_sim::Fx| f.to_f32().round();
     match kind {
         AbilityKind::Detonate { .. } => "self-destruct".to_owned(),
+        AbilityKind::Taint { weapon: w, stays, most } => {
+            let c = w.residue.map_or(String::new(), lies_there);
+            format!(
+                "sprays the ground around until told otherwise, {} a second to all there; afterwards the ground stays {c} \
+                 for {stays} times as long, {} at most",
+                shown(w.damage * g2_sim::TICKS_PER_SECOND as i32 / w.cooldown_ticks.max(1) as i32),
+                seconds(most)
+            )
+        }
         AbilityKind::Act { range, ticks, act } => {
             use g2_sim::defs::Act;
             let what = match act {
@@ -420,7 +441,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
         Slot::Def(d) => crate::about::made(rules.def(d)),
         Slot::Upgrade(u) => crate::about::research(side, rules.upgrade(u).name),
         Slot::Ability(d, _) => crate::about::ability(rules.def(d).faction, slot.name(rules)),
-        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => None,
+        Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => None,
     };
     out.extend(purpose.map(Line::Purpose));
     let (cost, ticks) = match slot {
@@ -441,6 +462,14 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             if let Some(u) = a.needs.filter(|u| !world.player(me).upgrades.contains(u)) {
                 out.push(Line::Warn(format!("Needs {} researched", rules.upgrade(u).name)));
             }
+            return out;
+        }
+        Slot::Page(turned) => {
+            out.push(Line::Purpose(if turned {
+                "Back to what you really build."
+            } else {
+                "Cheap copies that fool the enemy, and blow up when they are destroyed."
+            }));
             return out;
         }
         Slot::Unload => {
@@ -473,6 +502,8 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
     out.push(Line::Info(format!("${}  ·  {}", crate::hud::thousands(cost), seconds(ticks))));
     match slot {
         Slot::Def(d) => {
+            // One that somebody rides is his from the first.
+            let d = rules.manned(world.player(me).general, d);
             let def = rules.def(d);
             let armour = match def.armour {
                 Armour::Structure => "Structure".to_owned(),
@@ -488,7 +519,15 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
                 })
                 .sum();
             out.push(Line::Info(format!("{armour}, {} hp", (def.hp + extra) / HP_SCALE)));
-            if let Some(w) = def.weapon() {
+            if let Some(p) = def.people {
+                out.push(Line::Info(format!("{} people, who can be hit one by one", p.count)));
+                let mut kinds = p.kinds.to_vec();
+                kinds.sort_unstable();
+                kinds.dedup();
+                for w in kinds.into_iter().filter_map(|d| rules.def(d).weapon()) {
+                    out.extend(weapon_lines("Some", w));
+                }
+            } else if let Some(w) = def.weapon() {
                 out.extend(weapon_lines(if def.is_building() { "Turret" } else { "Weapon" }, w));
             }
             if let Some(w) = def.second {
@@ -508,7 +547,19 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             if def.detection > g2_sim::Fx::ZERO {
                 out.push(Line::Info(format!("Finds hidden enemies within {}", def.detection.to_f32().round())));
             }
-            if let Some(g) = def.garrison {
+            if !def.riders.is_empty() {
+                let who = def
+                    .riders
+                    .iter()
+                    .filter(|r| world.player(me).general.is_none_or(|g| !rules.general(g).without.contains(&r.0)));
+                let own = |r: &(g2_sim::DefId, _)| {
+                    crate::dossier::short(rules.def(rules.own(world.player(me).general, r.0)).name)
+                };
+                out.push(Line::Info(format!(
+                    "Fights as whoever rides it: {}",
+                    who.map(own).collect::<Vec<_>>().join(", ")
+                )));
+            } else if let Some(g) = def.garrison {
                 let who = if g.only.is_empty() {
                     if g.vehicles > 0 { "soldiers or vehicles".to_owned() } else { "soldiers".to_owned() }
                 } else {
@@ -580,7 +631,7 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             out.push(Line::Info(what));
         }
         // Answered above, before the price line.
-        Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell => {}
+        Slot::Ability(..) | Slot::Unload | Slot::Out(..) | Slot::Cancel | Slot::Sell | Slot::Page(_) => {}
     }
     if let Slot::Def(d) = slot
         && let Some((_, why)) = crate::hud::locked(world, me, d)

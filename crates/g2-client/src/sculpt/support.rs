@@ -107,6 +107,76 @@ pub(super) fn eu_cargo(c: &mut Clay) -> Finish {
     Finish { dusty: 0.08, ..finish() }
 }
 
+/// The EU's heavy bomber: a pale body that runs out into long slate wings, four jets sunk in their roots, two
+/// small fins leaning out and the bay's doors edged in orange.
+pub(super) fn eu_heavy_bomber(c: &mut Clay) -> Finish {
+    use eu::*;
+    c.speck = 0.28;
+    c.bevel = 0.06;
+    c.paint(pale());
+    let ribs = [
+        (6.9, 0.08, 1.5, 1.66),
+        (6.0, 0.5, 1.25, 2.0),
+        (4.4, 0.95, 1.0, 2.45),
+        (2.0, 1.25, 0.85, 2.6),
+        (-2.6, 1.2, 0.85, 2.5),
+        (-4.6, 0.8, 1.15, 2.2),
+        (-5.9, 0.25, 1.5, 1.85),
+    ];
+    hull(c, &ribs, 0.42);
+    canopy(
+        c,
+        &[(5.7, 0.4, 1.75, 2.14), (5.2, 0.62, 1.85, 2.48), (4.3, 0.62, 2.0, 2.66), (3.5, 0.4, 2.2, 2.66)],
+        &[(5.25, 0.61, 1.85, 2.45), (4.6, 0.65, 2.0, 2.62)],
+        dark(),
+    );
+    grille(c, v(0.0, 2.58, -0.6), 0.6, 1.6, 9, slate());
+    c.both(|c| {
+        // The wing's root runs far forward; outside it is long and thin.
+        c.paint(grey());
+        wing(c, (0.6, 1.7, 4.9, -3.9), (3.1, 1.7, 1.5, -3.5), 0.95);
+        c.paint(slate());
+        wing(c, (3.0, 1.7, 1.55, -3.3), (7.5, 1.75, -2.5, -4.4), 0.42);
+        c.paint(orange());
+        wing(c, (7.45, 1.75, -2.47, -4.42), (7.75, 1.9, -2.95, -4.5), 0.2);
+        c.paint(dark());
+        wing(c, (1.3, 1.76, -3.3, -4.15), (3.0, 1.76, -3.0, -3.85), 0.16);
+        wing(c, (3.3, 1.78, -3.0, -3.7), (6.6, 1.78, -3.85, -4.35), 0.12);
+        c.team();
+        c.set(v(5.3, 1.92, -1.85), turn(0.0, 0.0, 0.02), |c| {
+            c.plan(0.0, 0.05, 0.0, &[(-0.6, 0.55), (0.6, -0.5), (0.6, -1.2), (-0.6, -0.15)]);
+        });
+        // Two jets side by side in the root: mouths over the leading edge, hot ends over the trailing one.
+        for x in [1.55, 2.4] {
+            let front = 2.6 - (x - 1.55) * 1.3;
+            c.paint(slate()).tapered(1.9, [x - 0.4, x + 0.4, -3.3, front], 2.5, [x - 0.3, x + 0.3, -2.9, front - 0.35]);
+            c.paint(rgb(0.03, 0.03, 0.03)).set(v(x, 2.18, front - 0.12), turn(0.0, -0.5, 0.0), |c| {
+                c.cuboid(Vec3::ZERO, v(0.54, 0.34, 0.06));
+            });
+            c.paint(orange()).cuboid(v(x, 2.5, front - 0.5), v(0.56, 0.05, 0.1));
+            exhaust(c, v(x, 2.14, -3.25), 0.28);
+        }
+        c.paint(pale());
+        fin(c, (1.0, 2.0), 0.55, 1.7, (-3.6, -5.5), (-5.0, -6.0), 0.16);
+        c.team();
+        fin(c, (1.66, 3.05), 0.55, 0.45, (-4.64, -5.83), (-5.01, -6.02), 0.19);
+        // The bay under the belly.
+        c.paint(dark()).cuboid(v(0.42, 0.86, 0.1), v(0.72, 0.08, 3.9));
+        c.paint(orange()).cuboid(v(0.8, 0.84, 0.1), v(0.08, 0.1, 3.9));
+        leg(c, v(1.7, 1.3, -1.2), 0.36, dark());
+        headlight(c, v(0.75, 1.3, 4.9), 0.09, dark());
+        // Bolts along the seam of the root.
+        for k in 0..18 {
+            let p = k as f32 / 17.0;
+            let at = v(3.05, 1.93 - (p - 0.3).abs() * 0.12, 1.1 - p * 4.0);
+            gunmetal(c).turned(at, Vec3::Y, &[(0.0, 0.05), (0.04, 0.03)], 6);
+        }
+    });
+    aerial(c, v(0.0, 2.6, 2.6), 0.4);
+    leg(c, v(0.0, 1.0, 4.3), 0.28, dark());
+    Finish { dusty: 0.06, ..finish() }
+}
+
 /// The EU's gunship: a dark, long body with a straight wing, two shrouded fans, twin fins, and
 /// a side full of guns that light the ground orange.
 pub(super) fn eu_gunship(c: &mut Clay) -> Finish {

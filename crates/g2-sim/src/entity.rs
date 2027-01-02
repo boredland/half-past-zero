@@ -53,21 +53,27 @@ pub enum Order {
         slot: u8,
         aim: crate::command::Aim,
     },
-    /// A support power's jet: flies straight to `aim`, does its power slot `slot`'s work there
-    /// (lets go of its load), then flies on to `exit` and leaves the map. Takes no orders.
+    /// A support power's jet: flies straight to `aim`, does its power slot `slot`'s work on the way
+    /// (lets go of its load), then flies on to `exit` and leaves the map. It has let go of `dropped`
+    /// pieces (`DROPPED`: of everything), the next on tick `next`. Takes no orders.
     Sortie {
         aim: Vec2,
         exit: Vec2,
         slot: u8,
-        dropped: bool,
+        dropped: u32,
+        next: u32,
     },
     /// A support power's gunship: to its circle around `at`, round it until the tick `until` (0:
-    /// not there yet), firing at those nearest `aim`, then off the map. Takes no orders.
+    /// not there yet), then off the map. Its player aims at `aim`; its guns are on `prey` or, without one,
+    /// on `spot`, which follows, and have been there for `steady` ticks. Takes no orders but its aim.
     Orbit {
         at: Vec2,
         aim: Vec2,
         slot: u8,
         until: u32,
+        prey: Option<EntityId>,
+        spot: Vec2,
+        steady: u32,
     },
     /// A drone's: stay with the vehicle `leader`, and go with it. Takes no orders.
     Escort {
@@ -276,6 +282,8 @@ pub struct Entity {
     pub laid: u32,
     /// The target its gun is still being turned onto.
     pub laying: Option<EntityId>,
+    /// The tick a missile first went after its flares (`Effect::Evade`), until it has new ones.
+    pub flares: Option<u32>,
     /// Shots fired from the current clip (`Weapon::clip`).
     pub clip_spent: u32,
     /// Shots fired in a row (`Weapon::spin`), and the tick they are forgotten.
@@ -315,6 +323,8 @@ pub struct Entity {
     pub fitted: bool,
     /// The tick from which its guns on top can fire again (`Def::guns`).
     pub gun_at: u32,
+    /// Who made off with it (`Act::Hijack`), and sits in it if its crew can get out (`Def::pilot`).
+    pub thief: Option<DefId>,
     /// Someone's trap hidden in it (`Act::Trap`).
     pub trap: Option<(PlayerId, crate::defs::Blast)>,
     /// Per entry of `Def::abilities`: the tick from which it can be used again (0: ready).
@@ -333,6 +343,8 @@ pub struct Entity {
     pub formation: Option<(u32, Vec2)>,
     /// A vehicle's: where it last got ahead, and since when it has been no further while it drives.
     pub stuck: (Vec2, u32),
+    /// A collector's: how long others have been in its way (`World::bump`).
+    pub hindered: u32,
     /// On its way to a spot to fire from: at whom, where, and when it
     /// looked for that spot (`World::fan_out`, `World::close_in`).
     pub spot: Option<(EntityId, Vec2, u32)>,
@@ -362,6 +374,8 @@ pub struct Entity {
     pub disguise: Option<DefId>,
     /// What it is being fitted out as, or with, and the tick that is done.
     pub fitting: Option<(DefId, u32)>,
+    /// It poisons the ground (`AbilityKind::Taint`): since when, how many shots, and the tick of its last there.
+    pub soaking: Option<(u32, u32, u32)>,
     /// A car with a bomb in it (`Act::Rig`).
     pub rigged: Option<crate::defs::Blast>,
     /// The carrier it came out of to storm something (`Act::Storm`) and goes back to.
@@ -387,6 +401,8 @@ pub struct Entity {
     pub fire: Option<crate::fire::Fire>,
     /// Set for what a weapon has sent, for good.
     pub sent: Option<Box<Sent>>,
+    /// The middle of a mob, or one of its people (`crate::mob`).
+    pub mob: Option<Box<crate::mob::Mob>>,
 }
 
 /// What is left of a building that goes up again by itself.
@@ -481,6 +497,12 @@ pub struct Route {
 }
 
 impl Entity {
+    /// Whether it is somewhere on the map to be seen, hit and bumped into: not inside something, nor a mob's
+    /// mere middle.
+    pub fn about(&self) -> bool {
+        self.inside.is_none() && self.mob.as_ref().is_none_or(|m| m.of.is_some())
+    }
+
     /// What its gun points at at `tick`: whoever its turret fired at in passing the last second
     /// and a half, else its order's target.
     pub fn aims_at(&self, tick: u32) -> Option<EntityId> {
@@ -726,6 +748,7 @@ mod tests {
             fitted: false,
             gun_at: 0,
             trap: None,
+            thief: None,
             sent: None,
             hole: None,
             bound: false,
@@ -737,6 +760,7 @@ mod tests {
             route: Route::default(),
             formation: None,
             stuck: (Vec2::ZERO, 0),
+            hindered: 0,
             spot: None,
             vel: Vec2::ZERO,
             pace: (Fx::ZERO, 0),
@@ -749,6 +773,7 @@ mod tests {
             turret: Angle(0),
             laid: 0,
             laying: None,
+            flares: None,
             busy_until: 0,
             packing: 0,
             second_at: 0,
@@ -756,8 +781,10 @@ mod tests {
             switched: false,
             disguise: None,
             fitting: None,
+            soaking: None,
             rigged: None,
             carrier: None,
+            mob: None,
             crew_lost: 0,
             crew_back: 0,
             plan: None,

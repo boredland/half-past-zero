@@ -303,3 +303,59 @@ fn infantry_steps_aside() {
     let left = men.iter().map(|&m| deep(&w, m, tank)).fold(f32::MIN, f32::max);
     assert!(left < 0.25, "{left} into the tank");
 }
+
+/// Three supply centers round three piles, collectors of two allies on roads that cross: each goes on
+/// getting somewhere, whoever it meets. Halfway one supply center is sold and they all turn to others.
+#[test]
+fn collectors_of_crossing_roads_get_past_each_other() {
+    let sides = [
+        (Faction::Eu, "EU Harvester", "EU Supply Center"),
+        (Faction::Apa, "APA Harvester", "APA Supply Center"),
+        (Faction::Gla, "GLA Worker", "GLA Supply Stash"),
+        (Faction::Aoc, "AOC Combine", "AOC Post Office"),
+    ];
+    let runs: Vec<_> = sides.map(|side| std::thread::spawn(move || (side.1, crossing(side)))).into_iter().collect();
+    let halts: Vec<_> = runs.into_iter().map(|r| r.join().unwrap()).filter(|(_, h)| !h.is_empty()).collect();
+    assert!(halts.is_empty(), "stood still on their way: {halts:?}");
+}
+
+/// Those that stood within 3 units for 30 s on their way, and when.
+fn crossing((faction, truck, depot): (Faction, &str, &str)) -> Vec<(EntityId, u32)> {
+    let (truck, depot) = (def(truck), def(depot));
+    let mut map = g2_rules::crater_ridge();
+    map.tech.clear();
+    map.supply_piles = [(160, 160), (240, 165), (200, 240)].map(|(x, y)| (Vec2::from_int(x, y), 60_000)).to_vec();
+    let at = [(0, 200, 130), (0, 155, 215), (1, 245, 215)];
+    let forces = at.iter().flat_map(|&(p, x, y)| [Force::new(p, depot, x, y), Force::new(p, truck, 200, 190).times(4)]);
+    let mut w = stage_on(map, &[faction; 2], &[1, 1], forces.collect()).w;
+    w.step();
+    let piles: Vec<EntityId> = w.entities().filter(|e| e.resource > 0).map(|e| e.id).collect();
+    let mut still = std::collections::BTreeMap::new();
+    let mut halts = Vec::new();
+    for t in 0..180 * S {
+        // Every one to another pile, again and again.
+        if t.is_multiple_of(40 * S) {
+            for p in [P0, P1] {
+                for (k, u) in all(&w, p, truck).into_iter().enumerate() {
+                    let pile = piles[(k + (t / (40 * S)) as usize) % piles.len()];
+                    w.submit(p, CommandKind::Gather { units: vec![u], pile });
+                }
+            }
+        }
+        if t == 90 * S {
+            w.submit(P0, CommandKind::Sell { building: first(&w, P0, depot) });
+        }
+        w.step();
+        for e in w.entities().filter(|e| e.def == truck) {
+            let (at, since) = still.entry(e.id).or_insert((e.pos, w.tick()));
+            let travels =
+                matches!(e.order, Order::Gather { phase: GatherPhase::ToPile | GatherPhase::ToDepot { .. }, .. });
+            if !travels || w.road_place(e.id) == "waits" || e.pos.distance(*at) >= Fx::from_int(3) {
+                (*at, *since) = (e.pos, w.tick());
+            } else if w.tick() - *since == 30 * S {
+                halts.push((e.id, w.tick() / S));
+            }
+        }
+    }
+    halts
+}

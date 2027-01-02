@@ -162,7 +162,16 @@ impl Plugin for InputPlugin {
             .add_plugins((crate::select::SelectPlugin, crate::feedback::FeedbackPlugin))
             .add_systems(
                 Update,
-                (prune_selection, keyboard, cycle_collectors, cycle_idle_constructors, mouse, draw_overlays, drag_box)
+                (
+                    prune_selection,
+                    select_gunship,
+                    keyboard,
+                    cycle_collectors,
+                    cycle_idle_constructors,
+                    mouse,
+                    draw_overlays,
+                    drag_box,
+                )
                     .chain()
                     .in_set(InputSet)
                     .run_if(crate::menu::playing),
@@ -266,11 +275,42 @@ fn ray_ground(sim: &Sim, origin: Vec3, dir: Vec3) -> Option<Vec3> {
 }
 
 /// Drops what is gone or sold from the selection; a Sell pressed once is forgotten with its building.
-fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>) {
-    sel.0.retain(|&id| sim.world.entity(id).is_some_and(|e| e.owner == Some(sim.local) && e.selling.is_none()));
+fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>, mut riders: Local<Vec<(EntityId, EntityId)>>) {
+    follow_riders(&sim.world, &mut sel.0, &mut riders);
+    // A gunship is let go of when it leaves.
+    let ours = |e: &g2_sim::Entity| {
+        let called = sim.world.rules.def(e.def).is_support_jet() && sim.world.aims(e).is_none();
+        e.owner == Some(sim.local) && e.selling.is_none() && !called
+    };
+    sel.0.retain(|&id| sim.world.entity(id).is_some_and(ours));
     if sim.selling.is_some() && sim.selling != sel.0.first().copied() {
         sim.selling = None;
     }
+    if sim.fakes.is_some() && sim.fakes != sel.0.first().copied() {
+        sim.fakes = None;
+    }
+}
+
+/// Whoever gets on a cycle is selected as the cycle from then on, and the other way round once he gets off:
+/// `riders` has who sat on which of the selected ones.
+fn follow_riders(world: &g2_sim::World, sel: &mut Vec<EntityId>, riders: &mut Vec<(EntityId, EntityId)>) {
+    let on = |id: EntityId| world.entity(id).filter(|e| world.riding(e)).and_then(|e| e.inside);
+    let off = |bike: EntityId| {
+        let left = world.entity(bike).is_some_and(|b| b.owner.is_none() && world.ridden(b));
+        riders.iter().find(|r| left && r.0 == bike).map(|r| r.1)
+    };
+    let follow = |&id: &EntityId| on(id).or(off(id)).unwrap_or(id);
+    if sel.iter().any(|id| follow(id) != *id) {
+        let mut now: Vec<EntityId> = Vec::new();
+        for id in sel.iter().map(follow) {
+            if !now.contains(&id) {
+                now.push(id);
+            }
+        }
+        *sel = now;
+    }
+    let ridden = |&id: &EntityId| world.entity(id).is_some_and(|b| world.ridden(b));
+    *riders = sel.iter().filter(|id| ridden(id)).filter_map(|&id| Some((id, world.rider_of(id)?))).collect();
 }
 
 /// The first selected entity whose def is a constructor, if any.
@@ -301,7 +341,7 @@ pub(crate) fn guards(sim: &Sim, sel: &[EntityId], air: bool) -> Vec<EntityId> {
     let rules = sim.world.rules;
     let can = |id: &EntityId| {
         let def = sim.world.entity(*id).map(|e| rules.def(e.def));
-        def.is_some_and(|d| d.is_unit() && d.fights() && (!air || d.guards_air))
+        def.is_some_and(|d| d.is_unit() && d.fights() && !d.is_support_jet() && (!air || d.guards_air))
     };
     sel.iter().copied().filter(can).collect()
 }
@@ -624,6 +664,10 @@ fn press_slot(sim: &mut Sim, sel: &Selection, placing: &mut Placement, aim: &mut
         use_ability(sim, &sel.0, placing, aim, n);
         return;
     }
+    if let Slot::Page(turned) = slot {
+        sim.fakes = sel.0.first().copied().filter(|_| !turned);
+        return;
+    }
     if let (Slot::Out(man, _), Some(&container)) = (slot, sel.0.first()) {
         sim.order(CommandKind::LetOut { units: vec![man], container });
         return;
@@ -860,10 +904,10 @@ fn mouse(
             }
             return;
         }
-        // Support jets fly their pass on their own: they can't be selected.
+        // Support jets fly their pass on their own: they can't be selected, but for a gunship, which is aimed.
         let selectable = |e: &g2_sim::Entity| {
             let ours = e.owner == Some(me) && e.sent.is_none() && !e.bound && e.selling.is_none();
-            ours && !sim.world.rules.def(e.def).is_support_jet()
+            ours && (!sim.world.rules.def(e.def).is_support_jet() || sim.world.aims(e).is_some())
         };
         // A double click on one of ours adds every one of its kind on screen (OpenRA's
         // `SelectActorsOnScreen` with its selection class).
@@ -946,6 +990,18 @@ pub(crate) fn in_ranks(sim: &Sim, ids: &[EntityId]) -> Vec<EntityId> {
     ids.iter().copied().filter(fits).collect()
 }
 
+/// A gunship just called in is selected, as in Zero Hour: every order is its aim from then on.
+fn select_gunship(sim: Res<Sim>, mut sel: ResMut<Selection>, mut known: Local<Option<EntityId>>) {
+    let mine = |e: &&g2_sim::Entity| e.owner == Some(sim.local) && sim.world.aims(e).is_some();
+    let now = sim.world.entities().filter(mine).map(|e| e.id).last();
+    if now != *known {
+        *known = now;
+        if let Some(id) = now.filter(|_| sim.playback.is_none()) {
+            sel.0 = vec![id];
+        }
+    }
+}
+
 /// The selected units' context order at `here`: attack an enemy, gather from a pile, help
 /// build our foundation, capture a derrick nobody holds, get into a vehicle without a crew or a building
 /// with room, else move.
@@ -965,11 +1021,25 @@ fn give_orders(
     let at = at.into();
     let here = at.ground;
     let me = sim.local;
+    // A gunship is aimed wherever the click falls, as in Zero Hour.
+    let ships: Vec<u8> = sel.0.iter().filter_map(|&id| sim.world.aims(sim.world.entity(id)?)).collect();
+    for slot in ships {
+        let on = pick(sim, at, |e| e.owner.is_some_and(|o| o != me) && !sim.world.aloft(e));
+        let to = on.and_then(|t| sim.world.entity(t)).map_or(here, |t| t.pos);
+        let kind = CommandKind::Power { slot, at: to };
+        marks.order(&kind, to);
+        sim.order(kind);
+    }
     let units: Vec<EntityId> = sel
         .0
         .iter()
         .copied()
-        .filter(|&id| sim.world.entity(id).is_some_and(|e| sim.world.rules.def(e.def).is_unit()))
+        .filter(|&id| {
+            sim.world.entity(id).is_some_and(|e| {
+                let d = sim.world.rules.def(e.def);
+                d.is_unit() && !d.is_support_jet()
+            })
+        })
         .collect();
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
@@ -1161,6 +1231,8 @@ impl From<g2_sim::Vec2> for Spot {
 /// footprint contains the spot on the ground. Of several the smallest, so a unit standing next to a building
 /// is still clickable. Enemies hidden by the fog can't be picked, nor those in disguise, which a click would
 /// give away.
+///
+/// One of a mob stands for all of it where they are the local player's: they go where it is sent.
 fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option<EntityId> {
     let def = |e: &g2_sim::Entity| sim.world.rules.def(e.def);
     sim.world
@@ -1177,7 +1249,7 @@ fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option
             off.length() <= near || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
         })
         .min_by_key(|e| (!def(e).flies(), def(e).radius))
-        .map(|e| e.id)
+        .map(|e| sim.world.mob_of(e).filter(|_| e.owner == Some(sim.local)).unwrap_or(e.id))
 }
 
 /// Where an order takes its unit, and what kind of mark that is; `None` for one that has no place
@@ -1215,7 +1287,18 @@ fn draw_overlays(mut gizmos: Gizmos, sim: Res<Sim>, sel: Res<Selection>) {
         let def = sim.world.rules.def(e.def);
         let at = crate::view::drawn_at(&sim, e);
         let ring = crate::view::house(&sim, e).map_or(def.radius.to_f32(), |h| h.half().max_element());
-        gizmos.circle(flat(at), ring + 1.0, Color::srgb(0.3, 1.0, 0.4));
+        let green = Color::srgb(0.3, 1.0, 0.4);
+        if def.people.is_some() {
+            for one in sim.world.people_of(id) {
+                gizmos.circle(
+                    flat(crate::view::drawn_at(&sim, one)),
+                    sim.world.rules.def(one.def).radius.to_f32(),
+                    green,
+                );
+            }
+        } else {
+            gizmos.circle(flat(at), ring + 1.0, green);
+        }
         // What is still in line for it: a line through each place, in its order's colour.
         if e.owner == Some(sim.local) && (!e.steps.is_empty() || matches!(e.order, g2_sim::Order::Guard { .. })) {
             let mut from = at + Vec3::Y * 0.5;
@@ -1297,6 +1380,56 @@ mod tests {
         let gone = EntityId { index: 9, generation: 0 };
         assert_eq!(next_after(&ids, Some(gone)), Some(ids[0]), "selection isn't a collector: first");
         assert_eq!(next_after(&[], Some(ids[0])), None);
+    }
+
+    /// Who gets on a cycle is selected as it, and is himself again once he gets off.
+    #[test]
+    fn the_selection_follows_a_rider() {
+        use g2_sim::mission::{Campaign, Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
+        use g2_sim::{Faction, PlayerId, Rules, World};
+        let (rules, me) = (g2_rules::rules(), PlayerId(0));
+        let id = |n: &str| rules.find(n).unwrap();
+        let forces = [
+            Force::new(0, id("GLA Command Center"), 60, 60),
+            Force::new(1, id("EU Command Center"), 340, 340),
+            Force::new(0, id("GLA Combat Cycle"), 200, 200),
+            Force::new(0, id("GLA Agent"), 206, 200),
+        ];
+        let side = |faction| Side { faction, credits: 0, ai: None, general: None, builds: None };
+        let mission = Mission {
+            campaign: Campaign::HalfPastZero,
+            key: "test",
+            name: "Test",
+            map: "Crater Ridge",
+            briefing: "",
+            sides: Box::leak(Box::new([side(Faction::Gla), side(Faction::Eu)])),
+            forces: Box::leak(Box::new(forces)),
+            objectives: Box::leak(Box::new([Objective { text: "", goal: Goal::Survive { ticks: 1_000_000 } }])),
+            triggers: &[],
+        };
+        let rules: &'static Rules = Box::leak(Box::new(Rules { missions: Box::leak(Box::new([mission])), ..*rules }));
+        let setup = rules.missions[0].setup(g2_rules::crater_ridge(), 1, None);
+        let mut world = World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
+        world.step();
+        let bike = world.entities().find(|e| world.ridden(e)).unwrap().id;
+        let agent = world.entities().find(|e| e.def == id("GLA Agent")).unwrap().id;
+        let (mut sel, mut riders) = (vec![bike, agent], Vec::new());
+        follow_riders(&world, &mut sel, &mut riders);
+        assert_eq!(sel, [bike, agent]);
+        world.submit(me, CommandKind::Garrison { units: vec![agent], container: bike });
+        let mut go = |w: &mut g2_sim::World, sel: &mut Vec<EntityId>, until: &[EntityId]| {
+            for _ in 0..300 {
+                w.step();
+                follow_riders(w, sel, &mut riders);
+                if sel == until {
+                    return;
+                }
+            }
+            panic!("{sel:?}, not {until:?}");
+        };
+        go(&mut world, &mut sel, &[bike]);
+        world.submit(me, CommandKind::Evacuate { container: bike });
+        go(&mut world, &mut sel, &[agent]);
     }
 
     /// A camera ray aimed at a point lands on that point, on the high and low ground of an
@@ -1564,6 +1697,69 @@ mod tests {
         assert!((rally.x.to_f32() - (b.x - 25.0)).abs() < 1.5 && (rally.y.to_f32() - b.z).abs() < 1.5, "{rally:?}");
         let marks = &c.app.world().resource::<crate::feedback::Marks>().0;
         assert!(marks.iter().any(|m| m.kind == crate::feedback::Kind::Rally), "{marks:?}");
+    }
+
+    /// Where the gunship `id` is aimed.
+    fn aim(sim: &Sim, id: EntityId) -> g2_sim::Vec2 {
+        match sim.world.entity(id).map(|e| e.order) {
+            Some(g2_sim::Order::Orbit { aim, .. }) => aim,
+            other => panic!("no gunship: {other:?}"),
+        }
+    }
+
+    /// A gunship is selected as soon as it is called, and every right click is its new aim, one after the other, within
+    /// what an order takes anyway. Let go of, a click on it takes it up again; once it leaves it is nobody's to order.
+    #[test]
+    fn a_gunship_is_aimed_by_right_clicks() {
+        let (sim, ship, spot) = crate::select::tests::sim_with_gunship();
+        let dozer = sim.world.entities().find(|e| e.def == g2_rules::ids::EU_DOZER).unwrap().id;
+        let middle = sim.to_world(spot);
+        let mut c = Clicks::new(sim, vec![dozer], middle);
+        c.app.add_systems(Update, (prune_selection, select_gunship).chain().before(mouse));
+        c.app.update();
+        let selected = |c: &Clicks| c.app.world().resource::<Selection>().0.clone();
+        assert_eq!(selected(&c), [ship]);
+        for (k, (x, z)) in [(30.0, 0.0), (-20.0, 20.0), (0.0, -25.0)].into_iter().enumerate() {
+            let to = middle + Vec3::new(x, 0.0, z);
+            let to = to.with_y(c.app.world().resource::<Sim>().ground_y(to.x, to.z));
+            let at = c.screen(to);
+            c.click(MouseButton::Right, at);
+            let mut sim = c.app.world_mut().resource_mut::<Sim>();
+            assert_eq!(sim.unheard_orders, k as u32 + 1, "its aim and nothing else");
+            (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());
+            let now = sim.to_world(aim(&sim, ship));
+            assert!(now.distance(to) < 1.0, "{now} for {to}");
+        }
+        assert_eq!(selected(&c), [ship], "it stays selected");
+        // Open ground lets go of it.
+        let beside = c.screen(middle + Vec3::new(-35.0, 0.0, 30.0));
+        c.click(MouseButton::Left, beside);
+        assert!(selected(&c).is_empty());
+        while c
+            .app
+            .world()
+            .resource::<Sim>()
+            .world
+            .outside(c.app.world().resource::<Sim>().world.entity(ship).unwrap())
+            .is_some()
+        {
+            c.app.world_mut().resource_mut::<Sim>().world.step();
+        }
+        let mut sim = c.app.world_mut().resource_mut::<Sim>();
+        (0..20 * g2_sim::TICKS_PER_SECOND / 2).for_each(|_| sim.world.step());
+        let over = {
+            let e = sim.world.entity(ship).expect("over the field");
+            crate::view::drawn_at(&sim, e)
+        };
+        let at = c.screen(over);
+        c.click(MouseButton::Left, at);
+        assert_eq!(selected(&c), [ship], "taken up again");
+        let mut sim = c.app.world_mut().resource_mut::<Sim>();
+        while sim.world.entity(ship).is_some_and(|e| sim.world.aims(e).is_some()) {
+            sim.world.step();
+        }
+        c.app.update();
+        assert!(selected(&c).is_empty(), "it leaves");
     }
 
     /// In the middle of a glide a click hits what is on screen then, not what will be.

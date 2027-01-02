@@ -808,8 +808,47 @@ pub(in crate::sculpt) fn gla_agent(c: &mut Clay) -> Finish {
     done(gla::finish())
 }
 
-/// The angry mob: a knot of townspeople with whatever they had, one with a banner.
+/// The angry mob as its button shows it: a knot of townspeople with whatever they had, one with a banner.
+/// On the map each of them goes by himself.
 pub(in crate::sculpt) fn mob(c: &mut Clay) -> Finish {
+    for k in 0..6 {
+        one_of_mob(c, k, true);
+    }
+    done(gla::finish())
+}
+
+pub(in crate::sculpt) fn mob_pistol(c: &mut Clay) -> Finish {
+    one_of_mob(c, 1, false);
+    done(gla::finish())
+}
+
+pub(in crate::sculpt) fn mob_fork(c: &mut Clay) -> Finish {
+    one_of_mob(c, 5, false);
+    done(gla::finish())
+}
+
+pub(in crate::sculpt) fn mob_banner(c: &mut Clay) -> Finish {
+    one_of_mob(c, 3, false);
+    done(gla::finish())
+}
+
+pub(in crate::sculpt) fn mob_rock(c: &mut Clay) -> Finish {
+    one_of_mob(c, 2, false);
+    done(gla::finish())
+}
+
+pub(in crate::sculpt) fn mob_bottle(c: &mut Clay) -> Finish {
+    one_of_mob(c, 0, false);
+    done(gla::finish())
+}
+
+pub(in crate::sculpt) fn mob_bottle_too(c: &mut Clay) -> Finish {
+    one_of_mob(c, 4, false);
+    done(gla::finish())
+}
+
+/// The `k`th of the mob, in his place among the others or by himself.
+fn one_of_mob(c: &mut Clay, k: usize, among: bool) {
     // Where each stands, the way he faces, his shirt, his trousers.
     let men = [
         (v(0.1, 0.0, 1.75), 0.0, rgb(0.68, 0.55, 0.36), gla::rust() * 0.8),
@@ -819,13 +858,15 @@ pub(in crate::sculpt) fn mob(c: &mut Clay) -> Finish {
         (v(0.85, 0.0, -0.95), -0.15, rgb(0.37, 0.44, 0.31), gla::sack() * 0.7),
         (v(-1.6, 0.0, -1.5), -0.35, rgb(0.42, 0.31, 0.42), gla::green() * 0.8),
     ];
-    for (k, (feet, yaw, cloth, trousers)) in men.into_iter().enumerate() {
-        let on = |limb: Limb| Motion::Soldier { k: k as u8, feet, hip: HIP, limb };
-        let facing = turn(if k % 2 == 0 { 0.25 } else { -0.15 }, 0.0, 0.0);
-        let wear = Legs { cloth: trousers, boot: boot(), shin: Shin::Loose, sides: 7 };
+    let (feet, yaw, cloth, trousers) = men[k];
+    let (feet, yaw, k_of) = if among { (feet, yaw, k as u8) } else { (Vec3::ZERO, 0.0, 0) };
+    {
+        let on = |limb: Limb| Motion::Soldier { k: k_of, feet, hip: HIP, limb };
+        let facing = turn(if k.is_multiple_of(2) { 0.25 } else { -0.15 }, 0.0, 0.0);
+        let wear = Legs { cloth: trousers, boot: boot(), shin: Shin::Loose, sides: if among { 7 } else { 10 } };
         c.speck = 0.3;
         c.set(feet, turn(yaw, 0.0, 0.0), |c| {
-            let step = if k % 2 == 0 { 0.17 } else { -0.12 };
+            let step = if k.is_multiple_of(2) { 0.17 } else { -0.12 };
             leg(c, 1.0, v(0.24, 0.0, step), wear, on);
             leg(c, -1.0, v(-0.24, 0.0, -step), wear, on);
             c.moving(on(Limb::Body));
@@ -885,7 +926,6 @@ pub(in crate::sculpt) fn mob(c: &mut Clay) -> Finish {
             }
         });
     }
-    done(gla::finish())
 }
 
 /// One of the mob from the hips up, without his arms.

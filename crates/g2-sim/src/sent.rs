@@ -111,7 +111,7 @@ impl World {
         let target = self
             .entities
             .iter()
-            .filter(|t| self.hostile(owner, t.owner) && t.hp > 0 && t.inside.is_none() && !self.aloft(t))
+            .filter(|t| self.hostile(owner, t.owner) && t.hp > 0 && t.about() && !self.aloft(t))
             .filter(|t| gap(t) <= crate::sea::REACH)
             .min_by_key(|t| (!self.rules.def(t.def).is_building(), gap(t), t.id))
             .map(|t| (t.id, t.pos, gap(t)));
@@ -213,7 +213,7 @@ impl World {
         };
         self.entities
             .iter()
-            .filter(|t| self.hostile(owner, t.owner) && t.hp > 0 && t.inside.is_none() && self.sees(owner, t))
+            .filter(|t| self.hostile(owner, t.owner) && t.hp > 0 && t.about() && self.sees(owner, t))
             .filter(|t| t.pos.distance(at) <= reach + self.rules.def(t.def).radius)
             .filter(|t| w.harms_at(self.rules.def(t.def), self.aloft(t)))
             .min_by_key(|t| (coming(t.id), self.rules.def(t.def).is_building(), t.pos.distance(at), t.id))

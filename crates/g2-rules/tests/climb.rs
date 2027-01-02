@@ -7,6 +7,7 @@ mod common;
 use common::*;
 use g2_rules::crater_ridge;
 use g2_rules::ids::*;
+use g2_rules::rules;
 use g2_sim::map::Heights;
 use g2_sim::mission::Force;
 use g2_sim::nav::Grid;
@@ -77,6 +78,24 @@ fn hands_are_slow_and_wheels_are_not() {
         // Four of the original's units to one of ours.
         let want = second / 4.0 / 2.0;
         assert!((went - want).abs() < want * 0.1, "{def:?}: {went}, not {want}");
+    }
+}
+
+/// Whoever rides the Combat Cycle, it gets over, with a Terrorist at half the speed.
+/// src: `CombatBikeCliffLocomotor` and `CombatBikeTerroristCliffLocomotor` in Locomotor.ini.
+#[test]
+fn a_cycle_climbs_with_every_rider() {
+    let riders = rules().def(GLA_CYCLE).riders;
+    assert_eq!(riders.len(), 7);
+    for &(rider, cycle) in riders {
+        let climb = rules().def(cycle).climbs.expect("climbs");
+        let slow = if rider == GLA_TERRORIST { 2 } else { 1 };
+        assert_eq!(climb.speed[0].0 * slow, rules().def(GLA_CYCLE).climbs.unwrap().speed[0].0, "{rider:?}");
+        let mut w = wall(&[Force::new(1, cycle, 170, 200)]);
+        let unit = first(&w, P1, cycle);
+        go(&mut w, &[(1, cycle)], Vec2::from_int(240, 200));
+        until(&mut w, 60 * S, "there", |w| w.entity(unit).unwrap().order == Order::Idle);
+        assert!(at(&w, cycle).x > Fx::from_int(230), "{rider:?}");
     }
 }
 

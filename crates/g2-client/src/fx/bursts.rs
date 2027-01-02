@@ -143,10 +143,13 @@ struct Bursts(Vec<Burst>);
 pub fn reach_of(world: &World, source: ShellSource) -> Fx {
     let blast = match source {
         ShellSource::Gun { .. } => None,
-        ShellSource::Blast { def } => world.rules.def(def).blast,
+        ShellSource::Blast { def } => {
+            let d = world.rules.def(def);
+            d.blast.or(d.parting.map(|p| p.0))
+        }
         ShellSource::Power { player, slot } => world.power_in(player, slot).and_then(|p| match p.kind {
             PowerKind::Shelling { blast, .. } | PowerKind::Volley { blast, .. } => Some(blast),
-            PowerKind::Flyby { cargo: Cargo::Bomb(blast), .. } => Some(blast),
+            PowerKind::Flyby(g2_sim::defs::Flyby { cargo: Cargo::Bomb(blast), .. }) => Some(blast),
             _ => None,
         }),
     };
@@ -156,7 +159,7 @@ pub fn reach_of(world: &World, source: ShellSource) -> Fx {
 /// Whether `player`'s power in `slot` is an electromagnetic pulse.
 pub fn is_pulse(world: &World, player: PlayerId, slot: u8) -> bool {
     world.power_in(player, slot).is_some_and(
-        |p| matches!(p.kind, PowerKind::Field(f) | PowerKind::Flyby { cargo: Cargo::Field(f), .. } if f.emp),
+        |p| matches!(p.kind, PowerKind::Field(f) | PowerKind::Flyby(g2_sim::defs::Flyby { cargo: Cargo::Field(f), .. }) if f.emp),
     )
 }
 
@@ -566,7 +569,7 @@ mod tests {
         // The rules have no third: one would need a look of its own.
         let world = &sim.world;
         let strikes = world.rules.support.iter().filter(|(_, p)| match p.kind {
-            PowerKind::Field(f) | PowerKind::Flyby { cargo: Cargo::Field(f), .. } => {
+            PowerKind::Field(f) | PowerKind::Flyby(g2_sim::defs::Flyby { cargo: Cargo::Field(f), .. }) => {
                 f.emp || f.enemies.iter().any(Option::is_some)
             }
             _ => false,

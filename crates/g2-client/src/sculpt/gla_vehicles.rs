@@ -437,8 +437,8 @@ pub(super) fn chemist(c: &mut Clay) -> Finish {
     finish()
 }
 
-/// The combat cycle: a stripped motorbike with a rider and guns on the forks.
-pub(super) fn cycle(c: &mut Clay) -> Finish {
+/// The combat cycle without anybody on it: a stripped motorbike, with guns on the forks if it is `armed`.
+fn bike(c: &mut Clay, armed: bool) {
     for (z, r) in [(1.25, 0.48), (-1.15, 0.5)] {
         let motion = if z > 0.0 { Motion::Steered { radius: r, way: 1.0 } } else { Motion::Wheel(r) };
         c.rolling(motion, |c| {
@@ -467,18 +467,22 @@ pub(super) fn cycle(c: &mut Clay) -> Finish {
         c.metal(rgb(0.35, 0.28, 0.22));
         c.turned(v(0.2, 0.55, 0.1), v(0.05, 0.12, -1.0), &[(0.0, 0.06), (0.7, 0.06), (0.72, 0.09), (1.5, 0.1)], 8);
         // Saddle boxes and a gun either side of the fork.
-        c.muzzle(v(0.3, 1.02, 2.1));
+        if armed {
+            c.muzzle(v(0.3, 1.02, 2.1));
+        }
         c.paint(green());
         c.cuboid(v(0.42, 0.85, -0.95), v(0.3, 0.45, 0.65));
         c.paint(primer());
         c.cuboid(v(0.42, 1.09, -0.95), v(0.32, 0.05, 0.67));
-        gunmetal(c);
-        c.turned(
-            v(0.3, 1.02, 0.6),
-            Vec3::Z,
-            &[(0.0, 0.08), (0.55, 0.08), (0.57, 0.04), (1.35, 0.035), (1.37, 0.06), (1.5, 0.06)],
-            7,
-        );
+        if armed {
+            gunmetal(c);
+            c.turned(
+                v(0.3, 1.02, 0.6),
+                Vec3::Z,
+                &[(0.0, 0.08), (0.55, 0.08), (0.57, 0.04), (1.35, 0.035), (1.37, 0.06), (1.5, 0.06)],
+                7,
+            );
+        }
     });
     c.metal(rgb(0.32, 0.3, 0.27));
     c.cuboid(v(0.0, 0.62, 0.1), v(0.34, 0.45, 0.6));
@@ -488,23 +492,178 @@ pub(super) fn cycle(c: &mut Clay) -> Finish {
     c.matte(rgb(0.2, 0.15, 0.11));
     c.cuboid(v(0.0, 0.98, -0.45), v(0.32, 0.12, 0.95));
     headlight(c, v(0.0, 1.2, 1.1), 0.12, rust());
-    // The rider, leaning in: boots, legs, coat, arms, a wrapped head and goggles.
-    let coat = rgb(0.36, 0.28, 0.19);
+}
+
+/// What somebody on the cycle wears.
+struct Rider {
+    coat: Vec3,
+    trousers: Vec3,
+    /// A scarf behind him and goggles, or a bare face.
+    wrapped: bool,
+    /// He holds on with his left hand only.
+    one_hand: bool,
+}
+
+/// Somebody on the cycle, leaning in: boots, legs, coat, arms, a wrapped head and goggles.
+fn rider(c: &mut Clay, r: &Rider) {
     c.moving(Motion::Rider);
     c.both(|c| {
-        c.matte(rgb(0.27, 0.25, 0.19));
+        c.matte(r.trousers);
         c.wire(&[v(0.13, 1.12, -0.4), v(0.3, 1.02, 0.18), v(0.25, 0.55, 0.05)], 0.1, 7);
         c.matte(rgb(0.13, 0.10, 0.08));
         c.lump(v(0.26, 0.46, 0.12), FLAT, v(0.15, 0.17, 0.34), 7);
-        c.matte(coat);
-        c.wire(&[v(0.2, 1.68, -0.18), v(0.38, 1.45, 0.15), v(0.4, 1.46, 0.5)], 0.075, 7);
+        if !r.one_hand {
+            c.matte(r.coat);
+            c.wire(&HOLDS, 0.075, 7);
+        }
     });
+    c.matte(r.coat);
+    if r.one_hand {
+        c.wire(&HOLDS, 0.075, 7);
+    }
     c.lump(v(0.0, 1.42, -0.3), turn(0.0, 0.32, 0.0), v(0.44, 0.78, 0.36), 10);
+    if r.wrapped {
+        c.team();
+        c.lump(v(0.0, 1.95, -0.06), FLAT, v(0.28, 0.32, 0.31), 10);
+        c.lump(v(0.0, 1.74, -0.3), turn(0.0, -0.4, 0.0), v(0.2, 0.14, 0.62), 8);
+        glass(c);
+        c.cuboid(v(0.0, 1.98, 0.09), v(0.2, 0.08, 0.06));
+    } else {
+        c.matte(rgb(0.45, 0.29, 0.19));
+        c.lump(v(0.0, 1.95, -0.06), FLAT, v(0.25, 0.31, 0.28), 10);
+    }
+}
+
+/// An arm that holds the handlebar.
+const HOLDS: [Vec3; 3] = [Vec3::new(0.2, 1.68, -0.18), Vec3::new(0.38, 1.45, 0.15), Vec3::new(0.4, 1.46, 0.5)];
+
+/// The combat cycle as it leaves the factory: a Rebel on it, who fires the guns on its forks.
+pub(super) fn cycle(c: &mut Clay) -> Finish {
+    bike(c, true);
+    rider(c, &Rider { coat: rgb(0.36, 0.28, 0.19), trousers: rgb(0.27, 0.25, 0.19), wrapped: true, one_hand: false });
+    finish()
+}
+
+/// The cycle nobody is on any more.
+pub(super) fn cycle_alone(c: &mut Clay) -> Finish {
+    bike(c, false);
+    finish()
+}
+
+/// With a Worker on it: shirt sleeves, a flat cap in the owner's colours, and his basket behind.
+pub(super) fn cycle_worker(c: &mut Clay) -> Finish {
+    bike(c, false);
+    rider(c, &Rider { coat: rgb(0.66, 0.59, 0.45), trousers: rust() * 0.8, wrapped: false, one_hand: false });
     c.team();
-    c.lump(v(0.0, 1.95, -0.06), FLAT, v(0.28, 0.32, 0.31), 10);
-    c.lump(v(0.0, 1.74, -0.3), turn(0.0, -0.4, 0.0), v(0.2, 0.14, 0.62), 8);
-    glass(c);
-    c.cuboid(v(0.0, 1.98, 0.09), v(0.2, 0.08, 0.06));
+    c.turned(v(0.0, 2.02, -0.07), v(0.0, 1.0, 0.12), &[(0.0, 0.16), (0.07, 0.165), (0.12, 0.1), (0.13, 0.0)], 12);
+    c.set(v(0.0, 2.04, 0.1), turn(0.0, 0.2, 0.0), |c| c.cuboid(Vec3::ZERO, v(0.2, 0.025, 0.16)));
+    c.matte(rgb(0.55, 0.41, 0.22));
+    for k in 0..5 {
+        let (y, r) = (1.12 + k as f32 * 0.1, 0.2 + k as f32 * 0.02);
+        c.turned(v(0.0, y, -0.95), Vec3::Y, &[(0.0, r), (0.03, r + 0.025), (0.08, r + 0.025), (0.1, r)], 11);
+    }
+    c.matte(wood_()).rod(v(0.1, 1.2, -0.9), v(0.22, 2.1, -1.05), 0.03, 6);
+    finish()
+}
+
+/// With an RPG Trooper on it, his launcher on his shoulder.
+pub(super) fn cycle_rpg(c: &mut Clay) -> Finish {
+    bike(c, false);
+    let coat = rgb(0.33, 0.42, 0.45);
+    rider(c, &Rider { coat, trousers: sand() * 0.8, wrapped: true, one_hand: true });
+    c.matte(coat).wire(&[v(-0.2, 1.68, -0.18), v(-0.44, 1.5, 0.05), v(-0.33, 1.74, 0.3)], 0.075, 7);
+    c.paint(green() * 0.7);
+    let tube = [(0.0, 0.15), (0.03, 0.15), (0.2, 0.075), (1.55, 0.07), (1.57, 0.085), (1.65, 0.085)];
+    c.turned(v(-0.3, 1.88, -0.95), Vec3::Z, &tube, 10);
+    c.matte(wood_()).turned(v(-0.3, 1.88, -0.3), Vec3::Z, &[(0.0, 0.1), (0.5, 0.1)], 9);
+    c.paint(green());
+    c.turned(v(-0.3, 1.88, 0.68), Vec3::Z, &[(0.0, 0.06), (0.08, 0.12), (0.2, 0.13), (0.42, 0.04), (0.5, 0.0)], 10);
+    c.mouth(v(-0.3, 1.88, 1.1), Arm::Rocket, Mount::Hull);
+    // Two more behind him.
+    for x in [-0.1, 0.12] {
+        c.turned(v(x, 1.15, -0.72), v(0.0, 1.0, -0.25), &[(0.0, 0.04), (0.45, 0.04), (0.55, 0.1), (0.7, 0.03)], 8);
+    }
+    finish()
+}
+
+/// With the Agent on it: a pale coat flying behind, dark glasses and the long rifle.
+pub(super) fn cycle_agent(c: &mut Clay) -> Finish {
+    bike(c, false);
+    let coat = rgb(0.55, 0.47, 0.34);
+    rider(c, &Rider { coat, trousers: rgb(0.36, 0.22, 0.14), wrapped: true, one_hand: true });
+    c.matte(coat);
+    c.sheet((8, 5), 0.03, |u, t| {
+        let x = (u - 0.5) * (0.5 + 0.35 * t);
+        v(x, 1.3 - 0.12 * t + 0.05 * (x * 14.0 + t * 5.0).sin() * t, -0.45 - 0.95 * t)
+    });
+    c.wire(&[v(-0.2, 1.68, -0.18), v(-0.45, 1.5, 0.02), v(-0.3, 1.62, 0.3)], 0.075, 7);
+    c.matte(wood_());
+    c.turned(v(-0.28, 1.68, -0.5), Vec3::Z, &[(0.0, 0.1), (0.3, 0.05), (1.1, 0.05)], 8);
+    gunmetal(c);
+    c.turned(v(-0.28, 1.72, 0.1), Vec3::Z, &[(0.0, 0.035), (1.5, 0.03), (1.52, 0.05), (1.65, 0.05)], 8);
+    c.turned(v(-0.28, 1.84, -0.15), Vec3::Z, &[(0.0, 0.055), (0.1, 0.04), (0.4, 0.04), (0.5, 0.06)], 8);
+    c.mouth(v(-0.28, 1.72, 1.75), Arm::Gun, Mount::Hull);
+    finish()
+}
+
+/// With a Terrorist on it: sticks of dynamite round him and in crates on the saddle.
+pub(super) fn cycle_terrorist(c: &mut Clay) -> Finish {
+    bike(c, false);
+    rider(c, &Rider { coat: rgb(0.44, 0.37, 0.27), trousers: rust() * 0.6, wrapped: true, one_hand: false });
+    let red = rgb(0.66, 0.13, 0.08);
+    for k in 0..6 {
+        let a = (k as f32 - 2.5) * 0.42;
+        let p = v(a.sin() * 0.27, 1.24, -0.14 + a.cos() * 0.13);
+        c.matte(red).rod(p, p + v(0.0, 0.34, 0.1), 0.05, 7);
+    }
+    // Bundles to either side of the wheel and one behind him, wired together.
+    for (x, y) in [(-0.45, 1.24), (0.45, 1.24), (0.0, 1.15)] {
+        if c.far {
+            c.matte(red).cuboid(v(x, y + 0.04, -1.01), v(0.3, 0.19, 0.58));
+            continue;
+        }
+        for (dx, dy) in [(-0.1, 0.0), (0.0, 0.0), (0.1, 0.0), (-0.05, 0.09), (0.05, 0.09)] {
+            c.matte(red).rod(v(x + dx, y + dy, -1.3), v(x + dx, y + dy, -0.72), 0.05, 7);
+        }
+        c.matte(rgb(0.07, 0.07, 0.07)).cuboid(v(x, y + 0.04, -1.0), v(0.34, 0.22, 0.07));
+    }
+    c.matte(rgb(0.7, 0.55, 0.1));
+    c.wire(
+        &[v(-0.45, 1.4, -1.0), v(-0.2, 1.55, -0.9), v(0.0, 1.32, -1.0), v(0.2, 1.5, -0.9), v(0.45, 1.4, -1.0)],
+        0.02,
+        5,
+    );
+    finish()
+}
+
+/// With a Hijacker on it: leather jacket, a cap, goggles pushed up, number plates on his back.
+pub(super) fn cycle_hijacker(c: &mut Clay) -> Finish {
+    bike(c, false);
+    rider(c, &Rider { coat: rgb(0.2, 0.13, 0.09), trousers: rgb(0.25, 0.33, 0.42), wrapped: false, one_hand: false });
+    c.team();
+    c.turned(v(0.0, 1.78, -0.1), Vec3::Y, &[(0.0, 0.17), (0.05, 0.19), (0.13, 0.145)], 12);
+    c.matte(rgb(0.16, 0.15, 0.15));
+    c.turned(v(0.0, 2.0, -0.07), Vec3::Y, &[(0.0, 0.145), (0.06, 0.15), (0.12, 0.1), (0.14, 0.0)], 12);
+    for (k, (x, lean, tint)) in
+        [(-0.08, 0.3, rgb(0.85, 0.84, 0.78)), (0.06, -0.15, rgb(0.82, 0.66, 0.16))].into_iter().enumerate()
+    {
+        c.set(v(x, 1.5, -0.56 - k as f32 * 0.03), turn(0.0, 0.32, lean), |c| {
+            c.matte(tint).cuboid(Vec3::ZERO, v(0.34, 0.13, 0.015));
+        });
+    }
+    finish()
+}
+
+/// With a Saboteur on it: overalls, a hard hat and his bag of tools.
+pub(super) fn cycle_saboteur(c: &mut Clay) -> Finish {
+    bike(c, false);
+    rider(c, &Rider { coat: rgb(0.24, 0.33, 0.46), trousers: rgb(0.24, 0.33, 0.46), wrapped: false, one_hand: false });
+    c.team();
+    c.turned(v(0.0, 2.0, -0.06), Vec3::Y, &[(0.0, 0.21), (0.02, 0.21), (0.03, 0.17), (0.12, 0.14), (0.17, 0.0)], 14);
+    c.matte(rgb(0.25, 0.155, 0.085)).cuboid(v(0.0, 1.22, -0.95), v(0.6, 0.3, 0.36));
+    gunmetal(c);
+    c.rod(v(-0.2, 1.3, -0.85), v(-0.42, 1.72, -0.95), 0.035, 6);
+    c.rod(v(0.15, 1.3, -0.9), v(0.3, 1.66, -1.05), 0.035, 6);
     finish()
 }
 
