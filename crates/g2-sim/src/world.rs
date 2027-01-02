@@ -3383,6 +3383,11 @@ impl World {
         if planned && (again || e.route.round != self.parked_key && (self.tick + id.index).is_multiple_of(15)) {
             planned = !obstructed(e.route.waypoints.last().map_or(stop, |w| w.at));
         }
+        // Pushed to where a railing is in its way, too.
+        if planned && (self.tick + id.index).is_multiple_of(15) {
+            let grid = self.grid_of(self.rules.def(def)).0;
+            planned = !e.route.waypoints.last().is_some_and(|&next| grid.fenced(here, next));
+        }
         // Off its line for long enough, it looks for another way altogether.
         if self.stuck_for(e) > 0 && self.stuck_for(e).is_multiple_of(120) {
             planned = false;

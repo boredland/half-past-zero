@@ -223,6 +223,7 @@ fn who_gets_out_is_where_the_carrier_is() {
     let bus = [Force::new(0, EU_APC, 190, 200), Force::new(0, EU_RANGER, 200, 200)];
     let mut w = gorge(&bus).w;
     let (bus, man) = (first(&w, P0, EU_APC), first(&w, P0, EU_RANGER));
+    w.step();
     assert_eq!(w.bridge_of(w.entity(man).unwrap()), Some(0), "set down on the deck");
     for low in [false, true] {
         let at = Vec2::from_int(200, 200);

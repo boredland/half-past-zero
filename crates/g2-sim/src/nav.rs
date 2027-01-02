@@ -63,6 +63,8 @@ pub enum Cell {
     Deck,
     /// Its deck, and ground to walk on below.
     Over,
+    /// Its railing, with no way under it: nobody gets there, and who is set down there is on the deck's edge.
+    Rail,
 }
 
 /// Which level something is on. At the end of a bridge it is on both.
@@ -123,17 +125,19 @@ impl Grid {
 
     /// `new` with the bridges that stand, whose decks `terrain` has open; `bridges` may be empty.
     /// No `Over` cell may lie beside an `End`.
-    pub fn with_bridges(width: Fx, height: Fx, obstacles: &[Obstacle], terrain: &[bool], bridges: Vec<Cell>) -> Grid {
+    pub fn with_bridges(
+        width: Fx,
+        height: Fx,
+        obstacles: &[Obstacle],
+        terrain: &[bool],
+        mut bridges: Vec<Cell>,
+    ) -> Grid {
         let (w, h) = Self::dims(width, height);
         let (w, h) = (w as i32, h as i32);
         let mut blocked =
             if terrain.len() == (w * h) as usize { terrain.to_vec() } else { vec![false; (w * h) as usize] };
-        let above: Vec<u32> = (0..bridges.len() as u32).filter(|&i| bridges[i as usize] == Cell::Over).collect();
-        let mut below = vec![0; if above.is_empty() { 0 } else { bridges.len() }];
-        for (k, &i) in above.iter().enumerate() {
-            below[i as usize] = (blocked.len() + k) as u32;
-        }
-        let mut grid = Grid { w, h, bridges, below, above, ..Grid::default() };
+        let mut grid = Grid { w, h, bridges: bridges.clone(), ..Grid::default() };
+        grid.dig();
         // A few free cells in the middle of rock lead nowhere, but one pushed onto the rock would
         // start from them, being nearest, and never find its way back down.
         if terrain.contains(&true) {
@@ -142,10 +146,31 @@ impl Grid {
             let mut size = vec![0; area.iter().max().map_or(0, |&n| n as usize) + 1];
             area.iter().for_each(|&a| size[a as usize] += 1);
             blocked = core::mem::take(&mut grid.blocked);
+            let under =
+                |i: usize| grid.below.get(i).is_some_and(|&j| j > 0 && size[area[j as usize] as usize] >= POCKET);
+            let small = |i: usize| size[area[i] as usize] < POCKET;
+            let open: Vec<bool> = blocked.iter().map(|b| !b).collect();
             for (i, b) in blocked.iter_mut().enumerate() {
-                let under = grid.below.get(i).is_some_and(|&j| j > 0 && size[area[j as usize] as usize] >= POCKET);
-                *b |= size[area[i] as usize] < POCKET && !under;
+                *b |= small(i) && !under(i);
             }
+            // No way leads under a deck into such a hole, and one beside it is part of the railing.
+            for i in 0..bridges.len() {
+                let (x, y) = ((i % w as usize) as i32, (i / w as usize) as i32);
+                let by_deck = || {
+                    let mut round = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)));
+                    round.any(|(x, y)| {
+                        let on = x >= 0 && y >= 0 && x < w && y < h;
+                        on && matches!(grid.bridges[(y * w + x) as usize], Cell::End | Cell::Deck | Cell::Over)
+                    })
+                };
+                match bridges[i] {
+                    Cell::Over if !under(i) => bridges[i] = Cell::Deck,
+                    Cell::Ground if open[i] && small(i) && by_deck() => bridges[i] = Cell::Rail,
+                    _ => {}
+                }
+            }
+            grid.bridges = bridges;
+            grid.dig();
         }
         let clearance = Fx::from_int(CLEARANCE);
         for &Obstacle { at: c, radius, half: [wide, long], ahead } in obstacles {
@@ -177,6 +202,15 @@ impl Grid {
         grid.blocked = blocked;
         grid.area = grid.areas();
         grid
+    }
+
+    /// Numbers the nodes under decks.
+    fn dig(&mut self) {
+        self.above = (0..self.bridges.len() as u32).filter(|&i| self.bridges[i as usize] == Cell::Over).collect();
+        self.below = vec![0; if self.above.is_empty() { 0 } else { self.bridges.len() }];
+        for (k, &i) in self.above.iter().enumerate() {
+            self.below[i as usize] = (self.bridges.len() + k) as u32;
+        }
     }
 
     /// The summed-area table of the cells that `count`.
@@ -265,7 +299,7 @@ impl Grid {
         match self.bridges.get(node) {
             None | Some(Cell::Ground) => Side::Ground,
             Some(Cell::End) => Side::End,
-            Some(Cell::Deck | Cell::Over) => Side::Deck,
+            Some(Cell::Deck | Cell::Over | Cell::Rail) => Side::Deck,
         }
     }
 
@@ -294,8 +328,16 @@ impl Grid {
             return false;
         }
         let (x, y) = self.cell(to);
+        // Whoever is on it gets off.
+        if (x, y) == self.cell(from.at) {
+            return false;
+        }
         let to = self.bridges[(y * self.w + x) as usize];
-        matches!((self.side(from), to), (Side::Ground, Cell::Deck) | (Side::Deck, Cell::Ground))
+        match self.side(from) {
+            Side::Ground => matches!(to, Cell::Deck | Cell::Rail),
+            Side::End => to == Cell::Rail,
+            Side::Deck => matches!(to, Cell::Ground | Cell::Rail),
+        }
     }
 
     /// Where one from `from` is at `to`, a step away: on the same level.
@@ -409,7 +451,8 @@ impl Grid {
     pub(crate) fn straight(&self, a: Spot, b: Spot) -> bool {
         let (ca, cb) = (self.cell(a.at), self.cell(b.at));
         if self.any_bridge_in(ca, cb) {
-            return self.walk(self.node(a), cb) == Some(self.node(b));
+            let (there, goal) = (self.pass(self.node(a), a.at, b.at), self.node(b));
+            return there == Some(goal);
         }
         // Every sampled point lies between `a` and `b` on both axes, so its cell is inside
         // the box of the end cells: a box with nothing blocked needs no sampling.
@@ -433,7 +476,7 @@ impl Grid {
         if self.bridges.is_empty() {
             return to.into();
         }
-        let node = self.walk(self.node(from), self.cell(to));
+        let node = self.pass(self.node(from), from.at, to);
         self.level(
             to,
             node.map_or(self.side(from), |i| if i >= self.bridges.len() { Side::Ground } else { Side::Deck }),
@@ -443,7 +486,62 @@ impl Grid {
     /// Whether a straight walk between two nodes crosses only free cells (supercover line, so
     /// a diagonal that grazes a blocked corner counts as blocked).
     fn line_free(&self, a: usize, b: usize) -> bool {
-        self.walk(a, self.cell_of_node(b)) == Some(b)
+        let (ca, cb) = (self.cell_of_node(a), self.cell_of_node(b));
+        if self.any_bridge_in(ca, cb) {
+            return self.pass(a, Self::centre(ca.0, ca.1), Self::centre(cb.0, cb.1)) == Some(b);
+        }
+        self.walk(a, cb) == Some(b)
+    }
+
+    /// The node that one gets to from node `a` who goes straight from `from`, which lies in it, to `to`, over
+    /// every cell the line touches: a railing must not catch him at a corner. What is in the way in the last of
+    /// them doesn't count, as in `straight`.
+    fn pass(&self, a: usize, from: Vec2, to: Vec2) -> Option<usize> {
+        let (mut at, (mut x, mut y), b) = (a, self.cell(from), self.cell(to));
+        let d = to - from;
+        let edge = |c: i32, ahead: bool| Fx::from_int((c as i64 + ahead as i64) * CELL);
+        let onto = |at: usize, c: (i32, i32)| {
+            self.step(at, c).or_else(|| {
+                let end = c == b && self.blocked(c.0, c.1);
+                end.then(|| self.node(self.level(Self::centre(c.0, c.1), self.side_of(at))))
+            })
+        };
+        while (x, y) != b {
+            let (nx, ny) = (x + (b.0 - x).signum(), y + (b.1 - y).signum());
+            // How far along the line the next edge is on either axis, both times the same factor.
+            let to_x = (edge(x, d.x > Fx::ZERO) - from.x).0.unsigned_abs() as u128 * d.y.0.unsigned_abs() as u128;
+            let to_y = (edge(y, d.y > Fx::ZERO) - from.y).0.unsigned_abs() as u128 * d.x.0.unsigned_abs() as u128;
+            let order = if nx == x {
+                std::cmp::Ordering::Greater
+            } else if ny == y {
+                std::cmp::Ordering::Less
+            } else {
+                to_x.cmp(&to_y)
+            };
+            at = match order {
+                std::cmp::Ordering::Less => onto(at, (nx, y))?,
+                std::cmp::Ordering::Greater => onto(at, (x, ny))?,
+                std::cmp::Ordering::Equal => self.cut(at, (x, y), (nx, ny))?,
+            };
+            if order != std::cmp::Ordering::Greater {
+                x = nx;
+            }
+            if order != std::cmp::Ordering::Less {
+                y = ny;
+            }
+        }
+        Some(at)
+    }
+
+    /// The node a diagonal step from node `i` in cell `c` to cell `to` leads to, if it is the same by way of
+    /// either cell beside it.
+    fn cut(&self, i: usize, c: (i32, i32), to: (i32, i32)) -> Option<usize> {
+        let j = self.step(i, to)?;
+        if self.bridges.is_empty() {
+            return (!self.blocked(to.0, c.1) && !self.blocked(c.0, to.1)).then_some(j);
+        }
+        let by = |side| self.step(i, side).and_then(|s| self.step(s, to));
+        (by((to.0, c.1)) == Some(j) && by((c.0, to.1)) == Some(j)).then_some(j)
     }
 
     /// The node in cell `b` that such a walk from node `a` ends at, if nothing is in its way.
@@ -554,13 +652,8 @@ impl Grid {
                 [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)]
             {
                 let nb = (c.0 + dx, c.1 + dy);
-                let Some(j) = self.step(i, nb) else { continue };
-                if dx != 0
-                    && dy != 0
-                    && (self.step(i, (c.0 + dx, c.1)).is_none() || self.step(i, (c.0, c.1 + dy)).is_none())
-                {
-                    continue;
-                }
+                let way = if dx != 0 && dy != 0 { self.cut(i, c, nb) } else { self.step(i, nb) };
+                let Some(j) = way else { continue };
                 let ng = g[i] + cost * toll(j);
                 if ng < g[j] {
                     g[j] = ng;

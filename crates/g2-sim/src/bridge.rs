@@ -99,7 +99,13 @@ fn lay(map: &MapDef, def: &BridgeDef) -> Vec<Laid> {
             let low = def.deck(map, at) - map.heights.ground(at) < HEADROOM;
             let gap = def.gap.binary_search(&cell).is_ok();
             let (what, shut) = match () {
-                () if across > def.width / Fx::from_int(2) - RAIL => (Cell::Ground, gap || low),
+                () if across > def.width / Fx::from_int(2) - RAIL => {
+                    if gap || low {
+                        (Cell::Rail, true)
+                    } else {
+                        (Cell::Ground, false)
+                    }
+                }
                 () if end(cell) => (Cell::End, gap),
                 () if gap || low || by_end(cell) => (Cell::Deck, true),
                 () => (Cell::Over, false),
@@ -145,7 +151,7 @@ impl Bridges {
         }
         for (b, laid) in self.state.iter().zip(&self.laid) {
             for l in laid.iter().filter(|l| !b.down && l.what != Cell::Ground) {
-                (shut[l.cell as usize], cells[l.cell as usize]) = (false, l.what);
+                (shut[l.cell as usize], cells[l.cell as usize]) = (l.what == Cell::Rail, l.what);
             }
         }
         (std::borrow::Cow::Owned(shut), cells)
@@ -281,10 +287,6 @@ impl World {
             ways.swap(1, 2);
         }
         let free = ways.into_iter().find(|&p| !self.nav.railed(here, p));
-        // Pushed to the other side of it, it has to look for another way.
-        if free != Some(to) && (self.tick() + id.index).is_multiple_of(15) {
-            self.entities.get_mut(id).unwrap().route = Route::default();
-        }
         if let Some(to) = free {
             let on = self.nav.onward(here, to);
             let e = self.entities.get_mut(id).unwrap();
