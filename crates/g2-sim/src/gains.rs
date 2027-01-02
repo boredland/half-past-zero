@@ -101,6 +101,13 @@ impl World {
         self.gains(e).filter_map(|x| if let Effect::Weapon(w) = x { Some(*w) } else { None }).last()
     }
 
+    /// What a `def` of `player`'s leaves on the ground harms, in percent of normal (`Effect::Clouds`).
+    pub(crate) fn hotter(&self, player: PlayerId, def: crate::DefId) -> i32 {
+        let more =
+            self.effects(player, def).map(|x| if let Effect::Clouds { percent } = x { percent - 100 } else { 0 });
+        100 + more.sum::<i32>()
+    }
+
     /// Hit points `e` regains a second by research.
     pub(crate) fn mending(&self, e: &Entity) -> i32 {
         self.gains(e).map(|x| if let Effect::Mend { hp } = x { hp } else { 0 }).sum()

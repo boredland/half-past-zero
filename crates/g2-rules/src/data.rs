@@ -709,7 +709,11 @@ fn weapon_table(mut t: Entry, ids: &Ids) -> Res<Weapon> {
         outer: t.get("outer", outer)?,
         clip: t.get("clip", |v| {
             let mut c = v.table()?;
-            let clip = Clip { shots: c.need("shots", Val::int)?, reload_ticks: c.need("reload", Val::time)? };
+            let clip = Clip {
+                shots: c.need("shots", Val::int)?,
+                reload_ticks: c.need("reload", Val::time)?,
+                idle_ticks: c.or("idle", 0, Val::time)?,
+            };
             c.done()?;
             Ok(clip)
         })?,
@@ -1151,6 +1155,7 @@ fn power_kind(t: &mut Entry, ids: &Ids) -> Res<PowerKind> {
             planes: t.or("planes", 1, Val::int)?,
             gap: t.or("gap", Fx::ZERO, Val::dist)?,
             count: t.or("count", 1, Val::int)?,
+            fewer: t.or("fewer", 0, Val::int)?,
             every_ticks: t.or("every", 0, Val::time)?,
             spacing: t.or("spacing", Fx::ZERO, Val::dist)?,
             fall_ticks: t.need("fall", Val::time)?,
@@ -1266,6 +1271,7 @@ fn garrison(v: &Val, ids: &Ids) -> Res<Garrison> {
         fort: t.or("fort", false, Val::bool)?,
         proof: t.or("proof", false, Val::bool)?,
         harm: t.or("harm", 100, percent)?,
+        exit_ticks: t.or("exit", 0, Val::time)?,
     };
     t.done()?;
     Ok(g)
@@ -1383,6 +1389,13 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         veterancy,
         garrison: t.get("garrison", |v| garrison(v, ids))?,
         stealth: t.or("stealth", false, Val::bool)?,
+        hides_after: t.or("hides_after", g2_sim::world::STEALTH_REVEAL_TICKS, Val::time)?,
+        sly: t.or("sly", false, Val::bool)?,
+        shows_hit: t.or("shows_hit", false, Val::bool)?,
+        immune: t.or("immune", false, Val::bool)?,
+        guards_air: t.or("guards_air", false, Val::bool)?,
+        seen_by_all: t.or("seen_by_all", Fx::ZERO, Val::dist)?,
+        refund: t.get("refund", Val::int)?,
         detection: t.or("detection", Fx::ZERO, Val::dist)?,
         abilities,
         unique: t.or("unique", false, Val::bool)?,
@@ -1542,6 +1555,8 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
         })?,
         veteran: t.or("veteran", false, Val::bool)?,
         stealth_by: t.get("stealth_by", |v| v.upgrade(ids))?,
+        ignores: t
+            .or("ignores", &[][..], |v| Ok(leak(v.array()?.iter().map(|v| v.upgrade(ids)).collect::<Res<_>>()?)))?,
         blast_by: t.get("blast_by", |v| v.upgrade(ids))?,
         blast_delay: t.or("blast_delay", 0, Val::time)?,
         better_blast: t.get("better_blast", |v| {
@@ -1638,6 +1653,7 @@ fn aura(v: &Val) -> Res<Aura> {
         rate: a.or("rate", 100, Val::int)?,
         damage: a.or("damage", 0, Val::points)?,
         kind: a.or("kind", DamageKind::Microwave, Val::kind)?,
+        own: a.or("own", false, Val::bool)?,
     };
     a.done()?;
     Ok(aura)

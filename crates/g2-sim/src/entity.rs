@@ -90,6 +90,10 @@ pub enum Order {
     AttackBridge {
         bridge: u16,
     },
+    /// Fire at the spot `at`, until told otherwise.
+    AttackGround {
+        at: Vec2,
+    },
     /// A constructor walking to an end of bridge `bridge` and repairing it there.
     RepairBridge {
         bridge: u16,
@@ -99,12 +103,13 @@ pub enum Order {
         engaged: Option<EntityId>,
     },
     /// Guard `ward`, keeping within `within` of its edge, or the spot `at` while there is none:
-    /// fight the enemy `engaged` near it, else go back to it.
+    /// fight the enemy `engaged` near it, else go back to it. With `air` only aircraft are.
     Guard {
         ward: Option<EntityId>,
         at: Vec2,
         within: Fx,
         engaged: Option<EntityId>,
+        air: bool,
     },
     /// Go after `target`, who has hit it or a friend, and whoever else is near `post`, where it
     /// stood; then go back there. Never ordered by a player (`crate::avenge`).
@@ -169,7 +174,12 @@ impl Order {
     pub fn endless(self) -> bool {
         matches!(
             self,
-            Order::Idle | Order::Hold { .. } | Order::Guard { .. } | Order::Gather { .. } | Order::Avenge { .. }
+            Order::Idle
+                | Order::Hold { .. }
+                | Order::Guard { .. }
+                | Order::AttackGround { .. }
+                | Order::Gather { .. }
+                | Order::Avenge { .. }
         )
     }
 }
@@ -284,10 +294,20 @@ pub struct Entity {
     pub idle: u32,
     /// Experience from kills; sets its rank (`World::rank`).
     pub experience: u32,
+    /// Who it has been told to attack though he is on its own side (`CommandKind::ForceAttack`).
+    pub forced: Option<EntityId>,
+    /// It is to get out of what it is inside of, by this one, as soon as the door is free.
+    pub leaves: Option<EntityId>,
+    /// The tick from which the next can get out of it (`Garrison::exit_ticks`).
+    pub exit_at: u32,
+    /// When a magazine that isn't empty is full again (`Clip::idle_ticks`); 0 while there is nothing
+    /// to fill.
+    pub refill_at: u32,
     /// The building or vehicle this unit is inside, if any. Inside it neither moves nor can be
     /// targeted; its position follows the container's.
     pub inside: Option<EntityId>,
-    /// Stealthy units: the tick until which firing keeps them revealed. `None` when not set.
+    /// Stealthy units: the tick until which what gave them away keeps them revealed (`World::reveal`).
+    /// `None` when not set.
     pub revealed_until: Option<u32>,
     /// Made a stealth unit for good (`PowerKind::Scramble`).
     pub scrambled: bool,
@@ -346,6 +366,9 @@ pub struct Entity {
     pub crew_back: u32,
     /// A tech lab's plan and the tick it takes hold (`AbilityKind::Plan`).
     pub plan: Option<(crate::defs::Plan, u32)>,
+    /// How many ticks of its work were done on each plan's parts when the lab was last given one
+    /// (`Entity::plan_parts`). For whoever draws it: no rule reads it, and it isn't hashed.
+    pub plan_had: [u32; 3],
     /// The tick from which its superweapon can be used, for a building that launches one.
     pub launch_at: Option<u32>,
     /// A building that was destroyed, or is going up again after that (`crate::holes`).
@@ -476,6 +499,7 @@ impl Entity {
         }
         let Some(clip) = w.clip else { return w.cooldown_ticks };
         self.clip_spent += 1;
+        self.refill_at = if clip.idle_ticks > 0 { tick + clip.idle_ticks } else { 0 };
         if self.clip_spent < clip.shots {
             return w.cooldown_ticks;
         }
@@ -485,6 +509,13 @@ impl Entity {
         }
         self.clip_spent = 0;
         clip.reload_ticks
+    }
+
+    /// Its magazine fills up by itself once it hasn't fired for long enough.
+    pub(crate) fn refill(&mut self, tick: u32) {
+        if self.refill_at != 0 && tick >= self.refill_at {
+            (self.clip_spent, self.refill_at) = (0, 0);
+        }
     }
 
     /// Whether it is finished and at work: neither going up nor being sold.
@@ -510,6 +541,19 @@ impl Entity {
         let d = rules.def(self.def);
         // Only what draws power is ever told whether it has it.
         (self.powered || !d.needs_power && d.drain == 0) && !self.stunned()
+    }
+
+    /// How far out the parts of a lab's three plans are at `tick`, in ticks of `PLAN_TICKS`, in the
+    /// order of `Plan`: those of the plan it had go in first, at the pace they came out.
+    pub fn plan_parts(&self, tick: u32) -> [u32; 3] {
+        use crate::defs::PLAN_TICKS;
+        let Some((plan, holds)) = self.plan else { return [0; 3] };
+        let out = (tick + PLAN_TICKS).saturating_sub(holds).min(PLAN_TICKS);
+        // Whatever it had then, it was told twice that long before the new one holds.
+        let since = (tick + 2 * PLAN_TICKS).saturating_sub(holds);
+        let mut parts = self.plan_had.map(|had| had.saturating_sub(since));
+        parts[plan as usize] = parts[plan as usize].max(out);
+        parts
     }
 
     /// Takes on `effect` from `tick`, for `effect.ticks`. One of the same kind and direction
@@ -663,6 +707,10 @@ mod tests {
             idle: 0,
             experience: 0,
             inside: None,
+            forced: None,
+            leaves: None,
+            exit_at: 0,
+            refill_at: 0,
             revealed_until: None,
             scrambled: false,
             fitted: false,
@@ -701,6 +749,7 @@ mod tests {
             crew_lost: 0,
             crew_back: 0,
             plan: None,
+            plan_had: [0; 3],
             launch_at: None,
         }
     }

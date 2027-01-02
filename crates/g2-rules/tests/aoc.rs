@@ -42,7 +42,7 @@ fn find(name: &str) -> DefId {
     rules().find(name).unwrap_or_else(|| panic!("no {name}"))
 }
 
-/// Bees get past a Shadow Tank, whose beam finds nothing in them, and past an outage.
+/// Bees get past a Shadow Tank, whose jamming finds nothing in them, and past an outage.
 #[test]
 fn nothing_jams_a_bee() {
     let forces = vec![Force::new(0, AOC_BEEKEEPER, 100, 200), Force::new(1, APA_SHADOW, 200, 200)];

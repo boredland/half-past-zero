@@ -199,6 +199,9 @@ pub fn resisted(damage: i32, kind: DamageKind, resists: &Resists) -> i32 {
 pub struct Clip {
     pub shots: u32,
     pub reload_ticks: u32,
+    /// One that isn't empty is full again after so long without a shot (`AutoReloadWhenIdle`); 0
+    /// for one that stays as it is.
+    pub idle_ticks: u32,
 }
 
 /// A weapon that fires faster the longer it keeps firing (Zero Hour's `ContinuousFire`): once
@@ -351,6 +354,9 @@ pub struct Aura {
     pub rate: i32,
     pub damage: i32,
     pub kind: DamageKind,
+    /// It does the same to whoever carries it. A speaker on a tank does: in Zero Hour it is an object
+    /// of its own, which leaves out only itself.
+    pub own: bool,
 }
 
 /// Strength in numbers, Zero Hour's `HordeUpdate`: with at least `count` of them together, each
@@ -534,6 +540,8 @@ pub struct Garrison {
     /// How much of their hit points those inside lose, in percent, when it is destroyed; whoever is left
     /// gets out (Zero Hour's `DamagePercentToUnits`). Not for a tunnel, whose network has other ways out.
     pub harm: i32,
+    /// How long after one has got out the next does (`ExitDelay`); 0: everybody at once.
+    pub exit_ticks: u32,
 }
 
 /// What a soldier's range and damage are, in percent, while he fires from a building or a Helix
@@ -724,7 +732,9 @@ impl Act {
         let fixed = matches!(role, Some(BuildingRole::Defense | BuildingRole::Bunker | BuildingRole::Civilian));
         match self {
             // Hackers at work lock their own doors.
-            Act::Capture => def.is_building() && !fixed && def.garrison.is_none_or(|g| g.only.is_empty()),
+            Act::Capture => {
+                def.is_building() && !fixed && !def.immune && def.garrison.is_none_or(|g| g.only.is_empty())
+            }
             Act::Disable { vehicle: true, .. } | Act::Tow => vehicle,
             Act::Hijack | Act::Unman => vehicle && !def.robot,
             Act::Disable { .. } => def.is_building(),
@@ -946,9 +956,25 @@ pub struct Def {
     pub veterancy: Option<Veterancy>,
     /// Units may enter it (`Garrison`); `None` for everything else.
     pub garrison: Option<Garrison>,
-    /// Hidden from enemies unless a detector of theirs is in range (the alpha's passive
-    /// stealth abilities). Firing reveals it for `STEALTH_REVEAL_TICKS`.
+    /// Hidden from enemies unless a detector of theirs is in range. Firing reveals it
+    /// (`World::reveal`).
     pub stealth: bool,
+    /// How long after what gave it away it is hidden again (Zero Hour's `StealthDelay`).
+    pub hides_after: u32,
+    /// What it does with its hands doesn't give it away (no `USING_ABILITY` in
+    /// `StealthForbiddenConditions`).
+    pub sly: bool,
+    /// A hit gives it away (`TAKING_DAMAGE` there).
+    pub shows_hit: bool,
+    /// Nobody can capture it (`IMMUNE_TO_CAPTURE`).
+    pub immune: bool,
+    /// It can be told to guard against aircraft alone (`CommandKind::GuardAir`).
+    pub guards_air: bool,
+    /// Once it stands everybody sees the ground this near to it, unless it is hidden
+    /// (`ShroudRevealToAllRange`); zero for what its enemies have to find.
+    pub seen_by_all: Fx,
+    /// What its sale pays, if that isn't a share of its price (`RefundValue`).
+    pub refund: Option<i64>,
     /// Reveals enemy stealth within this distance of its centre (the alpha's
     /// `StealthDetectionRange`); zero for everything that can't.
     pub detection: Fx,
@@ -1084,6 +1110,8 @@ pub struct Def {
     pub veteran: bool,
     /// It is hidden for good (as by `PowerKind::Scramble`) once its player has researched this.
     pub stealth_by: Option<UpgradeId>,
+    /// Upgrades that do nothing for it, though they do for what it stands in for.
+    pub ignores: &'static [UpgradeId],
     /// Its `blast` is there only once its player has researched this.
     pub blast_by: Option<UpgradeId>,
     /// How long after it is gone its `blast` goes off: at once without it.
@@ -1586,7 +1614,18 @@ pub enum PowerKind {
     /// of `count` pieces of `cargo`, one every `every_ticks` and `spacing` further on, in a line
     /// centred on its aim point; a piece takes `fall_ticks` to come down. A plane shot down
     /// before it is there brings nothing.
-    Flyby { def: DefId, planes: u32, gap: Fx, count: u32, every_ticks: u32, spacing: Fx, fall_ticks: u32, cargo: Cargo },
+    /// The last of them carries `fewer` less.
+    Flyby {
+        def: DefId,
+        planes: u32,
+        gap: Fx,
+        count: u32,
+        fewer: u32,
+        every_ticks: u32,
+        spacing: Fx,
+        fall_ticks: u32,
+        cargo: Cargo,
+    },
     /// From `delay_ticks` on, for `ticks`, a beam burns what is within `radius` of its foot,
     /// `pulses` times `damage` in all. The foot winds through the point on an S `length` long and
     /// `sway` wide to either side, along the line from the building that fires it; using the

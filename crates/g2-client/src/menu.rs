@@ -292,6 +292,7 @@ pub enum Opt {
     HudSize,
     Shake,
     Glide,
+    Retaliate,
     Sound,
     Music,
 }
@@ -677,6 +678,7 @@ impl Plugin for MenuPlugin {
                     crate::lobby::poll,
                     poll_loading,
                     saves::autosave,
+                    crate::sim::tell_retaliation,
                     watch_winner,
                     save_win,
                     crate::sketch::draw,
@@ -1580,6 +1582,7 @@ fn option_choices(s: &Settings, opt: Opt) -> (Vec<String>, usize) {
         Opt::LockMouse => on(s.lock_mouse),
         Opt::Shake => on(s.shake),
         Opt::Glide => on(s.glide),
+        Opt::Retaliate => on(s.retaliate),
         Opt::PanSpeed => ticks(&PAN_SPEEDS, s.pan_speed),
         Opt::ZoomSpeed => ticks(&ZOOM_SPEEDS, s.zoom_speed),
         Opt::ZoomModifier => of(&Modifier::ALL, s.zoom_modifier, |m| match m {
@@ -1614,6 +1617,7 @@ fn set_option(s: &mut Settings, opt: Opt, i: usize) {
         Opt::LockMouse => s.lock_mouse = i == 1,
         Opt::Shake => s.shake = i == 1,
         Opt::Glide => s.glide = i == 1,
+        Opt::Retaliate => s.retaliate = i == 1,
         Opt::PanSpeed => pick(&PAN_SPEEDS, i, &mut s.pan_speed),
         Opt::ZoomSpeed => pick(&ZOOM_SPEEDS, i, &mut s.zoom_speed),
         Opt::ZoomModifier => pick(&Modifier::ALL, i, &mut s.zoom_modifier),

@@ -152,7 +152,8 @@ In the order they were built.
    Ours: Chain Guns are at the tech lab and the Scorpion's rocket at the GLA's, since a building's menu has
    twelve places; what Zero Hour sells vehicle by vehicle for the Air Transport's bomb and Mirage's netting is
    researched once for all. `g2-rules/tests/upgrades.rs` checks what each of them does.
-   Still missing: China's radar upgrade and the GLA's fake buildings.
+   Still missing: the GLA's fake buildings. Left out on purpose: China's radar upgrade, since the minimap is always
+   on here, for every side.
 
 ## Oil derricks
 
@@ -317,6 +318,7 @@ What is ours:
 - It keeps as many collectors for a supply center as Zero Hour's does: three, the GLA six.
 - It gives the word to whoever doesn't fire unasked and has an enemy in reach. Until it did, its Sunstorm never
   fired, and the APA won 5 of 64 against the GLA.
+  It leaves with its squad as anybody else does, as Zero Hour's Nuke Cannons do with their teams.
 
 Measure it again after any change to a figure or to the AI; `G2_RULES_DIR` tries figures without
 building (docs/RULES.md):

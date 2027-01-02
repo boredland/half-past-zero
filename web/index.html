@@ -36,17 +36,17 @@
   #credit a { color: inherit; }
   #note { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 10px 18px;
     color: #f0f4f7; background: #151c24; border: 1px solid #ffffff2b; border-radius: 10px; }
-  /* Folded, the player keeps its size and plays on, cut off below its title bar. */
+  /* Folded, the player keeps its size and plays on, cut off around its title bar. */
   #tube { position: fixed; top: calc(56px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 240px;
     overflow: hidden; background: #151c24; border: 1px solid #ffffff2b; border-radius: 10px; }
-  #tube header { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; font-size: 13px;
+  #tube header { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; font-size: 13px;
     color: #a4b0bb; cursor: move; touch-action: none; }
-  #tube.folded { height: 32px; }
+  #tube.folded { width: 158px; height: 32px; }
   /* The menus keep the right end of their title line free for it. */
   #tube.menu { top: calc(10px + env(safe-area-inset-top)); }
   #tube header { height: 32px; }
-  #tube header span { flex: 1; }
   #tube svg { display: block; width: 14px; height: 14px; fill: currentColor; }
+  #tube .grip { margin-right: auto; width: 8px; }
   #tube:not(.folded) .media, #pause.playing .play, #pause:not(.playing) .stop { display: none; }
   #tube button { padding: 4px 10px; color: #f0f4f7; background: none; border: 0; }
   #tube iframe { display: block; width: 240px; height: 200px; border: 0; }
@@ -85,10 +85,10 @@
   <p id="detail"></p>
   <p id="credit">The music plays from <a href="https://www.youtube.com/playlist?list=PLamnoxId_aK0yKiJGl7Q6Z7h8F73LId_Z" target="_blank" rel="noopener">YouTube</a>, which sees that you listen and may show ads. To play without it, close its player.</p>
 </div>
-<div id="tube" hidden><header><span>Soundtrack</span>
+<div id="tube" role="group" aria-label="Soundtrack" hidden><header title="Soundtrack from YouTube: drag to move"><svg class="grip" viewBox="0 0 8 14" aria-hidden="true"><path d="M0 1h3v3H0zM5 1h3v3H5zM0 6h3v3H0zM5 6h3v3H5zM0 11h3v3H0zM5 11h3v3H5z"/></svg>
   <button id="pause" class="media" aria-label="Play"><svg viewBox="0 0 14 14"><path class="play" d="M3 1l10 6-10 6z"/><path class="stop" d="M2 1h4v12H2zM8 1h4v12H8z"/></svg></button>
-  <button id="next" class="media" aria-label="Next piece"><svg viewBox="0 0 14 14"><path d="M1 1l8 6-8 6zM10 1h3v12h-3z"/></svg></button>
-  <button id="fold" aria-controls="video"></button><button id="untube" aria-label="Close the YouTube player">✕</button></header><div id="video"></div></div>
+  <button id="next" class="media" title="Next piece" aria-label="Next piece"><svg viewBox="0 0 14 14"><path d="M1 1l8 6-8 6zM10 1h3v12h-3z"/></svg></button>
+  <button id="fold" aria-controls="video"></button><button id="untube" title="Close" aria-label="Close the YouTube player">✕</button></header><div id="video"></div></div>
 <div id="film" hidden><video playsinline></video><p>Everybody in this film is made up, and so are the pictures and voices: computers drew and spoke them.</p><button id="skip">Skip</button></div>
 <div id="wait" role="status"><h2></h2><p>Preparing the battlefield</p><div class="run"><i></i></div></div>
 <p id="note" hidden></p>
@@ -316,7 +316,8 @@
     $('fold').textContent = folded ? '▾' : '▴';
     $('fold').ariaLabel = folded ? 'Unfold the YouTube player' : 'Fold the YouTube player; it plays on';
     $('fold').ariaExpanded = !folded;
-    // Unfolded at the bottom of the window, it moves up to fit.
+    // Unfolded at the bottom or the left of the window, it moves to fit.
+    if (box.style.right) box.style.right = `${Math.max(0, Math.min(innerWidth - box.offsetWidth, parseFloat(box.style.right)))}px`;
     if (box.style.top) box.style.top = `${Math.max(0, Math.min(innerHeight - box.offsetHeight, box.offsetTop))}px`;
   };
   const keptFolded = () => { try { return localStorage.getItem('youtube-folded') === 'yes'; } catch { return false; } };
@@ -326,9 +327,8 @@
   const tubePlace = (menu) => {
     if (menu === tube.menu) return;
     const { style } = $('tube'), spot = tube.spot;
-    tube.spot = [style.left, style.top];
-    [style.left, style.top] = spot;
-    style.right = spot[0] && 'auto';
+    tube.spot = [style.right, style.top];
+    [style.right, style.top] = spot;
     tube.menu = menu;
     $('tube').classList.toggle('menu', menu);
     fold(menu || tube.resting || keptFolded());
@@ -349,12 +349,12 @@
   $('untube').onclick = () => { tubeOff(); if (started) $('game').focus(); };
   $('tube').querySelector('header').onpointerdown = (e) => {
     if (e.target.closest('button')) return;
-    const box = $('tube'), at = box.getBoundingClientRect(), [dx, dy] = [e.clientX - at.left, e.clientY - at.top];
+    const box = $('tube'), at = box.getBoundingClientRect(), [dx, dy] = [at.right - e.clientX, e.clientY - at.top];
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.onpointermove = (m) => {
       if (!m.buttons) return;
-      box.style.right = 'auto';
-      box.style.left = `${Math.max(0, Math.min(innerWidth - at.width, m.clientX - dx))}px`;
+      // By its right end, which stays where it is when the player folds.
+      box.style.right = `${Math.max(0, Math.min(innerWidth - at.width, innerWidth - m.clientX - dx))}px`;
       box.style.top = `${Math.max(0, Math.min(innerHeight - at.height, m.clientY - dy))}px`;
     };
   };

@@ -42,6 +42,14 @@ repository.
   hovers. Ours is a small four-rotor lifter. Its load is not visibly picked up or set down, and it
   starts and stops at once.
 - **Bulldozer**: the original's puffs exhaust while it works; no exhaust was seen on ours.
+- **Soldiers die by what killed them** (read, `SlowDeathBehavior` and the weapons' `DeathType`): shot, thrown by
+  a blast, burning, poisoned, run over. **Done** (`death.rs`).
+- **Soldiers show what they work at** (read, their `UNPACKING`, `RAISING_FLAG`, `FIRING_A`, `FIRING_B` and
+  `ACTIVELY_CONSTRUCTING`): a flag over what they take, a computer to hack with, charge, knife, flash bang, petrol
+  bomb, the worker's shovel. **Done** (`work.rs`); putting things away again isn't shown, as our rules give it no time.
+- **Soldiers stand and walk** (read, `IdleAnimation`, `REALLYDAMAGED`, `SPECIAL_CHEERING`): knees bend, now and then
+  one looks round, at his gun, or rests on his heels; at 35 % of his hit points he is bent and limps; the winners cheer
+  for three seconds. **Done** (`stance.rs`).
 - **Standing about**: the original's soldiers and tanks end up at different angles. Ours came out of
   the factory into a tidy row, all facing the same way.
 - **Construction**: ours is not worse. The slab, frame, scaffolding and walls closing in are more
@@ -196,7 +204,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 |---|---|---|
 | GLA holes | A destroyed GLA building leaves a hole of 500 hit points; after 20 s a free worker rebuilds it | **Done** (`holes.rs`) |
 | Salvage | A vehicle killed by a GLA salvager leaves a crate: up to two better weapons or armour, else a 25% chance of a rank, else $25-75 | **Done** (`salvage.rs`) |
-| Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, without the option to turn it off |
+| Retaliation | Hit within 200, a human player's idle units within 120 strike back and return | **Done**, with the option to turn it off |
 | Poison | Goes on for 3 s after each touch, the same damage every 0.1 s, on infantry; healing stops it | **Done** (`fire.rs`) |
 | Fire | The Inferno Cannon's shells leave burning ground, three close together a firestorm; what is flamed burns on | **Done**, for the APA's Fighters too, and the Dragon Tank's wall of fire: 120° of flames that creep outward for four seconds. The original's computer player never lays one (its script asks for it, its tanks lack the module), nor does ours |
 | Garrison | +33% range, +25% damage | **Done.** Houses, bunkers, the EU Cannon Turret (four men), the GLA's Tech Lab and the Air Transport; vehicles give nothing there either |
@@ -227,6 +235,16 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Buildings in the line of fire | Block direct shots, whosever they are and however low | **Done** (`sight.rs`), for base defences and those inside something too. Shells, planes and what is fired at them go over; a target right behind a wall can still be hit. Who is blocked drives to the nearest spot with a clear view |
 | Fog | Closes 5 s after the last look | **Done** |
 | A column that attacks | Each unit goes to the nearest spot in range where no other stands or is going to | **Done** (`World::fan_out`). Before, they drove straight at the target and queued behind the first to fire: of 12 tanks in a file 7 fired before a command center fell, now 11 do |
+| The minimap | Needs a radar: the Command Center's upgrade for China, a van for the GLA | **Different on purpose:** always on, for every side |
+| Base defences and research | Gattling Cannons fire at twice their rate from the second shot, three times from the sixth, and Chain Guns, AP Rockets and Toxin Shells are for turrets too | **Done.** Before, a building's gun neither spun up nor got anything from research |
+| China's reactors and silos | Blow up and leave radiation, 15 every 0.75 s for 30 s within 50; the Nuke Cannon leaks a little | **Done** |
+| The Helix's Gattling Cannon | A gun of its own beside the one in the nose, which finds what hides within 200 | **Done.** Before, it took the other's place and found nobody |
+| The ECM tank's beam | Reaches nothing in the air | **Done.** Before, it could be told to fire at aircraft, to no effect, and brought down the AOC's drones; those it still throws off course within 150, as it does missiles |
+| Black Napalm | A MIG gets another missile: 75 explosion, half as hot a fire again, its rack full in 2 s; the Helix's bomb burns half as hot again. The Nuke General's get nothing | **Done** |
+| Who comes by parachute, from nowhere or inside a new carrier | Is trained like whoever comes from the factory, so the generals' veterans are veterans | **Done.** Before, recruits |
+| The Infantry General | The Helix takes eight, no vehicles, and only the bunker (500, 20 s); carrier and outpost heal 2% and 1% a second, twice that with Subliminal Messaging, and quicken fire by a quarter; half the health of who is inside is lost with them; three Tank Hunters in the outpost; the Internet Center pays every 1.6 s; Black Lotus is quicker, disables from 300 for 20 s and steals 1500; the third drop brings 15 | **Done** |
+| The generals' ECM tanks | Look for vehicles to stop by themselves, unlike China's own | **Done** |
+| The Nuke General's MIG | With Tactical Nukes, from the silo, a small nuke: 150 within 50, 50 within 60, radiation for 30 s, the rack full in 2 s | **Done**, but for the shock wave. Before, half as much damage again, from the airfield |
 | Badly damaged units (below 35%) | Slower: riflemen 20 to 10, Humvee 60 to 30, Crusader 30 to 25; most of China's tanks aren't | **Done.** A formation goes at the pace of its members when whole; who is damaged falls behind |
 | Starting and stopping | Overlord, bulldozers, Nuke Cannon, helicopters take their time, and tracks turn before they drive | **Done**, but for the Overlord's quicker start with nuclear tanks |
 | Groups | Each at its own pace, unless in formation | **Done**, with the formation (Y; the original's Ctrl+F), which keeps its shape on an attack-move too. The computer's teams keep together on their way to the enemy and hunt each at its own pace, as the original's scripts have them do |
@@ -234,6 +252,39 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Emptying a garrison | A flash bang kills up to ten, flame and toxin shots two each; bunkers are proof; below 35% a house throws its men out | **Done** |
 | Veterans | From elite on 10 hit points a second, after 5 s of peace | **Done** |
 | Empty houses | Can be shot down: what goes off beside one hurts it, and Ctrl has it fired at. Nine in ten have 2000 hit points | **Done**, with 2000 for all (500 to 1500 before), and vehicles without a crew likewise. Whoever fires at a held house stops once it is left. Nobody aims at an empty one unasked |
+
+### Shared rules
+
+Read again in January 2027, each against the 1.04 data.
+
+| What | Original | Ours |
+|---|---|---|
+| Selling a supply building or a tunnel | For a figure of its own (`RefundValue`): 400, 450, 650 and 100 | **Done.** The AntiOrcCoalition's sells at China's share |
+| What can't be captured | Tunnels, the Palace, the Internet Center, base defences | **Done.** A Supply Drop Zone can be |
+| Who mends whom | A war factory any ground vehicle of its side's, an airfield any helicopter, a barracks any soldier of its player's | **Done** (`World::mends_at`). Where a helicopter has no airfield, and for boats, which 1.04 doesn't have, it is still where they are made |
+| A friend's carriers | One may get in while nobody he can see is inside; buildings and tunnels are shut to friends | **Done** |
+| Getting out | One after another from vehicles and the Internet Center, 0.1 to 0.5 s apart; all at once from houses, bunkers and tunnels | **Done.** Who is driven out or killed with it still leaves at once |
+| Hiding again | After 0 to 2.5 s by unit, counted from stopping too; some show while they are hit, some do all but shoot unseen | **Done** (`hides_after`, `sly`, `shows_hit`) |
+| Superweapons | Everybody sees them once they stand | **Done** |
+| Magazines | The Rocket Buggy's and the Comanche's rockets fill up again after a pause in the firing | **Done** |
+| Speaker on an Emperor, an Overlord or a Helix | Mends and spurs its carrier too | **Done**; a Troop Crawler's leaves it out, as the original's |
+| Force fire | Ctrl and a click: at a spot on the ground, at one's own or a friend's | **Done** (Ctrl + right click; attack-move is O now). Buildings can't, as yet |
+| Planes on guard | Circle over the post, land to load and come back; the Raptor and the MiG can be told to take aircraft alone | **Done** (K, P) |
+| Letting one man out | A button with each one's picture | **Done** |
+| Scatter | X: everybody runs four of their own radii away from the middle | **Done** (I; X is taken). Not for planes |
+| The radar | A right click sends the selection there, attack-move works there and powers can be aimed there | **Done** |
+| Force move | Alt, but left out of the retail key map | Not built: nobody has it in 1.04 |
+
+### What is seen of units and buildings
+
+| What | Original | Ours |
+|---|---|---|
+| Tracks or wheels | As the model has them: tracks leave their marks, a wheeled vehicle is thrown up as it dies | **Done.** Ours went by speed and weapon, so six lorries left tank tracks and one drone on tracks none. Springs and the sound of the engine follow the model too |
+| Vehicles on slopes | Tip with the ground, on their springs; light ones bounce | **Done.** All stood level before. Zero Hour's spring figures |
+| Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
+| Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
+| The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy
 
@@ -251,6 +302,7 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Shut down | Microwave, interference, pulse bomb, hacker, saboteur, leaflets, a change of battle plan, a crew that is gone: the engine skips every update of what is disabled, unless it is only being carried (`GameLogic::update`, `getDisabledTypesToProcess`). So units and buildings find nobody who hides (`StealthDetectorUpdate`), though they still see, superweapons neither charge nor fire (`SpecialPowerModule`), the particle beam goes out and a Scud Storm's next rockets wait, as the building fires them itself. A nuclear missile that is off is off | **Done**, one rule for all (`Entity::works`). There a disabled command center can't call its powers either; ours only stops charging them |
 | Collectors whose yard is empty | Look within 700 (the computer's 1400) of where they stand, a person's only at docks already seen, then wait by a supply center and look again. One they are sent to may lie anywhere | **Done**, with a notice when a dock runs dry. A collector whose supply center is gone waits with its load for the next |
 | Placing a building | Only in sight, on ground that varies by 10 at most, 30 from the map's edge, where the bulldozer can get to, clear of enemies and of who can't step aside. The computer needn't see the spot or get there, and takes a slope where nothing near is level | **Done** (`World::may_build`), with the reason when refused. An enemy one doesn't see doesn't count, where 1.04 gives it away |
+| Ground under a building | Levelled as the work begins to its mean height, or that in its middle if it is lower, and a cell further round; only ever lowered, and it stays level. What may be built beside it and lines of fire go by the new ground. What the map starts with levels nothing | **Done** (`World::level_ground`), but for the original's steps of 0.625 in height. The picture (`terrain/land.rs`) also fills the low side and levels the ground under what the map starts with, and shows an enemy's only once the building has been seen |
 | Superweapons | As many as one pays for, each with a timer of its own, unless "Limit Superweapons" is ticked when the match is set up: then one a player, a hole of the Scud Storm's included | **Done**, for skirmishes and network games, off at first as there; "None" on the same list is ours. The computer keeps to it |
 | What a strike shows | Who uses a power that strikes sees 250 around the point for 30 s, for the nuclear missile, the Scud Storm and carpet bombs 40 s, from the moment of the order. The particle cannon's beam clears 50 around itself on its way as well | **Done** (`reveals` in `powers.toml`), the AntiOrcCoalition's strikes too. Drops, ambushes, repairs and hacks show nothing, as there |
 | Aiming a power | A target on the ground under the pointer, as large as the power reaches, throbbing once a second, in the colour of the power | **Done** (`target.rs`, `circle` in `powers.toml`) at the original's sizes: red for harm, green for help, white for looking and guarding, gray where it can't be used. The orbital cannon also shows the way it will burn, which is ours |
@@ -265,6 +317,9 @@ The original's is a set of scripts, which we read from the game's own file.
 | Easy's attacks | A signal at about 7:00 and then every 210 s, with small teams of fixed make-up | **Done**, the same in a skirmish. Missions keep the old waves |
 | Hard's money | Given $10,000 at about 0:40 and 3:10, $15,000 at 6:30, $20,000 at 12:20 (the GLA less at first), more for its laboratories, superweapon and new supply centers | **Done**, the same in a skirmish |
 | Normal and Hard | Attack from about 3:00 every 90 s, or as soon as a first team stands; never weigh the odds | **Done:** teams of the original's make-up, five waves on Hard and four on Normal, at its times. Missions keep the old army |
+| Artillery that sets up | Nuke Cannons go to the front with the fourth and fifth wave's teams ("China H 4TH Wave Artillery F" and its like) | **Done:** the APA's Sunstorms leave with their squads. They were trained for them and then stood at home, where they also kept their squads from being made again |
+| Orders of a team | What it can't go without first (`AIPlayer::buildSpecificAITeam`) | **Done**, over all squads that are being trained. A Battle Bus used to come after every tank the others would have liked, and its eight men waited for good |
+| Where China's reactors stand | 127 or more from the other buildings but Speaker Towers (`SkirmishBuildList` in AIData.ini), so that one going up takes nothing along | **Done** for the APA's power plants and silo, as far as there is room |
 | Ways in | Middle, flank and back, by team | **Done**, along the paths the maps' authors drew (all 85 of the original's skirmish maps have them) |
 | Harassing | Hard sends teams after supply trucks | **Done** |
 | Sight | Sees everything | **Done** for teams on the attack. Whether a place is safe for a supply center or another building outside the base it tells unseen as well; powers still go only where it has been |

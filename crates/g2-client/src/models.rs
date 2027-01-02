@@ -154,6 +154,18 @@ pub enum Motion {
     Tread,
     /// A wheel of this radius, rolling with the distance the vehicle covers.
     Wheel(f32),
+    /// One that steers as well: `way` is 1 for those in front, -1 for those behind.
+    Steered {
+        radius: f32,
+        way: f32,
+    },
+    /// A missile on the rail of a gun mount (`Barrel`): gone from its shot until the next is ready.
+    Missile {
+        pivot: Vec3,
+        trunnion: Vec3,
+    },
+    /// Who rides on top, and is thrown off as it dies.
+    Rider,
     /// Part `limb` of man `k` of a model, who stands at `feet` on legs `hip` high.
     Soldier {
         k: u8,
@@ -168,6 +180,8 @@ pub enum Motion {
         bay: u8,
         leaf: Leaf,
     },
+    /// Part of what a battle plan brings out, or of what makes way for it (`Pose::plans`).
+    Plan(Stage),
     /// Part of a pump jack: its crank turns about `axle` and by a link, whose pin is `throw` from
     /// there, rocks the beam on `beam` by its end, `tail` behind.
     Pump {
@@ -177,6 +191,62 @@ pub enum Motion {
         throw: f32,
         limb: Jack,
     },
+}
+
+/// A part that is moved as a battle plan is set up or packed up, modelled as it stands once it is
+/// (`out`), or as it is without any (`!out`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Stage {
+    /// Which plans it goes by, a bit each, in the order of `g2_sim::defs::Plan`.
+    pub plans: u8,
+    /// It belongs to the plan and is stowed without it; else it gives way to the plan.
+    pub out: bool,
+    /// From when to when of the work on the plan it moves, as shares.
+    pub span: (f32, f32),
+    /// How it is stowed, or out of the way: shrunk to `size` and turned by `tilt` (axis times
+    /// radians) about `pivot`, then moved `by`.
+    pub pivot: Vec3,
+    pub size: Vec3,
+    pub tilt: Vec3,
+    pub by: Vec3,
+    /// How it moves besides.
+    pub also: Also,
+}
+
+/// What part of a plan's gear does while that is out.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Also {
+    Nothing,
+    /// It turns with the gun, about the upright through `Stage::pivot`.
+    Turret,
+    /// It is the gun, which stands on end while it is stowed (`Motion::Barrel`).
+    Barrel(Vec3),
+    /// It goes round about the upright through this point, at so many radians a second.
+    Sweep(Vec3, f32),
+}
+
+impl Stage {
+    /// What is there only for `plan`, and comes out in `span` of the work on it.
+    pub const fn of(plan: g2_sim::defs::Plan, span: (f32, f32)) -> Stage {
+        Stage { plans: 1 << plan as u8, out: true, span, ..Stage::WAY }
+    }
+
+    /// What makes way for any plan, and how is yet to be said.
+    pub const WAY: Stage = Stage {
+        plans: 0b111,
+        out: false,
+        span: (0.0, 1.0),
+        pivot: Vec3::ZERO,
+        size: Vec3::ONE,
+        tilt: Vec3::ZERO,
+        by: Vec3::ZERO,
+        also: Also::Nothing,
+    };
+
+    /// How far its plan's work is, of that on all of them.
+    pub fn share(&self, plans: [f32; 3]) -> f32 {
+        (0..3).filter(|k| self.plans >> k & 1 == 1).map(|k| plans[k]).fold(0.0, f32::max)
+    }
 }
 
 /// Which part of a pump jack a part is: the rod hangs from the beam's head.
@@ -252,11 +322,16 @@ impl Motion {
             Motion::Rotary { hub, mount } => Motion::Rotary { hub: hub * s, mount: mount.map(|(p, t)| (p * s, t * s)) },
             Motion::Flag { pole, k, len } => Motion::Flag { pole: pole * s, k, len: len * s },
             Motion::Wheel(radius) => Motion::Wheel(radius * s),
+            Motion::Steered { radius, way } => Motion::Steered { radius: radius * s, way },
+            Motion::Missile { pivot, trunnion } => Motion::Missile { pivot: pivot * s, trunnion: trunnion * s },
             Motion::Soldier { k, feet, hip, limb } => {
                 let limb = match limb {
                     Limb::Arms(y) => Limb::Arms(y * s),
                     Limb::Hold(y) => Limb::Hold(y * s),
                     Limb::Parcel(y) => Limb::Parcel(y * s),
+                    Limb::Tool(tool, y) => Limb::Tool(tool, y * s),
+                    Limb::LeftShin(knee) => Limb::LeftShin(knee * s),
+                    Limb::RightShin(knee) => Limb::RightShin(knee * s),
                     l => l,
                 };
                 Motion::Soldier { k, feet: feet * s, hip: hip * s, limb }
@@ -280,10 +355,27 @@ impl Motion {
                 };
                 Motion::Door { bay, leaf }
             }
+            Motion::Plan(st) => {
+                let also = match st.also {
+                    Also::Barrel(trunnion) => Also::Barrel(trunnion * s),
+                    Also::Sweep(hub, rate) => Also::Sweep(hub * s, rate),
+                    a => a,
+                };
+                Motion::Plan(Stage { pivot: st.pivot * s, by: st.by * s, also, ..st })
+            }
             Motion::Pump { beam, axle, tail, throw, limb } => {
                 Motion::Pump { beam: beam * s, axle: axle * s, tail: tail * s, throw: throw * s, limb }
             }
             m => m,
+        }
+    }
+
+    /// The pivot and the trunnion of a gun's barrel, or of a missile on its rail, if it is one.
+    pub fn barrel(self) -> Option<(Vec3, Vec3)> {
+        match self {
+            Motion::Barrel { pivot, trunnion } | Motion::Missile { pivot, trunnion } => Some((pivot, trunnion)),
+            Motion::Plan(Stage { pivot, also: Also::Barrel(trunnion), .. }) => Some((pivot, trunnion)),
+            _ => None,
         }
     }
 
@@ -292,14 +384,20 @@ impl Motion {
         matches!(
             self,
             Motion::Haul(Gear::Load { .. } | Gear::Slung { .. } | Gear::Held(_))
-                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. }
+                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
                 | Motion::Door { .. }
+                | Motion::Plan(Stage { out: true, .. })
         )
     }
 
     /// Whether a model standing still for its picture does without it.
     pub fn out_of_sight(self) -> bool {
-        matches!(self, Motion::Haul(Gear::Held(_)) | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_), .. })
+        matches!(
+            self,
+            Motion::Haul(Gear::Held(_))
+                | Motion::Soldier { limb: Limb::Hold(_) | Limb::Parcel(_) | Limb::Tool(..), .. }
+                | Motion::Plan(Stage { out: true, .. })
+        )
     }
 }
 
@@ -315,8 +413,13 @@ pub enum Limb {
     /// A worker's arms round a box, instead of `Arms` while he has one or bends for one, and the box.
     Hold(f32),
     Parcel(f32),
+    /// Arms with what he works with in them, instead of `Arms` while he does (`work.rs`).
+    Tool(crate::work::Tool, f32),
+    /// His thighs, and what is below the knee, which turns about that point.
     LeftLeg,
     RightLeg,
+    LeftShin(Vec3),
+    RightShin(Vec3),
 }
 
 /// Radians a second a rotor turns.
@@ -503,7 +606,9 @@ mod tests {
                 assert_eq!(def.armour, g2_sim::Armour::Infantry, "{} has no body", def.name);
                 continue;
             };
-            let hull = |m: Motion| matches!(m, Motion::Still | Motion::Tread | Motion::Wheel(_)) || def.flies();
+            let hull = |m: Motion| {
+                matches!(m, Motion::Still | Motion::Tread | Motion::Wheel(_) | Motion::Steered { .. }) || def.flies()
+            };
             let (mut wide, mut front, mut back) = (0.0_f32, 0.0_f32, 0.0_f32);
             for p in parts_for(def).iter().filter(|p| hull(p.motion)) {
                 wide = wide.max(p.at.x.abs() + p.size.x / 2.0);
@@ -546,7 +651,7 @@ mod tests {
     fn vehicles_are_drawn_as_large_as_their_hulls() {
         for def in g2_rules::rules().defs.iter().filter(|d| d.faction.is_some()) {
             let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
-            for p in parts_for(def) {
+            for p in parts_for(def).into_iter().filter(|p| !p.motion.out_of_sight()) {
                 (lo, hi) = (lo.min(p.at - p.size / 2.0), hi.max(p.at + p.size / 2.0));
             }
             let s = (hi - lo) * 4.0;

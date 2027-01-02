@@ -260,8 +260,12 @@ impl World {
                 let source = ShellSource::Blast { def: e.def };
                 self.strew(player, source, at, count, spread, trip, blast);
             }
-            (AbilityKind::Salvo { count, every_ticks, spread, speed, blast, .. }, Aim::Point(at)) => {
+            (AbilityKind::Salvo { count, every_ticks, spread, speed, mut blast, .. }, Aim::Point(at)) => {
                 let (from, def) = (e.pos, e.def);
+                let hotter = self.hotter(player, def);
+                if let Some(c) = &mut blast.cloud {
+                    c.damage = c.damage * hotter / 100;
+                }
                 for k in 0..count {
                     let spot = self.scatter(at, spread);
                     let fired = tick + 1 + k * every_ticks;
@@ -425,7 +429,10 @@ impl World {
         let e = self.entities.get(id).unwrap();
         let had = e.plan;
         let whole = self.max_hp(e);
-        self.entities.get_mut(id).unwrap().plan = Some((plan, tick + PLAN_TICKS * if had.is_some() { 2 } else { 1 }));
+        let parts = e.plan_parts(tick);
+        let e = self.entities.get_mut(id).unwrap();
+        e.plan_had = parts;
+        e.plan = Some((plan, tick + PLAN_TICKS * if had.is_some() { 2 } else { 1 }));
         self.raise_hp(id, whole);
         if had.is_none() {
             return;

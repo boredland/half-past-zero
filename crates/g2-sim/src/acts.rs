@@ -5,7 +5,7 @@
 
 use crate::defs::{Act, BuildingRole, StatusEffect, StatusKind};
 use crate::entity::{EntityId, Order, PlayerId, Route};
-use crate::world::{Event, PendingBlast, STEALTH_REVEAL_TICKS, ShellSource, World};
+use crate::world::{Event, PendingBlast, ShellSource, World};
 
 /// src: Zero Hour's `AwardXPForTriggering` for a building captured and for money stolen.
 const EXPERIENCE: u32 = 20;
@@ -47,15 +47,14 @@ impl World {
     }
 
     /// Another tick of unit `id` being at something that takes `ticks`: whether it is done. A
-    /// stealthy unit is seen at it.
+    /// stealthy unit is seen at it, unless it is `Def::sly`.
     pub(crate) fn busy(&mut self, id: EntityId, ticks: u32) -> bool {
         let tick = self.tick;
-        let stealthy = self.stealthy(self.entities.get(id).unwrap());
+        if !self.rules.def(self.entities.get(id).unwrap().def).sly {
+            self.reveal(id);
+        }
         let e = self.entities.get_mut(id).unwrap();
         e.route = Route::default();
-        if stealthy {
-            e.revealed_until = Some(tick + STEALTH_REVEAL_TICKS);
-        }
         if e.busy_until == 0 {
             e.busy_until = tick + ticks;
         }

@@ -37,12 +37,13 @@ name = "Heavy Fuel Air Bomb"
 cost = 4000
 research_time = 60
 
+# The Fighter gets another missile (src: `BlackNapalmMissileWeapon`), the rest hotter fire.
 [[upgrade]]
 id = "black_napalm"
 name = "Black Napalm"
 cost = 2000
 research_time = 45
-effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_fighter", effect = "damage", percent = 125 }, { units = ["apa_thunderfist", "apa_fighter"], effect = "clouds", percent = 150 }, { unit = "apa_dragon", effect = "clouds", percent = 125 }]
+effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_dragon", effect = "clouds", percent = 125 }, { units = ["apa_thunderfist", "apa_transport"], effect = "clouds", percent = 150 }, { unit = "apa_fighter", effect = "weapon", weapon = { damage = 75, kind = "explosion", splash = 5, outer = { damage = 50, radius = 30 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 30, damage = 7.5, every = 0.25, duration = 2.5, kind = "flame" }, storm = { count = 8, within = 100, time = 3, cloud = { radius = 90, damage = 150, every = 0.5, delay = 0.8, swells = 3, duration = 6, kind = "flame" } } } }]
 
 # The Air Transport's bomb. Ours: once for all of them; in Zero Hour each one's own, for 800.
 [[upgrade]]
@@ -117,7 +118,7 @@ id = "chain_guns"
 name = "Chain Guns"
 cost = 1500
 research_time = 45
-effects = [{ unit = "apa_gatling", effect = "damage", percent = 125 }, { unit = "apa_gatling_turret", effect = "damage", percent = 125 }, { unit = "apa_transport_gatling", effect = "damage", percent = 125 }, { unit = "apa_heavy_tank_gatling", effect = "damage", percent = 125, top = true }]
+effects = [{ unit = "apa_gatling", effect = "damage", percent = 125 }, { unit = "apa_gatling_turret", effect = "damage", percent = 125 }, { unit = "apa_transport_gatling", effect = "damage", percent = 125, top = true }, { unit = "apa_heavy_tank_gatling", effect = "damage", percent = 125, top = true }]
 
 # From the silo; Critical Mass's tanks fire worse already.
 [[upgrade]]
@@ -213,7 +214,7 @@ id = "subliminal"
 name = "Subliminal Messaging"
 cost = 500
 research_time = 40
-effects = [{ units = ["apa_tower", "apa_transport_speaker", "apa_heavy_tank_speaker"], effect = "aura", share = 200, rate = 25 }]
+effects = [{ units = ["apa_tower", "apa_transport_speaker", "apa_heavy_tank_speaker", "apa_troop_carrier", "apa_listening_post"], effect = "aura", share = 200, rate = 25 }]
 
 # Every ring of mines around a building ("mines" in abilities.toml) kills crews from now on.
 [[upgrade]]
@@ -271,7 +272,7 @@ id = "buggy_ammo"
 name = "Buggy Ammo"
 cost = 1200
 research_time = 30
-effects = [{ unit = "gla_rocket_buggy", effect = "weapon", weapon = { damage = 20, kind = "explosion", outer = { damage = 5, radius = 10 }, scatter_infantry = 20, range = 300, min_range = 50, cooldown = 0.2, clip = { shots = 12, reload = 6 }, speed = { from = 150, to = 225, gain = 675 }, missile = true } }]
+effects = [{ unit = "gla_rocket_buggy", effect = "weapon", weapon = { damage = 20, kind = "explosion", outer = { damage = 5, radius = 10 }, scatter_infantry = 20, range = 300, min_range = 50, cooldown = 0.2, clip = { shots = 12, reload = 6, idle = 6.1 }, speed = { from = 150, to = 225, gain = 675 }, missile = true } }]
 
 [[upgrade]]
 id = "worker_shoes"
@@ -321,13 +322,13 @@ cost = 2000
 research_time = 60
 effects = [{ units = ["apa_warlord", "apa_heavy_tank"], effect = "safe" }]
 
-# Critical Mass's.
+# Critical Mass's: another missile. src: `Nuke_NukeMissileWeapon`.
 [[upgrade]]
 id = "tactical_nukes"
 name = "Tactical Nukes"
 cost = 2000
 research_time = 40
-effects = [{ unit = "apa_fighter", effect = "damage", percent = 150 }]
+effects = [{ unit = "apa_fighter", effect = "weapon", weapon = { damage = 150, kind = "explosion", splash = 50, outer = { damage = 50, radius = 60 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 50, damage = 15, every = 0.75, duration = 30, kind = "radiation" } } }]
 
 # Green Wind's.
 [[upgrade]]

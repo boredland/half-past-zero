@@ -86,6 +86,31 @@ takes = 12.7
 act = { do = "steal", credits = 1000 }
 cooldown = 0
 
+# Ten Thousand's: quicker, from further away and for more. src: `Infa_ChinaInfantryBlackLotus`.
+[drilled_capture]
+name = "Capture Building"
+kind = "act"
+range = 150
+takes = 11.2
+act = { do = "capture" }
+cooldown = 0
+
+[drilled_disable]
+name = "Disable Vehicle"
+kind = "act"
+range = 300
+takes = 4
+act = { do = "disable_vehicle", lasts = 20 }
+cooldown = 0
+
+[drilled_steal]
+name = "Steal Cash"
+kind = "act"
+range = 150
+takes = 12.7
+act = { do = "steal", credits = 1500 }
+cooldown = 0
+
 # ---- APA Dragon Tank --------------------------------------------------------------------
 # A `wall`: it fires `weapon` at the ground about a point until it is told something else, its turret
 # swinging by `sweep` degrees to either side, and what each shot leaves moves on outward by `creeps` a second.
@@ -252,6 +277,15 @@ kind = "refit"
 into = "apa_transport_bunker"
 cost = 400
 takes = 15
+cooldown = 0
+
+# Ten Thousand's.
+[assault_bunker]
+name = "Battle Bunker"
+kind = "refit"
+into = "apa_transport_bunker"
+cost = 500
+takes = 20
 cooldown = 0
 
 # Its squad gets out and attacks; the badly hurt come back to be mended and go out again.

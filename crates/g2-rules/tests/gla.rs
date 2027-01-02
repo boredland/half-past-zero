@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use g2_rules::rules;
+use g2_rules::{crater_ridge, rules};
 use g2_sim::command::Aim;
 use g2_sim::defs::{AbilityKind, Act, HP_SCALE, Sabotaged, UpgradeId};
 use g2_sim::map::House;
@@ -62,7 +62,8 @@ fn a_trap_on_command_lets_enemies_pass() {
     }
 }
 
-/// Zero Hour's trap takes a second from its end to its blast, however it ends.
+/// Zero Hour's trap takes a second from its end to its blast, however it ends. Whom it hurts knows from then on
+/// that there are hidden things about, which is what makes the computer send detectors along.
 #[test]
 fn a_trap_goes_off_a_second_late() {
     let mut w = scene([Gla, Eu], &[(0, "GLA Demo Trap", 200, 200), (1, "EU Fox LRV", 200, 207)]);
@@ -70,6 +71,28 @@ fn a_trap_goes_off_a_second_late() {
     until(&mut w, S, "the trap", |w| w.entity(trap).is_none());
     let took = until(&mut w, 2 * S, "the blast", |w| all(w, P1, def("EU Fox LRV")).is_empty());
     assert!((S - 2..=S).contains(&took), "{took}");
+    assert!(w.player(P1).hit_by_stealth);
+}
+
+/// A computer that faces the GLA sends its snipers along before the first trap has gone off, for want of unarmed
+/// detectors: they see it in time. Against others they stay until somebody unseen has shot.
+#[test]
+fn the_computers_snipers_look_out_for_traps() {
+    for (enemy, goes) in [(Gla, true), (Apa, false)] {
+        let mut all_of_it = forces([enemy, Eu], &[(1, "EU Sniper", 340, 60)]);
+        all_of_it.push(Force::new(1, def("EU Aegis Tank"), 330, 70).times(4));
+        let mut w = seated(crater_ridge(), &[(enemy, None), (Eu, Some(g2_sim::AiLevel::Normal))], all_of_it).w;
+        let (sniper, tanks) = (the(&w, P1, "EU Sniper"), all(&w, P1, def("EU Aegis Tank")));
+        let to = Vec2::from_int(60, 200);
+        assert_eq!(order(&mut w, P1, CommandKind::AttackMove { units: tanks.clone(), target: to }), vec![]);
+        let mut along = false;
+        for _ in 0..5 * S {
+            w.step();
+            let order = w.entity(sniper).unwrap().order;
+            along |= matches!(order, g2_sim::Order::Guard { ward: Some(u), .. } if tanks.contains(&u));
+        }
+        assert_eq!(along, goes, "{enemy:?}");
+    }
 }
 
 /// The Rocket Site's rockets do 20 on the ground and 30 in the air; AP Rockets make that 25 and 30.
