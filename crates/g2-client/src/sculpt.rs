@@ -391,8 +391,8 @@ static MODELS: [Model; 288] = [
     model("GLA Mob (Pistol) +1", 0.85, infantry::mob_fork),
     model("GLA Mob (Pistol) +2", 0.85, infantry::mob_banner),
     model("GLA Mob (Rock)", 0.85, infantry::mob_rock),
-    model("GLA Mob (Petrol Bomb)", 0.88, infantry::mob_bottle),
-    model("GLA Mob (Petrol Bomb) +1", 0.88, infantry::mob_bottle_too),
+    model("GLA Mob (Petrol Bomb)", 0.9, infantry::mob_bottle),
+    model("GLA Mob (Petrol Bomb) +1", 0.9, infantry::mob_bottle_too),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
