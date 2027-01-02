@@ -246,18 +246,37 @@ fn who_gets_out_is_where_the_carrier_is() {
 /// Two columns that meet on a narrow bridge get past each other.
 #[test]
 fn who_meets_on_a_bridge_gets_by() {
-    let at = |x, y| Force::new(0, EU_AEGIS, x, y);
-    let men = |x, y| Force::new(0, EU_RANGER, x, y);
-    let mut w = gorge(&[at(140, 200), at(130, 200), at(250, 200), at(260, 200), men(150, 195), men(250, 195)]).w;
-    let mut all: Vec<EntityId> = all(&w, P0, EU_AEGIS);
-    all.extend(common::all(&w, P0, EU_RANGER));
-    let (west, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|&u| w.entity(u).unwrap().pos.x < Fx::from_int(180));
-    let east: Vec<_> = rest.into_iter().filter(|&u| w.entity(u).unwrap().pos.x > Fx::from_int(220)).collect();
-    assert_eq!((west.len(), east.len()), (4, 3));
-    w.submit(P0, CommandKind::Move { units: west.clone(), target: Vec2::from_int(260, 200) });
-    w.submit(P0, CommandKind::Move { units: east.clone(), target: Vec2::from_int(140, 200) });
-    until(&mut w, 90 * S, "everybody over", |w| {
-        west.iter().all(|&u| w.entity(u).unwrap().pos.x > Fx::from_int(225))
-            && east.iter().all(|&u| w.entity(u).unwrap().pos.x < Fx::from_int(175))
-    });
+    for (unit, n) in [(EU_AEGIS, 3), (EU_AEGIS, 4), (EU_RANGER, 2)] {
+        let mut forces = vec![Force::new(0, EU_CC, 60, 60), Force::new(1, GLA_CC, 350, 60)];
+        for i in 0..n {
+            let (x, y) = (i / 2 * 9, 196 + i % 2 * 8);
+            forces.extend([Force::new(0, unit, 150 - x, y), Force::new(0, unit, 250 + x, y)]);
+        }
+        let mut w = stage_on(valley(), &[Faction::Eu, Faction::Gla], &[], forces).w;
+        let at = |w: &World, u: EntityId| w.entity(u).unwrap().pos.x;
+        let (east, west): (Vec<_>, Vec<_>) =
+            all(&w, P0, unit).into_iter().partition(|&u| at(&w, u) < Fx::from_int(200));
+        w.submit(P0, CommandKind::Move { units: east.clone(), target: Vec2::from_int(270, 200) });
+        w.submit(P0, CommandKind::Move { units: west.clone(), target: Vec2::from_int(130, 200) });
+        until(&mut w, 40 * S, "everybody over", |w| {
+            east.iter().all(|&u| at(w, u) > Fx::from_int(225)) && west.iter().all(|&u| at(w, u) < Fx::from_int(175))
+        });
+    }
+}
+
+/// One who stands on a bridge and fills it holds a friend up for a few seconds, not for good.
+#[test]
+fn who_stands_on_a_bridge_does_not_close_it() {
+    let forces = vec![
+        Force::new(0, EU_CC, 60, 60),
+        Force::new(1, GLA_CC, 350, 60),
+        Force::new(0, APA_SUNSTORM, 150, 200),
+        Force::new(0, APA_SUNSTORM, 200, 200),
+    ];
+    let mut w = stage_on(valley(), &[Faction::Eu, Faction::Gla], &[], forces).w;
+    let [goes, stands] = all(&w, P0, APA_SUNSTORM)[..] else { panic!() };
+    w.submit(P0, CommandKind::Hold { units: vec![stands] });
+    w.submit(P0, CommandKind::Move { units: vec![goes], target: Vec2::from_int(260, 200) });
+    until(&mut w, 60 * S, "the other over", |w| w.entity(goes).unwrap().pos.x > Fx::from_int(230));
+    assert!(w.entity(stands).unwrap().pos.distance(Vec2::from_int(200, 200)) < Fx::from_int(6));
 }

@@ -31,6 +31,8 @@ pub const REPAIR_PERCENT_PER_SECOND: i32 = 2;
 /// A way leads under a deck that is at least this high, one of Zero Hour's cells (`LAYER_Z_CLOSE_ENOUGH_F`,
 /// 10 of its units).
 const HEADROOM: Fx = Fx::from_ratio(10, 6);
+/// So long a unit waits at a bridge for a friend who doesn't drive aside. Ours: a few seconds.
+const GIVES_UP: u32 = 4 * TICKS_PER_SECOND;
 /// How high a deck lies above the ground at its ends (`BRIDGE_FLOAT_AMT`, a quarter of a unit).
 const FLOAT: Fx = Fx::from_ratio(1, 24);
 /// How much of its width either railing takes up: Zero Hour leaves out every cell that isn't all on it.
@@ -294,25 +296,31 @@ impl World {
         }
     }
 
-    /// Whether friends `a` and `b`, on a bridge at `on` and `by`, go right through each other: two that meet
-    /// there and one of them has got nowhere for a second, as there is no room to go round. Soldiers don't
-    /// wait.
+    /// Whether friends `a` and `b`, who stand at `on` and `by`, go right through each other on a bridge or just
+    /// before one, as there is no room to go round: two that meet there once one of them has got nowhere for a
+    /// second, soldiers at once; and who has got nowhere for `GIVES_UP` through one that stands or wants to go
+    /// the same way.
     ///
-    /// src: Zero Hour's `AIUpdateInterface::blockedBy`, which does so everywhere.
+    /// src: Zero Hour's `AIUpdateInterface::blockedBy` and `setCanPathThroughUnits`, which do so everywhere.
     pub(crate) fn passes(&self, a: EntityId, on: Side, b: EntityId, by: Side) -> bool {
-        if on == Side::Ground || by == Side::Ground {
+        let deck = on != Side::Ground || by != Side::Ground;
+        if !deck && !self.nav.bridged() {
             return false;
         }
         let (a, b) = (self.entities.get(a).unwrap(), self.entities.get(b).unwrap());
-        let meet = a.vel != Vec2::ZERO && b.vel != Vec2::ZERO && a.vel.x * b.vel.x + a.vel.y * b.vel.y <= Fx::ZERO;
-        if !meet || !a.owner.zip(b.owner).is_some_and(|(a, b)| self.allied(a, b)) {
+        let (goes, comes) = (a.vel != Vec2::ZERO, b.vel != Vec2::ZERO);
+        if !(goes || comes) || !a.owner.zip(b.owner).is_some_and(|(a, b)| self.allied(a, b)) {
             return false;
         }
         let (da, db) = (self.rules.def(a.def), self.rules.def(b.def));
+        let along = a.vel.x * b.vel.x + a.vel.y * b.vel.y > Fx::ZERO;
+        let meet = goes && comes && !along;
         // Once well into each other they go on.
-        let into = a.pos.distance(b.pos) < (da.radius + db.radius) * Fx::from_ratio(3, 4);
-        let waits = |e| self.stuck_for(e) > TICKS_PER_SECOND;
-        da.body.is_none() && db.body.is_none() || into || waits(a) || waits(b)
+        let into = !along && a.pos.distance(b.pos) + Fx::from_ratio(3, 2) < da.radius + db.radius;
+        let wait = if meet { TICKS_PER_SECOND } else { GIVES_UP };
+        let go_on = into || self.stuck_for(a).max(self.stuck_for(b)) > wait;
+        let before = || self.map.bridges.iter().any(|d| d.distance(a.pos) < d.width);
+        deck && meet && da.body.is_none() && db.body.is_none() || go_on && (deck || before())
     }
 
     /// A bridge has fallen or is up again, and the grid is new: who stood on the ground where it is, is
