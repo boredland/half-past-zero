@@ -700,6 +700,8 @@ pub struct Ability {
     pub cooldown_ticks: u32,
     /// The upgrade its player needs to use it.
     pub needs: Option<UpgradeId>,
+    /// What it costs, and how long it takes, to give each of them this (`World::ability`).
+    pub bought: Option<(i64, u32)>,
 }
 
 /// The most abilities one unit has.
@@ -760,7 +762,7 @@ pub enum AbilityKind {
     Drop,
 }
 
-/// What a building can be given, each its own (`AbilityKind::Fit`).
+/// What a building, or a unit, can be given, each its own (`AbilityKind::Fit`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fitting {
     /// A plant's rods: that much more power.
@@ -769,6 +771,8 @@ pub enum Fitting {
     Netting,
     /// Mines all around it (`World::minefields`), which `better` makes neutron mines.
     Mines { better: UpgradeId },
+    /// A unit's ability that has to be bought for each (`Ability::bought`).
+    Bought,
 }
 
 /// What a unit does to one enemy with its hands (`AbilityKind::Act`).

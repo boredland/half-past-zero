@@ -69,7 +69,7 @@ fn of_power(sim: &Sim, slot: u8, at: Vec3) -> Option<Target> {
 /// An ability that is aimed at the ground; one that is done to somebody has no target of its own.
 fn of_ability(sim: &Sim, sel: &Selection, slot: u8, at: Vec3) -> Option<Target> {
     let world = &sim.world;
-    let mut kinds = sel.0.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).abilities.get(slot as usize));
+    let mut kinds = sel.0.iter().filter_map(|&id| world.ability(world.entity(id)?, slot));
     let kind = kinds.find(|a| matches!(a.kind.aim(), AbilityAim::At(_) | AbilityAim::Down))?.kind;
     let (reach, color) = match kind {
         AbilityKind::Scan { radius, .. } | AbilityKind::Clear { radius, .. } => (radius.to_f32(), LOOK),

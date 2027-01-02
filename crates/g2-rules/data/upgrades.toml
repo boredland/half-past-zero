@@ -45,13 +45,6 @@ cost = 2000
 research_time = 45
 effects = [{ unit = "apa_dragon", effect = "damage", percent = 125 }, { unit = "apa_dragon", effect = "clouds", percent = 125 }, { units = ["apa_thunderfist", "apa_transport"], effect = "clouds", percent = 150 }, { unit = "apa_fighter", effect = "weapon", weapon = { damage = 75, kind = "explosion", splash = 5, outer = { damage = 50, radius = 30 }, spares = "kin", range = 320, speed = { from = 75, to = 300, gain = 900 }, min_range = 80, targets = "both", cooldown = 0.3, clip = { shots = 2, reload = 2 }, missile = true, cloud = { radius = 30, damage = 7.5, every = 0.25, duration = 2.5, kind = "flame" }, storm = { count = 8, within = 100, time = 3, cloud = { radius = 90, damage = 150, every = 0.5, delay = 0.8, swells = 3, duration = 6, kind = "flame" } } } }]
 
-# The Air Transport's bomb. Ours: once for all of them; in Zero Hour each one's own, for 800.
-[[upgrade]]
-id = "helix_bomb"
-name = "Air Transport Bomb"
-cost = 1500
-research_time = 20
-
 # What the network center listens in on (its `taps`).
 [[upgrade]]
 id = "satellite_hack_1"
