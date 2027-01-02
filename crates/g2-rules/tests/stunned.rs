@@ -8,7 +8,7 @@ use common::*;
 use g2_rules::ids::*;
 use g2_rules::rules;
 use g2_sim::command::Reject;
-use g2_sim::defs::{AbilityKind, PowerKind};
+use g2_sim::defs::PowerKind;
 use g2_sim::mission::Force;
 use g2_sim::world::Event;
 use g2_sim::{BuildingRole, CommandKind, DefId, EntityId, Faction, Fx, Vec2, World};
@@ -88,21 +88,9 @@ fn what_is_shut_down_finds_nobody() {
     assert!(buildings >= 6 && vehicles >= 3, "{buildings} buildings, {vehicles} vehicles");
 }
 
-/// A hacker shuts a building down as well, and a new plan holds the army up for a while.
+/// A new plan holds the army up for a while, and what finds hidden ones with it.
 #[test]
-fn a_hacker_and_a_new_plan_do_the_same() {
-    let slot = |def: DefId, which: fn(&AbilityKind) -> bool| {
-        rules().def(def).abilities.iter().position(|a| which(&a.kind)).unwrap() as u8
-    };
-    let near = [Force::new(1, APA_SABOTEUR, 200, 232), Force::new(1, GLA_AGENT, 175, 200)];
-    let mut w = against(AOC_EAVESDROPPER, Faction::Apa, &near);
-    let (it, hacker) = (first(&w, P0, AOC_EAVESDROPPER), first(&w, P1, APA_SABOTEUR));
-    let hack = slot(APA_SABOTEUR, |k| matches!(k, AbilityKind::Act { act: g2_sim::defs::Act::Disable { .. }, .. }));
-    w.submit(P1, CommandKind::Ability { units: vec![hacker], slot: hack, aim: g2_sim::command::Aim::Unit(it) });
-    until(&mut w, 60 * S, "the hack", |w| w.entity(it).unwrap().stunned());
-    run(&mut w, 2);
-    assert!(!found(&w));
-
+fn a_new_plan_does_the_same() {
     let near = [Force::new(0, EU_TECH_LAB, 60, 200), Force::new(1, GLA_AGENT, 175, 200)];
     let mut w = against(EU_SENTRY, Faction::Gla, &near);
     let (it, lab) = (first(&w, P0, EU_SENTRY), first(&w, P0, EU_TECH_LAB));

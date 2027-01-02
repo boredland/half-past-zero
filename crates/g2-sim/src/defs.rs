@@ -645,7 +645,9 @@ pub enum AbilityKind {
     Act { range: Fx, ticks: u32, act: Act },
     /// The unit settles where it stands for `ticks`, then earns `credits`, by its rank, every `every` ticks
     /// until it is given another order (Zero Hour's hackers).
-    Earn { ticks: u32, credits: [i64; 4], every: u32 },
+    /// Told to do anything else once it is at it, it first packs up for `packs` ticks, half as long again or
+    /// half as long.
+    Earn { ticks: u32, credits: [i64; 4], every: u32, packs: u32 },
     /// The charges with no fuse that the unit has set (`Act::Charge`) go off.
     TouchOff,
     /// Turns what it has one way or the other on, or off again: its `Def::other` weapon in place
@@ -710,8 +712,8 @@ pub enum Act {
     /// for `ticks`.
     Sabotage { ticks: u32, credits: i64 },
     /// A charge on a building or vehicle that goes off after `fuse` ticks, or without one at
-    /// the unit's `TouchOff`.
-    Charge { fuse: Option<u32>, blast: Blast },
+    /// the unit's `TouchOff`. Whoever sets it then runs `flees` away from it.
+    Charge { fuse: Option<u32>, blast: Blast, flees: Fx },
     /// Kills an infantryman, and the unit stays hidden at it.
     Knife { damage: i32 },
     /// The unit looks like that vehicle, whosever it is, until it is about to strike.
@@ -744,7 +746,8 @@ impl Act {
             }
             Act::Disable { vehicle: true, .. } | Act::Tow => vehicle,
             Act::Hijack | Act::Unman => vehicle && !def.robot,
-            Act::Disable { .. } => def.is_building(),
+            // A computer gets into what a flag can be run up on, and no further (Zero Hour's `ActionManager`).
+            Act::Disable { .. } => Act::Capture.takes(def),
             Act::Steal { .. } => matches!(role, Some(BuildingRole::SupplyCenter)),
             Act::Sabotage { .. } | Act::Bug { .. } => def.is_building() && !fixed,
             Act::Charge { .. } => def.is_building() || vehicle,
@@ -1681,8 +1684,8 @@ pub struct Field {
     /// `(kind, percent)` statuses for enemy ground units.
     pub enemies: [Option<(StatusKind, i32)>; 2],
     pub vehicles: bool,
-    /// An electromagnetic pulse: every enemy vehicle and building within reach stands still for
-    /// `ticks`, and enemy aircraft in the air there fall.
+    /// An electromagnetic pulse: every vehicle and building within reach stands still for
+    /// `ticks`, and aircraft in the air there fall, its own side's too (Zero Hour's `EMPUpdate`).
     pub emp: bool,
 }
 
