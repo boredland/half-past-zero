@@ -69,8 +69,8 @@ const GE: [Faction; 2] = [Faction::Gla, Faction::Eu];
 const AE: [Faction; 2] = [Faction::Apa, Faction::Eu];
 const EA: [Faction; 2] = [Faction::Eu, Faction::Apa];
 
-/// A drone costs what it says, comes after 5 s, follows its vehicle, mends it up to 60% and goes
-/// with it.
+/// A drone costs what it says, comes after 5 s, follows its vehicle, mends it, all the way up once that has
+/// nothing to do, and can't be ordered about.
 #[test]
 fn a_drone_follows_mends_and_dies_with_its_vehicle() {
     let mut s = staged(EG, &[(0, "EU Aegis Tank", 200, 200), (1, "GLA Scorpion Tank", 226, 200)]);
@@ -87,9 +87,29 @@ fn a_drone_follows_mends_and_dies_with_its_vehicle() {
     run(w, 30 * S);
     let (t, d) = (w.entity(tank).unwrap(), w.entity(drone).unwrap());
     assert!(t.pos.distance(d.pos) < Fx::from_int(9), "{:?} {:?}", t.pos, d.pos);
-    assert!(hp(w, tank) >= 480 * 6 / 10 - 1, "{}", hp(w, tank));
+    until(w, 60 * S, "a whole tank", |w| hp(w, tank) == 480);
     assert_eq!(order(w, P0, CommandKind::Move { units: vec![drone], target: Vec2::from_int(10, 10) }).len(), 1);
     s.replays();
+}
+
+/// While its vehicle drives, a drone mends it only up to 60%.
+#[test]
+fn a_drone_mends_to_sixty_percent_on_the_way() {
+    let mut w = scene(EG, &[(0, "EU Aegis Tank", 60, 200), (1, "GLA Barracks", 330, 330)]);
+    let tank = the(&w, P0, "EU Aegis Tank");
+    does(&mut w, P0, tank, "Battle Drone", Aim::Here);
+    until(&mut w, 6 * S, "the drone", |w| w.drone_of(tank).is_some());
+    w.hurt(tank, 250 * HP_SCALE);
+    let mut most = 0;
+    for leg in 0..8 {
+        let target = Vec2::from_int(if leg % 2 == 0 { 120 } else { 20 }, 200);
+        order(&mut w, P0, CommandKind::Move { units: vec![tank], target });
+        for _ in 0..4 * S {
+            w.step();
+            most = most.max(hp(&w, tank));
+        }
+    }
+    assert!((288..300).contains(&most), "{most}");
 }
 
 #[test]

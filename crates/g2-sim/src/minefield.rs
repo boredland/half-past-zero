@@ -169,6 +169,7 @@ impl World {
                         kind: DamageKind::Mine,
                         outer: None,
                         spares: Spares::Side,
+                        shock: None,
                     };
                     self.burst(POWER_SOURCE, f.owner, None, at, burst, [None, None]);
                 }

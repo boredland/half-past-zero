@@ -24,7 +24,8 @@ impl World {
             return r;
         }
         let better = self.gains(e).filter_map(|x| if let Effect::Resists(r) = x { Some(r) } else { None });
-        better.last().unwrap_or(self.rules.def(e.def).resists)
+        let d = self.rules.def(e.def);
+        better.last().map_or(d.resists, |r| d.resists_bettered.unwrap_or(r))
     }
 
     /// How far `e` goes in a tick, whole and badly damaged.
@@ -134,7 +135,7 @@ impl World {
 
     /// What its hits do to whoever is in a building, and with what.
     pub(crate) fn busts(&self, e: &Entity, kind: DamageKind) -> Option<(i32, DamageKind)> {
-        self.gains(e).find_map(|x| if let Effect::Busts { damage } = x { Some((damage, kind)) } else { None })
+        self.gains(e).find_map(|x| if let Effect::Busts { damage, .. } = x { Some((damage, kind)) } else { None })
     }
 
     /// Whether the missile `shooter` fires at `target` this tick goes after its flares. Drawn as a

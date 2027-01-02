@@ -20,6 +20,8 @@ pub struct PendingDrop {
     pub at: Vec2,
     pub lands: u32,
     pub cargo: Cargo,
+    /// The rank a pilot had, and has on the ground (`crate::bail`).
+    pub rank: u8,
 }
 
 /// How far around its point a power that `reveal_ticks` lets its player see, and a beam around its foot on the
@@ -327,7 +329,7 @@ impl World {
             PowerKind::Raise { def, delay_ticks, quakes } => {
                 self.may_build(player, None, def, at, crate::fixed::Angle(0)).map_err(|_| Reject::InvalidTarget)?;
                 let lands = tick + delay_ticks;
-                self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo: Cargo::Unit(def) });
+                self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo: Cargo::Unit(def), rank: 0 });
                 for &(after, blast) in quakes {
                     self.blasts.push(PendingBlast {
                         shooter: POWER_SOURCE,
@@ -391,7 +393,7 @@ impl World {
                 Cargo::Field(field) => {
                     self.fields.push(PendingField { owner: player, slot, at, lands: lands + field.delay_ticks, field });
                 }
-                _ => self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo }),
+                _ => self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo, rank: 0 }),
             }
         }
     }
@@ -427,6 +429,11 @@ impl World {
                     let at = self.nav.free_point(d.at);
                     let id = self.spawn_owned(def, d.owner, at);
                     let def = self.entities.get(id).unwrap().def;
+                    if d.slot == crate::bail::BAILED {
+                        self.events.push(Event::GotOut { unit: id });
+                        self.promote(id, d.rank);
+                        continue;
+                    }
                     self.stats[d.owner.0 as usize].units_built += 1;
                     self.drill(id, d.owner);
                     // As it comes out of a factory.
@@ -578,6 +585,7 @@ impl World {
                 kind: w.kind,
                 outer: w.outer,
                 spares: w.spares,
+                shock: w.shock,
                 residue: shell.residue,
                 neutron: w.neutron,
                 storm: w.storm,
@@ -623,11 +631,6 @@ impl World {
 fn heading(from: Vec2, at: Vec2) -> Vec2 {
     let line = at - from;
     if line.length() < Fx::ONE { Vec2::from_int(1, 0) } else { line.scale(Fx::ONE / line.length()) }
-}
-
-/// The point `far` from `from` on the line through `to`.
-pub(crate) fn beyond(from: Vec2, to: Vec2, far: Fx) -> Vec2 {
-    from + heading(from, to).scale(far)
 }
 
 /// Where a beam is `part` of the way (0 to 1) along its S through `at`.
