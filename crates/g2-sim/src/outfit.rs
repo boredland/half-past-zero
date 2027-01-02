@@ -540,8 +540,8 @@ impl World {
         self.plans = plans;
     }
 
-    /// What goes on by itself: plants switched over wear out, hoses wash poison away, a crew's
-    /// dead are replaced, looks from above end.
+    /// What goes on by itself: plants switched over wear out, hoses wash poison away, looks
+    /// from above end.
     pub(crate) fn update_outfits(&mut self) {
         let tick = self.tick;
         self.pings.retain(|p| p.until > tick);
@@ -564,9 +564,6 @@ impl World {
                 continue;
             }
             let (pos, washes) = (e.pos, d.cleans > Fx::ZERO && e.vel == Vec2::ZERO && !e.stunned());
-            if e.crew_lost > 0 && tick >= e.crew_back {
-                self.entities.get_mut(id).unwrap().crew_lost = 0;
-            }
             if washes {
                 let end = tick + TICKS_PER_SECOND;
                 for c in self.clouds.iter_mut().filter(|c| c.from <= tick && c.until > end && foul(c.kind)) {
@@ -596,6 +593,10 @@ impl World {
                 x.sights.insert(e.id, (Fx::ZERO, Fx::ZERO));
                 continue;
             }
+            // It is the men who look out for what hides.
+            if self.crew(e).is_some_and(|c| c.0 == 0) {
+                x.sights.insert(e.id, (crate::fog::sight(self.rules, e.def, true), Fx::ZERO));
+            }
             let who = &mut x.taps[owner.0 as usize];
             if let Some(t) = d.taps.filter(|_| e.works(self.rules)) {
                 let has = |u| self.player(owner).upgrades.contains(&u);
@@ -611,26 +612,6 @@ impl World {
             }
         }
         x
-    }
-
-    /// How many of `e`'s crew stand, and of how many.
-    pub fn crew(&self, e: &Entity) -> Option<(i32, i32)> {
-        let c = self.rules.def(e.def).crew?;
-        Some(((c.men * c.hp - e.crew_lost + c.hp - 1).max(0) / c.hp, c.men))
-    }
-
-    /// `(building, damage to its men)` this tick.
-    pub(crate) fn hurt_crews(&mut self) {
-        let tick = self.tick;
-        for (id, damage) in core::mem::take(&mut self.crew_hits) {
-            let Some(before) = self.entity(id).and_then(|e| self.crew(e)) else { continue };
-            let c = self.rules.def(self.entity(id).unwrap().def).crew.unwrap();
-            let e = self.entities.get_mut(id).unwrap();
-            e.crew_lost = (e.crew_lost + damage).min(c.men * c.hp);
-            if self.crew(self.entity(id).unwrap()).unwrap().0 < before.0 {
-                self.entities.get_mut(id).unwrap().crew_back = tick + c.back_ticks;
-            }
-        }
     }
 
     /// What a gun like `id` nearby is firing at, for one with nothing in its own reach

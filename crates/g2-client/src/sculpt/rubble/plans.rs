@@ -1133,14 +1133,9 @@ fn gla_sneak_tunnel() -> Plan {
     holed(1.5, cuts, heap(60, 2.7, 4.4))
 }
 
-/// The launchers keel over, the shelter behind them drops its roof, and the ring of stones scatters.
+/// The shelter drops its roof, and the ring of stones scatters. The men fall as soldiers do (`death.rs`).
 fn gla_rocket_site() -> Plan {
-    let mut cuts = vec![
-        cut(boxed([-3.2, -1.7, -2.0, 1.9], 0.95, FAR), tip(0.05, 255.0)),
-        cut(boxed([1.3, 2.9, -2.0, 1.9], 0.95, FAR), tip(0.25, 100.0)),
-        cut(boxed([-1.0, 0.9, 1.1, 4.4], 1.15, FAR), tip(0.15, 12.0)),
-        cut(boxed([-2.4, 2.4, -5.4, -1.8], 2.15, FAR), falls(0.1, (0.4, -0.6), v(-0.3, 0.2, 0.25))),
-    ];
+    let mut cuts = vec![cut(boxed([-2.4, 2.4, -5.4, -1.8], 2.15, FAR), falls(0.1, (0.4, -0.6), v(-0.3, 0.2, 0.25)))];
     cuts.extend(staves(0.0, 0.0, 6.0, 0.95, FAR, 5, 30.0, 0.2, 0.25));
     cuts.push(rest(0.2));
     holed(1.9, cuts, heap(110, 3.4, 6.0))

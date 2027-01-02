@@ -195,9 +195,10 @@ fn raised(shape: &Shape, m: Motion) -> Shape {
 }
 
 impl Plan {
-    /// The pieces of `built` that always stand there, each with its plainer shape.
+    /// The pieces of `built` that always stand there, each with its plainer shape, without its men.
     fn stands<'a>(&'a self, built: &'a Built) -> impl Iterator<Item = (&'a Piece, &'a Shape)> {
-        built.near.iter().zip(&built.far).filter(|(p, _)| !self.gear.iter().any(|g| g.takes(p.motion)))
+        let goes = |m| matches!(m, Motion::Soldier { .. }) || self.gear.iter().any(|g| g.takes(m));
+        built.near.iter().zip(&built.far).filter(move |(p, _)| !goes(p.motion))
     }
 }
 

@@ -498,7 +498,7 @@ impl Weapon {
 
     /// `harms`, for one that is in the air or, a plane on its stand, isn't.
     pub fn harms_at(&self, def: &Def, aloft: bool) -> bool {
-        let men = def.crew.is_some_and(|c| resisted(self.damage, self.kind, c.resists) > 0);
+        let men = def.crew.is_some_and(|c| resisted(self.damage, self.kind, c.manned) > 0);
         self.targets.hits(aloft) && (self.suicidal || self.mark.is_some() || men || self.damage_to(def) > 0)
     }
 
@@ -625,6 +625,8 @@ pub struct Garrison {
     pub fort: bool,
     /// Nobody inside can be got at from outside (Zero Hour's `ImmuneToClearBuildingAttacks`).
     pub proof: bool,
+    /// But a sniper hits one of them instead of the building (the Fire Base's `HiveStructureBody`).
+    pub sniped: bool,
     /// How much of their hit points those inside lose, in percent, when it is destroyed; whoever is left
     /// gets out (Zero Hour's `DamagePercentToUnits`). Not for a tunnel, whose network has other ways out.
     pub harm: i32,
@@ -637,15 +639,29 @@ pub struct Garrison {
 pub const FORT_RANGE: i32 = 133;
 pub const FORT_DAMAGE: i32 = 125;
 
-/// The men at a building's weapon (Zero Hour's Stinger Site): `men` of `hp` each, who can be
-/// shot one by one. With each lost it does that much less damage, with the last it falls
-/// silent; everyone is replaced `back_ticks` after the last loss.
+/// The men at a building's weapon (Zero Hour's Stinger Site, `crew.rs`): each has `hp`, fires a
+/// shot of its clip, and is replaced `back_ticks` after his death.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Crew {
-    pub men: i32,
+    /// Where each stands: how far to the right of the building's middle, and how far ahead.
+    pub at: &'static [crate::fixed::Vec2],
+    /// How big around each is.
+    pub size: Fx,
     pub hp: i32,
     pub back_ticks: u32,
     pub resists: &'static Resists,
+    /// What is aimed at the building hits the nearest of them instead, if it is one of these.
+    pub passes: &'static [DamageKind],
+    /// What the building takes while a man stands, `passes` by his armour, and without one.
+    pub manned: &'static Resists,
+    pub empty: &'static Resists,
+}
+
+impl Crew {
+    /// How far from the building's middle the men's edge is, which their reach counts from.
+    pub fn rim(&self) -> Fx {
+        self.at.iter().map(|p| p.length()).max().unwrap_or(Fx::ZERO) + self.size
+    }
 }
 
 /// Enemy satellites a building listens in on (Zero Hour's `SpyVisionUpdate`): with `first`
@@ -968,6 +984,16 @@ pub struct Shock {
 }
 
 impl Burst {
+    /// Its damage `gap` from the burst; `None` out of its reach.
+    pub fn at(&self, gap: Fx) -> Option<i32> {
+        if gap <= self.radius {
+            return Some(self.damage);
+        }
+        let o = self.outer.filter(|o| gap <= o.radius)?;
+        let lost = (self.damage - o.damage) as i64 * (gap - self.radius).0 / (o.radius - self.radius).0.max(1);
+        Some(if o.fades { self.damage - lost as i32 } else { o.damage })
+    }
+
     /// How far it reaches at all.
     pub fn reach(&self) -> Fx {
         self.outer.map_or(self.radius, |o| o.radius.max(self.radius))
@@ -976,14 +1002,7 @@ impl Burst {
     /// Its damage to one with these `resists` whose edge is `gap` from the burst; `None` out of its
     /// reach or for one proof against it.
     pub fn damage_to(&self, resists: &Resists, gap: Fx) -> Option<i32> {
-        let damage = if gap <= self.radius {
-            self.damage
-        } else {
-            let o = self.outer.filter(|o| gap <= o.radius)?;
-            let lost = (self.damage - o.damage) as i64 * (gap - self.radius).0 / (o.radius - self.radius).0.max(1);
-            if o.fades { self.damage - lost as i32 } else { o.damage }
-        };
-        Some(resisted(damage, self.kind, resists)).filter(|&d| d > 0)
+        Some(resisted(self.at(gap)?, self.kind, resists)).filter(|&d| d > 0)
     }
 }
 

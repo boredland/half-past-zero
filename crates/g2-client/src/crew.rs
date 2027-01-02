@@ -44,9 +44,27 @@ pub fn shoots_from(world: &World, e: &Entity, at: SimVec2) -> (SimVec2, f32) {
     (at + SimVec2 { x: fx(off.x), y: fx(off.z) }, off.y)
 }
 
+/// Whose shot of a crew's the `nth` of a fight is: those who stand fire in turn (`Def::crew`, whose
+/// men are in the order of the model's muzzles). Of anything else it stays the `nth`.
+pub fn next_man(world: &World, shooter: g2_sim::EntityId, nth: u32) -> u32 {
+    let Some(e) = world.entity(shooter) else { return nth };
+    let standing: Vec<u32> = (0..g2_sim::crew::MEN).filter(|&k| world.mans(e, k)).map(|k| k as u32).collect();
+    if standing.is_empty() { nth } else { standing[nth as usize % standing.len()] }
+}
+
+/// Which of `e`'s crew aren't at their places, a bit for each: the dead, and everybody while it goes up.
+pub fn missing(e: &Entity) -> u8 {
+    if e.construction.is_some() || e.is_hole() {
+        return !0;
+    }
+    e.men.iter().enumerate().fold(0, |gone, (k, m)| gone | u8::from(m.back != 0) << k)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::Motion;
+    use crate::procanim::{Pose, place as place_part};
     use g2_rules::rules;
     use g2_sim::mission::{Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
     use g2_sim::{CommandKind, EntityId, Faction, PlayerId, Rules};
@@ -115,5 +133,35 @@ mod tests {
             let gap = crate::sim::to_world(from) - crate::sim::to_world(e.pos);
             assert!(gap.distance(off.with_y(0.0)) < 0.01 && up == off.y && gap.length() > 1.0, "{gap} {off}");
         }
+    }
+
+    /// A Rocket Site's men fire from their own launchers, whoever has fallen; he isn't drawn.
+    #[test]
+    fn a_dead_man_of_a_site_neither_shows_nor_fires() {
+        let id = |n: &str| rules().find(n).unwrap();
+        let (mut w, _) = manned();
+        let turret = w.entities().find(|e| e.def == id("EU Cannon Turret")).unwrap().id;
+        assert_eq!(next_man(&w, turret, 7), 7, "no crew");
+        let mut site = w.entity(turret).unwrap().clone();
+        assert_eq!(missing(&site), 0);
+        (site.men[0].back, site.men[2].back) = (900, 1_000);
+        assert_eq!(missing(&site), 0b101);
+        w.step();
+        let site = rules().def(id("GLA Rocket Site"));
+        let places = site.crew.unwrap().at;
+        let s = site.radius.to_f32();
+        let mut men = 0;
+        for p in crate::models::parts_for(site) {
+            let Motion::Soldier { k, feet, .. } = p.motion else { continue };
+            let pose = Pose { missing: 0b101, ..Pose::default() };
+            let shown = place_part(p.motion, &p.transform(), &pose).scale != Vec3::ZERO;
+            assert_eq!(shown, k == 1, "man {k}");
+            // Where the rules have him.
+            let at = places[k as usize];
+            let off = Vec2::new(feet.x, feet.z).distance(Vec2::new(at.x.to_f32(), at.y.to_f32()));
+            assert!(off < s * 0.03, "man {k} stands at {feet}, in the rules at {at:?}");
+            men |= 1 << k;
+        }
+        assert_eq!(men, 0b111);
     }
 }

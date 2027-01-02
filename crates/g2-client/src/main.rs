@@ -872,6 +872,7 @@ mod headless {
                 | crate::sim::Shot::DigIn { at }
                 | crate::sim::Shot::RunOver { at }
                 | crate::sim::Shot::Left { at, .. }
+                | crate::sim::Shot::ManDown { at, .. }
                 | crate::sim::Shot::Field { at, .. } => (at, at),
             })
             .collect();

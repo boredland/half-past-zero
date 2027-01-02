@@ -6,8 +6,9 @@
 # it stands on, [width, length]: Zero Hour's, but never less than our model, which is about square,
 # covers; one without is round. `exit`: how much ground in front of it stays free for what it trains.
 # `radius` is what shots and those who walk up to it go by. `trip`: it
-# goes off once an enemy is that near. `crew`: the men who fire its weapon, killed one by one, and how
-# long until they are replaced. `assist`: the weapon it helps with when one of its kind near it
+# goes off once an enemy is that near. `crew`: the men who fire its weapon, where each stands ([right,
+# ahead] of the middle), how long until a dead one is replaced, which kinds of damage `passes` to the
+# nearest of them instead of the building, and which it `swallows` with nobody left. `assist`: the weapon it helps with when one of its kind near it
 # fires. `overcharge`: percent of its power once switched over, and of its hit points lost a second.
 # `taps`: the enemy satellites it listens in on. `razes`: it fires at buildings that can't fight
 # without being told, for a person too (ATTACK_BUILDINGS).
@@ -251,7 +252,7 @@ faction = "eu"
 role = "defense"
 # src: FireBaseHowitzerGun, WeaponSpeed 300, MinWeaponSpeed 75, ScaleWeaponSpeed.
 weapon = { damage = 75, kind = "explosion", splash = 10, scatter_infantry = 15, range = 275, speed = { near = 75, far = 300 }, min_range = 50, cooldown = 2 }
-garrison = { capacity = 4, fires = true, fort = true, proof = true }
+garrison = { capacity = 4, fires = true, fort = true, proof = true, sniped = true }
 hp = 1000
 resists = "fire_base"
 cost = 1000
@@ -782,8 +783,8 @@ sight = 200
 detection = 150
 experience = 100
 
-# Three men with launchers fire together and load for two seconds. They are killed one by
-# one, and replaced half a minute after the last loss.
+# Three men with launchers fire together and load for two seconds. Each has his own armour and is
+# replaced half a minute after his death.
 [[building]]
 id = "gla_rocket_site"
 name = "GLA Rocket Site"
@@ -801,7 +802,7 @@ sight = 400
 detection = 200
 experience = 200
 needs = ["gla_barracks"]
-crew = { men = 3, hp = 100, back = 30, resists = "infantry" }
+crew = { men = [[0, 14], [-14, -4], [14, -3]], size = 10, hp = 100, back = 30, resists = "rocket_site_men", passes = ["small_arms", "sniper", "poison", "radiation", "stun", "microwave"], swallows = ["sniper", "poison", "stun"] }
 abilities = ["netting"]
 shows_hit = true
 razes = true

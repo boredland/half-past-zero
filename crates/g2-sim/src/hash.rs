@@ -319,7 +319,11 @@ impl World {
                 (3, e.fitting.map(|f| (f.0.0 as u64) << 32 | f.1 as u64)),
                 (4, e.rigged.map(|b| (b.damage as u64) << 32 ^ b.radius.0 as u64)),
                 (5, e.carrier.map(|c| (c.index as u64) << 32 | c.generation as u64)),
-                (6, (e.crew_lost != 0).then_some((e.crew_lost as u64) << 32 | e.crew_back as u64)),
+                (
+                    6,
+                    (e.men != [crate::crew::Man::default(); crate::crew::MEN])
+                        .then(|| e.men.iter().fold(0, |h, m| m.mix(h))),
+                ),
                 (7, e.plan.map(|p| (p.0 as u64) << 32 | p.1 as u64)),
                 (8, e.launch_at.map(u64::from)),
                 (9, e.fitted.then_some(1)),

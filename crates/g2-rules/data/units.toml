@@ -114,7 +114,7 @@ weapon = "burst_rifle"
 abilities = ["capture", "flash_bangs"]
 learns = 15
 ropes = true
-other_weapon = { damage = 35, kind = "explosion", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, empties = 10 }
+other_weapon = { damage = 35, kind = "stun", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, empties = 10 }
 
 [[unit]]
 id = "eu_rockets"

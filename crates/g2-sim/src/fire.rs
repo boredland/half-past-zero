@@ -13,7 +13,7 @@ use crate::fixed::{Angle, Fx, Vec2};
 use crate::world::{Cloud, Event, POWER_SOURCE, SLACK, TICKS_PER_SECOND, World};
 
 /// How often poison takes its toll, and how long after the last touch.
-const SICK_EVERY: u32 = TICKS_PER_SECOND / 10;
+pub(crate) const SICK_EVERY: u32 = TICKS_PER_SECOND / 10;
 const SICK_FOR: u32 = 3 * TICKS_PER_SECOND;
 /// How much has to be burnt off a thing before it catches fire, and how long it may be left alone
 /// before that starts anew.
@@ -40,11 +40,13 @@ pub(crate) struct Shot {
     pub splash: bool,
     /// Poison or fire at work, not a hit.
     pub after: bool,
+    /// At this man of the building's (`Def::crew`).
+    pub man: Option<u8>,
 }
 
 impl Shot {
     pub fn of(kind: DamageKind, shooter: EntityId, by: PlayerId, target: EntityId, damage: i32) -> Shot {
-        Shot { shooter, by, target, damage, kind, splash: false, after: false }
+        Shot { shooter, by, target, damage, kind, splash: false, after: false, man: None }
     }
 
     pub fn spread(kind: DamageKind, shooter: EntityId, by: PlayerId, target: EntityId, damage: i32) -> Shot {
@@ -61,6 +63,15 @@ pub struct Sick {
     pub until: u32,
     pub by: EntityId,
     pub owner: PlayerId,
+}
+
+impl Sick {
+    /// Of one whom `shot` has touched, and who may have been sick before.
+    pub(crate) fn new(before: Option<Sick>, shot: &Shot, tick: u32) -> Sick {
+        let soon = tick + SICK_EVERY;
+        let next = before.map_or(soon, |s| s.next.min(soon));
+        Sick { damage: shot.damage, next, until: tick + SICK_FOR, by: shot.shooter, owner: shot.by }
+    }
 }
 
 /// How close to burning a vehicle or a building is, or since when it burns. Part of the state hash.
@@ -152,8 +163,12 @@ impl World {
                     continue;
                 }
                 let damage = resisted(c.damage, c.kind, self.resists_of(e));
+                let shot = Shot::spread(c.kind, POWER_SOURCE, c.owner, e.id, damage);
+                self.shots.extend(self.at_men(e, c.at, |gap| (gap <= reach).then_some(c.damage), shot));
                 if damage > 0 {
-                    self.shots.push(Shot::spread(c.kind, POWER_SOURCE, c.owner, e.id, damage));
+                    // The cloud itself is who the nearest man is near to.
+                    let man = d.crew.filter(|w| w.passes.contains(&c.kind)).and_then(|_| self.nearest_man(e, c.at));
+                    self.shots.push(Shot { man, ..shot });
                 }
             }
         }
@@ -326,13 +341,7 @@ impl World {
         let e = self.entities.get_mut(shot.target).unwrap();
         match shot.kind {
             DamageKind::Poison if soldier && !shot.after => {
-                e.sick = Some(Sick {
-                    damage: shot.damage,
-                    next: sick.map_or(tick + SICK_EVERY, |s| s.next.min(tick + SICK_EVERY)),
-                    until: tick + SICK_FOR,
-                    by: shot.shooter,
-                    owner: shot.by,
-                });
+                e.sick = Some(Sick::new(sick, shot, tick));
             }
             DamageKind::Flame | DamageKind::ParticleBeam if burns && !soldier => {
                 let fresh = Fire { taken: 0, last: tick, since: None, by: shot.shooter, owner: shot.by };

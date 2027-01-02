@@ -361,7 +361,13 @@ pub fn leave_bodies(
     for (e, m, local, global, visible) in &parts {
         let Motion::Soldier { k, feet, .. } = m.motion else { continue };
         let Ok((r, d)) = roots.get(m.owner) else { continue };
-        if sim.world.entity(r.0).is_some() || sim.remembers(r.0) || !visible.get() || local.scale == Vec3::ZERO {
+        // One of a building's crew: the building stays, and his parts with it for who comes after him.
+        let manned = hits.0.iter().find_map(|s| match *s {
+            crate::sim::Shot::ManDown { building, man, how, .. } if (building, man) == (r.0, k) => Some(how),
+            _ => None,
+        });
+        let stays = manned.is_none() && (sim.world.entity(r.0).is_some() || sim.remembers(r.0));
+        if stays || !visible.get() || local.scale == Vec3::ZERO {
             continue;
         }
         if hits.0.iter().any(|s| matches!(*s, crate::sim::Shot::Left { man, .. } if man == r.0)) {
@@ -369,11 +375,14 @@ pub fn leave_bodies(
         }
         let model = Transform::from_matrix((global.affine() * local.compute_affine().inverse()).into());
         let fall = last.filter(|&(owner, man, _)| (owner, man) == (m.owner, k)).map(|l| l.2).unwrap_or_else(|| {
-            let hit = hits.0.iter().find_map(|s| match *s {
-                crate::sim::Shot::Hit { on: Some(on), death: Some(how), .. } if on == r.0 => Some(how),
-                _ => None,
+            let hit = manned.or_else(|| {
+                hits.0.iter().find_map(|s| match *s {
+                    crate::sim::Shot::Hit { on: Some(on), death: Some(how), .. } if on == r.0 => Some(how),
+                    _ => None,
+                })
             });
-            let ahead = (model.rotation * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z);
+            let faces = if d.pose.unit { 0.0 } else { d.pose.turret };
+            let ahead = (model.rotation * Quat::from_rotation_y(faces) * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z);
             let luck = (r.0.index as f32 * 0.618_034 + k as f32 * 0.381_966).fract();
             // Who wasn't hit has set himself off, or his side is out.
             let bomb = d.def.is_some_and(|d| {
@@ -400,7 +409,8 @@ pub fn leave_bodies(
         last = Some((m.owner, k, fall));
         let stood = model.transform_point(feet);
         let ground = sim.ground_y(stood.x, stood.z);
-        let mut part = commands.entity(e);
+        let body = if manned.is_some() { commands.entity(e).clone_and_spawn().id() } else { e };
+        let mut part = commands.entity(body);
         part.remove::<(ChildOf, Moving)>().insert((
             crate::menu::MatchEntity,
             global.compute_transform(),

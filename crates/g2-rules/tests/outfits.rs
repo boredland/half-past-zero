@@ -306,21 +306,6 @@ fn an_overcharged_plant_wears_out() {
     assert_eq!((supplied(&w), hp(&w, plant)), (plain, left));
 }
 
-/// Three men man a rocket site: with all of them dead it is silent until others come.
-#[test]
-fn a_rocket_sites_men_can_be_killed() {
-    let mut w = scene(GE, &[(0, "GLA Rocket Site", 200, 200), (1, "EU Sniper", 260, 200), (1, "EU Sniper", 260, 206)]);
-    let site = the(&w, P0, "GLA Rocket Site");
-    let men = |w: &World| w.crew(w.entity(site).unwrap()).unwrap();
-    assert_eq!(men(&w), (3, 3));
-    let snipers = all(&w, P1, def("EU Sniper"));
-    assert_eq!(order(&mut w, P1, CommandKind::Attack { units: snipers.clone(), target: site }), vec![]);
-    until(&mut w, 60 * S, "their deaths", |w| men(w).0 == 0);
-    assert!(hp(&w, site) > 500, "the site itself stands: {}", hp(&w, site));
-    order(&mut w, P1, CommandKind::Move { units: snipers, target: Vec2::from_int(390, 390) });
-    until(&mut w, 31 * S, "new men", |w| men(w).0 == 3);
-}
-
 /// A bunker is proof against all that empties a house (`fire.rs`).
 #[test]
 fn nobody_is_got_out_of_a_bunker() {

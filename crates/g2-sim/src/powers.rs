@@ -626,7 +626,14 @@ impl World {
         let reach = b.width(self.tick);
         self.leave(b.owner, b.foot, leaves, None);
         for e in self.entities.iter() {
-            if self.hurts(e) && e.about() && e.pos.distance(b.foot) <= reach {
+            if !self.hurts(e) || !e.about() {
+                continue;
+            }
+            // By the middle of each, a man at a building's weapon like everybody else.
+            let size = self.rules.def(e.def).crew.map_or(Fx::ZERO, |c| c.size);
+            let men = |gap| (gap + size <= reach).then_some(damage);
+            self.shots.extend(self.at_men(e, b.foot, men, Shot::spread(kind, POWER_SOURCE, b.owner, e.id, 0)));
+            if e.pos.distance(b.foot) <= reach {
                 let damage = crate::defs::resisted(damage, kind, self.resists_of(e));
                 if damage > 0 {
                     self.shots.push(Shot::spread(kind, POWER_SOURCE, b.owner, e.id, damage));

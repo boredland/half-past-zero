@@ -218,6 +218,15 @@ pub enum Event {
         target: Option<EntityId>,
         at: Vec2,
     },
+    /// Man `man` of `building`'s crew (`Def::crew`), who stood at `at`, is dead of harm of this
+    /// `kind`. Output only.
+    ManDown {
+        building: EntityId,
+        man: u8,
+        shooter: EntityId,
+        kind: crate::defs::DamageKind,
+        at: Vec2,
+    },
     /// `by` ran over `man` at `at`; the `Hit` follows. Output only.
     RunOver {
         by: EntityId,
@@ -617,8 +626,6 @@ pub struct World {
     /// Bugged buildings, in order of bugging, and what volleys have still to send (`crate::sent`).
     pub(crate) bugs: Vec<crate::sent::Bug>,
     pub(crate) launches: Vec<crate::sent::Launch>,
-    /// Harm to the men at a building's weapon this tick (`Def::crew`), applied with the shots.
-    pub(crate) crew_hits: Vec<(EntityId, i32)>,
     /// Each player's battle plans in force. A pure function of hashed state, so not hashed.
     pub(crate) plans: Vec<crate::outfit::Plans>,
     /// What each player sees and has explored (index = player). Updated every tick before
@@ -804,7 +811,6 @@ impl World {
             looks: Vec::new(),
             bugs: Vec::new(),
             launches: Vec::new(),
-            crew_hits: Vec::new(),
             plans: Vec::new(),
             visions: setup.players.iter().map(|_| vision.clone()).collect(),
             stats: vec![Stats::default(); setup.players.len()],
@@ -953,8 +959,7 @@ impl World {
             rigged: None,
             carrier: None,
             mob: None,
-            crew_lost: 0,
-            crew_back: 0,
+            men: Default::default(),
             plan: None,
             plan_had: [0; 3],
             launch_at: None,
@@ -1714,7 +1719,7 @@ impl World {
         self.step_minefields();
         self.radiate();
         self.scorch();
-        self.hurt_crews();
+        self.update_crews();
         self.run_over();
         self.resolve_shots();
         self.quit_houses();
@@ -4148,10 +4153,10 @@ impl World {
                 (p, if arrived || self.slot_taken(id, p, post) { Order::Idle } else { order })
             }
             Order::Attack { target } | Order::Avenge { target: Some(target), .. } => {
-                match (weapon, self.quarry(id, target).map(|t| (t.pos, t.def, self.aloft(t)))) {
+                match (weapon, self.quarry(id, target).map(|t| (t.pos, t.def, self.aloft(t), t))) {
                     // A weapon that can't reach the target's domain (a tank at a helicopter) drops
                     // the order, as an attack order on it is refused in the first place.
-                    (Some(w), Some((tpos, tdef, flying))) if w.harms_at(self.rules.def(tdef), flying) => {
+                    (Some(w), Some((tpos, tdef, flying, t))) if self.can_harm(&w, t) => {
                         let gap = tpos.distance(pos) - self.rules.def(tdef).radius;
                         let reach = w.range_vs(flying).unwrap_or(Fx::ZERO);
                         match deploy {
@@ -4177,7 +4182,7 @@ impl World {
                         }
                     }
                     // Unarmed itself, it takes those inside near enough.
-                    (_, Some((tpos, tdef, _))) if let Some(reach) = self.reach_inside(id, target) => {
+                    (_, Some((tpos, tdef, ..))) if let Some(reach) = self.reach_inside(id, target) => {
                         let hidden = self.view_blocked(id, target);
                         let near = self.rules.def(tdef).radius + if hidden { Fx::ZERO } else { reach - SLACK };
                         (self.approach(id, tpos, near, speed).0, order)
@@ -4362,10 +4367,7 @@ impl World {
         let use_second = match order {
             Order::AttackGround { .. } => !a.targets.hits(false),
             Order::Attack { target } | Order::Avenge { target: Some(target), .. } => {
-                self.entities.get(target).is_some_and(|t| {
-                    let (d, aloft) = (self.rules.def(t.def), self.aloft(t));
-                    !a.harms_at(d, aloft) && b.harms_at(d, aloft)
-                })
+                self.entities.get(target).is_some_and(|t| !self.can_harm(&a, t) && self.can_harm(&b, t))
             }
             _ => near(a).is_none() && near(b).is_some(),
         };
@@ -4541,9 +4543,15 @@ impl World {
         }
         for w in gun.into_iter().chain(d.second) {
             let mut w = self.unit_weapon(e, w);
-            w.range += d.radius;
-            w.air_range = w.air_range.map(|r| r + d.radius);
-            (w.damage, w.air_damage) = (w.damage * standing / men, w.air_damage.map(|a| a * standing / men));
+            let rim = d.crew.map_or(d.radius, |c| c.rim());
+            w.range += rim;
+            w.air_range = w.air_range.map(|r| r + rim);
+            // A shot for each man who stands, and as long from the first to the next first.
+            w.clip = w.clip.map(|c| crate::defs::Clip {
+                shots: c.shots * standing as u32 / men as u32,
+                reload_ticks: c.reload_ticks + w.cooldown_ticks * (c.shots * (men - standing) as u32 / men as u32),
+                ..c
+            });
             // It finishes turning onto one target before it looks at another.
             let on = e.laying.filter(|&t| self.in_reach(owner, t, e.pos, w, Fx::ZERO) && !self.blocked(id, t, w));
             let all = d.razes || !self.is_human(owner);
@@ -4690,7 +4698,7 @@ impl World {
             let gap = (e.pos.distance(pos) - self.girth(e, pos)).max(Fx::ZERO);
             e.inside.is_none()
                 && self.sees(owner, e)
-                && w.harms_at(d, aloft)
+                && self.can_harm(&w, e)
                 && gap >= w.min_range
                 && w.range_vs(aloft).is_some_and(|r| gap <= if d.floats { r } else { r + extra })
         })
@@ -4753,7 +4761,10 @@ impl World {
             if aloft && (notices.is_some_and(|n| gap > n) || self.outside(e).is_some()) {
                 continue;
             }
-            if gap > reach || gap < near || !w.harms_at(d, aloft) || !self.sees(owner, e) {
+            if gap > reach || gap < near || !self.can_harm(&w, e) || !self.sees(owner, e) {
+                continue;
+            }
+            if self.nobody_there(e, w.kind) {
                 continue;
             }
             // Nothing to jam on a fibre.
@@ -5174,8 +5185,12 @@ impl World {
             let resists = self.resists_of(self.entities.get(target).unwrap());
             self.shots
                 .push(Shot { splash: flown, ..Shot::of(w.kind, shooter, owner, target, w.damage_on(resists, flying)) });
-            if let Some(c) = tdef.crew {
-                self.crew_hits.push((target, crate::defs::resisted(w.damage, w.kind, c.resists).min(c.hp)));
+            if tdef.crew.is_some() && (w.splash > Fx::ZERO || w.outer.is_some()) {
+                // What flies bursts where it meets the building, not in its middle.
+                let (t, from) = (self.entities.get(target).unwrap(), self.entities.get(shooter).map(|s| s.pos));
+                let edge = from.filter(|_| flown).map_or(at, |from| at.step_toward(from, self.girth(t, from)));
+                let men = self.burst_at_men(t, edge, w.burst(), Shot::spread(w.kind, shooter, owner, target, 0));
+                self.shots.extend(men);
             }
         }
         if w.jolt > 0 && w.jolt_radius > Fx::ZERO {
@@ -5272,14 +5287,9 @@ impl World {
             if spared && e.owner.is_some_and(|o| self.allied(owner, o)) {
                 continue;
             }
-            let d = self.rules.def(e.def);
             let gap = e.pos.distance(at) - self.girth(e, at);
-            if let Some(c) = d.crew
-                && let Some(damage) = burst.damage_to(c.resists, gap)
-            {
-                // Everyone there takes it, each no more than he can.
-                self.crew_hits.push((e.id, damage.min(c.hp) * c.men));
-            }
+            let shot = Shot::spread(burst.kind, shooter, owner, e.id, 0);
+            self.shots.extend(self.burst_at_men(e, at, burst, shot));
             if let Some(damage) = burst.damage_to(self.resists_of(e), gap) {
                 self.shots.push(Shot::spread(burst.kind, shooter, owner, e.id, damage));
             }
@@ -5387,6 +5397,8 @@ impl World {
                 if !near || e.pos.distance(b.pos) - d.radius > a.radius {
                     continue;
                 }
+                let men = |gap| (gap <= a.radius).then_some(a.damage);
+                self.shots.extend(self.at_men(e, b.pos, men, Shot::spread(a.kind, b.id, owner, e.id, 0)));
                 let damage = crate::defs::resisted(a.damage, a.kind, self.resists_of(e));
                 if damage > 0 {
                     self.shots.push(Shot::spread(a.kind, b.id, owner, e.id, damage));
@@ -5777,6 +5789,7 @@ impl World {
     /// land their hit. `killed` is reported once, by the shot that took the target to zero.
     fn resolve_shots(&mut self) {
         for shot in core::mem::take(&mut self.shots) {
+            let Some(shot) = self.pass_on(shot) else { continue };
             let Shot { shooter, by, target, damage, kind, splash, after, .. } = shot;
             let Some(t) = self.entities.get(target).filter(|t| !t.unharmed()) else { continue };
             let held = t.owner.is_some_and(|o| self.plans(o)[1]) && crate::outfit::drilled(self.rules.def(t.def));
@@ -5812,15 +5825,12 @@ impl World {
             let rank = rank_for(self.rules.def(t.def).veterancy, t.experience);
             let (victim, def, finished) = (t.owner, t.def, t.is_complete());
             let hostile = self.hostile(by, victim);
-            if let Some(v) = victim
-                && hostile
-                && damage > 0
-                && self.entities.get(shooter).is_some_and(|s| self.rules.def(s.def).stealth)
-            {
-                self.players[v.0 as usize].hit_by_stealth = true;
-            }
+            self.caught_unseen(shooter, by, victim, damage);
             let target_def = def;
             self.events.push(Event::Hit { shooter, target, at, damage, kind, killed, splash, target_def, by, victim });
+            if killed {
+                self.crew_dies(target, shooter);
+            }
             let (def, rank) = mob.map_or((def, rank), |m| (self.entities.get(m).unwrap().def, 0));
             if let Some(m) = mob {
                 self.entities.get_mut(m).unwrap().hp = 0;
@@ -5843,6 +5853,14 @@ impl World {
                     self.leave_crate(shooter, by, def, at);
                 }
             }
+        }
+    }
+
+    /// `victim` learns that enemies who hide are about, if one of `by`'s has just done harm.
+    pub(crate) fn caught_unseen(&mut self, shooter: EntityId, by: PlayerId, victim: Option<PlayerId>, damage: i32) {
+        let hides = self.entities.get(shooter).is_some_and(|s| self.rules.def(s.def).stealth);
+        if let Some(v) = victim.filter(|_| hides && damage > 0 && self.hostile(by, victim)) {
+            self.players[v.0 as usize].hit_by_stealth = true;
         }
     }
 
