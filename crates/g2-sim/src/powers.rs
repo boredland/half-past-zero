@@ -326,10 +326,22 @@ impl World {
                 let victim = Some(self.hacked_at(player, at).ok_or(Reject::InvalidTarget)?);
                 self.steal(player, victim, credits);
             }
-            PowerKind::Raise { def, delay_ticks } => {
+            PowerKind::Raise { def, delay_ticks, quakes } => {
                 self.may_build(player, None, def, at, crate::fixed::Angle(0)).map_err(|_| Reject::InvalidTarget)?;
                 let lands = tick + delay_ticks;
                 self.drops.push(PendingDrop { owner: player, slot, at, lands, cargo: Cargo::Unit(def), rank: 0 });
+                for &(after, blast) in quakes {
+                    self.blasts.push(PendingBlast {
+                        shooter: POWER_SOURCE,
+                        owner: player,
+                        source: ShellSource::Blast { def },
+                        at,
+                        lands: tick + after,
+                        blast,
+                        on: None,
+                        launch: None,
+                    });
+                }
             }
             PowerKind::Scramble { radius } => {
                 for e in self.entities.iter_mut() {

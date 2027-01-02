@@ -38,7 +38,7 @@ impl Ai {
         let known = world.vision(self.player).memory.iter();
         let boats = world.entities().filter(|e| {
             let me = self.player;
-            world.rules.def(e.def).floats && e.hp > 0 && world.hostile(me, e.owner) && world.attackable(me, e.id)
+            world.rules.def(e.def).floats && e.hp > 0 && world.known_foe(me, e) && world.attackable(me, e.id)
         });
         let price = |d: &Def| d.cost.credits.max(1);
         let boats = boats.map(|e| Mark { id: e.id, pos: e.pos, water: e.pos, price: price(world.rules.def(e.def)) });
