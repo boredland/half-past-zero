@@ -32,11 +32,14 @@ enum Look {
     Plain,
     Geared(u8),
     Hole,
+    /// A cycle whose rider has got off.
+    Left,
 }
 
 impl Look {
-    fn of(e: &g2_sim::Entity) -> Look {
+    fn of(world: &g2_sim::World, e: &g2_sim::Entity) -> Look {
         match e.gear {
+            _ if e.owner.is_none() && world.ridden(e) => Look::Left,
             _ if e.is_hole() => Look::Hole,
             0 => Look::Plain,
             _ if e.disguise.is_some() => Look::Plain,
@@ -670,8 +673,8 @@ impl Assets3d {
                 self.stocked.push((f, snow));
                 world.rules.defs.iter().filter(|d| d.faction == f).for_each(|d| self.stock(d, snow, meshes));
                 if f == Some(Faction::Gla) {
-                    self.sculpts.stock(crate::sculpt::HOLE, false, meshes);
-                    self.sculpts.stock(crate::sculpt::CRATE, false, meshes);
+                    use crate::sculpt::{CRATE, HOLE, RIDERLESS};
+                    [HOLE, CRATE, RIDERLESS].iter().for_each(|m| self.sculpts.stock(m, false, meshes));
                 }
                 if f.is_none() && self.alpha.is_empty() {
                     sim.town.models().into_iter().for_each(|m| self.sculpts.stock_model(m, snow, meshes));
@@ -1120,8 +1123,9 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     // A drone on a fibre has a look of its own.
     let wired = e.sent.as_ref().is_some_and(|s| s.wired) && def.name == "AOC FPV Drone";
     let wired = wired.then(|| crate::sculpt::model_of(crate::sculpt::WIRED_FPV)).flatten();
-    let geared = match Look::of(e) {
+    let geared = match Look::of(&sim.world, e) {
         Look::Geared(g) => crate::sculpt::geared(def.name, g),
+        Look::Left => crate::sculpt::model_of(crate::sculpt::RIDERLESS),
         _ => None,
     };
     let on = crate::worn::on(&sim.world, e);
@@ -1142,7 +1146,7 @@ fn spawn_entity(commands: &mut Commands, assets: &Assets3d, sim: &Sim, e: &g2_si
     let mut root = commands.spawn((
         crate::menu::MatchEntity,
         SimRef(e.id),
-        Made(what, owner, Look::of(e), on),
+        Made(what, owner, Look::of(&sim.world, e), on),
         crate::procanim::Drive::new(e.id),
         Transform::from_translation(sim.to_world(e.pos) + Vec3::Y * flight_height(sim, e)).with_rotation(
             // A plane comes into view on its course.
@@ -1334,7 +1338,7 @@ fn sync_entities(
         if (sim.sees(e) || e.disguise.is_some())
             && let Some(&old) = mirror.0.get(&e.id)
             && made.get(old).is_ok_and(|&Made(what, owner, look, on)| {
-                (what, owner) != sim.looks(e) || look != Look::of(e) || on != crate::worn::on(world, e)
+                (what, owner) != sim.looks(e) || look != Look::of(world, e) || on != crate::worn::on(world, e)
             })
         {
             commands.entity(old).despawn();

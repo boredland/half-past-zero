@@ -714,7 +714,8 @@ fn posted(world: &World, e: &Entity) -> bool {
 
 /// Whether there is somebody inside `e`, or it is one they shoot from.
 fn carries(world: &World, e: &Entity) -> bool {
-    world.rules.def(e.def).garrison.is_some_and(|g| g.fires || world.entities().any(|m| m.inside == Some(e.id)))
+    !world.ridden(e)
+        && world.rules.def(e.def).garrison.is_some_and(|g| g.fires || world.entities().any(|m| m.inside == Some(e.id)))
 }
 
 /// Has `units` fight their way to `target`; the unarmed just go.

@@ -1126,6 +1126,8 @@ pub struct Def {
     pub within: Angle,
     /// Who is inside when it leaves the factory or is finished, and how many.
     pub payload: Option<(DefId, u32)>,
+    /// Who can ride it, by their side's def, and which def it is with each (`crate::riders`).
+    pub riders: &'static [(DefId, DefId)],
     /// It has its weapon only once its player has researched this.
     pub armed_by: Option<UpgradeId>,
     /// What it leaves standing where it is destroyed, its occupants inside (the Battle Bus).
@@ -1952,6 +1954,13 @@ impl Rules {
     /// Whether `group`, a list of the sides' defs, names `def` or what it stands in for.
     pub fn names(&self, group: &[DefId], def: DefId) -> bool {
         group.contains(&self.kind(def))
+    }
+
+    /// What a new `def` of a player under `general` is once its rider is on it (`Def::riders`).
+    pub fn manned(&self, general: Option<GeneralId>, def: DefId) -> DefId {
+        let d = self.def(def);
+        let first = d.payload.and_then(|p| d.riders.iter().find(|r| r.0 == self.kind(p.0)));
+        first.map_or(def, |r| self.own(general, r.1))
     }
 
     pub fn mission(&self, id: crate::mission::MissionId) -> &crate::mission::Mission {

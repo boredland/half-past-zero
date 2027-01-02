@@ -17,7 +17,9 @@ impl World {
     /// Whether `vehicle` stands about with its crew dead (`Act::Unman`), for any infantry to get
     /// into (`CommandKind::Garrison`).
     pub fn crewless(&self, vehicle: EntityId) -> bool {
-        self.entities.get(vehicle).is_some_and(|v| v.owner.is_none() && v.hp > 0 && self.rules.def(v.def).is_unit())
+        let left = |v: &crate::Entity| v.owner.is_none() && v.hp > 0 && self.rules.def(v.def).is_unit();
+        // One without its rider is about to fall over.
+        self.entities.get(vehicle).is_some_and(|v| left(v) && !self.ridden(v))
     }
 
     /// Whether one of `player`'s can do `act`, for which the target need not be an enemy's
@@ -175,6 +177,9 @@ impl World {
                 self.hand_over(target, Some(player));
                 self.spend(unit);
             }
+            Act::Unman if self.ridden(self.entities.get(target).unwrap()) => {
+                self.unseat(target, player, unit, crate::defs::DamageKind::Sniper)
+            }
             Act::Unman => self.hand_over(target, None),
             Act::Tow => self.hand_over(target, Some(player)),
             Act::Bug { ticks } => self.bug(player, target, ticks),
@@ -291,7 +296,11 @@ impl World {
 
     /// `id` changes sides: whoever is in it gets out, what it was making or doing is dropped.
     pub(crate) fn hand_over(&mut self, id: EntityId, to: Option<PlayerId>) {
-        self.evacuate(id);
+        // Whoever rides it goes along.
+        match to.and_then(|_| self.rider_of(id)).filter(|_| self.ridden(self.entities.get(id).unwrap())) {
+            Some(rider) => self.entities.get_mut(rider).unwrap().owner = to,
+            None => self.evacuate(id),
+        }
         if to.is_none() {
             self.abandon(id);
         }

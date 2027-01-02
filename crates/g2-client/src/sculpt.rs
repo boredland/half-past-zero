@@ -86,6 +86,9 @@ pub const WIRED_FPV: &str = "AOC FPV Drone (Fibre)";
 pub const HOLE: &str = "GLA Hole";
 pub const CRATE: &str = "Salvage Crate";
 
+/// A Combat Cycle whose rider has got off.
+pub const RIDERLESS: &str = "GLA Combat Cycle (Left)";
+
 /// The model of the def called `name` once it has made something of `gear` salvage crates.
 pub fn geared(name: &str, gear: u8) -> Option<u16> {
     MODELS
@@ -100,7 +103,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 275] = [
+static MODELS: [Model; 282] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -377,6 +380,13 @@ static MODELS: [Model; 275] = [
     model("GLA Rocket Site +Nets", 5.62, extras::nets_site),
     model("GLA Technical +Open", 2.76, gla_vehicles::technical_open),
     model("GLA Technical +Lorry", 2.76, gla_vehicles::technical_lorry),
+    model(RIDERLESS, 1.98, gla_vehicles::cycle_alone),
+    model("GLA Combat Cycle (Worker)", 1.98, gla_vehicles::cycle_worker),
+    model("GLA Combat Cycle (RPG Trooper)", 1.98, gla_vehicles::cycle_rpg),
+    model("GLA Combat Cycle (Agent)", 1.98, gla_vehicles::cycle_agent),
+    model("GLA Combat Cycle (Terrorist)", 1.98, gla_vehicles::cycle_terrorist),
+    model("GLA Combat Cycle (Hijacker)", 1.98, gla_vehicles::cycle_hijacker),
+    model("GLA Combat Cycle (Saboteur)", 1.98, gla_vehicles::cycle_saboteur),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
@@ -698,7 +708,7 @@ pub fn nozzles(name: &str, r: f32) -> Vec<Vec3> {
 /// Whose materials sculpted model `model` is drawn in, whoever holds it.
 pub fn faction(model: u16) -> Option<Faction> {
     let name = MODELS[model as usize].name;
-    if [HOLE, CRATE].contains(&name) {
+    if [HOLE, CRATE, RIDERLESS].contains(&name) {
         return Some(Faction::Gla);
     }
     def(plain(name))?.faction
@@ -1977,7 +1987,7 @@ mod tests {
             // Some are a second look of a plain one.
             let def = def(plain(name));
             assert!(
-                def.is_some() || MODELS[k].body.is_some() || [HOLE, CRATE].contains(&name),
+                def.is_some() || MODELS[k].body.is_some() || [HOLE, CRATE, RIDERLESS].contains(&name),
                 "no def is called {name}"
             );
             let radius = def.map_or(MODELS[k].radius, |d| d.radius.to_f32());

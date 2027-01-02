@@ -50,6 +50,8 @@ pub struct Drive {
     phase: f32,
     last: Option<Vec3>,
     seen: Option<f32>,
+    /// How far a cycle has tipped over, which it does once nobody is on it. Radians.
+    bank: f32,
     /// How the hull rocks on its springs, and the shot that last rocked it.
     rock: Rock,
     /// How it lies on the ground, where it last stood and facing where that was looked up, and what it
@@ -302,6 +304,7 @@ impl Drive {
             phase,
             last: None,
             seen: None,
+            bank: 0.0,
             rock: Rock::default(),
             lie: Rock::default(),
             stood: None,
@@ -537,6 +540,8 @@ const STRIDE: f32 = 1.6;
 const PUMP_SPEED: f32 = 1.3;
 /// Radians a sculpted soldier's gun points down while he isn't firing.
 pub(crate) const LOWERED: f32 = 0.7;
+/// Radians a cycle lies over once it has lost its rider.
+const TIPPED: f32 = 1.3;
 /// Radians a worker bends down for a box.
 const STOOP: f32 = 1.0;
 /// Metres a gun kicks back when it fires, and seconds it takes to run out again.
@@ -659,6 +664,11 @@ pub fn drive(
             (_, None) if def.is_unit() && e.flight.is_none() => 0.0,
             _ => turret,
         };
+        if world.ridden(e) {
+            let secs = d.seen.map_or(0.0, |then| (now - then).clamp(0.0, 0.2));
+            let want = if e.owner.is_none() { -TIPPED } else { 0.0 };
+            d.bank += (want - d.bank) * (7.0 * secs).min(1.0);
+        }
         // An idle gun looks about.
         let works = e.owner.is_some() && e.is_complete() && e.works(world.rules);
         let turret = if plan_gun.is_some() {
@@ -1199,7 +1209,7 @@ pub fn rock_hulls(
                 }
             }
             if let Ok(mut tf) = hulls.get_mut(c) {
-                let lean = d.lean(fixed.overstep_fraction());
+                let lean = d.lean(fixed.overstep_fraction()) * Quat::from_rotation_z(d.bank);
                 if tf.rotation != lean {
                     tf.rotation = lean;
                 }

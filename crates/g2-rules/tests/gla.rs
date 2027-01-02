@@ -805,3 +805,146 @@ fn a_fake_is_its_generals_own() {
     assert_eq!(does(&mut w, fake, "Become Real", Aim::Here), vec![]);
     until(&mut w, 12 * S, "the real one", |w| w.entity(fake).unwrap().def == own);
 }
+
+/// The cycle of `w`'s first side.
+fn cycle(w: &World) -> EntityId {
+    w.entities().find(|e| e.owner == Some(P0) && w.ridden(e)).expect("no cycle").id
+}
+
+/// Has the first side's `who` get on its cycle and waits for that.
+fn mount(w: &mut World, who: &str) -> (EntityId, EntityId) {
+    let (bike, rider) = (cycle(w), the(w, P0, who));
+    assert_eq!(order(w, P0, CommandKind::Garrison { units: vec![rider], container: bike }), vec![]);
+    until(w, 30 * S, "the change", |w| w.entity(rider).unwrap().inside == Some(bike));
+    (bike, rider)
+}
+
+/// A cycle has the weapon of who rides it, who throws the one before off, and the Terrorist's is slower.
+/// Who isn't on the original's list stays on foot.
+///
+/// src: `RiderChangeContain`.
+#[test]
+fn a_cycle_is_what_its_rider_makes_it() {
+    let gun =
+        |w: &World, id| w.weapon_of(w.entity(id).unwrap()).map(|g| (g.damage / HP_SCALE, g.range.to_f32() as i32));
+    for (who, arms) in [
+        ("GLA Worker", None),
+        ("GLA RPG Trooper", Some((40, 43))),
+        ("GLA Agent", Some((180, 56))),
+        ("GLA Terrorist", Some((700, 3))),
+        ("GLA Hijacker", None),
+        ("GLA Saboteur", None),
+    ] {
+        let mut w = scene([Gla, Eu], &[(0, "GLA Combat Cycle", 200, 200), (0, who, 210, 200)]);
+        run(&mut w, 1);
+        let bike = cycle(&w);
+        let rebel = w.rider_of(bike).unwrap();
+        assert_eq!(w.entity(rebel).unwrap().def, def("GLA Rebel"));
+        assert_eq!(gun(&w, bike), Some((8, 37)));
+        let (_, rider) = mount(&mut w, who);
+        assert_eq!(gun(&w, bike), arms, "{who}");
+        assert_eq!((w.rider_of(bike), w.entity(rebel).unwrap().inside), (Some(rider), None));
+        let fast = rules().def(w.entity(bike).unwrap().def).speed();
+        assert_eq!(fast < rules().def(def("GLA Combat Cycle")).speed(), who == "GLA Terrorist");
+        assert_eq!(w.entity(bike).unwrap().owner, Some(P0));
+    }
+    let mut w = scene([Gla, Eu], &[(0, "GLA Combat Cycle", 200, 200), (0, "GLA Angry Mob", 210, 200)]);
+    run(&mut w, 1);
+    assert!(!w.admits(cycle(&w), the(&w, P0, "GLA Angry Mob")));
+}
+
+/// A rider brings his rank to the cycle and has the cycle's when he gets off. That takes a standing cycle,
+/// and it is gone a second and a half later, harming nobody.
+#[test]
+fn a_cycle_left_alone_falls_over() {
+    let mut w = scene([Gla, Eu], &[(0, "GLA Combat Cycle", 200, 200), (0, "GLA Agent", 210, 200)]);
+    run(&mut w, 1);
+    w.promote(the(&w, P0, "GLA Agent"), 2);
+    let (bike, agent) = mount(&mut w, "GLA Agent");
+    assert_eq!(w.rank(w.entity(bike).unwrap()), 2);
+    w.promote(bike, 1);
+    order(&mut w, P0, CommandKind::Move { units: vec![bike], target: Vec2::from_int(260, 200) });
+    run(&mut w, S);
+    let off = CommandKind::Evacuate { container: bike };
+    assert_eq!(order(&mut w, P0, off.clone()), vec![g2_sim::command::Reject::CannotGarrison]);
+    until(&mut w, 20 * S, "a stop", |w| w.entity(bike).unwrap().vel == Vec2::ZERO);
+    assert_eq!(order(&mut w, P0, off), vec![]);
+    let man = w.entity(agent).unwrap();
+    assert_eq!((man.inside, w.rank(man), w.entity(bike).unwrap().owner), (None, 3, None));
+    assert!(!w.crewless(bike));
+    let took = until(&mut w, 3 * S, "the fall", |w| w.entity(bike).is_none());
+    assert!((S..=3 * S / 2 + 2).contains(&took), "{took}");
+}
+
+/// The Terrorist's cycle goes up as he would, with 700 within 20 and 100 within 50; shot down it just falls,
+/// and he with it either way.
+#[test]
+fn a_terrorist_rides_a_bomb() {
+    let near = [(0, "GLA Combat Cycle", 200, 200), (0, "GLA Terrorist", 210, 200), (1, "APA Heavy Tank", 260, 200)];
+    let mut w = scene([Gla, Apa], &near);
+    run(&mut w, 1);
+    let (bike, man) = mount(&mut w, "GLA Terrorist");
+    let tank = the(&w, P1, "APA Heavy Tank");
+    let full = hp(&w, tank);
+    assert_eq!(order(&mut w, P0, CommandKind::Attack { units: vec![bike], target: tank }), vec![]);
+    until(&mut w, 20 * S, "the blast", |w| w.entity(bike).is_none());
+    run(&mut w, 3);
+    assert!(w.entity(man).is_none());
+    assert!(full - hp(&w, tank) >= 300, "{} of {full}", hp(&w, tank));
+
+    let mut w = scene([Gla, Apa], &[near[0], near[1], (1, "APA Red Guard", 222, 200), (1, "APA Red Guard", 222, 206)]);
+    run(&mut w, 1);
+    let bike = mount(&mut w, "GLA Terrorist").0;
+    order(&mut w, P0, CommandKind::Hold { units: vec![bike] });
+    until(&mut w, 60 * S, "the end", |w| w.entity(bike).is_none());
+    assert!(w.blasts().iter().all(|b| b.shooter != bike));
+    run(&mut w, 3);
+    assert!(all(&w, P0, def("GLA Terrorist")).is_empty());
+}
+
+/// An Agent shoots the rider off a standing cycle, which falls over, and a moving one is wrecked under him.
+///
+/// src: `DAMAGE_KILLPILOT` in `ActiveBody::attemptDamage`.
+#[test]
+fn an_agent_shoots_a_rider_down() {
+    for moving in [false, true] {
+        let mut w = scene([Gla, Gla], &[(0, "GLA Agent", 200, 200), (1, "GLA Combat Cycle", 240, 200)]);
+        run(&mut w, 1);
+        let bike = w.entities().find(|e| e.owner == Some(P1) && w.ridden(e)).unwrap().id;
+        let man = w.rider_of(bike).unwrap();
+        let agent = the(&w, P0, "GLA Agent");
+        if moving {
+            order(&mut w, P1, CommandKind::Move { units: vec![bike], target: Vec2::from_int(190, 260) });
+            run(&mut w, S / 2);
+        }
+        let slot = rules()
+            .def(def("GLA Agent"))
+            .abilities
+            .iter()
+            .position(|a| matches!(a.kind, AbilityKind::Act { act: Act::Unman, .. }));
+        order(&mut w, P0, CommandKind::Ability { units: vec![agent], slot: slot.unwrap() as u8, aim: Aim::Unit(bike) });
+        until(&mut w, 20 * S, "his death", |w| w.entity(man).is_none());
+        run(&mut w, 2);
+        assert_eq!(w.entity(bike).is_some(), !moving);
+        run(&mut w, 2 * S);
+        assert!(w.entity(bike).is_none() && all(&w, None, def("GLA Combat Cycle")).is_empty());
+    }
+}
+
+/// Short Fuse's comes with a Terrorist, Mirage's with a Phantom whom nobody sees.
+#[test]
+fn a_generals_cycle_has_a_rider_of_its_own() {
+    for (general, rider, hides) in [
+        ("Short Fuse", "GLA Terrorist", false),
+        ("Mirage", "GLA Phantom", true),
+        ("Green Wind", "GLA Toxin Rebel", false),
+    ] {
+        let mut w = under(general, [Gla, Eu], &[(0, "GLA Combat Cycle", 200, 200)]);
+        run(&mut w, 4 * S);
+        let bike = cycle(&w);
+        let man = w.entity(w.rider_of(bike).unwrap()).unwrap();
+        assert_eq!(rules().def(man.def).name, rider, "{general}");
+        assert_eq!(w.hidden(w.entity(bike).unwrap()), hides, "{general}");
+        assert_eq!(all(&w, P0, man.def).len(), 1);
+    }
+}

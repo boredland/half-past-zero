@@ -489,6 +489,8 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
     out.push(Line::Info(format!("${}  ·  {}", crate::hud::thousands(cost), seconds(ticks))));
     match slot {
         Slot::Def(d) => {
+            // One that somebody rides is his from the first.
+            let d = rules.manned(world.player(me).general, d);
             let def = rules.def(d);
             let armour = match def.armour {
                 Armour::Structure => "Structure".to_owned(),
@@ -523,7 +525,19 @@ pub fn lines(sim: &Sim, sel: &Selection, slot: Slot, keys: &Keys) -> Vec<Line> {
             if def.detection > g2_sim::Fx::ZERO {
                 out.push(Line::Info(format!("Finds hidden enemies within {}", def.detection.to_f32().round())));
             }
-            if let Some(g) = def.garrison {
+            if !def.riders.is_empty() {
+                let who = def
+                    .riders
+                    .iter()
+                    .filter(|r| world.player(me).general.is_none_or(|g| !rules.general(g).without.contains(&r.0)));
+                let own = |r: &(g2_sim::DefId, _)| {
+                    crate::dossier::short(rules.def(rules.own(world.player(me).general, r.0)).name)
+                };
+                out.push(Line::Info(format!(
+                    "Fights as whoever rides it: {}",
+                    who.map(own).collect::<Vec<_>>().join(", ")
+                )));
+            } else if let Some(g) = def.garrison {
                 let who = if g.only.is_empty() {
                     if g.vehicles > 0 { "soldiers or vehicles".to_owned() } else { "soldiers".to_owned() }
                 } else {

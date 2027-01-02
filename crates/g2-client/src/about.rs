@@ -107,6 +107,9 @@ mod tests {
                     }
                 }
                 open.extend(r.offers_for(general, id));
+                // A cycle with each who can ride it.
+                let has = |who: DefId| general.is_none_or(|g| !r.general(g).without.contains(&who));
+                open.extend(d.riders.iter().filter(|x| has(x.0)).map(|x| r.own(general, x.1)));
                 open.extend(d.comes_with.into_iter().chain(d.wreck).map(|c| r.own(general, c)));
             }
             for p in powers {

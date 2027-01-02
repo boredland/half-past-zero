@@ -251,7 +251,13 @@
 
 # On the ground.
 "Technical" = "A fast, cheap car with a gun, for scouting and for chasing soldiers. It takes five of your own along, who don't fire on the way."
-"Combat Cycle" = "Faster than anything else on the ground: for scouting, and for raids on soldiers and collectors. It fires only when told to."
+"Combat Cycle" = "Faster than anything else on the ground, for scouting and raids. It fires only when told to. Send somebody else to it, and it fights as he does."
+"Combat Cycle (Worker)" = "A Worker on a Combat Cycle: he is where you need a building in no time. He has to get off to build, which costs you the cycle."
+"Combat Cycle (RPG Trooper)" = "A Combat Cycle with rockets, for quick raids on tanks and aircraft. It fires only when told to."
+"Combat Cycle (Agent)" = "The Agent on a Combat Cycle: as good a shot as on foot, quicker at it, and gone before anybody comes. Hidden until he fires."
+"Combat Cycle (Terrorist)" = "A bomb on two wheels, a little slower than the others. Shot with bullets it just falls over; blown up, burnt or run over it takes others with it."
+"Combat Cycle (Hijacker)" = "Brings a Hijacker behind the enemy's lines in no time, hidden while it stands. He has to get off to take a vehicle, which costs you the cycle."
+"Combat Cycle (Saboteur)" = "Brings a Saboteur to the enemy's buildings in no time, and hidden. He has to get off to get to work, which costs you the cycle."
 "Scorpion Tank" = "Your standard battle tank: light and cheap, so send several. Leave soldiers and aircraft to somebody else."
 "Toxin Tank" = "A light, cheap battle tank whose shells leave poison behind, so that soldiers can't stay where they are."
 "Shrapnel Tank" = "A heavier tank for fights with other tanks. Its gun doesn't turn by itself, so attacks from the side catch it off guard."

@@ -1488,6 +1488,16 @@ fn def(mut t: Entry, ids: &Ids, unit: bool) -> Res<Def> {
             p.done()?;
             Ok(payload)
         })?,
+        riders: t.or("riders", &[][..], |v| {
+            let table = v.table()?;
+            let (file, path) = (table.file, table.path.clone());
+            let pair = |(key, d): (&str, _)| {
+                let v = Val { file, path: join(&path, key), v: d };
+                let who = ids.defs.get(key).ok_or_else(|| v.err(format!("no unit {key:?}")))?;
+                Ok((*who, v.def(ids)?))
+            };
+            Ok(leak(table.fields.into_iter().map(pair).collect::<Res<_>>()?))
+        })?,
         armed_by: t.get("armed_by", |v| v.upgrade(ids))?,
         wreck: t.get("wreck", |v| v.def(ids))?,
         wreck_harm: t.or("wreck_harm", 0, percent)?,

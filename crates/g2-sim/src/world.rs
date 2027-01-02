@@ -1822,6 +1822,10 @@ impl World {
     pub fn garrison_room(&self, player: PlayerId, container: EntityId) -> Option<u32> {
         let c = self.entities.get(container).filter(|c| c.hp > 0 && c.is_complete() && !self.rickety(c))?;
         let g = self.rules.def(c.def).garrison?;
+        // Whoever rides it makes room.
+        if self.ridden(c) {
+            return (c.owner == Some(player)).then_some(1);
+        }
         let civilian = self.rules.def(c.def).role() == Some(BuildingRole::Civilian);
         let lent = || {
             let friend = c.owner.is_some_and(|o| self.allied(o, player)) && self.rules.def(c.def).is_unit();
@@ -1841,10 +1845,13 @@ impl World {
         let g = self.rules.def(c.def).garrison;
         let only = g.map_or(&[][..], |g| g.only);
         let d = self.rules.def(u.def);
+        if self.ridden(c) {
+            return self.rules.def(c.def).riders.iter().any(|r| r.0 == self.rules.kind(u.def));
+        }
         // A carrier with someone in it stays out, and so does what is too big for a hold.
         let vehicle = d.is_unit() && !d.flies() && d.armour != crate::defs::Armour::Infantry && !d.is_constructor();
         let fits = g.is_some_and(|g| g.vehicles == 1 || g.vehicles > 1 && d.radius <= LOADABLE);
-        let rides = vehicle && container != unit && fits && self.occupants(unit).is_empty();
+        let rides = vehicle && container != unit && fits && (self.ridden(u) || self.occupants(unit).is_empty());
         (d.can_garrison() || rides) && (only.is_empty() || self.rules.names(only, u.def))
     }
 
@@ -1867,12 +1874,26 @@ impl World {
     /// network, whichever tunnel they went in by); a civilian building left empty is neutral
     /// again.
     pub(crate) fn evacuate(&mut self, container: EntityId) {
+        self.turn_out(container);
         let Some(c) = self.entities.get(container) else { return };
-        let (at, r) = (c.pos, self.rules.def(c.def).radius);
-        for (k, u) in self.occupants(container).into_iter().enumerate() {
+        if self.ridden(c) {
+            self.scuttle(container);
+        } else {
+            self.left_empty(container);
+        }
+    }
+
+    /// Everyone inside `container` steps out around it.
+    fn turn_out(&mut self, container: EntityId) {
+        let Some(c) = self.entities.get(container) else { return };
+        let (at, r, ridden) = (c.pos, self.rules.def(c.def).radius, self.ridden(c));
+        let out = self.occupants(container);
+        if ridden {
+            self.got_off(&out, container);
+        }
+        for (k, u) in out.into_iter().enumerate() {
             self.step_out(u, at, r, k as u32);
         }
-        self.left_empty(container);
     }
 
     /// `unit` gets out of what stands at `at` and is `r` across, as the `k`th around it.
@@ -2235,6 +2256,11 @@ impl World {
             }
             CommandKind::LetOut { units, container } => {
                 let door = self.entities.get(*container).filter(|c| c.hp > 0).ok_or(Reject::NoSuchEntity)?;
+                if self.ridden(door) {
+                    // Nobody gets off it and leaves it standing.
+                    return self
+                        .apply(&Command { kind: CommandKind::Evacuate { container: *container }, ..cmd.clone() });
+                }
                 let host = door.owner == Some(player);
                 let mut inside = self.occupants(*container);
                 inside.retain(|u| {
@@ -2326,9 +2352,11 @@ impl World {
                 Ok(())
             }
             CommandKind::Evacuate { container } => {
-                self.owned(player, *container)?;
+                let c = self.owned(player, *container)?;
+                // src: `MUST_BE_STOPPED` of `Command_ScuttleCombatBike`.
+                let off = self.ridden(c) && c.vel != Vec2::ZERO;
                 let inside = self.occupants(*container);
-                if inside.is_empty() {
+                if off || inside.is_empty() {
                     return Err(Reject::CannotGarrison);
                 }
                 let def = self.entities.get(*container).unwrap().def;
@@ -3220,6 +3248,19 @@ impl World {
         let e = self.entities.get(unit).unwrap();
         let (at, Some((rider, count))) = (e.pos, self.rules.def(e.def).payload) else { return };
         for _ in 0..count {
+            // Who comes on a cycle is no unit of its own. The higher rank of the two stays: both may have been
+            // trained with one.
+            let e = self.entities.get(unit).unwrap();
+            if self.ridden(e) {
+                let rank = self.rank(e);
+                let rider = self.spawn_owned(rider, owner, at);
+                self.entities.get_mut(rider).unwrap().inside = Some(unit);
+                self.drill(rider, owner);
+                self.ride(rider, unit);
+                let now = self.rank(self.entities.get(unit).unwrap());
+                self.promote(unit, rank.saturating_sub(now));
+                continue;
+            }
             self.ride_along(rider, owner, at, unit);
         }
     }
@@ -4349,6 +4390,10 @@ impl World {
             self.entities.get_mut(unit).unwrap().order = Order::Idle;
             return;
         }
+        let ridden = self.ridden(self.entities.get(container).unwrap());
+        if ridden {
+            self.turn_out(container);
+        }
         let (cpos, owner) = (self.entities.get(container).unwrap().pos, self.entities.get(unit).unwrap().owner);
         let e = self.entities.get_mut(unit).unwrap();
         (e.inside, e.leaves) = (Some(container), None);
@@ -4362,6 +4407,9 @@ impl World {
         let c = self.entities.get_mut(container).unwrap();
         if c.owner.is_none() {
             c.owner = owner;
+        }
+        if ridden {
+            self.ride(unit, container);
         }
         self.events.push(Event::Garrisoned { player: owner.unwrap(), unit, container, at: cpos });
     }
@@ -6354,8 +6402,9 @@ impl World {
             if after == 0 || e.hp <= 0 {
                 continue;
             }
-            // Not before it is down again (`transform`).
-            let empty = self.occupants(id).is_empty() && e.busy_until <= self.tick;
+            // Not before it is down again (`transform`), nor a cycle whose rider is still to come.
+            let left = e.owner.is_none() || !self.ridden(e);
+            let empty = left && self.occupants(id).is_empty() && e.busy_until <= self.tick;
             let e = self.entities.get_mut(id).unwrap();
             e.income_ticks = if empty { e.income_ticks + 1 } else { 0 };
             if e.income_ticks > after {
@@ -6365,6 +6414,7 @@ impl World {
     }
 
     fn cleanup(&mut self) {
+        self.seat_riders();
         self.crumble();
         self.cut_ropes();
         // A unit that leaves something standing (the Battle Bus) does so when destroyed, its
@@ -6386,6 +6436,11 @@ impl World {
             let e = self.entities.get(id).unwrap();
             let Some(c) = e.inside else { continue };
             if self.entities.get(c).is_none_or(|c| c.hp <= 0) {
+                // Whoever rode it is simply gone with it: it has his blast, and is the loss.
+                if self.riding(e) {
+                    self.entities.despawn(id);
+                    continue;
+                }
                 let owner = e.owner;
                 let other = self
                     .entities
@@ -6430,7 +6485,9 @@ impl World {
             if depleted || e.hp <= 0 || owner_out {
                 // A unit with a parting blast sets it off as it dies (not as its player leaves).
                 let better = d.better_blast.filter(|b| e.owner.is_some_and(|o| self.player(o).upgrades.contains(&b.0)));
-                let own = better.map(|b| b.1).or(d.blast).filter(|_| !self.made_safe(e) && !disarmed.contains(&id));
+                // Nothing disarms the better one.
+                let safe = self.made_safe(e) || better.is_none() && disarmed.contains(&id);
+                let own = better.map(|b| b.1).or(d.blast).filter(|_| !safe);
                 let own = own.map(|b| self.heated(e, b));
                 let parting = d.parting.map(|(plain, better)| {
                     let has = |u| e.owner.is_some_and(|o| self.has(o, u)) || self.mastered(e) == Some(u);

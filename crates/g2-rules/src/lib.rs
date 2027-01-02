@@ -362,7 +362,8 @@ mod tests {
                 let had = makers.any(|m| {
                     let brings = r.def(m).comes_with == Some(base) || r.def(m).wreck == Some(base) || r.def(m).payload.is_some_and(|p| p.0 == base);
                     let into = |a: &g2_sim::defs::Ability| matches!(a.kind, g2_sim::defs::AbilityKind::Refit { into, .. } if into == base);
-                    r.offers_for(me, m).contains(&own) || brings || r.def(m).abilities.iter().any(into)
+                    let rides = r.def(m).riders.iter().any(|x| x.1 == base);
+                    r.offers_for(me, m).contains(&own) || brings || rides || r.def(m).abilities.iter().any(into)
                 });
                 assert!(had, "{}: nothing makes the {}", g.name, o.name);
             }

@@ -1067,7 +1067,80 @@ turns = 120
 within = 20
 experience = [50, 50, 100, 150]
 ranks = { at = [200, 400, 800] }
+# A Rebel's, who is on it as it leaves the factory. Those after it are the same cycle with somebody else.
+# src: `RiderChangeContain`, its `WEAPON_RIDER2` to `5` and its `ScuttleDelay`.
 weapon = { damage = 8, kind = "small_arms", range = 150, cooldown = 0.1, clip = { shots = 6, reload = 0.7 } }
+stealth_by = "camouflage"
+garrison = { capacity = 1 }
+payload = { unit = "gla_rebel", count = 1 }
+riders = { gla_rebel = "gla_cycle", gla_worker = "gla_cycle_worker", gla_rpg = "gla_cycle_rpg", gla_agent = "gla_cycle_agent", gla_terrorist = "gla_cycle_terrorist", gla_hijacker = "gla_cycle_hijacker", gla_saboteur = "gla_cycle_saboteur" }
+crumbles = 1.5
+
+[[unit]]
+id = "gla_cycle_worker"
+name = "GLA Combat Cycle (Worker)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_worker", count = 1 }
+drop = ["weapon", "stealth_by"]
+
+[[unit]]
+id = "gla_cycle_rpg"
+name = "GLA Combat Cycle (RPG Trooper)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_rpg", count = 1 }
+drop = ["stealth_by"]
+# src: `TunnelDefenderBikerRocketWeapon`, his own but for where he fires it from.
+weapon = "infantry_rocket"
+
+[[unit]]
+id = "gla_cycle_agent"
+name = "GLA Combat Cycle (Agent)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_agent", count = 1 }
+drop = ["stealth_by"]
+# src: `GLABikerKellSniperRifle`, a quarter faster than on foot; `UseRiderStealth`.
+weapon = { damage = 180, kind = "sniper", range = 225, cooldown = 0.75 }
+abilities = ["kill_crew"]
+stealth = true
+hides_after = 2
+
+[[unit]]
+id = "gla_cycle_terrorist"
+name = "GLA Combat Cycle (Terrorist)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_terrorist", count = 1 }
+drop = ["stealth_by"]
+# src: `CombatBikeTerroristGroundLocomotor`, `SuicideBikeBomb` and its `DeathTypes`.
+speed = 90
+damaged_speed = 68
+momentum = { gain = 68, damaged = 60, brakes = 60 }
+weapon = { damage = 700, kind = "explosion", range = 12, cooldown = 1, suicidal = true }
+blast = { damage = 700, kind = "explosion", radius = 20, outer = { damage = 100, radius = 50 }, spares = "kin" }
+disarmed = "hurt"
+
+[[unit]]
+id = "gla_cycle_hijacker"
+name = "GLA Combat Cycle (Hijacker)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_hijacker", count = 1 }
+drop = ["weapon", "stealth_by"]
+stealth = true
+hides_after = 0.5
+still = true
+
+[[unit]]
+id = "gla_cycle_saboteur"
+name = "GLA Combat Cycle (Saboteur)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_saboteur", count = 1 }
+drop = ["weapon", "stealth_by"]
+stealth = true
 
 [[unit]]
 id = "gla_radar_van"

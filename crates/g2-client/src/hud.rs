@@ -1492,7 +1492,10 @@ fn grid_faces(
             continue;
         };
         let picture = match (slot, thumbs.as_deref_mut()) {
-            (Slot::Def(d) | Slot::Out(_, d), Some(t)) => t.get(crate::thumbs::Key::of(&sim, d, Some(sim.local))),
+            (Slot::Def(d) | Slot::Out(_, d), Some(t)) => {
+                let d = world.rules.manned(world.player(sim.local).general, d);
+                t.get(crate::thumbs::Key::of(&sim, d, Some(sim.local)))
+            }
             (_, Some(t)) => {
                 slot.ability_icon(world.rules).and_then(|i| t.get(crate::thumbs::Key::of(&sim, i.1?, Some(sim.local))))
             }
@@ -2199,7 +2202,11 @@ fn update_fields(
                         s += &format!("  ·  crew {standing}/{men}");
                     }
                     s += &crate::fx::status_text(world, e);
-                    if let Some(g) = d.garrison {
+                    if world.ridden(e) {
+                        if e.owner == Some(sim.local) {
+                            s += "  ·  E: get off";
+                        }
+                    } else if let Some(g) = d.garrison {
                         let n = if sim.keeps_quiet(e) { 0 } else { world.occupants(e.id).len() };
                         s += &format!("  ·  garrison {n}/{}", g.capacity);
                         if n > 0 && e.owner == Some(sim.local) {
@@ -2595,7 +2602,7 @@ fn overlays(
         }
         // Garrison pips over a building or vehicle with units inside: one per place, filled
         // in its holder's team colour.
-        if let (Some(g), Some(owner)) = (def.garrison, sim.looks(e).1) {
+        if let (Some(g), Some(owner), false) = (def.garrison, sim.looks(e).1, world.ridden(e)) {
             let n = world.occupants(e.id).len();
             if n > 0 {
                 let team = crate::models::TEAM_PALETTE[sim.teams[owner.0 as usize]];

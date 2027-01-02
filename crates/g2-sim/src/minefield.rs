@@ -194,6 +194,9 @@ impl World {
             dead.extend(self.occupants(e.id));
             if d.is_unit() && d.armour == Armour::Infantry {
                 dead.push(e.id);
+            } else if self.ridden(e) && self.unseated(e) == e.id {
+                // On the move its rider can't just fall off.
+                dead.push(e.id);
             } else if crate::defs::Act::Unman.takes(d) {
                 self.touches.push((e.id, Touch::Unman));
             }

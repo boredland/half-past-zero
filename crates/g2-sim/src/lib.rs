@@ -36,6 +36,7 @@ pub mod outfit;
 mod pace;
 pub mod powers;
 pub mod replay;
+mod riders;
 pub mod rng;
 pub mod ropes;
 pub mod sale;
