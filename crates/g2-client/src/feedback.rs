@@ -32,6 +32,8 @@ pub enum Kind {
 pub struct Mark {
     pub kind: Kind,
     pub at: g2_sim::Vec2,
+    /// It lies under the bridge there.
+    pub under: bool,
     pub target: Option<EntityId>,
     pub age: f32,
 }
@@ -43,6 +45,7 @@ pub struct Marks(pub Vec<Mark>);
 impl Marks {
     /// Records the mark of an order `input` gives at `at`, if it has one.
     pub fn order(&mut self, kind: &CommandKind, at: g2_sim::Vec2) {
+        let (kind, under) = if let CommandKind::Under(k) = kind { (&**k, true) } else { (kind, false) };
         let (kind, target) = match *kind {
             CommandKind::Move { .. } => (Kind::Move, None),
             CommandKind::AttackMove { .. } => (Kind::AttackMove, None),
@@ -67,11 +70,11 @@ impl Marks {
         // one mark for the click, the stronger one.
         if let Some(last) = self.0.last_mut().filter(|m| m.age == 0.0 && m.at == at) {
             if kind == Kind::Attack || last.kind == Kind::Move {
-                *last = Mark { kind, at, target, age: 0.0 };
+                *last = Mark { kind, at, under, target, age: 0.0 };
             }
             return;
         }
-        self.0.push(Mark { kind, at, target, age: 0.0 });
+        self.0.push(Mark { kind, at, under, target, age: 0.0 });
     }
 }
 
@@ -112,7 +115,7 @@ fn draw(mut gizmos: Gizmos, sim: Res<Sim>, time: Res<Time>, mut marks: ResMut<Ma
                 }
             }
             None => {
-                let at = sim.to_world(m.at);
+                let at = sim.spot(m.at, m.under);
                 let fade = c.with_alpha(1.0 - t);
                 gizmos.circle(flat(at), 4.0 * (1.0 - t) + 1.0, fade);
                 gizmos.circle(flat(at), 0.6, fade);

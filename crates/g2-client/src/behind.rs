@@ -229,7 +229,7 @@ fn find(
         let ground = e.map(|e| {
             let def = world.rules.def(e.def);
             let size = e.body.or(def.body).map(|b| Vec2::new(b[0].to_f32(), b[1].to_f32()));
-            (sim.to_world(e.pos), Quat::from_rotation_y(crate::sim::facing(e)), size.ok_or(def.radius.to_f32()))
+            (sim.foot(e), Quat::from_rotation_y(crate::sim::facing(e)), size.ok_or(def.radius.to_f32()))
         });
         blocks.push(Block { into: into_box(tf, lo, hi), at, reach, ground, top: tf.translation.y + hi.y });
     }

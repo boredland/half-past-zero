@@ -19,8 +19,8 @@ pub fn force(v: &str) -> Result<Force, String> {
 }
 
 /// An order of the scene: at tick `at` the `nth` entity of `name` (from 0) uses its ability
-/// called `what`, researches the upgrade called that, is sold (`Sell`) or, a superweapon, fires at a
-/// spot (`Fire@X,Z`).
+/// called `what`, researches the upgrade called that, is sold (`Sell`), a superweapon fires at a spot
+/// (`Fire@X,Z`), or a unit drives to a place (`Move@X,Z`) or under the bridge there (`Under@X,Z`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Order {
     at: u32,
@@ -38,10 +38,18 @@ pub fn order(v: &str) -> Result<Order, String> {
     let d = g2_rules::rules().find(name).ok_or_else(|| format!("--order: there is no {name:?}"))?;
     let def = g2_rules::rules().def(d);
     let known = def.abilities.iter().any(|a| a.name == what) || upgrade(def, what).is_some();
-    if what != "Sell" && target(what).is_none() && !known {
+    if what != "Sell" && target(what).is_none() && way(what).is_none() && !known {
         return Err(format!("--order: {name} has no {what:?}"));
     }
     Ok(Order { at: at.parse().map_err(|_| bad())?, name: name.to_owned(), nth, what: what.to_owned() })
+}
+
+/// Where `what` sends somebody, and whether that is under a bridge.
+fn way(what: &str) -> Option<(g2_sim::Vec2, bool)> {
+    let (how, at) = what.split_once('@')?;
+    let (x, z) = at.split_once(',')?;
+    let at = g2_sim::Vec2::from_int(x.trim().parse().ok()?, z.trim().parse().ok()?);
+    matches!(how, "Move" | "Under").then_some((at, how == "Under"))
 }
 
 /// Where an order to fire sends it.
@@ -73,6 +81,10 @@ pub fn give(orders: &[Order], sim: &mut Sim) {
         let kind = match slot {
             _ if let Some((at, slot)) = fires => CommandKind::Power { slot: slot as u8, at },
             Some(slot) => CommandKind::Ability { units: vec![id], slot: slot as u8, aim: g2_sim::command::Aim::Here },
+            None if let Some((target, under)) = way(&o.what) => {
+                let kind = CommandKind::Move { units: vec![id], target };
+                if under { CommandKind::Under(Box::new(kind)) } else { kind }
+            }
             None => match upgrade(world.rules.def(def), &o.what) {
                 Some(upgrade) => CommandKind::Research { producer: id, upgrade },
                 None => CommandKind::Sell { building: id },
@@ -103,7 +115,10 @@ pub fn set(map: &str, factions: [Faction; 2], seed: u64, forces: Vec<Force>) -> 
     let rules: &'static Rules = Box::leak(Box::new(Rules { missions, ..*g2_rules::rules() }));
     let setup = missions[0].setup(def, seed, None);
     let world = g2_sim::World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
-    let mut sim = Sim::new(setup.map.clone(), source, seed, setup.players.clone());
+    // `world` takes the place of its own, which would want a start for everybody.
+    let mut map = setup.map.clone();
+    map.spawns.resize(map.spawns.len().max(setup.players.len()), g2_sim::Vec2::from_int(20, 20));
+    let mut sim = Sim::new(map, source, seed, setup.players.clone());
     sim.world = world;
     sim.local = PlayerId(0);
     Ok(sim)

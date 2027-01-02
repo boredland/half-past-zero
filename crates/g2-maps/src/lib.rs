@@ -433,6 +433,13 @@ impl MapFile {
         }
     }
 
+    /// Which bridges' decks cover world `(x, z)`, and how high each is there.
+    pub fn decks_y(&self, x: f32, z: f32) -> impl Iterator<Item = (usize, f32)> + '_ {
+        let (sx, sy) = self.to_sage(x, z);
+        let all = self.bridges.iter().enumerate().filter_map(move |(k, b)| Some((k, self.deck_of(b, sx, sy)?)));
+        all.map(|(k, deck)| (k, (deck - self.base_height) / SAGE_PER_WORLD as f32))
+    }
+
     fn most_common_height(&self) -> f32 {
         let mut hist = [0u32; 256];
         let (w, b) = (self.grid_w as usize, self.border as usize);
@@ -1724,9 +1731,9 @@ mod tests {
             let houses: Vec<_> = (def.civilians.iter())
                 .map(|h| g2_sim::nav::Obstacle { at: h.at, radius: h.radius, half: h.body, ahead: h.facing.ahead() })
                 .collect();
-            let grid = g2_sim::nav::Grid::new(def.width, def.height, &houses, &def.terrain);
+            let grid = g2_sim::nav::Grid::of_map(&def, &houses);
             let reaches = |from: Vec2, to: Vec2, near: Fx| {
-                grid.find(from, to, |c| c.distance(to) <= near).unwrap().last().unwrap().distance(to) <= near
+                grid.find(from, to, |c| c.at.distance(to) <= near).unwrap().last().unwrap().distance(to) <= near
             };
             for &s in &def.spawns {
                 let c = grid.cell(s);

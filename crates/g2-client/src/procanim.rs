@@ -708,7 +708,7 @@ pub fn drive(
             let yaw = forward.x.atan2(forward.z);
             let moved = |(was, way, _): (Vec3, f32, Vec2)| was.distance_squared(at) > 1e-6 || (way - yaw).abs() > 1e-3;
             if d.stood.is_none_or(moved) {
-                let lies = slope(|x, z| sim.ground_y(x, z), at, yaw, def.radius.to_f32());
+                let lies = slope(|x, z| sim.below(Vec3::new(x, at.y, z)), at, yaw, def.radius.to_f32());
                 d.stood = Some((at, yaw, lies));
                 if d.seen.is_none() {
                     d.lie = Rock::still(lies);

@@ -9,6 +9,7 @@ use crate::defs::{
 use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fire::Shot;
 use crate::fixed::{Fx, Vec2};
+use crate::nav::Spot;
 use crate::world::{
     Event, Lift, POWER_SOURCE, PendingBlast, PendingField, ShellInFlight, ShellSource, World, edge_point, perpendicular,
 };
@@ -307,6 +308,7 @@ impl World {
                         owner: player,
                         source,
                         at: spot,
+                        under: false,
                         lands: fired + flight,
                         blast,
                         on: None,
@@ -378,6 +380,7 @@ impl World {
                         owner: player,
                         source: ShellSource::Blast { def },
                         at,
+                        under: false,
                         lands: tick + after,
                         blast,
                         on: None,
@@ -455,7 +458,7 @@ impl World {
             {
                 let on = s.reach * ((s.from - left) / (s.from - s.to));
                 let at = self.map.clamp(aim + heading(now, aim).scale(on));
-                self.burst(id, owner, Some(def), at, s.blast.burst(), [None, None]);
+                self.burst(id, owner, Some(def), at.into(), s.blast.burst(), [None, None]);
                 self.events.push(Event::Raked { shooter: id, from: now, at });
             }
             if over || dropped > 0 || left <= f.release {
@@ -503,6 +506,7 @@ impl World {
                 owner: player,
                 source: ShellSource::Power { player, slot },
                 at,
+                under: false,
                 lands,
                 blast,
                 on: None,
@@ -623,10 +627,10 @@ impl World {
     }
 
     fn burn(&mut self, b: Beam, damage: i32, kind: DamageKind, leaves: Option<Residue>) {
-        let reach = b.width(self.tick);
-        self.leave(b.owner, b.foot, leaves, None);
+        let (reach, foot) = (b.width(self.tick), Spot::from(b.foot));
+        self.leave(b.owner, foot, leaves, None);
         for e in self.entities.iter() {
-            if self.hurts(e) && e.about() && e.pos.distance(b.foot) <= reach {
+            if self.hurts(e) && e.about() && self.off(e, foot) <= reach {
                 let damage = crate::defs::resisted(damage, kind, self.resists_of(e));
                 if damage > 0 {
                     self.shots.push(Shot::spread(kind, POWER_SOURCE, b.owner, e.id, damage));
@@ -718,6 +722,7 @@ impl World {
                     owner,
                     from: pos,
                     at: to,
+                    under: false,
                     fired: tick,
                     lands,
                     damage: howitzer.damage,

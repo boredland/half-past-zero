@@ -10,6 +10,7 @@
 use crate::defs::Shock;
 use crate::entity::{DeployState, EntityId, Route};
 use crate::fixed::{Angle, Fx, Vec2};
+use crate::nav::Side;
 use crate::rng::Pcg32;
 use crate::world::World;
 
@@ -130,7 +131,18 @@ impl World {
             return false;
         };
         let landing = t.step();
-        e.pos = self.map.clamp(e.pos + t.speed);
+        // Over the railing of a bridge it falls to the ground, and from below it doesn't come up onto one.
+        let (here, to) = (e.place(), self.map.clamp(e.pos + t.speed));
+        let (on, high) = (self.nav.onward(here, to), self.depth(self.entities.get(id).unwrap()));
+        let fell = high > Fx::ZERO && self.nav.side(on) == Side::Ground;
+        let landing = if fell {
+            t.height += high;
+            Landing::Flies
+        } else {
+            landing
+        };
+        let e = self.entities.get_mut(id).unwrap();
+        (e.pos, e.under) = (on.at, on.under);
         t.drag();
         e.cooldown = e.cooldown.saturating_sub(1);
         e.busy_until = 0;
@@ -145,8 +157,9 @@ impl World {
         if landing == Landing::Dies || drowned {
             self.entities.get_mut(id).unwrap().hp = 0;
         } else if landing == Landing::Lies {
-            let at = self.nav.free_point(at);
-            self.entities.get_mut(id).unwrap().pos = at;
+            let free = self.nav.free_beside(at, on);
+            let e = self.entities.get_mut(id).unwrap();
+            (e.pos, e.under) = (free.at, free.under);
         }
         true
     }

@@ -205,7 +205,7 @@ fn cycle_collectors(keys: Pressed, sim: Res<Sim>, mut sel: ResMut<Selection>, mu
     let Some(next) = next_after(&collectors, sel.0.first().copied()) else { return };
     sel.0 = vec![next];
     if let (Ok(mut cam), Some(e)) = (cam.single_mut(), world.entity(next)) {
-        let at = sim.to_world(e.pos);
+        let at = sim.foot(e);
         let y = cam.pivot.y;
         cam.jump(at.with_y(y));
     }
@@ -227,7 +227,7 @@ fn cycle_idle_constructors(keys: Pressed, sim: Res<Sim>, mut sel: ResMut<Selecti
     let Some(next) = next_after(&idle, sel.0.first().copied()) else { return };
     sel.0 = vec![next];
     if let (Ok(mut cam), Some(e)) = (cam.single_mut(), world.entity(next)) {
-        let at = sim.to_world(e.pos);
+        let at = sim.foot(e);
         let y = cam.pivot.y;
         cam.jump(at.with_y(y));
     }
@@ -239,7 +239,7 @@ fn next_after(list: &[EntityId], current: Option<EntityId>) -> Option<EntityId> 
     list.get(i).copied()
 }
 
-/// Cursor ray → rendered ground.
+/// Cursor ray → rendered ground, or the deck of a bridge where it meets that first.
 pub(crate) fn cursor_ground(sim: &Sim, window: &Window, cam: (&Camera, &GlobalTransform)) -> Option<Vec3> {
     ground_at(sim, window.cursor_position()?, cam)
 }
@@ -251,11 +251,13 @@ fn ground_at(sim: &Sim, point: Vec2, cam: (&Camera, &GlobalTransform)) -> Option
 }
 
 /// First crossing of a ray with the rendered ground (flat at Y = 0 on the built-in map):
-/// marched in 2-unit steps, then refined by bisection.
+/// marched in 2-unit steps, then refined by bisection. One that comes in below a bridge's deck from
+/// the side goes on to the ground.
 fn ray_ground(sim: &Sim, origin: Vec3, dir: Vec3) -> Option<Vec3> {
+    let below = std::cell::Cell::new(false);
     let above = |t: f32| {
         let p = origin + dir * t;
-        p.y - sim.ground_y(p.x, p.z)
+        p.y - if below.get() { sim.floor_y(p.x, p.z) } else { sim.ground_y(p.x, p.z) }
     };
     let step = 2.0;
     let (mut lo, mut t) = (0.0, step);
@@ -266,8 +268,14 @@ fn ray_ground(sim: &Sim, origin: Vec3, dir: Vec3) -> Option<Vec3> {
                 if above(mid) > 0.0 { lo = mid } else { t = mid }
             }
             let p = origin + dir * t;
-            return Some(Vec3::new(p.x, sim.ground_y(p.x, p.z), p.z));
+            if !below.get() && sim.deck_y(p.x, p.z).is_some_and(|d| p.y < d - crate::sim::DECK) {
+                below.set(true);
+                continue;
+            }
+            let y = if below.get() { sim.floor_y(p.x, p.z) } else { sim.ground_y(p.x, p.z) };
+            return Some(Vec3::new(p.x, y, p.z));
         }
+        below.set(below.get() && sim.deck_y((origin + dir * t).x, (origin + dir * t).z).is_some());
         lo = t;
         t += step;
     }
@@ -798,7 +806,7 @@ fn mouse(
     let Some(ground) = cursor_ground(&sim, window, cam) else { return };
     let here = to_sim(ground);
     let Ok(ray) = camera.viewport_to_world(cam_tf, cursor) else { return };
-    let under = Spot { ground: here, ray };
+    let under = Spot { ground: here, y: ground.y, ray };
     // A right click is complete on release, unless the right button was dragging the camera.
     if buttons.just_pressed(MouseButton::Right) {
         drag.right = true;
@@ -830,6 +838,7 @@ fn mouse(
                         GUARD => CommandKind::Guard { units, what },
                         _ => CommandKind::GuardAir { units, what },
                     };
+                    let kind = on_level(&sim, kind, under);
                     marks.order(&kind, here);
                     sim.order(in_line(kind, queue));
                 }
@@ -1068,6 +1077,7 @@ fn give_orders(
     if units.is_empty() {
         return;
     }
+    let deck = sim.world.bridge_at(here).filter(|_| !at.below(sim));
     let armed = |id: &EntityId| sim.world.entity(*id).is_some_and(|e| rules.def(e.def).fights());
     let armed_at = |id: &EntityId, t: EntityId| armed(id) || sim.world.takes_on(*id, t);
     let kinds = match target.and_then(|t| sim.world.entity(t)) {
@@ -1146,14 +1156,14 @@ fn give_orders(
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
-        None if let Some(bridge) = sim.world.bridge_at(here).filter(|_| attack_move) => {
+        None if let Some(bridge) = deck.filter(|_| attack_move) => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(armed);
             [
                 (!fighters.is_empty()).then_some(CommandKind::AttackBridge { units: fighters, bridge }),
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
-        None if let Some(bridge) = sim.world.bridge_at(here).filter(|&b| {
+        None if let Some(bridge) = deck.filter(|&b| {
             sim.world.bridge(b).is_some_and(|b| b.hp < b.max)
                 && units.iter().any(|&u| sim.world.entity(u).is_some_and(|e| rules.def(e.def).is_constructor()))
         }) =>
@@ -1181,6 +1191,7 @@ fn give_orders(
         _ => [Some(CommandKind::Move { units, target: here }), None],
     };
     for kind in kinds.into_iter().flatten() {
+        let kind = on_level(sim, kind, at);
         marks.order(&kind, here);
         sim.order(in_line(kind, queue));
     }
@@ -1217,13 +1228,28 @@ fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool 
 #[derive(Clone, Copy)]
 struct Spot {
     ground: g2_sim::Vec2,
+    /// How high that is: on a bridge's deck or under it.
+    y: f32,
     ray: Ray3d,
 }
 
-/// A spot on the ground, looked at from straight above.
+impl Spot {
+    /// Whether it lies under the deck of a bridge.
+    fn below(&self, sim: &Sim) -> bool {
+        let at = crate::sim::to_world(self.ground);
+        sim.deck_y(at.x, at.z).is_some_and(|d| self.y < d - crate::sim::DECK)
+    }
+}
+
+/// `kind`, which goes to `at`, to the ground under a bridge if that is where it is.
+fn on_level(sim: &Sim, kind: CommandKind, at: Spot) -> CommandKind {
+    if kind.goes() && at.below(sim) { CommandKind::Under(Box::new(kind)) } else { kind }
+}
+
+/// A spot on the ground or on a bridge, looked at from straight above.
 impl From<g2_sim::Vec2> for Spot {
     fn from(ground: g2_sim::Vec2) -> Spot {
-        Spot { ground, ray: Ray3d::new(crate::sim::to_world(ground).with_y(1_000.0), Dir3::NEG_Y) }
+        Spot { ground, y: f32::MAX, ray: Ray3d::new(crate::sim::to_world(ground).with_y(1_000.0), Dir3::NEG_Y) }
     }
 }
 
@@ -1235,6 +1261,14 @@ impl From<g2_sim::Vec2> for Spot {
 /// One of a mob stands for all of it where they are the local player's: they go where it is sent.
 fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option<EntityId> {
     let def = |e: &g2_sim::Entity| sim.world.rules.def(e.def);
+    let (spot, below) = (crate::sim::to_world(at.ground), at.below(sim));
+    let on_deck = !below && sim.deck_y(spot.x, spot.z).is_some();
+    // Who is on a bridge isn't at the spot below it beside them, nor the other way round.
+    let level = |e: &g2_sim::Entity| {
+        let foot = sim.foot(e);
+        let deck = sim.deck_y(foot.x, foot.z).is_some_and(|d| foot.y > d - crate::sim::DECK);
+        deck == on_deck || at.y == f32::MAX || (foot.y - at.y).abs() < 2.0 * crate::sim::DECK
+    };
     sim.world
         .entities()
         .filter(|e| sim.shows(e) && !sim.fooled_by(e) && e.inside.is_none() && filter(e))
@@ -1246,7 +1280,7 @@ fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option
                 return along > 0.0 && (to - *at.ray.direction * along).length() <= near;
             }
             let off = crate::sim::to_world(at.ground) - crate::sim::to_world(e.pos);
-            off.length() <= near || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
+            level(e) && off.length() <= near || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
         })
         .min_by_key(|e| (!def(e).flies(), def(e).radius))
         .map(|e| sim.world.mob_of(e).filter(|_| e.owner == Some(sim.local)).unwrap_or(e.id))
@@ -1254,23 +1288,24 @@ fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option
 
 /// Where an order takes its unit, and what kind of mark that is; `None` for one that has no place
 /// or whose target is gone or out of sight.
-fn goal(sim: &Sim, order: g2_sim::Order) -> Option<(g2_sim::Vec2, crate::feedback::Kind)> {
+fn goal(sim: &Sim, order: g2_sim::Order) -> Option<(Vec3, crate::feedback::Kind)> {
     use crate::feedback::Kind;
     use g2_sim::Order;
-    let of = |id: EntityId| sim.world.entity(id).filter(|e| sim.shows(e)).map(|e| e.pos);
+    let of = |id: EntityId| sim.world.entity(id).filter(|e| sim.shows(e)).map(|e| sim.foot(e));
+    let spot = |at, under| sim.spot(at, under);
     let bridge = |b: u16| {
         sim.world.map.bridges.get(b as usize).map(|b| {
             let half = |x: g2_sim::Fx, y| (x + y) / g2_sim::Fx::from_int(2);
-            g2_sim::Vec2::new(half(b.a.x, b.b.x), half(b.a.y, b.b.y))
+            sim.to_world(g2_sim::Vec2::new(half(b.a.x, b.b.x), half(b.a.y, b.b.y)))
         })
     };
     Some(match order {
-        Order::Move { target, .. } => (target, Kind::Move),
-        Order::AttackMove { dest, .. } => (dest, Kind::AttackMove),
+        Order::Move { target, under, .. } => (spot(target, under), Kind::Move),
+        Order::AttackMove { dest, under, .. } => (spot(dest, under), Kind::AttackMove),
         Order::Attack { target } => (of(target)?, Kind::Attack),
         Order::AttackBridge { bridge: b } => (bridge(b)?, Kind::Attack),
-        Order::AttackGround { at } => (at, Kind::Attack),
-        Order::Guard { ward, at, .. } => (ward.map_or(Some(at), of)?, Kind::Guard),
+        Order::AttackGround { at, under } => (spot(at, under), Kind::Attack),
+        Order::Guard { ward, at, under, .. } => (ward.map_or(Some(spot(at, under)), of)?, Kind::Guard),
         Order::Gather { pile, .. } => (of(pile)?, Kind::Use),
         Order::Construct { site } => (of(site)?, Kind::Use),
         Order::Garrison { container } => (of(container)?, Kind::Use),
@@ -1304,9 +1339,9 @@ fn draw_overlays(mut gizmos: Gizmos, sim: Res<Sim>, sel: Res<Selection>) {
             let mut from = at + Vec3::Y * 0.5;
             for &step in std::iter::once(&e.order).chain(&e.steps) {
                 let Some((at, kind)) = goal(&sim, step) else { continue };
-                let (to, c) = (sim.to_world(at) + Vec3::Y * 0.5, crate::feedback::color(kind));
+                let (to, c) = (at + Vec3::Y * 0.5, crate::feedback::color(kind));
                 gizmos.line(from, to, c.with_alpha(0.5));
-                gizmos.circle(flat(sim.to_world(at)), 0.8, c);
+                gizmos.circle(flat(at), 0.8, c);
                 from = to;
             }
         }
@@ -1454,6 +1489,45 @@ mod tests {
             }
         }
         assert!(relief.1 - relief.0 > 10.0, "Defcon6 should have relief, got {relief:?}");
+    }
+
+    /// On the map of "Meals on Wheels" a click on a bridge's deck means the deck, and one that passes below it
+    /// from the side the ground there.
+    #[test]
+    fn a_click_tells_a_deck_from_the_ground_under_it() {
+        let name = "zh:MD_USA02";
+        let file = g2_maps::load_file_named(&g2_maps::vendored_root(), name).unwrap();
+        let mut map = file.to_map_def(name);
+        // A mission's map has no starts for two.
+        map.spawns = vec![g2_sim::Vec2::from_int(20, 20), g2_sim::Vec2::from_int(60, 20)];
+        let mut tried = 0;
+        for b in map.bridges.clone() {
+            let half = b.width.to_f32() / 2.0;
+            let (from, to) = (crate::sim::to_world(b.a), crate::sim::to_world(b.b));
+            let (mid, along) = ((from + to) / 2.0, (to - from).normalize());
+            let side = Vec3::new(along.z, 0.0, -along.x);
+            let players = Sim::players([g2_sim::Faction::Eu, g2_sim::Faction::Gla], false);
+            let sim = Sim::new(map.clone(), Some(file.clone()), 1, players);
+            let low = mid + side * (half - 1.5);
+            let (deck, ground) = (sim.deck_y(low.x, low.z).unwrap(), sim.floor_y(low.x, low.z));
+            let wet = sim.water_y(low.x, low.z).is_some();
+            if deck - ground < 3.0 || wet {
+                continue;
+            }
+            tried += 1;
+            for (at, y, under) in [(mid, deck, false), (low, ground, true)] {
+                let target = at.with_y(y);
+                let from = target + side * 55.0 + Vec3::Y * 50.0;
+                let ray = Ray3d::new(from, Dir3::new(target - from).unwrap());
+                let hit = ray_ground(&sim, ray.origin, *ray.direction).unwrap();
+                assert!(hit.distance(target) < 1.0, "aimed at {target}, hit {hit}");
+                let spot = Spot { ground: to_sim(hit), y: hit.y, ray };
+                assert_eq!(spot.below(&sim), under);
+                let kind = on_level(&sim, CommandKind::Move { units: Vec::new(), target: spot.ground }, spot);
+                assert_eq!(matches!(kind, CommandKind::Under(_)), under);
+            }
+        }
+        assert!(tried > 0, "no bridge with a way under it");
     }
 
     /// An F key arms its power only once it is ready, and only for a player who has it: the EU's
@@ -2169,9 +2243,9 @@ mod tests {
             };
             let spot = if on_it {
                 let past = at - Vec3::new(0.0, 1.0, 1.0) * (at.y - ground.y);
-                Spot { ground: to_sim(past), ray: ray(at) }
+                Spot { ground: to_sim(past), y: past.y, ray: ray(at) }
             } else {
-                Spot { ground: to_sim(ground), ray: ray(ground) }
+                Spot { ground: to_sim(ground), y: ground.y, ray: ray(ground) }
             };
             give_orders(&mut sim, &Selection(vec![flak]), spot, Way::Plain, false, &mut default());
             (0..=g2_sim::world::INPUT_DELAY).for_each(|_| sim.world.step());

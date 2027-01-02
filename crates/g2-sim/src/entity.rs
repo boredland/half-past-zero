@@ -1,5 +1,6 @@
 use crate::defs::{DefId, StatusEffect, StatusKind, UpgradeId};
 use crate::fixed::{Angle, Fx, Vec2};
+use crate::nav::Spot;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct EntityId {
@@ -17,8 +18,12 @@ pub enum Order {
     Idle,
     /// Walk to `target` at most `pace` world units per tick (a group's shared pace, so it
     /// arrives together; a lone unit's own speed).
+    ///
+    /// `under`, here and in the others that go to a place: to the ground under the bridge there, not onto
+    /// its deck.
     Move {
         target: Vec2,
+        under: bool,
         pace: Fx,
     },
     /// Collector loop: walk to `pile`, load, walk to a supply center, unload, repeat.
@@ -39,6 +44,7 @@ pub enum Order {
     /// switches to this with `dest` at its own position, so it walks back after the fight.
     AttackMove {
         dest: Vec2,
+        under: bool,
         pace: Fx,
         engaged: Option<EntityId>,
     },
@@ -99,6 +105,7 @@ pub enum Order {
     /// Fire at the spot `at`, until told otherwise.
     AttackGround {
         at: Vec2,
+        under: bool,
     },
     /// A constructor walking to an end of bridge `bridge` and repairing it there.
     RepairBridge {
@@ -113,6 +120,7 @@ pub enum Order {
     Guard {
         ward: Option<EntityId>,
         at: Vec2,
+        under: bool,
         within: Fx,
         engaged: Option<EntityId>,
         air: bool,
@@ -121,6 +129,7 @@ pub enum Order {
     /// stood; then go back there. Never ordered by a player (`crate::avenge`).
     Avenge {
         post: Vec2,
+        under: bool,
         target: Option<EntityId>,
     },
 }
@@ -248,6 +257,8 @@ pub struct Entity {
     pub def: DefId,
     pub owner: Option<PlayerId>,
     pub pos: Vec2,
+    /// It stands on the ground under a bridge, not on the deck above it (`nav::Cell::Over`).
+    pub under: bool,
     pub hp: i32,
     pub order: Order,
     /// What it does after `order`, first to last (`CommandKind::Queue`).
@@ -347,7 +358,7 @@ pub struct Entity {
     pub hindered: u32,
     /// On its way to a spot to fire from: at whom, where, and when it
     /// looked for that spot (`World::fan_out`, `World::close_in`).
-    pub spot: Option<(EntityId, Vec2, u32)>,
+    pub spot: Option<(EntityId, Spot, u32)>,
     /// In the air after a shock wave (`World::throw`).
     pub thrown: Option<crate::thrown::Thrown>,
     /// Timed changes from powers and abilities (`Status`), at most one raising and one
@@ -486,17 +497,22 @@ pub enum DeployState {
 pub struct Route {
     /// Grid key the plan was made on.
     pub key: u64,
-    pub target: Option<Vec2>,
+    pub target: Option<Spot>,
     /// The target was unreachable: the waypoints lead to the closest reachable cell, where
     /// the unit waits until the grid or its target changes.
     pub partial: bool,
     /// Remaining waypoints, stored goal-first so the next one is `last()`.
-    pub waypoints: Vec<Vec2>,
+    pub waypoints: Vec<Spot>,
     /// A vehicle's: what stood about parked when the plan was made (`World::parked`).
     pub round: u64,
 }
 
 impl Entity {
+    /// Where it stands.
+    pub fn place(&self) -> Spot {
+        Spot { at: self.pos, under: self.under }
+    }
+
     /// Whether it is somewhere on the map to be seen, hit and bumped into: not inside something, nor a mob's
     /// mere middle.
     pub fn about(&self) -> bool {
@@ -715,6 +731,7 @@ mod tests {
             def: DefId(0),
             owner: None,
             pos: Vec2::ZERO,
+            under: false,
             hp: 1,
             order: Order::Idle,
             steps: Vec::new(),

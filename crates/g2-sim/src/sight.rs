@@ -21,6 +21,7 @@ use crate::defs::{Def, Weapon};
 use crate::entity::EntityId;
 use crate::fixed::{Fx, Vec2};
 use crate::map::Heights;
+use crate::nav::Spot;
 use crate::world::{SLACK, World};
 
 /// Half a cell of Zero Hour's pathfinding grid (10 of its units).
@@ -257,7 +258,7 @@ impl World {
         if sd.flies() || self.aloft(t) {
             return false;
         }
-        e.inside.is_none() && self.terrain_blocks(sd, e.pos, td, t.pos) || self.view_blocked(id, target)
+        e.inside.is_none() && self.terrain_blocks(sd, e.place(), td, t.place()) || self.view_blocked(id, target)
     }
 
     /// Whether a building stands between `id` and `target`: none of the two itself, nor what either
@@ -279,46 +280,47 @@ impl World {
     /// src: Zero Hour's `Pathfinder::findAttackPath`.
     pub(crate) fn close_in(&mut self, id: EntityId, target: EntityId, w: Weapon, tr: Fx, speed: Fx) -> Vec2 {
         let (e, t) = (self.entities.get(id).unwrap(), self.entities.get(target).unwrap());
-        let (sd, td, tpos) = (self.rules.def(e.def), self.rules.def(t.def), t.pos);
+        let (sd, td, tpos, tspot) = (self.rules.def(e.def), self.rules.def(t.def), t.pos, t.place());
         let within = t.inside;
         let far = tr + w.range_vs(false).unwrap_or(Fx::ZERO) - SLACK;
-        let good = |p: Vec2| {
-            let gap = p.distance(tpos);
+        let good = |p: Spot| {
+            let gap = p.at.distance(tpos);
             gap <= far
                 && gap - tr >= w.min_range
-                && !self.terrain_blocks(sd, p, td, tpos)
-                && !self.cover_between(p, tpos, [Some(id), Some(target), within])
+                && !self.terrain_blocks(sd, p, td, tspot)
+                && !self.cover_between(p.at, tpos, [Some(id), Some(target), within])
         };
         let known = e.spot.filter(|s| s.0 == target);
         let spot = match known {
-            Some((_, at, _)) if at != tpos && good(at) => at,
-            Some((_, at, since)) if at == tpos && self.tick < since + LOOK_AGAIN => at,
+            Some((_, at, _)) if at.at != tpos && good(at) => at,
+            Some((_, at, since)) if at.at == tpos && self.tick < since + LOOK_AGAIN => at,
             _ => {
                 // Where others of its side stand already there is no room.
-                let taken: Vec<(Vec2, Fx)> = self
+                let taken: Vec<(Spot, Fx)> = self
                     .entities
                     .iter()
                     .filter(|o| o.id != id && o.owner == e.owner && o.vel == Vec2::ZERO && o.inside.is_none())
                     .map(|o| (o, self.rules.def(o.def)))
                     .filter(|(o, d)| d.is_unit() && !d.flies() && o.pos.distance(tpos) <= far + d.radius)
-                    .map(|(o, d)| (o.pos, d.radius + sd.radius))
+                    .map(|(o, d)| (o.place(), d.radius + sd.radius))
                     .collect();
                 let found = core::cell::Cell::new(None);
-                let goal = |p: Vec2| {
-                    let fits = p.distance(e.pos) > SLACK && good(p) && taken.iter().all(|t| t.0.distance(p) >= t.1);
+                let goal = |p: Spot| {
+                    let room = |t: &(Spot, Fx)| t.0.under != p.under || t.0.at.distance(p.at) >= t.1;
+                    let fits = p.at.distance(e.pos) > SLACK && good(p) && taken.iter().all(room);
                     if fits {
                         found.set(Some(p));
                     }
                     fits
                 };
-                self.grid_of(sd).0.find(e.pos, tpos, goal);
-                found.get().unwrap_or(tpos)
+                self.grid_of(sd).0.find(e.place(), tspot, goal);
+                found.get().unwrap_or(tspot)
             }
         };
-        if known.is_none_or(|k| k.1 != spot || spot == tpos && self.tick >= k.2 + LOOK_AGAIN) {
+        if known.is_none_or(|k| k.1 != spot || spot.at == tpos && self.tick >= k.2 + LOOK_AGAIN) {
             self.entities.get_mut(id).unwrap().spot = Some((target, spot, self.tick));
         }
-        let near = if spot == tpos { tr } else { Fx::ZERO };
+        let near = if spot.at == tpos { tr } else { Fx::ZERO };
         self.approach(id, spot, near, speed).0
     }
 
@@ -331,7 +333,7 @@ impl World {
     /// another unit's goal.
     pub(crate) fn fan_out(&mut self, id: EntityId, target: EntityId, w: Weapon, tr: Fx, speed: Fx) -> Option<Vec2> {
         let (e, t) = (self.entities.get(id).unwrap(), self.entities.get(target).unwrap());
-        let (sd, td, tpos) = (self.rules.def(e.def), self.rules.def(t.def), t.pos);
+        let (sd, td, tpos, tspot) = (self.rules.def(e.def), self.rules.def(t.def), t.pos, t.place());
         let far = tr + w.range_vs(self.aloft(t))? - SLACK;
         let gap = e.pos.distance(tpos);
         if !sd.is_unit() || sd.flies() || sd.floats || w.suicidal || far <= sd.radius || gap > far + DRAWS_UP {
@@ -339,37 +341,37 @@ impl World {
         }
         let known = e.spot.filter(|s| s.0 == target);
         // Whoever found none looks less often.
-        let every = known.map_or(0, |s| if s.1 == tpos { LOOK_AGAIN * 2 } else { LOOK_AGAIN / 2 });
+        let every = known.map_or(0, |s| if s.1.at == tpos { LOOK_AGAIN * 2 } else { LOOK_AGAIN / 2 });
         let fresh = known.is_some_and(|s| self.tick < s.2 + every);
         let within = t.inside;
         let over = w.shell.is_some() || w.sends.is_some() || self.aloft(t);
-        let good = |p: Vec2| {
-            let gap = p.distance(tpos);
+        let good = |p: Spot| {
+            let gap = p.at.distance(tpos);
             gap <= far
                 && gap - tr >= w.min_range
                 && (over
-                    || !self.terrain_blocks(sd, p, td, tpos)
-                        && !self.cover_between(p, tpos, [Some(id), Some(target), within]))
+                    || !self.terrain_blocks(sd, p, td, tspot)
+                        && !self.cover_between(p.at, tpos, [Some(id), Some(target), within]))
         };
         let spot = match known {
-            Some((_, at, _)) if fresh && (at == tpos || good(at)) => at,
+            Some((_, at, _)) if fresh && (at.at == tpos || good(at)) => at,
             _ => {
-                let taken: Vec<(Vec2, Fx)> = self
+                let taken: Vec<(Spot, Fx)> = self
                     .entities
                     .iter()
                     .filter(|o| o.id != id && o.owner == e.owner && o.inside.is_none() && o.hp > 0)
                     .map(|o| (o, self.rules.def(o.def)))
                     .filter(|(_, d)| d.is_unit() && !d.flies())
                     .filter_map(|(o, d)| {
-                        let goes = o.spot.filter(|s| s.1 != tpos && self.tick < s.2 + LOOK_AGAIN).map(|s| s.1);
-                        let at = if o.vel == Vec2::ZERO { Some(o.pos) } else { goes };
+                        let goes = o.spot.filter(|s| s.1.at != tpos && self.tick < s.2 + LOOK_AGAIN).map(|s| s.1);
+                        let at = if o.vel == Vec2::ZERO { Some(o.place()) } else { goes };
                         at.map(|at| (at, d.radius + sd.radius))
                     })
-                    .filter(|(at, r)| at.distance(tpos) <= far + *r)
+                    .filter(|(at, r)| at.at.distance(tpos) <= far + *r)
                     .collect();
-                let free = |p: Vec2| taken.iter().all(|t| t.0.distance(p) >= t.1);
-                let ahead = tpos + (e.pos - tpos).scale(far / gap);
-                let stays = known.map(|k| k.1).filter(|&at| at != tpos && good(at) && free(at));
+                let free = |p: Spot| taken.iter().all(|t| t.0.under != p.under || t.0.at.distance(p.at) >= t.1);
+                let ahead = self.nav.along(e.place(), tpos + (e.pos - tpos).scale(far / gap));
+                let stays = known.map(|k| k.1).filter(|&at| at.at != tpos && good(at) && free(at));
                 if let Some(at) = stays {
                     at
                 } else if free(ahead) {
@@ -377,7 +379,7 @@ impl World {
                 } else {
                     // It looks at so many places at most: with all taken it would search the whole map.
                     let (found, seen) = (core::cell::Cell::new(None), core::cell::Cell::new(0));
-                    let goal = |p: Vec2| {
+                    let goal = |p: Spot| {
                         seen.set(seen.get() + 1);
                         let fits = good(p) && free(p);
                         if fits {
@@ -386,16 +388,16 @@ impl World {
                         fits || seen.get() >= PLACES
                     };
                     let grid = self.grid_of(sd).0;
-                    let (wide, toll) = (grid.w, self.tolls(id, tpos));
-                    grid.search(e.pos, tpos, goal, |c| toll[(c.1 * wide + c.0) as usize]);
-                    found.get().unwrap_or(tpos)
+                    let toll = self.tolls(id, tpos);
+                    grid.search(e.place(), tspot, goal, |i| toll[i]);
+                    found.get().unwrap_or(tspot)
                 }
             }
         };
         if !fresh || known.is_none_or(|k| k.1 != spot) {
             self.entities.get_mut(id).unwrap().spot = Some((target, spot, self.tick));
         }
-        (spot != tpos).then(|| self.approach(id, spot, Fx::ZERO, speed).0)
+        (spot.at != tpos).then(|| self.approach(id, spot, Fx::ZERO, speed).0)
     }
 
     /// The same for a shot from `from` at the ground at `to`.
@@ -428,14 +430,14 @@ impl World {
     /// Whether the ground is between unit `sd` at `from` and `td` at `to`. Only units on it are ever
     /// blocked (Zero Hour spares its defences, which can't move round a hill), and only from what
     /// is on it.
-    fn terrain_blocks(&self, sd: &Def, from: Vec2, td: &Def, to: Vec2) -> bool {
+    fn terrain_blocks(&self, sd: &Def, from: Spot, td: &Def, to: Spot) -> bool {
         let h = &self.ground;
         if h.z.is_empty() || !sd.is_unit() || td.flies() {
             return false;
         }
-        let eye = h.ground(from) + height_of(sd);
-        let aim = h.ground(to) + height_of(td) / Fx::from_int(2);
-        !h.clear(from, eye, to, aim)
+        let eye = h.ground(from.at) + self.lift(from) + height_of(sd);
+        let aim = h.ground(to.at) + self.lift(to) + height_of(td) / Fx::from_int(2);
+        !h.clear(from.at, eye, to.at, aim)
     }
 }
 

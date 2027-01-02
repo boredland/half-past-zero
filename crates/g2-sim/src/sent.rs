@@ -4,6 +4,7 @@
 use crate::defs::{Blast, DefId, Origin, Power, PowerKind, Weapon};
 use crate::entity::{EntityId, Order, PlayerId, Sent};
 use crate::fixed::{Fx, Vec2};
+use crate::nav::{Side, Spot};
 use crate::outfit::Ping;
 use crate::world::{Event, POWER_SOURCE, ShellSource, TICKS_PER_SECOND, World};
 
@@ -92,7 +93,8 @@ impl World {
         } else {
             Event::Struck { def: sent.def, target, at }
         });
-        self.strike(by, owner, sent.def, target, sent.weapon, at, None, true);
+        let spot = target.and_then(|t| self.entities.get(t)).map_or(at.into(), |t| Spot { at, under: t.under });
+        self.strike(by, owner, sent.def, target, sent.weapon, spot, None, true);
     }
 
     /// A tick of a torpedo run: through the water to `at`, and there it goes off at the nearest
@@ -129,6 +131,7 @@ impl World {
             let aim = self.map.bridges[i as usize].nearest(pos);
             self.hit_bridge(i, sent.weapon.damage, owner, pos, aim);
         }
+        let spot = self.nav.level(spot, Side::Ground);
         self.strike(by, owner, sent.def, target.map(|t| t.0), sent.weapon, spot, None, true);
     }
 

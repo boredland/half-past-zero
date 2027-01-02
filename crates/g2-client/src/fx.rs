@@ -2664,7 +2664,7 @@ fn in_flight(
         if e.hp <= 0 || !sim.sees(e) {
             continue;
         }
-        let ground = sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(sim, e);
+        let ground = sim.foot(e) + Vec3::Y * crate::view::flight_height(sim, e);
         let (at, rot) = roots(e.id).unwrap_or((ground, Quat::IDENTITY));
         let r = world.rules.def(e.def).radius.to_f32();
         let tail = Tail::of(world, e);
@@ -2696,7 +2696,7 @@ fn in_flight(
                     s.backblast(at, (rot * Vec3::Z + Vec3::Y * 0.6).normalize(), true, &mut rng);
                     s.puff(at, Vec3::Y * 2.0, 1.6, (1.2, 4.6), Fade::Smoke, -1.0);
                 }
-                _ if near => s.ring(at.with_y(sim.ground_y(at.x, at.z) + 0.15), (0.4, 2.2 + r), 0.45),
+                _ if near => s.ring(at.with_y(sim.below(at) + 0.15), (0.4, 2.2 + r), 0.45),
                 _ => {}
             }
             living.sent.insert(e.id, Flown { last: behind, frame });
@@ -3189,7 +3189,7 @@ fn status_cues(
     let shows = |e: &&g2_sim::Entity| !e.statuses.is_empty() || e.sick.is_some();
     for e in world.entities().filter(shows).filter(|e| e.about() && sim.sees(e)) {
         let def = world.rules.def(e.def);
-        let ground = sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(sim, e);
+        let ground = sim.foot(e) + Vec3::Y * crate::view::flight_height(sim, e);
         let at = roots(e.id).map_or(ground, |(at, _)| at);
         let r = def.radius.to_f32();
         let mut rng = Rng(e.id.index.wrapping_mul(0x2c1b_3c6d) ^ tick.wrapping_mul(0x297a_2d39) ^ dt.to_bits());
@@ -3228,6 +3228,7 @@ pub fn clouds(sim: &Sim) -> impl Iterator<Item = g2_sim::world::Cloud> {
         Some(Cloud {
             owner: e.owner?,
             at: e.pos,
+            under: e.under,
             radius: poison.radius * Fx::from_int(wide as i64) / Fx::from_int(3),
             damage: poison.damage,
             kind: poison.kind,
@@ -3279,8 +3280,8 @@ fn ground_clouds(s: &mut Spawner, sim: &Sim, frame: u32, dt: f32, prime: bool, b
             } else {
                 rng.next().sqrt() * if flames { 1.0 } else { 0.8 }
             };
-            let at = sim.to_world(c.at) + Vec3::new(a.cos(), 0.0, a.sin()) * r * out;
-            let at = at.with_y(sim.ground_y(at.x, at.z) + 0.5);
+            let at = crate::sim::to_world(c.at) + Vec3::new(a.cos(), 0.0, a.sin()) * r * out;
+            let at = at.with_y(sim.level_y(at.x, at.z, c.under) + 0.5);
             let big = match (flames, storm) {
                 (true, true) => rng.range(2.5, 5.5),
                 (true, false) if wall_of => rng.range(5.5, 8.5),
@@ -3444,7 +3445,7 @@ fn sources(
             continue;
         }
         let r = def.radius.to_f32();
-        let at = sim.to_world(e.pos);
+        let at = sim.foot(e);
         if !near(sight, at) {
             continue;
         }
@@ -3962,7 +3963,7 @@ fn formed(s: &mut Spawner, sim: &Sim, living: &mut Living, src: &Source, (at, ro
             let behind = k as f32 * print.step;
             let age = behind / speed.max(1.0);
             let p = at - dir * behind;
-            lay_tread(s, living, sim, p.with_y(sim.ground_y(p.x, p.z)), yaw, print, age);
+            lay_tread(s, living, sim, p.with_y(sim.below(p)), yaw, print, age);
         }
     }
 }
@@ -4051,7 +4052,7 @@ fn steep(along: Vec3) -> f32 {
 /// that they overlap.
 fn lay_tread(s: &mut Spawner, living: &mut Living, sim: &Sim, at: Vec3, yaw: f32, print: Print, age: f32) {
     let size = Vec2::new(print.width, print.step * 1.15);
-    let (up, turn) = lie(at, yaw, size, |x, z| sim.ground_y(x, z));
+    let (up, turn) = lie(at, yaw, size, |x, z| sim.below(Vec3::new(x, at.y, z)));
     let e = s.mark(at.with_y(up + 0.05), yaw, size, print.fade, TREAD_SECS, age);
     let pose =
         Transform::from_xyz(at.x, up + 0.05, at.z).with_rotation(turn).with_scale(Vec3::new(size.x, 1.0, size.y));
@@ -4133,10 +4134,10 @@ fn heading(sim: &Sim, id: g2_sim::EntityId) -> Option<(Vec3, f32)> {
     let e = sim.world.entity(id)?;
     let def = sim.world.rules.def(e.def);
     let (goal, pace) = match e.order {
-        Order::Move { target, pace } => (e.route.waypoints.last().copied().unwrap_or(target), pace),
-        Order::AttackMove { dest, pace, engaged: None } => (e.route.waypoints.last().copied().unwrap_or(dest), pace),
+        Order::Move { target, pace, .. } => (e.route.waypoints.last().map_or(target, |w| w.at), pace),
+        Order::AttackMove { dest, pace, engaged: None, .. } => (e.route.waypoints.last().map_or(dest, |w| w.at), pace),
         Order::Idle => return None,
-        _ => (*e.route.waypoints.last()?, def.speed()),
+        _ => (e.route.waypoints.last()?.at, def.speed()),
     };
     let to = crate::sim::to_world(goal) - crate::sim::to_world(e.pos);
     let dist = to.length();

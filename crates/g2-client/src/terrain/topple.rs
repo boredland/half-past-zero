@@ -160,12 +160,15 @@ pub(super) fn tread(
             continue;
         }
         let (at, way) = (to_world(e.pos).xz(), to_world(e.vel).xz());
+        // From a bridge it reaches nothing that grows below.
+        let deck = sim.world.bridge_of(e).and_then(|_| sim.deck_y(at.x, at.y));
         let wide = def.body.map_or(def.radius.to_f32() * 0.67, |b| b[0].min(b[1]).to_f32());
         let (lo, hi) = (cell(at - wide - TRUNK), cell(at + wide + TRUNK));
         let near = (lo.0..=hi.0).flat_map(|x| (lo.1..=hi.1).map(move |z| (x, z)));
         for &(id, stands) in near.filter_map(|c| grid.get(&c)).flatten() {
             let Ok((_, plant, tf, vis)) = plants.get(id) else { continue };
-            if *vis == Visibility::Hidden || down.contains(&id) {
+            let below = deck.is_some_and(|d| tf.translation.y < d - crate::sim::DECK);
+            if *vis == Visibility::Hidden || below || down.contains(&id) {
                 continue;
             }
             // src: Zero Hour's trees fall to a `CrusherLevel` above 1.

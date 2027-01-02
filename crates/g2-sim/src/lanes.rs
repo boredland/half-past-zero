@@ -16,6 +16,7 @@
 use crate::defs::Def;
 use crate::entity::{Entity, EntityId, GatherPhase, Order};
 use crate::fixed::{Angle, Fx, Vec2};
+use crate::nav::Side;
 use crate::world::{World, dot, footprint};
 
 /// Room between the two lanes, and between those behind each other, beyond what the hulls fill.
@@ -363,11 +364,15 @@ impl World {
             .collect();
         // Right up to pile and depot the cells are theirs, not in the way.
         let by = Fx::from_int(4);
-        let open = |p: Vec2| {
-            d.flies() || !self.nav_blocked_at(p) || p.distance(pile) < far + by || p.distance(depot) < near + by
+        let open = |mid: Vec2, p: Vec2| {
+            d.flies()
+                || !self.nav_blocked_at(p) && !self.nav.railed(mid.into(), p)
+                || p.distance(pile) < far + by
+                || p.distance(depot) < near + by
         };
-        let mut single: Vec<bool> =
-            (0..n).map(|i| !open(mid[i] + right[i].scale(half)) || !open(mid[i] - right[i].scale(half))).collect();
+        let mut single: Vec<bool> = (0..n)
+            .map(|i| !open(mid[i], mid[i] + right[i].scale(half)) || !open(mid[i], mid[i] - right[i].scale(half)))
+            .collect();
         // Two tight places too near each other to wait between are one.
         let between = 2 * turning(d).floor_int() as usize + 6;
         let narrow: Vec<usize> = (0..n).filter(|&i| single[i]).collect();
@@ -526,8 +531,11 @@ impl World {
         let to = road.points[k];
         // Behind the corner of a building it drives against the wall. Once that has got it nowhere for a
         // while it takes the way round, to the dock itself, until its lane lies open before it.
-        let cut_off = || !crate::world::straight_is_free(self.grid_of(d).0, pos, to);
-        let detours = e.route.target.is_some_and(|t| t.distance(at) < Fx::ONE) && off > Fx::ONE;
+        let cut_off = || {
+            let (grid, here) = (self.grid_of(d).0, e.place());
+            !grid.straight(here, grid.along(here, to))
+        };
+        let detours = e.route.target.is_some_and(|t| t.at.distance(at) < Fx::ONE) && off > Fx::ONE;
         if !d.flies() && (self.stuck_for(e) > crate::TICKS_PER_SECOND || detours && cut_off()) {
             let touch = self.touch_at(e.def, at, pos, dock);
             return Some(self.approach(id, at, touch, speed));
@@ -717,9 +725,15 @@ impl World {
     /// The other collectors that drive or fly on `id`'s level.
     fn collectors(&self, id: EntityId) -> impl Iterator<Item = &Entity> {
         let flies = self.entities.get(id).is_some_and(|e| self.rules.def(e.def).flies());
+        let side = self.entities.get(id).map_or(Side::Ground, |e| self.side(e));
         self.entities.iter().filter(move |o| {
             let d = self.rules.def(o.def);
-            o.id != id && o.hp > 0 && o.about() && d.collector().is_some() && d.flies() == flies
+            o.id != id
+                && o.hp > 0
+                && o.about()
+                && d.collector().is_some()
+                && d.flies() == flies
+                && self.side(o).meets(side)
         })
     }
 
@@ -742,7 +756,8 @@ impl World {
             let each = self.collectors(id).filter(|o| {
                 let near = o.pos.distance(pos) < Fx::from_int(20);
                 let same = |r: &Road| r.driver(o.id).is_some_and(|d| d.at.is_some());
-                near && !road.is_some_and(|r| same(r) || off(o))
+                let through = || self.passes(id, self.side(e), o.id, self.side(o));
+                near && !road.is_some_and(|r| same(r) || off(o)) && !through()
             });
             each.filter_map(|o| self.hull_at(o, o.pos).overlap(&mine)).map(|v| v.length()).max().unwrap_or(Fx::ZERO)
         };
@@ -767,13 +782,13 @@ impl World {
         });
         let free = |p: &Vec2| {
             let open = flies || !self.nav_blocked_at(*p) || self.nav_blocked_at(before);
-            self.map.contains(*p) && open && deep(*p) <= was
+            self.map.contains(*p) && open && (flies || !self.nav.railed(e.place(), *p)) && deep(*p) <= was
         };
         let to = turns.into_iter().find(free).unwrap_or(if flies { e.pos } else { before });
         // A quarter turn gets it no further.
         let held = to == before || to == turns[1] || to == turns[3];
         let e = self.entities.get_mut(id).unwrap();
         e.hindered = if held { e.hindered + 2 } else { e.hindered.saturating_sub(1) };
-        e.pos = to;
+        self.shift(id, to);
     }
 }

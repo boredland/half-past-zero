@@ -57,7 +57,8 @@ what does another job than in Zero Hour, unit by unit.
   the way back into the match for five minutes, and the others wait. When someone leaves, the rest
   play on.
 - **Maps**: 85 of the original Generals and Zero Hour maps can host a match, with their relief, painted
-  ground, water, civilian buildings to garrison, and bridges that can be blown up and rebuilt.
+  ground, water, civilian buildings to garrison, and bridges to cross, pass under,
+  blow up and rebuild.
 
 **Under it**
 

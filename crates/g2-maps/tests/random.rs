@@ -134,7 +134,7 @@ fn fault(map: &MapDef) -> Option<String> {
     map.bridges.iter().flat_map(|b| &b.gap).for_each(|&i| terrain[i as usize] = true);
     let grid = Grid::new(map.width, map.height, &obstacles, &terrain);
     let gets = |from: Vec2, to: Vec2, near: Fx| {
-        let way = grid.find(from, to, |c| c.distance(to) <= near);
+        let way = grid.find(from, to, |c| c.at.distance(to) <= near);
         way.and_then(|w| w.last().copied()).is_some_and(|p| p.distance(to) <= near + Fx::ONE)
     };
     for (i, &start) in map.spawns.iter().enumerate() {
@@ -157,9 +157,9 @@ fn fault(map: &MapDef) -> Option<String> {
         }
     }
     // And with them up they lead from one side to the other.
-    let grid = Grid::new(map.width, map.height, &obstacles, &map.terrain);
+    let grid = Grid::of_map(map, &obstacles);
     for b in &map.bridges {
-        let way = grid.find(b.a, b.b, |c| c.distance(b.b) <= Fx::from_int(2)).unwrap_or_default();
+        let way = grid.find(b.a, b.b, |c| c.at.distance(b.b) <= Fx::from_int(2)).unwrap_or_default();
         let long: Fx = std::iter::once(b.a)
             .chain(way.iter().copied())
             .zip(&way)

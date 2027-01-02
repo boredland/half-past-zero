@@ -243,8 +243,7 @@ mod tests {
                     continue;
                 };
                 one = Some(e.id);
-                let root =
-                    Transform::from_translation(sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(&sim, e));
+                let root = Transform::from_translation(sim.foot(e) + Vec3::Y * crate::view::flight_height(&sim, e));
                 let h = of(&sim, e, &root, 1.0);
                 let off = berth(&sim, e, 1.0);
                 match e.order {

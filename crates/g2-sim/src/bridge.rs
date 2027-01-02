@@ -5,22 +5,50 @@
 //! fire at the nearer of its two attack points (`BridgeDef::attack_points`). Every shell and
 //! power that bursts within its blast radius of the bridge's centre hurts it too, as Zero Hour's
 //! radius damage reaches the bridge's damage object there. At 0 hit points the deck falls: every
-//! ground unit on its span dies (the engine kills everything on the bridge layer, "regardless of
-//! height they might fall") and the nav cells over the gap close. A constructor at either end
+//! ground unit on it dies (the engine kills everything on the bridge layer, "regardless of
+//! height they might fall"; who is under it comes to no harm) and the deck closes. A constructor at either end
 //! repairs it at `REPAIR_PERCENT_PER_SECOND` of its hit points a second, one at a time
 //! (`attemptHealingFromSoleBenefactor`); the deck stays closed while one works on it (the
 //! scaffolding) and opens once nobody is repairing it and it has hit points again.
 //!
+//! A deck is a level of its own, as Zero Hour's `PathfindLayer` is: units get onto it and off it at its
+//! ends, not through its railings, and pass under it where the ground lies deep enough below
+//! (`nav::Cell`). Weapons reach from one level to the other, their range counted on the map as in Zero
+//! Hour (`ATTACK_RANGE_IS_2D`) and the deck in nobody's way; blasts count the height as well (`World::lift`).
+//!
 //! State is hashed only once a bridge has been hurt, so matches where no bridge ever is (and
 //! every map without bridges) hash as before.
 
-use crate::entity::{EntityId, Order, PlayerId, Route};
+use crate::entity::{Entity, EntityId, Order, PlayerId, Route};
 use crate::fixed::{Fx, Vec2};
-use crate::map::BridgeDef;
-use crate::world::{Event, TICKS_PER_SECOND, World};
+use crate::map::{BridgeDef, MapDef};
+use crate::nav::{Cell, Grid, Side, Spot};
+use crate::world::{Event, TICKS_PER_SECOND, World, footprint};
 
 /// Zero Hour's dozers and workers: `RepairHealthPercentPerSecond = 2.0%`.
 pub const REPAIR_PERCENT_PER_SECOND: i32 = 2;
+
+/// A way leads under a deck that is at least this high, one of Zero Hour's cells (`LAYER_Z_CLOSE_ENOUGH_F`,
+/// 10 of its units).
+const HEADROOM: Fx = Fx::from_ratio(10, 6);
+/// So long a unit waits at a bridge for a friend who doesn't drive aside. Ours: a few seconds.
+const GIVES_UP: u32 = 4 * TICKS_PER_SECOND;
+/// How high a deck lies above the ground at its ends (`BRIDGE_FLOAT_AMT`, a quarter of a unit).
+const FLOAT: Fx = Fx::from_ratio(1, 24);
+/// How much of its width either railing takes up: Zero Hour leaves out every cell that isn't all on it.
+const RAIL: Fx = Fx::ONE;
+/// So far in from its end a deck is at the height of the ground. Wide enough for cells that go up like
+/// stairs beside a slanting bridge.
+const END: Fx = Fx::from_ratio(3, 2);
+
+/// A cell a deck covers, as it is while that stands.
+#[derive(Clone, Copy, Debug)]
+struct Laid {
+    cell: u32,
+    what: Cell,
+    /// Without the bridge nobody gets there: water, a cliff, or no room under the deck, where its ruin lies.
+    shut: bool,
+}
 
 /// One bridge's state, in `MapDef::bridges` order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,18 +66,97 @@ pub struct Bridges {
     /// Direct hits this tick, applied with the shells in `resolve_bridge_hits`. Empty between
     /// ticks.
     hits: Vec<(u16, i32, PlayerId)>,
+    /// What lies where, for each.
+    laid: Vec<Vec<Laid>>,
+}
+
+/// What `def`'s deck does with the cells it covers.
+fn lay(map: &MapDef, def: &BridgeDef) -> Vec<Laid> {
+    let (w, h) = Grid::dims(map.width, map.height);
+    let (d, len) = (def.b - def.a, (def.b - def.a).length().max(Fx::ONE));
+    let centre = |c: u32| Grid::centre((c as usize % w) as i32, (c as usize / w) as i32);
+    let end = |c: u32| {
+        let off = centre(c) - def.a;
+        let along = (off.x * d.x + off.y * d.y) / len;
+        along < END || along > len - END
+    };
+    // Nobody gets from the deck's end straight under it.
+    let by_end = |c: u32| {
+        let (x, y) = ((c as usize % w) as i32, (c as usize / w) as i32);
+        (-1..=1).any(|dy| {
+            (-1..=1).any(|dx| {
+                let (x, y) = (x + dx, y + dy);
+                let on = x >= 0 && y >= 0 && x < w as i32 && y < h as i32;
+                let c = (y * w as i32 + x) as u32;
+                on && def.cells.binary_search(&c).is_ok() && end(c)
+            })
+        })
+    };
+    def.cells
+        .iter()
+        .map(|&cell| {
+            let at = centre(cell);
+            let off = at - def.a;
+            let across = (off.x * d.y - off.y * d.x).abs() / len;
+            let low = def.deck(map, at) - map.heights.ground(at) < HEADROOM;
+            let gap = def.gap.binary_search(&cell).is_ok();
+            let (what, shut) = match () {
+                () if across > def.width / Fx::from_int(2) - RAIL => {
+                    if gap || low {
+                        (Cell::Rail, true)
+                    } else {
+                        (Cell::Ground, false)
+                    }
+                }
+                () if end(cell) => (Cell::End, gap),
+                () if gap || low || by_end(cell) => (Cell::Deck, true),
+                () => (Cell::Over, false),
+            };
+            Laid { cell, what, shut }
+        })
+        .collect()
+}
+
+impl BridgeDef {
+    /// How high its deck is over `p`: straight from the ground at one end to that at the other.
+    fn deck(&self, map: &MapDef, p: Vec2) -> Fx {
+        let (d, off) = (self.b - self.a, p - self.a);
+        let len = d.length().max(Fx::ONE);
+        let part = ((off.x * d.x + off.y * d.y) / len / len).max(Fx::ZERO).min(Fx::ONE);
+        let (from, to) = (map.heights.ground(self.a), map.heights.ground(self.b));
+        from + (to - from) * part + FLOAT
+    }
 }
 
 impl Bridges {
-    pub fn new(defs: &[BridgeDef]) -> Bridges {
-        let state = defs
+    pub fn new(map: &MapDef) -> Bridges {
+        let state = map
+            .bridges
             .iter()
             .map(|d| {
                 let max = d.hp.unwrap_or(0).saturating_mul(crate::defs::HP_SCALE);
                 Bridge { hp: max, max, down: false }
             })
             .collect();
-        Bridges { state, hits: Vec::new() }
+        Bridges { state, hits: Vec::new(), laid: map.bridges.iter().map(|def| lay(map, def)).collect() }
+    }
+
+    fn terrain<'a>(&self, map: &'a MapDef) -> (std::borrow::Cow<'a, [bool]>, Vec<Cell>) {
+        if map.bridges.is_empty() {
+            return (std::borrow::Cow::Borrowed(&map.terrain), Vec::new());
+        }
+        let (w, h) = Grid::dims(map.width, map.height);
+        let (mut shut, mut cells) = (map.terrain.clone(), vec![Cell::Ground; w * h]);
+        shut.resize(w * h, false);
+        for l in self.laid.iter().flatten() {
+            shut[l.cell as usize] |= l.shut;
+        }
+        for (b, laid) in self.state.iter().zip(&self.laid) {
+            for l in laid.iter().filter(|l| !b.down && l.what != Cell::Ground) {
+                (shut[l.cell as usize], cells[l.cell as usize]) = (l.what == Cell::Rail, l.what);
+            }
+        }
+        (std::borrow::Cow::Owned(shut), cells)
     }
 
     /// Whether anything has happened to a bridge yet; until then nothing is hashed.
@@ -65,6 +172,14 @@ impl Bridges {
         for b in &self.state {
             put(((b.hp as u32 as u64) << 1) | b.down as u64);
         }
+    }
+}
+
+impl Grid {
+    /// The ground of `map` with its bridges and `obstacles` on it.
+    pub fn of_map(map: &MapDef, obstacles: &[crate::nav::Obstacle]) -> Grid {
+        let (terrain, bridges) = Bridges::new(map).terrain(map);
+        Grid::with_bridges(map.width, map.height, obstacles, &terrain, bridges)
     }
 }
 
@@ -84,28 +199,153 @@ impl World {
 
     /// The bridge whose deck covers `p`, if any.
     pub fn bridge_at(&self, p: Vec2) -> Option<u16> {
-        let (w, _) = crate::nav::Grid::dims(self.map.width, self.map.height);
+        let (w, _) = Grid::dims(self.map.width, self.map.height);
         let cell = |v: Fx| (v.floor_int().max(0) / crate::nav::CELL) as u32;
         let i = cell(p.y) * w as u32 + cell(p.x);
         self.map.bridges.iter().position(|b| b.cells.binary_search(&i).is_ok()).map(|k| k as u16)
     }
 
-    /// The map's impassable cells as they are now: fallen decks close the gap they spanned.
-    pub(crate) fn nav_terrain(&self) -> std::borrow::Cow<'_, [bool]> {
-        if !self.bridges.state.iter().any(|b| b.down) {
-            return std::borrow::Cow::Borrowed(&self.map.terrain);
+    /// The bridge whose deck one at `p` can stand on, if any: of two that cross the first that stands.
+    fn deck_at(&self, p: Vec2) -> Option<u16> {
+        let first = self.bridge_at(p)?;
+        if !self.bridges.state[first as usize].down {
+            return Some(first);
         }
-        let mut t = self.map.terrain.clone();
-        for (b, def) in self.bridges.state.iter().zip(&self.map.bridges) {
-            if b.down {
-                for &c in &def.gap {
-                    if let Some(cell) = t.get_mut(c as usize) {
-                        *cell = true;
-                    }
-                }
-            }
+        let (w, _) = Grid::dims(self.map.width, self.map.height);
+        let (x, y) = self.nav.cell(p);
+        let cell = y as u32 * w as u32 + x as u32;
+        let holds = |k: usize| !self.bridges.state[k].down && self.map.bridges[k].cells.binary_search(&cell).is_ok();
+        (0..self.map.bridges.len()).find(|&k| holds(k)).map(|k| k as u16)
+    }
+
+    /// The map's impassable cells as they are now, and what the others have to do with the bridges that
+    /// stand.
+    pub(crate) fn nav_terrain(&self) -> (std::borrow::Cow<'_, [bool]>, Vec<Cell>) {
+        self.bridges.terrain(&self.map)
+    }
+
+    /// Which level `e` is on. A boat is never on a deck.
+    pub(crate) fn side(&self, e: &Entity) -> Side {
+        let d = self.rules.def(e.def);
+        if self.nav.bridged() && !d.floats && !d.flies() { self.nav.side(e.place()) } else { Side::Ground }
+    }
+
+    /// The bridge `e` is on the deck of, if any.
+    pub fn bridge_of(&self, e: &Entity) -> Option<u16> {
+        (self.side(e) != Side::Ground).then(|| self.deck_at(e.pos)).flatten()
+    }
+
+    /// How high above the ground somebody at `p` is for being on a deck.
+    pub(crate) fn lift(&self, p: Spot) -> Fx {
+        if !self.nav.bridged() || self.nav.side(p) != Side::Deck {
+            return Fx::ZERO;
         }
-        std::borrow::Cow::Owned(t)
+        let Some(def) = self.deck_at(p.at).map(|k| &self.map.bridges[k as usize]) else { return Fx::ZERO };
+        (def.deck(&self.map, p.at) - self.ground.ground(p.at)).max(Fx::ZERO)
+    }
+
+    /// Whether `e` stands on the ground or floats, whatever deck may be above it: for whoever draws it.
+    pub fn beneath(&self, e: &Entity) -> bool {
+        !self.rules.def(e.def).flies() && self.side(e) == Side::Ground
+    }
+
+    /// How far `e` is below the deck of a bridge above it, 0 without one: for whoever draws it.
+    pub fn depth(&self, e: &Entity) -> Fx {
+        let on_foot = !self.rules.def(e.def).floats && self.nav.bridged() && self.beneath(e);
+        let deck = on_foot.then(|| self.deck_at(e.pos)).flatten().map(|k| &self.map.bridges[k as usize]);
+        deck.map_or(Fx::ZERO, |b| (b.deck(&self.map, e.pos) - self.ground.ground(e.pos)).max(Fx::ZERO))
+    }
+
+    /// `p` as a place to go to: one on a bridge's railing is beside it on the deck.
+    pub(crate) fn onto(&self, p: Spot) -> Spot {
+        if p.under || !self.nav.bridged() || self.nav.side(p) != Side::Ground || self.deck_at(p.at).is_none() {
+            return p;
+        }
+        self.nav.on_deck(p.at).unwrap_or(p)
+    }
+
+    /// How far `e` is from `p`, the height of a deck counted.
+    pub(crate) fn off(&self, e: &Entity, p: Spot) -> Fx {
+        let flat = e.pos.distance(p.at);
+        if !self.nav.bridged() {
+            return flat;
+        }
+        let lift = if self.rules.def(e.def).floats { Fx::ZERO } else { self.lift(e.place()) };
+        let up = lift - self.lift(p);
+        if up == Fx::ZERO { flat } else { Vec2::new(flat, up).length() }
+    }
+
+    /// Ground unit `id` moves to `to`, a step away. With a railing in between it goes along that, as far as it
+    /// gets on either axis.
+    pub(crate) fn shift(&mut self, id: EntityId, to: Vec2) {
+        let e = self.entities.get_mut(id).unwrap();
+        if !self.nav.bridged() || self.rules.def(e.def).floats || self.rules.def(e.def).flies() {
+            e.pos = to;
+            return;
+        }
+        let (here, step) = (e.place(), to - e.pos);
+        let mut ways = [to, Vec2::new(to.x, here.at.y), Vec2::new(here.at.x, to.y)];
+        if step.y.abs() > step.x.abs() {
+            ways.swap(1, 2);
+        }
+        let free = ways.into_iter().find(|&p| !self.nav.railed(here, p));
+        if let Some(to) = free {
+            let on = self.nav.onward(here, to);
+            let e = self.entities.get_mut(id).unwrap();
+            (e.pos, e.under) = (on.at, on.under);
+        }
+    }
+
+    /// Whether one of the two is on a bridge and the other beside or under it, so `id` doesn't go looking for `e`:
+    /// the way to it leads round by an end and away from it first, and on that way it would be out of sight
+    /// again. Ours.
+    pub(crate) fn parted(&self, id: EntityId, e: &Entity) -> bool {
+        let me = self.entities.get(id).unwrap();
+        let walks = |e: &Entity| {
+            let d = self.rules.def(e.def);
+            !d.flies() && !d.floats
+        };
+        self.nav.bridged() && walks(me) && walks(e) && !self.nav.side(me.place()).meets(self.nav.side(e.place()))
+    }
+
+    /// Whether friends `a` and `b`, who stand at `on` and `by`, go right through each other on a bridge or just
+    /// before one, as there is no room to go round: two that meet there once one of them has got nowhere for a
+    /// second, soldiers at once; and who has got nowhere for `GIVES_UP` through one that stands or wants to go
+    /// the same way.
+    ///
+    /// src: Zero Hour's `AIUpdateInterface::blockedBy` and `setCanPathThroughUnits`, which do so everywhere.
+    pub(crate) fn passes(&self, a: EntityId, on: Side, b: EntityId, by: Side) -> bool {
+        let deck = on != Side::Ground || by != Side::Ground;
+        if !deck && !self.nav.bridged() {
+            return false;
+        }
+        let (a, b) = (self.entities.get(a).unwrap(), self.entities.get(b).unwrap());
+        let (goes, comes) = (a.vel != Vec2::ZERO, b.vel != Vec2::ZERO);
+        if !(goes || comes) || !a.owner.zip(b.owner).is_some_and(|(a, b)| self.allied(a, b)) {
+            return false;
+        }
+        let (da, db) = (self.rules.def(a.def), self.rules.def(b.def));
+        let along = a.vel.x * b.vel.x + a.vel.y * b.vel.y > Fx::ZERO;
+        let meet = goes && comes && !along;
+        // Once well into each other they go on.
+        let long = footprint(da)[1] + footprint(db)[1];
+        let into = !along && a.pos.distance(b.pos) + Fx::from_ratio(3, 2) < long;
+        let wait = if meet { TICKS_PER_SECOND } else { GIVES_UP };
+        let go_on = into || self.stuck_for(a).max(self.stuck_for(b)) > wait;
+        let before = || self.map.bridges.iter().any(|d| d.distance(a.pos).min(d.distance(b.pos)) < d.width);
+        deck && meet && da.body.is_none() && db.body.is_none() || go_on && (deck || before())
+    }
+
+    /// A bridge has fallen or is up again, and the grid is new: who stood on the ground where it is, is
+    /// under it now.
+    pub(crate) fn duck(&mut self, before: &Grid) {
+        let under: Vec<(EntityId, bool)> = (self.entities.iter())
+            .filter(|e| self.rules.def(e.def).is_unit() && !self.rules.def(e.def).flies())
+            .map(|e| (e.id, self.nav.level(e.pos, before.side(e.place())).under))
+            .collect();
+        for (id, under) in under {
+            self.entities.get_mut(id).unwrap().under = under;
+        }
     }
 
     /// Folded into the nav grid's key, so units replan when a deck falls or opens again.
@@ -188,6 +428,7 @@ impl World {
                     shock: w.shock,
                     residue: s.residue,
                     neutron: w.neutron,
+                    under: false,
                     storm: w.storm,
                     empties: w.empties,
                     missile: w.is_missile(),
@@ -252,7 +493,7 @@ impl World {
     }
 
     /// Applies this tick's hits on bridges. A bridge brought to 0 falls: every ground unit on its
-    /// span dies and the gap below closes (through `nav_terrain`, next `refresh_nav`).
+    /// deck dies and that closes (through `nav_terrain`, next `refresh_nav`).
     pub(crate) fn resolve_bridge_hits(&mut self) {
         for (i, damage, by) in core::mem::take(&mut self.bridges.hits) {
             let Some(b) = self.bridges.state.get_mut(i as usize) else { continue };
@@ -263,29 +504,31 @@ impl World {
             if b.hp > 0 {
                 continue;
             }
-            b.down = true;
             let def = &self.map.bridges[i as usize];
             let (a, d) = (def.a, def.b - def.a);
             let len_sq = d.length_sq();
-            let (w, _) = crate::nav::Grid::dims(self.map.width, self.map.height);
-            let cell = |v: Fx| (v.floor_int().max(0) / crate::nav::CELL) as u32;
             let doomed: Vec<EntityId> = self
                 .entities
                 .iter()
                 .filter(|e| {
                     let ed = self.rules.def(e.def);
-                    ed.is_unit() && !ed.flies() && e.about() && e.hp > 0 && {
+                    ed.is_unit() && e.about() && e.hp > 0 && self.bridge_of(e) == Some(i) && {
                         let t = (e.pos - a).x * d.x + (e.pos - a).y * d.y;
-                        let on = def.cells.binary_search(&(cell(e.pos.y) * w as u32 + cell(e.pos.x))).is_ok();
-                        on && t >= Fx::ZERO && t <= len_sq
+                        t >= Fx::ZERO && t <= len_sq
                     }
                 })
                 .map(|e| e.id)
                 .collect();
+            self.bridges.state[i as usize].down = true;
             for u in doomed {
-                let e = self.entities.get_mut(u).unwrap();
-                e.hp = 0;
-                if let Some(o) = e.owner {
+                // One of a mob is no loss until the last of them falls: that is the whole.
+                let (mob, e) = (self.last_of_mob(u), self.entities.get(u).unwrap());
+                let counts = e.mob.is_none() || mob.is_some();
+                let owner = e.owner.filter(|_| counts);
+                for dead in mob.into_iter().chain([u]) {
+                    self.entities.get_mut(dead).unwrap().hp = 0;
+                }
+                if let Some(o) = owner {
                     self.stats[o.0 as usize].units_lost += 1;
                 }
             }

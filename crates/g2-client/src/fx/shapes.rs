@@ -380,7 +380,7 @@ pub(super) fn ground(sim: &Sim, at: Vec3, reach: f32) -> Ground {
     for k in 0..SPOKES * RINGS {
         let (s, c) = ((k % SPOKES) as f32 / SPOKES as f32 * TAU).sin_cos();
         let r = reach * LAST * (k / SPOKES + 1) as f32 / RINGS as f32;
-        let up = sim.ground_y(at.x + s * r, at.z + c * r) - at.y;
+        let up = sim.below(at + Vec3::new(s * r, 0.0, c * r)) - at.y;
         // It runs up a slope, but not up a cliff.
         out[k / 4][k % 4] = up.clamp(-r, r);
     }

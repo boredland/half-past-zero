@@ -38,7 +38,7 @@ fn a_spot_is_shelled_until_told_otherwise() {
         shots += w.events().iter().filter(|e| matches!(e, Event::Fired { shooter, .. } if *shooter == gun)).count();
     }
     assert!(shots > 1, "once more at least: {shots}");
-    assert_eq!(w.entity(gun).unwrap().order, Order::AttackGround { at });
+    assert_eq!(w.entity(gun).unwrap().order, Order::AttackGround { at, under: false });
     assert_eq!(order(w, P0, CommandKind::Stop { units: vec![gun] }), vec![]);
     assert_eq!(w.entity(gun).unwrap().order, Order::Idle);
     // Somebody without a gun has nothing to fire there.

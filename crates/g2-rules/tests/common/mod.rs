@@ -175,3 +175,19 @@ pub fn river() -> MapDef {
     map.terrain = (0..w * h).map(|i| water[i] && !map.decks[i]).collect();
     map
 }
+
+/// Crater Ridge with a dry valley across it, 5 below the land on either side at its bottom, that can be
+/// driven into anywhere, and over it a bridge at y 200 from x 180 to 220, 12 wide.
+pub fn valley() -> MapDef {
+    let mut map = river();
+    map.bridges.truncate(1);
+    map.bridges[0].gap.clear();
+    map.decks = (0..map.decks.len()).map(|i| map.bridges[0].cells.contains(&(i as u32))).collect();
+    map.terrain = vec![false; map.terrain.len()];
+    map.water = Vec::new();
+    let (w, h) = (map.width.floor_int() as u32 + 1, map.height.floor_int() as u32 + 1);
+    let depth = |x: u32| Fx::from_int((x as i64 - 180).min(220 - x as i64).clamp(0, 5));
+    let z = (0..w * h).map(|i| Fx::from_int(5) - depth(i % w)).collect();
+    map.heights = g2_sim::map::Heights { step: Fx::ONE, w, h, z };
+    map
+}

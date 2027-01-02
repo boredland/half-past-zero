@@ -177,7 +177,7 @@ impl World {
     fn set_down(&mut self, m: Roped, at: Vec2, off: Fx) {
         let spot = self.nav.free_point(self.map.clamp(at + around(m.rope as u32 * 2 + 1, off)));
         let e = self.entities.get_mut(m.man).unwrap();
-        (e.inside, e.pos, e.order, e.route) = (None, spot, Order::Idle, Route::default());
+        (e.inside, e.pos, e.under, e.order, e.route) = (None, spot, false, Order::Idle, Route::default());
     }
 
     /// The ropes of transports that are lost: who was on one is on the ground.

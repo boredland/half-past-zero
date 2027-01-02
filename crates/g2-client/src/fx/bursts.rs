@@ -412,7 +412,7 @@ fn crackle(
         .entities()
         .filter(|e| e.inside.is_none() && crackles(&sim, e) && sim.sees(e))
         .map(|e| {
-            let ground = sim.to_world(e.pos) + Vec3::Y * crate::view::flight_height(&sim, e);
+            let ground = sim.foot(e) + Vec3::Y * crate::view::flight_height(&sim, e);
             let at = mirror.0.get(&e.id).and_then(|&r| roots.get(r).ok()).map_or(ground, |tf| tf.translation);
             let def = sim.world.rules.def(e.def);
             let r = def.radius.to_f32().max(1.0);

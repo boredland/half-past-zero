@@ -229,7 +229,7 @@ impl World {
         // All by the sapper's own way: the army ahead on it, the sapper behind. By each one's own, or as the
         // crow flies, they part where a cliff lies between.
         let def = self.rules.def(self.entities.get(sapper).unwrap().def);
-        let way = self.grid_of(def).0.find(mine, to, |c| c.distance(to) <= CLOSE).unwrap_or_default();
+        let way = self.grid_of(def).0.find(mine, to, |c| c.at.distance(to) <= CLOSE).unwrap_or_default();
         let along = |r: Fx| way.iter().copied().find(|p| p.distance(mine) >= r).or(way.last().copied());
         // The sapper stays out of the reach of a target that shoots: that is for the others.
         let gun = target.and_then(|t| self.weapon_of(self.entities.get(t).unwrap()));

@@ -211,6 +211,8 @@ struct Patch {
     round: f32,
     dark: f32,
     reach: f32,
+    /// It lies under a bridge.
+    under: bool,
 }
 
 impl Patch {
@@ -367,13 +369,15 @@ fn lay(
             let done = world.standing_share(e).unwrap_or(1.0);
             stands.share = if e.selling.is_some() { done } else { SITE + (1.0 - SITE) * done };
         }
-        let high = if building { 0.0 } else { tf.translation.y - sim.ground_y(tf.translation.x, tf.translation.z) };
+        let high = if building { 0.0 } else { tf.translation.y - sim.below(tf.translation) };
         let dark = stands.dark * stands.share * (1.0 - high.max(0.0) / HIGH);
         if dark <= 0.0 {
             continue;
         }
         let way = (tf.rotation * Vec3::Z).xz().normalize_or(Vec2::Y);
-        let middle = Patch { at: tf.translation.xz(), way, half: Vec2::ZERO, round: 0.0, dark, reach: stands.reach };
+        let under = e.is_some_and(|e| !building && world.beneath(e));
+        let (at, reach) = (tf.translation.xz(), stands.reach);
+        let middle = Patch { at, way, half: Vec2::ZERO, round: 0.0, dark, reach, under };
         let own = stands.feet.iter().map(|f| Patch { at: middle.world(f.at), half: f.half, round: f.round, ..middle });
         now.insert(id, (building, own.collect()));
     }
@@ -425,7 +429,7 @@ impl Lay {
     /// `p` on the triangles of the ground and on the decks it reaches.
     fn patch(&mut self, p: &Patch, ground: &Land, decks: &[Deck]) {
         let far = p.far();
-        let near: Vec<&Deck> = decks.iter().filter(|d| d.spans(p.at, far)).collect();
+        let near: Vec<&Deck> = decks.iter().filter(|d| !p.under && d.spans(p.at, far)).collect();
         // What stands on a deck leaves nothing on the ground below it or on the banks beside.
         let on = near.iter().find(|d| d.spans(p.at, RAIL)).copied();
         let (c, m) = (ground.cell, ground.margin);
@@ -654,6 +658,7 @@ mod tests {
             round: 0.0,
             dark: 0.5,
             reach: 1.5,
+            under: false,
         };
         let mut lay = Lay::default();
         lay.patch(&p, &ground, &[]);

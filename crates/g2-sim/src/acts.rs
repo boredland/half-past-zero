@@ -129,7 +129,7 @@ impl World {
         self.blasts.retain_mut(|b| {
             let Some(on) = b.on else { return true };
             let Some(e) = alive(on) else { return false };
-            b.at = e.pos;
+            (b.at, b.under) = (e.pos, e.under);
             b.lands != u32::MAX || alive(b.shooter).is_some()
         });
     }
@@ -257,6 +257,7 @@ impl World {
                     owner: player,
                     source,
                     at,
+                    under: self.entities.get(target).is_some_and(|t| t.under),
                     lands,
                     blast,
                     on: Some(target),
@@ -288,7 +289,7 @@ impl World {
         if far <= Fx::ZERO || !e.steps.is_empty() || e.order != Order::Idle {
             return;
         }
-        let (pos, owner, pace) = (e.pos, e.owner, self.speed_of(e));
+        let (pos, under, owner, pace) = (e.pos, e.under, e.owner, self.speed_of(e));
         let off = |from: Vec2, p: Vec2| {
             let way = p - from;
             let way = if way == Vec2::ZERO { Vec2::new(Fx::ONE, Fx::ZERO) } else { way };
@@ -302,7 +303,7 @@ impl World {
             to = o + off(o, to);
         }
         let target = self.nav.free_point(self.map.clamp(to));
-        self.give(unit, Order::Move { target, pace });
+        self.give(unit, Order::Move { target, under, pace });
     }
 
     /// Every power and ability that hangs on building `id` starts charging again from now.

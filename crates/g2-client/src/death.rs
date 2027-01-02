@@ -338,7 +338,7 @@ fn room(sim: &Sim, fall: &Fall, feet: Vec3, walls: &[(Vec3, f32)]) -> bool {
         let clear = |&(wall, r): &(Vec3, f32)| (wall - at).with_y(0.0).length() > r + KEEPS_OFF;
         sim.world.map.walkable(spot)
             && !sim.over_water(spot)
-            && (sim.ground_y(at.x, at.z) - feet.y).abs() < 2.5
+            && (sim.below(at) - feet.y).abs() < 2.5
             && walls.iter().all(clear)
     })
 }
@@ -399,7 +399,7 @@ pub fn leave_bodies(
         });
         last = Some((m.owner, k, fall));
         let stood = model.transform_point(feet);
-        let ground = sim.ground_y(stood.x, stood.z);
+        let ground = sim.below(stood);
         let mut part = commands.entity(e);
         part.remove::<(ChildOf, Moving)>().insert((
             crate::menu::MatchEntity,
@@ -471,7 +471,7 @@ pub fn lay_bodies(
         let feet = f.model.transform_point(feet);
         let at = feet + m.off;
         if spot.0 != at.xz() {
-            spot = (at.xz(), sim.ground_y(at.x, at.z));
+            spot = (at.xz(), sim.below(at.with_y(f.ground)));
         }
         let ground = spot.1 - f.ground;
         tf.set_if_neq(f.fall.part(&m, &f.model, f.motion, &f.rest, ground));

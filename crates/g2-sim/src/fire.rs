@@ -10,6 +10,7 @@
 use crate::defs::{AbilityKind, Armour, BuildingRole, DamageKind, HP_SCALE, Residue, Storm, Weapon, resisted};
 use crate::entity::{Entity, EntityId, PlayerId, Route};
 use crate::fixed::{Angle, Fx, Vec2};
+use crate::nav::{Side, Spot};
 use crate::world::{Cloud, Event, POWER_SOURCE, SLACK, TICKS_PER_SECOND, World};
 
 /// How often poison takes its toll, and how long after the last touch.
@@ -90,10 +91,11 @@ impl Entity {
 }
 
 impl Cloud {
-    pub(crate) fn of(r: Residue, owner: PlayerId, at: Vec2, tick: u32) -> Cloud {
+    pub(crate) fn of(r: Residue, owner: PlayerId, Spot { at, under }: Spot, tick: u32) -> Cloud {
         Cloud {
             owner,
             at,
+            under,
             radius: r.radius,
             damage: r.damage,
             kind: r.kind,
@@ -118,15 +120,16 @@ impl Cloud {
 
 impl World {
     /// A shot of `owner`'s came down at `at` and leaves `residue`, and a storm where it is the last of enough.
-    pub(crate) fn leave(&mut self, owner: PlayerId, at: Vec2, residue: Option<Residue>, storm: Option<Storm>) {
+    pub(crate) fn leave(&mut self, owner: PlayerId, spot: Spot, residue: Option<Residue>, storm: Option<Storm>) {
         let tick = self.tick();
-        self.clouds.extend(residue.map(|r| Cloud::of(r, owner, at, tick)));
+        self.clouds.extend(residue.map(|r| Cloud::of(r, owner, spot, tick)));
+        let at = spot.at;
         let Some(storm) = storm else { return };
         self.embers.retain(|e| e.tick + e.storm.ticks >= tick);
         let near = |e: &Ember| e.storm == storm && e.at.distance(at) <= storm.within;
         if self.embers.iter().filter(|e| near(e)).count() as u32 + 1 >= storm.count {
             self.embers.retain(|e| !near(e));
-            self.clouds.push(Cloud::of(storm.cloud, owner, at, tick));
+            self.clouds.push(Cloud::of(storm.cloud, owner, spot, tick));
         } else {
             self.embers.push(Ember { at, tick, storm });
         }
@@ -142,13 +145,13 @@ impl World {
             c.at = c.at + c.drift;
         }
         for c in self.clouds.iter().filter(|c| c.from <= tick && (tick - c.from).is_multiple_of(c.every)) {
-            let reach = c.reach(tick);
+            let (reach, spot) = (c.reach(tick), Spot { at: c.at, under: c.under });
             for e in self.entities.iter() {
                 if !self.hurts(e) || e.inside.is_some() {
                     continue;
                 }
                 let d = self.rules.def(e.def);
-                if self.aloft(e) || e.pos.distance(c.at) - d.radius > reach {
+                if self.aloft(e) || self.off(e, spot) - d.radius > reach {
                     continue;
                 }
                 let damage = resisted(c.damage, c.kind, self.resists_of(e));
@@ -221,9 +224,10 @@ impl World {
         let far = aim.distance(pos).max(d.radius + Fx::ONE);
         let at = self.map.clamp(pos + ahead.scale(far));
         self.events.push(Event::Sprayed { shooter: id, from: pos, at });
-        self.strike(id, owner, def, None, Weapon { residue: None, ..w }, at, None, false);
+        let spot = self.nav.along(self.entities.get(id).unwrap().place(), at);
+        self.strike(id, owner, def, None, Weapon { residue: None, ..w }, spot, None, false);
         let drift = ahead.scale(Fx(creeps));
-        self.clouds.extend(w.residue.map(|r| Cloud { drift, ..Cloud::of(r, owner, at, tick) }));
+        self.clouds.extend(w.residue.map(|r| Cloud { drift, ..Cloud::of(r, owner, spot, tick) }));
         pos
     }
 
@@ -235,6 +239,8 @@ impl World {
         let tick = self.tick();
         let e = self.entities.get(id).unwrap();
         let (pos, owner, def) = (e.pos, e.owner.unwrap(), e.def);
+        // From under a bridge it reaches what is there, from elsewhere the deck.
+        let on = self.nav.level(aim, if e.under { Side::Ground } else { Side::Deck });
         let w = self.unit_weapon(e, w);
         let d = self.rules.def(def);
         if aim.distance(pos) > w.range + d.radius {
@@ -252,7 +258,7 @@ impl World {
         if fires {
             e.cooldown = e.shot(w, tick);
             self.events.push(Event::Sprayed { shooter: id, from: pos, at: aim });
-            self.strike(id, owner, def, None, Weapon { residue: None, ..w }, aim, None, false);
+            self.strike(id, owner, def, None, Weapon { residue: None, ..w }, on, None, false);
         }
         pos
     }
@@ -275,7 +281,7 @@ impl World {
                 && let Some(residue) = self.unit_weapon(e, w).residue.filter(|_| shots >= SHOTS && e.hp > 0)
             {
                 let ticks = ((last - since) * stays).min(most);
-                self.clouds.push(Cloud::of(Residue { ticks, ..residue }, owner, e.pos, tick));
+                self.clouds.push(Cloud::of(Residue { ticks, ..residue }, owner, e.place(), tick));
             }
             self.entities.get_mut(id).unwrap().soaking = None;
         }

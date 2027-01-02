@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::entity::{Entity, EntityId, Order};
 use crate::fixed::{Fx, Vec2};
+use crate::nav::Spot;
 use crate::world::{World, around};
 
 /// How often one of them looks where the others are, in ticks (`m_framesToWait`).
@@ -39,18 +40,20 @@ pub struct Mob {
 /// `order` without whom it has come upon on the way.
 fn meant(order: Order) -> Order {
     match order {
-        Order::AttackMove { dest, pace, .. } => Order::AttackMove { dest, pace, engaged: None },
+        Order::AttackMove { dest, under, pace, .. } => Order::AttackMove { dest, under, pace, engaged: None },
         Order::Hold { .. } => Order::Hold { engaged: None },
-        Order::Guard { ward, at, within, air, .. } => Order::Guard { ward, at, within, engaged: None, air },
+        Order::Guard { ward, at, under, within, air, .. } => {
+            Order::Guard { ward, at, under, within, engaged: None, air }
+        }
         o => o,
     }
 }
 
 /// Where `order` leads, if it is to a spot.
-fn goal(order: Order) -> Option<Vec2> {
+fn goal(order: Order) -> Option<Spot> {
     match order {
-        Order::Move { target, .. } => Some(target),
-        Order::AttackMove { dest, .. } => Some(dest),
+        Order::Move { target, under, .. } => Some(Spot { at: target, under }),
+        Order::AttackMove { dest, under, .. } => Some(Spot { at: dest, under }),
         _ => None,
     }
 }
@@ -77,7 +80,7 @@ impl World {
     pub(crate) fn mob_pace(&self, e: &Entity, own: Fx) -> Fx {
         let Some(mob) = self.mob_of(e).and_then(|m| self.entities.get(m)) else { return own };
         let Some(p) = self.rules.def(mob.def).people else { return own };
-        let left = |e: &Entity| goal(e.order).map_or(Fx::ZERO, |to| to.distance(e.pos));
+        let left = |e: &Entity| goal(e.order).map_or(Fx::ZERO, |to| to.at.distance(e.pos));
         if e.pos.distance(mob.pos) > p.strays {
             let ahead = mob.vel != Vec2::ZERO && left(mob) > left(e);
             return if ahead { p.slow } else { p.fast };
@@ -123,7 +126,7 @@ impl World {
     fn call_people(&mut self, id: EntityId, people: &mut Vec<EntityId>) {
         let tick = self.tick();
         let e = self.entities.get_mut(id).unwrap();
-        let (pos, hull, owner) = (e.pos, e.hull, e.owner);
+        let (here, pos, hull, owner) = (e.place(), e.pos, e.hull, e.owner);
         let p = self.rules.def(e.def).people.unwrap();
         let mut m = e.mob.take().unwrap_or_default();
         if m.called == 0 && m.due.is_empty() {
@@ -140,13 +143,14 @@ impl World {
             // Later ones come up beside whoever is nearest the middle.
             let near = |a: &&EntityId| (self.entities.get(**a).unwrap().pos.distance(pos), **a);
             let host = people.iter().filter(|_| m.called >= p.first).min_by_key(near).copied();
-            let at = host.map_or(pos, |h| self.entities.get(h).unwrap().pos);
-            let at = self.nav.free_point(self.map.clamp(at + around(people.len() as u32, ROOM)));
+            let by = host.map_or(here, |h| self.entities.get(h).unwrap().place());
+            let at = self.near_by(by, around(people.len() as u32, ROOM));
+            let at = self.nav.free_beside(at.at, at);
             let kind = p.kinds[m.called as usize % p.kinds.len()];
-            let one = self.spawn_owned(kind, owner, at);
+            let one = self.spawn_owned(kind, owner, at.at);
             let e = self.entities.get_mut(one).unwrap();
             e.mob = Some(Box::new(Mob { of: Some(id), ..Mob::default() }));
-            e.hull = hull;
+            (e.hull, e.under) = (hull, at.under);
             people.push(one);
             m.called += 1;
             if m.called >= p.first {
@@ -157,23 +161,42 @@ impl World {
         self.entities.get_mut(id).unwrap().mob = Some(m);
     }
 
+    /// The place `by` this far from `to`, on the same level as that.
+    fn near_by(&self, to: Spot, by: Vec2) -> Spot {
+        let (at, side) = (self.map.clamp(to.at + by), self.nav.side(to));
+        let there = self.nav.level(at, side);
+        if self.nav.side(there).meets(side) { there } else { self.nav.free_beside(at, to) }
+    }
+
+    /// Whether `a` and `b` are near enough for one of a mob to be going the same way.
+    fn same_way(&self, a: Spot, b: Spot) -> bool {
+        a.at.distance(b.at) <= SAME_WAY && self.nav.side(a).meets(self.nav.side(b))
+    }
+
     /// Has the `people` of the mob `id` do what it is told, and keeps them together.
     fn lead(&mut self, id: EntityId, people: &[EntityId]) {
         let tick = self.tick();
         let mob = self.entities.get(id).unwrap();
-        let (pos, moves, foe) = (mob.pos, mob.vel != Vec2::ZERO, mob.order.target());
+        let (here, pos, moves, foe) = (mob.place(), mob.pos, mob.vel != Vec2::ZERO, mob.order.target());
         let p = self.rules.def(mob.def).people.unwrap();
         let (order, told) = (meant(mob.order), mob.mob.as_ref().and_then(|m| m.told));
         // Having got there they go on to their own places; told to stop, they do.
-        let there = told.and_then(goal).is_some_and(|to| to.distance(pos) <= SAME_WAY);
+        let there = told.and_then(goal).is_some_and(|to| self.same_way(to, here));
         let fresh = told != Some(order) && !(order == Order::Idle && there);
         self.entities.get_mut(id).unwrap().mob.as_mut().unwrap().told = Some(order);
         for (k, &one) in people.iter().enumerate() {
             let place = around(k as u32, ROOM);
-            let at = |to: Vec2| self.map.clamp(to + place);
+            let on = |at: Vec2, under: bool| self.near_by(Spot { at, under }, place);
+            let walk = |to: Spot| {
+                let to = self.near_by(to, place);
+                Order::Move { target: to.at, under: to.under, pace: p.fast }
+            };
             let own = match order {
-                Order::Move { target, .. } => Order::Move { target: at(target), pace: p.fast },
-                Order::AttackMove { dest, .. } => Order::AttackMove { dest: at(dest), pace: p.fast, engaged: None },
+                Order::Move { target, under, .. } => walk(Spot { at: target, under }),
+                Order::AttackMove { dest, under, .. } => {
+                    let to = on(dest, under);
+                    Order::AttackMove { dest: to.at, under: to.under, pace: p.fast, engaged: None }
+                }
                 Order::Attack { .. } | Order::Hold { .. } | Order::Guard { .. } | Order::AttackBridge { .. } => order,
                 _ => Order::Idle,
             };
@@ -186,9 +209,9 @@ impl World {
                     let far = off > p.strays * Fx::from_int(3);
                     lost += far as u32;
                     // Where the mob is going, so that they meet again there, or to where it stands.
-                    let to = goal(order).filter(|_| moves && lost * 3 <= p.gives_up).unwrap_or(pos);
-                    if goal(e.order).is_none_or(|g| g.distance(to) > SAME_WAY) || e.order.target().is_some() {
-                        new = Some(Order::Move { target: at(to), pace: p.fast });
+                    let to = goal(order).filter(|_| moves && lost * 3 <= p.gives_up).unwrap_or(here);
+                    if goal(e.order).is_none_or(|g| !self.same_way(g, to)) || e.order.target().is_some() {
+                        new = Some(walk(to));
                     }
                 } else {
                     lost = 0;
@@ -197,6 +220,13 @@ impl World {
                         new = Some(Order::Attack { target });
                     } else if free && e.order == Order::Idle && !matches!(order, Order::Move { .. } | Order::Idle) {
                         new = Some(own);
+                    } else if free
+                        && e.order == Order::Idle
+                        && !moves
+                        && !self.nav.side(e.place()).meets(self.nav.side(here))
+                    {
+                        // Right above or below the others.
+                        new = Some(walk(here));
                     }
                 }
             }

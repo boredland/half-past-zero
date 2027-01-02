@@ -6,7 +6,7 @@
 
 use crate::defs::{Cargo, DefId, StatusEffect, StatusKind};
 use crate::entity::{EntityId, PlayerId};
-use crate::fixed::Vec2;
+use crate::nav::Spot;
 use crate::outfit::PARACHUTE;
 use crate::powers::PendingDrop;
 use crate::world::{Event, TICKS_PER_SECOND, World, around};
@@ -22,7 +22,7 @@ pub(crate) struct Out {
     owner: PlayerId,
     who: DefId,
     count: u32,
-    at: Vec2,
+    at: Spot,
     /// How far from there they stand.
     off: crate::Fx,
     rank: u8,
@@ -39,7 +39,7 @@ impl World {
         if !e.is_complete() || e.hole.is_some() || e.hp > 0 {
             return None;
         }
-        let (rank, at, aloft) = (self.rank(e), e.pos, self.aloft(e));
+        let (rank, at, aloft) = (self.rank(e), e.place(), self.aloft(e));
         // Who has made off with a vehicle is no pilot.
         let theirs = d.faction == Some(self.player(owner).faction);
         // He is there again, run over or not.
@@ -58,13 +58,14 @@ impl World {
     pub(crate) fn get_out(&mut self, o: Out) {
         if o.aloft {
             let lands = self.tick + PARACHUTE;
-            let (owner, at, cargo) = (o.owner, o.at, Cargo::Unit(o.who));
+            let (owner, at, cargo) = (o.owner, o.at.at, Cargo::Unit(o.who));
             self.drops.push(PendingDrop { owner, slot: BAILED, at, lands, cargo, rank: o.rank });
             return;
         }
         for k in 0..o.count {
-            let at = self.nav.free_point(self.map.clamp(o.at + around(k, o.off)));
-            let id = self.spawn_owned(o.who, o.owner, at);
+            let at = self.nav.free_beside(self.map.clamp(o.at.at + around(k, o.off)), o.at);
+            let id = self.spawn_owned(o.who, o.owner, at.at);
+            self.entities.get_mut(id).unwrap().under = at.under;
             self.events.push(Event::GotOut { unit: id });
             self.promote(id, o.rank);
             if o.pilot {
