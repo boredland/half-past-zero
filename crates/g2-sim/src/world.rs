@@ -3418,7 +3418,9 @@ impl World {
             let grid = self.grid_of(self.rules.def(def)).0;
             let end = grid.level(stop, side);
             let there = |c: Spot| c.at.distance(target) <= reach && self.levels(id, c, side, contact);
-            let found = if grid.straight(here, end) && !round {
+            // Short of someone on a deck may be beside it.
+            let level = contact >= ACROSS || grid.side(end).meets(side);
+            let found = if level && grid.straight(here, end) && !round {
                 None
             } else if drives {
                 let toll = self.tolls(id, stop);
@@ -3552,9 +3554,9 @@ impl World {
                     && b.floats == d.floats
                     && b.side.meets(side)
                     && !runs_over(b)
-                    && !self.passes(id, side, b.id, b.side)
                     && (b.pos.y - pos.y).abs() <= reach
                     && b.pos.distance(stop) >= b.radius + radius
+                    && !self.passes(id, side, b.id, b.side)
             })
         };
         let horizon = Fx::from_int(STEER_HORIZON);
@@ -4187,8 +4189,10 @@ impl World {
                                 let margin = if d.floats { Fx::ZERO } else { margin };
                                 self.sees(owner, e)
                                     && !(human && self.blocked(id, t, w))
-                                    && w.range_vs(self.aloft(e))
-                                        .is_some_and(|r| e.pos.distance(pos) - d.radius <= r + margin)
+                                    && w.range_vs(self.aloft(e)).is_some_and(|r| {
+                                        let gap = e.pos.distance(pos) - d.radius;
+                                        gap <= r || gap <= r + margin && !self.parted(id, e)
+                                    })
                             })
                         })
                         .or_else(|| self.seek(Some(id), owner, pos, w, margin, !human));
@@ -4730,6 +4734,9 @@ impl World {
             }
             let gap = (e.pos.distance(pos) - girth).max(Fx::ZERO);
             if gap > reach || gap < near || !w.harms_at(d, aloft) || !self.sees(owner, e) {
+                continue;
+            }
+            if gap > range && shooter.is_some_and(|s| self.parted(s, e)) {
                 continue;
             }
             // Nothing to jam on a fibre.

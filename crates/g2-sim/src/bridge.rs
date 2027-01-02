@@ -23,7 +23,7 @@ use crate::entity::{Entity, EntityId, Order, PlayerId, Route};
 use crate::fixed::{Fx, Vec2};
 use crate::map::{BridgeDef, MapDef};
 use crate::nav::{Cell, Grid, Side, Spot};
-use crate::world::{Event, TICKS_PER_SECOND, World};
+use crate::world::{Event, TICKS_PER_SECOND, World, footprint};
 
 /// Zero Hour's dozers and workers: `RepairHealthPercentPerSecond = 2.0%`.
 pub const REPAIR_PERCENT_PER_SECOND: i32 = 2;
@@ -296,6 +296,18 @@ impl World {
         }
     }
 
+    /// Whether one of the two is on a bridge and the other beside or under it, so `id` doesn't go looking for `e`:
+    /// the way to it leads round by an end and away from it first, and on that way it would be out of sight
+    /// again. Ours.
+    pub(crate) fn parted(&self, id: EntityId, e: &Entity) -> bool {
+        let me = self.entities.get(id).unwrap();
+        let walks = |e: &Entity| {
+            let d = self.rules.def(e.def);
+            !d.flies() && !d.floats
+        };
+        self.nav.bridged() && walks(me) && walks(e) && !self.nav.side(me.place()).meets(self.nav.side(e.place()))
+    }
+
     /// Whether friends `a` and `b`, who stand at `on` and `by`, go right through each other on a bridge or just
     /// before one, as there is no room to go round: two that meet there once one of them has got nowhere for a
     /// second, soldiers at once; and who has got nowhere for `GIVES_UP` through one that stands or wants to go
@@ -316,7 +328,8 @@ impl World {
         let along = a.vel.x * b.vel.x + a.vel.y * b.vel.y > Fx::ZERO;
         let meet = goes && comes && !along;
         // Once well into each other they go on.
-        let into = !along && a.pos.distance(b.pos) + Fx::from_ratio(3, 2) < da.radius + db.radius;
+        let long = footprint(da)[1] + footprint(db)[1];
+        let into = !along && a.pos.distance(b.pos) + Fx::from_ratio(3, 2) < long;
         let wait = if meet { TICKS_PER_SECOND } else { GIVES_UP };
         let go_on = into || self.stuck_for(a).max(self.stuck_for(b)) > wait;
         let before = || self.map.bridges.iter().any(|d| d.distance(a.pos) < d.width);

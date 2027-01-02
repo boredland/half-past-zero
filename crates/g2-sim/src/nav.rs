@@ -107,6 +107,37 @@ pub struct Grid {
     above: Vec<u32>,
 }
 
+/// The cells a straight line leads through after the first: always one beside the last, or that past its corner.
+struct Line {
+    at: (i32, i32),
+    end: (i32, i32),
+    /// Which way it goes on either axis, how far off the next edge is there and how far edges are apart.
+    by: (i32, i32),
+    next: (u128, u128),
+    each: (u128, u128),
+}
+
+impl Iterator for Line {
+    type Item = (i32, i32);
+
+    fn next(&mut self) -> Option<(i32, i32)> {
+        if self.at == self.end {
+            return None;
+        }
+        let (x, y) = (self.at.0 != self.end.0, self.at.1 != self.end.1);
+        let (x, y) = (x && (!y || self.next.0 <= self.next.1), y && (!x || self.next.1 <= self.next.0));
+        if x {
+            self.at.0 += self.by.0;
+            self.next.0 += self.each.0;
+        }
+        if y {
+            self.at.1 += self.by.1;
+            self.next.1 += self.each.1;
+        }
+        Some(self.at)
+    }
+}
+
 /// How far a box of `half` its width and length that faces `facing` reaches from its middle along
 /// x and y.
 pub(crate) fn span(half: [Fx; 2], facing: Angle) -> [Fx; 2] {
@@ -497,6 +528,9 @@ impl Grid {
     /// a diagonal that grazes a blocked corner counts as blocked).
     fn line_free(&self, a: usize, b: usize) -> bool {
         let (ca, cb) = (self.cell_of_node(a), self.cell_of_node(b));
+        if a < (self.w * self.h) as usize && !self.any_bridge_in(ca, cb) {
+            return self.clear(ca, cb);
+        }
         let (from, to) = (Self::centre(ca.0, ca.1), Self::centre(cb.0, cb.1));
         if self.bridged_on(from, to) {
             return self.pass(a, from, to) == Some(b);
@@ -509,8 +543,7 @@ impl Grid {
     /// them doesn't count, as in `straight`.
     fn pass(&self, a: usize, from: Vec2, to: Vec2) -> Option<usize> {
         let (mut at, mut c, b) = (a, self.cell(from), self.cell(to));
-        while c != b {
-            let next = self.ahead(c, from, to);
+        for next in self.line(from, to) {
             at = if next.0 != c.0 && next.1 != c.1 {
                 self.cut(at, c, next)?
             } else {
@@ -524,23 +557,20 @@ impl Grid {
         Some(at)
     }
 
-    /// The cell after `c` on the straight line from `from` to `to`, which leads through `c`: one beside it, or
-    /// that past its corner.
-    fn ahead(&self, c: (i32, i32), from: Vec2, to: Vec2) -> (i32, i32) {
-        let (d, b) = (to - from, self.cell(to));
-        let next = (c.0 + (b.0 - c.0).signum(), c.1 + (b.1 - c.1).signum());
-        if next.0 == c.0 || next.1 == c.1 {
-            return next;
-        }
+    /// The straight line from `from` to `to`, cell by cell.
+    fn line(&self, from: Vec2, to: Vec2) -> Line {
+        let (c, b, d) = (self.cell(from), self.cell(to), to - from);
         // How far along the line the next edge is on either axis, both times the same factor.
-        let edge = |c: i32, ahead: bool| Fx::from_int((c as i64 + ahead as i64) * CELL);
-        let far = |v: Fx, by: Fx| v.0.unsigned_abs() as u128 * by.0.unsigned_abs() as u128;
-        let to_x = far(edge(c.0, d.x > Fx::ZERO) - from.x, d.y);
-        let to_y = far(edge(c.1, d.y > Fx::ZERO) - from.y, d.x);
-        match to_x.cmp(&to_y) {
-            std::cmp::Ordering::Less => (next.0, c.1),
-            std::cmp::Ordering::Greater => (c.0, next.1),
-            std::cmp::Ordering::Equal => next,
+        let edge =
+            |c: i32, v: Fx, d: Fx| (Fx::from_int((c as i64 + (d > Fx::ZERO) as i64) * CELL) - v).0.unsigned_abs();
+        let (dx, dy) = (d.x.0.unsigned_abs() as u128, d.y.0.unsigned_abs() as u128);
+        let cell = Fx::from_int(CELL).0.unsigned_abs() as u128;
+        Line {
+            at: c,
+            end: b,
+            by: ((b.0 - c.0).signum(), (b.1 - c.1).signum()),
+            next: (edge(c.0, from.x, d.x) as u128 * dy, edge(c.1, from.y, d.y) as u128 * dx),
+            each: (cell * dy, cell * dx),
         }
     }
 
@@ -554,8 +584,7 @@ impl Grid {
         if bridge(c.0, c.1) {
             return true;
         }
-        while c != b {
-            let next = self.ahead(c, from, to);
+        for next in self.line(from, to) {
             // Past a corner it touches the cells on either side of that.
             if bridge(next.0, next.1) || bridge(next.0, c.1) || bridge(c.0, next.1) {
                 return true;
@@ -576,6 +605,36 @@ impl Grid {
         (by((to.0, c.1)) == Some(j) && by((c.0, to.1)) == Some(j)).then_some(j)
     }
 
+    /// Whether a walk from cell `a` to cell `b` leads through free cells only, where there is no bridge.
+    fn clear(&self, a: (i32, i32), b: (i32, i32)) -> bool {
+        let (mut x, mut y) = a;
+        let (dx, dy) = ((b.0 - x).abs(), (b.1 - y).abs());
+        let (sx, sy) = ((b.0 - x).signum(), (b.1 - y).signum());
+        let mut err = dx - dy;
+        loop {
+            if self.blocked(x, y) {
+                return false;
+            }
+            if (x, y) == b {
+                return true;
+            }
+            let e2 = 2 * err;
+            let (go_x, go_y) = (e2 > -dy, e2 < dx);
+            // Exact corner: both side cells must be free too.
+            if go_x && go_y && (self.blocked(x + sx, y) || self.blocked(x, y + sy)) {
+                return false;
+            }
+            if go_x {
+                err -= dy;
+                x += sx;
+            }
+            if go_y {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
     /// The node in cell `b` that such a walk from node `a` ends at, if nothing is in its way.
     fn walk(&self, a: usize, b: (i32, i32)) -> Option<usize> {
         let (mut at, (mut x, mut y)) = (a, self.cell_of_node(a));
@@ -585,18 +644,13 @@ impl Grid {
         let (dx, dy) = ((b.0 - x).abs(), (b.1 - y).abs());
         let (sx, sy) = ((b.0 - x).signum(), (b.1 - y).signum());
         let mut err = dx - dy;
-        // With no bridge about it is a matter of what is blocked.
-        let plain = a < (self.w * self.h) as usize && !self.any_bridge_in((x, y), b);
-        let step = |at, (x, y)| {
-            if plain { (!self.blocked(x, y)).then(|| (y * self.w + x) as usize) } else { self.step(at, (x, y)) }
-        };
         while (x, y) != b {
             let e2 = 2 * err;
             match (e2 > -dy, e2 < dx) {
                 (true, true) => {
                     // Exact corner: both side cells must be free too.
-                    step(at, (x + sx, y))?;
-                    step(at, (x, y + sy))?;
+                    self.step(at, (x + sx, y))?;
+                    self.step(at, (x, y + sy))?;
                     err += dx - dy;
                     x += sx;
                     y += sy;
@@ -610,7 +664,7 @@ impl Grid {
                     y += sy;
                 }
             }
-            at = step(at, (x, y))?;
+            at = self.step(at, (x, y))?;
         }
         Some(at)
     }
@@ -682,7 +736,8 @@ impl Grid {
             closed[i] = true;
             let c = self.cell_of_node(i);
             // Nothing but ground round it: whatever isn't blocked can be walked.
-            let plain = i < cells && self.beside.get(i) != Some(&true);
+            let inner = (1..self.w - 1).contains(&c.0) && (1..self.h - 1).contains(&c.1);
+            let inner = inner && i < cells && self.beside.get(i) != Some(&true);
             if goal(Spot { at: Self::centre(c.0, c.1), under: i >= cells }) {
                 return Some((self.smooth(start, i, &parent, Some(end), &toll), true));
             }
@@ -691,9 +746,10 @@ impl Grid {
                 [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)]
             {
                 let nb = (c.0 + dx, c.1 + dy);
-                let way = if plain {
-                    let cuts = dx != 0 && dy != 0 && (self.blocked(nb.0, c.1) || self.blocked(c.0, nb.1));
-                    (!self.blocked(nb.0, nb.1) && !cuts).then(|| (nb.1 * self.w + nb.0) as usize)
+                let way = if inner {
+                    let free = |dx: i32, dy: i32| !self.blocked[(i as i32 + dy * self.w + dx) as usize];
+                    let cuts = dx != 0 && dy != 0 && !(free(dx, 0) && free(0, dy));
+                    (free(dx, dy) && !cuts).then(|| (i as i32 + dy * self.w + dx) as usize)
                 } else if dx != 0 && dy != 0 {
                     self.cut(i, c, nb)
                 } else {
@@ -771,7 +827,10 @@ impl Grid {
         }
         let fit = |side: Side| move |x: i32, y: i32| self.node_on((x, y), side).is_some();
         let on = |side: Side| self.free_cell(c, fit(side)).and_then(|f| self.node_on(f, side));
-        on(side).or_else(|| on(Side::End))
+        // Not one past a railing, which it couldn't get to.
+        let clear = |x: i32, y: i32| fit(side)(x, y) && !self.bridged_on(p.at, Self::centre(x, y));
+        let near = (side == Side::Ground && self.bridged()).then(|| self.free_cell(c, clear)).flatten();
+        near.and_then(|f| self.node_on(f, side)).or_else(|| on(side)).or_else(|| on(Side::End))
     }
 
     /// Nearest `fit` cell to `c` (ring search).
@@ -818,11 +877,15 @@ impl Grid {
         let mut anchor = 0;
         let mut k = 1;
         // A short cut mustn't cost more than the way round.
+        let count = (self.w * self.h) as usize;
         let worth = |a: usize, k: usize| {
             let dear = cells[a..=k].iter().map(|&c| toll(c)).max().unwrap_or(1);
+            if dear > 1 {
+                return true;
+            }
             let (from, to) = (self.spot(cells[a]), self.spot(cells[k]).at);
             let steps = (from.at.distance(to).floor_int() / CELL).max(1);
-            if dear == 1 && !self.any_bridge_in(self.cell(from.at), self.cell(to)) {
+            if cells[a] < count && !self.any_bridge_in(self.cell(from.at), self.cell(to)) {
                 return (1..steps).all(|s| {
                     let (x, y) = self.cell(from.at + (to - from.at).scale(Fx::from_ratio(s, steps)));
                     toll((y * self.w + x) as usize) == 1
@@ -833,7 +896,7 @@ impl Grid {
                 at = self.onward(at, from.at + (to - from.at).scale(Fx::from_ratio(s, steps)));
                 toll(self.node(at)) == 1
             };
-            dear > 1 || (1..steps).all(&mut cheap)
+            (1..steps).all(&mut cheap)
         };
         while k < cells.len() {
             if !self.line_free(cells[anchor], cells[k]) || !worth(anchor, k) {

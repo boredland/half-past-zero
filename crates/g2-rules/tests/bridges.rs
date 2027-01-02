@@ -264,19 +264,26 @@ fn who_meets_on_a_bridge_gets_by() {
     }
 }
 
-/// One who stands on a bridge and fills it holds a friend up for a few seconds, not for good.
+/// Two who stand abreast on a bridge and fill it hold a friend up for a few seconds, not for good.
 #[test]
 fn who_stands_on_a_bridge_does_not_close_it() {
+    // The only way over the river.
+    let mut map = river();
+    let other = map.bridges.pop().unwrap();
+    for c in other.cells {
+        (map.terrain[c as usize], map.decks[c as usize]) = (true, false);
+    }
     let forces = vec![
         Force::new(0, EU_CC, 60, 60),
         Force::new(1, GLA_CC, 350, 60),
         Force::new(0, APA_SUNSTORM, 150, 200),
-        Force::new(0, APA_SUNSTORM, 200, 200),
+        Force::new(0, APA_SUNSTORM, 200, 196),
+        Force::new(0, APA_SUNSTORM, 200, 204),
     ];
-    let mut w = stage_on(valley(), &[Faction::Eu, Faction::Gla], &[], forces).w;
-    let [goes, stands] = all(&w, P0, APA_SUNSTORM)[..] else { panic!() };
-    w.submit(P0, CommandKind::Hold { units: vec![stands] });
+    let mut w = stage_on(map, &[Faction::Eu, Faction::Gla], &[], forces).w;
+    let [goes, ref stand @ ..] = all(&w, P0, APA_SUNSTORM)[..] else { panic!() };
+    w.submit(P0, CommandKind::Hold { units: stand.to_vec() });
     w.submit(P0, CommandKind::Move { units: vec![goes], target: Vec2::from_int(260, 200) });
     until(&mut w, 60 * S, "the other over", |w| w.entity(goes).unwrap().pos.x > Fx::from_int(230));
-    assert!(w.entity(stands).unwrap().pos.distance(Vec2::from_int(200, 200)) < Fx::from_int(6));
+    assert!(stand.iter().all(|&u| w.entity(u).unwrap().pos.distance(Vec2::from_int(200, 200)) < Fx::from_int(9)));
 }
