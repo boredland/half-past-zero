@@ -135,7 +135,7 @@ fn sector(x: f32, z: f32, r: f32, (from, to): (f32, f32), y0: f32, y1: f32) -> V
 }
 
 fn cut(space: Vec<Plane>, go: Go) -> Cut {
-    Cut { spaces: vec![space], go, thick: None, aims: None }
+    Cut { spaces: vec![space], go, thick: None, aims: None, when: ALWAYS }
 }
 
 fn tip(lag: f32, toward: f32) -> Go {
@@ -560,6 +560,7 @@ fn eu_war_factory() -> Plan {
         go: tip(0.75, 80.0),
         thick: None,
         aims: None,
+        when: ALWAYS,
     });
     // The gate: its lintel breaks in the middle, the pillars go to the sides.
     for (x0, x1, lag, turn) in [(-9.0, -2.0, 0.7, v(0.35, 0.0, 0.16)), (-2.0, 3.9, 0.85, v(0.5, 0.0, -0.2))] {
@@ -958,7 +959,9 @@ fn apa_network() -> Plan {
 
 /// The missile leans on its gantry, breaks and takes it down; the ring it stood in cracks open.
 fn apa_silo() -> Plan {
-    let mut cuts = Vec::from(chimney(1.6, -0.6, 1.25, 5.4, 0.35, 68.0));
+    // The missile, if it is up.
+    let missile = chimney(1.6, -0.6, 1.25, 5.4, 0.35, 68.0);
+    let mut cuts = Vec::from(missile.map(|c| Cut { when: 1, ..c }));
     cuts.extend(chimney(1.6, -4.6, 1.15, 4.6, 0.55, 196.0));
     cuts.push(flag(-7.9, 7.9, 0.7, 195.0));
     cuts.extend(tank(-6.9, 1.7, 1.1, 2.5, 280.0, 0.75));

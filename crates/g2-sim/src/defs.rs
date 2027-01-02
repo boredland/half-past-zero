@@ -1575,7 +1575,18 @@ pub enum PowerKind {
     /// of `count` pieces of `cargo`, one every `every_ticks` and `spacing` further on, in a line
     /// centred on its aim point; a piece takes `fall_ticks` to come down. A plane shot down
     /// before it is there brings nothing.
-    Flyby { def: DefId, planes: u32, gap: Fx, count: u32, every_ticks: u32, spacing: Fx, fall_ticks: u32, cargo: Cargo },
+    /// The last of them carries `fewer` less.
+    Flyby {
+        def: DefId,
+        planes: u32,
+        gap: Fx,
+        count: u32,
+        fewer: u32,
+        every_ticks: u32,
+        spacing: Fx,
+        fall_ticks: u32,
+        cargo: Cargo,
+    },
     /// From `delay_ticks` on, for `ticks`, a beam burns what is within `radius` of its foot,
     /// `pulses` times `damage` in all. The foot winds through the point on an S `length` long and
     /// `sway` wide to either side, along the line from the building that fires it; using the
