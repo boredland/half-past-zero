@@ -1553,6 +1553,8 @@ pub enum Origin {
     Water,
 }
 
+// Few, and copied about: a plane's pass may be larger than the rest.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerKind {
     /// `shells` shells of `blast` come down on spots drawn at random within `spread` of the
