@@ -4313,10 +4313,8 @@ impl World {
                                 let margin = if d.floats { Fx::ZERO } else { margin };
                                 self.sees(owner, e)
                                     && !(human && self.blocked(id, t, w))
-                                    && w.range_vs(self.aloft(e)).is_some_and(|r| {
-                                        let gap = e.pos.distance(pos) - d.radius;
-                                        gap <= r || gap <= r + margin && !self.parted(id, e)
-                                    })
+                                    && w.range_vs(self.aloft(e))
+                                        .is_some_and(|r| e.pos.distance(pos) - d.radius <= r + margin)
                             })
                         })
                         .or_else(|| self.seek(Some(id), owner, pos, w, margin, !human));

@@ -305,17 +305,7 @@ impl World {
             let d = self.rules.def(e.def);
             !d.flies() && !d.floats
         };
-        if !self.nav.bridged() || !walks(me) || !walks(e) {
-            return false;
-        }
-        let (mine, theirs) = (self.nav.side(me.place()), self.nav.side(e.place()));
-        // Close to an end the way round is short.
-        let above = if mine == Side::Deck { me } else { e };
-        let by_end = || {
-            let def = self.deck_at(above.pos).map(|k| &self.map.bridges[k as usize]);
-            def.is_some_and(|b| b.a.distance(above.pos).min(b.b.distance(above.pos)) <= b.width)
-        };
-        !mine.meets(theirs) && !by_end()
+        self.nav.bridged() && walks(me) && walks(e) && !self.nav.side(me.place()).meets(self.nav.side(e.place()))
     }
 
     /// Whether friends `a` and `b`, who stand at `on` and `by`, go right through each other on a bridge or just
@@ -342,7 +332,7 @@ impl World {
         let into = !along && a.pos.distance(b.pos) + Fx::from_ratio(3, 2) < long;
         let wait = if meet { TICKS_PER_SECOND } else { GIVES_UP };
         let go_on = into || self.stuck_for(a).max(self.stuck_for(b)) > wait;
-        let before = || self.map.bridges.iter().any(|d| d.distance(a.pos) < d.width);
+        let before = || self.map.bridges.iter().any(|d| d.distance(a.pos).min(d.distance(b.pos)) < d.width);
         deck && meet && da.body.is_none() && db.body.is_none() || go_on && (deck || before())
     }
 
