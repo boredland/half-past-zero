@@ -254,6 +254,11 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | A factory at work | Its machines move while it builds, a supply center's while it is unloaded | **Done** for the cranes: they stand still otherwise |
 | Trees | Fall over before vehicles, bounce and sink; bushes bend aside | **Done** for what the player sees happen |
 | A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
+| One that hides | See-through to its own side, coming and going between half there and all of it (an EU Sniper from a third); once found it glows each second, to both | **Done** (`signs.rs`). A dark ring before, and nothing when it was found |
+| A horde | Stands on a mark, which changes with Nationalism and Fanaticism | **Done**, in a shape of our own. Only its panel told before |
+| Propaganda | Red rings widen from the speaker every 2 s, others with Subliminal Messaging | **Done** |
+| Being healed or mended | A sign over it, until 3 s after the last of it | **Done**, a green cross beside the health bar; the original has one each for soldiers, vehicles and buildings |
+| A Listening Post selected | Shows the way of an enemy the mouse points at, as far as it sees | **Done** |
 
 ### Economy
 

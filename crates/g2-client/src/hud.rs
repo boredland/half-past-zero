@@ -2434,6 +2434,7 @@ fn overlays(
     panels: Panels,
     (scale, art): (Res<HudScale>, Res<art::HudArt>),
     ui: Option<Res<crate::menu::Ui>>,
+    healed: Option<Res<crate::signs::Healed>>,
 ) {
     // Labels, pips and bars grow with the HUD, so they stay legible on a big screen.
     let k = scale.over();
@@ -2648,6 +2649,20 @@ fn overlays(
                         BackgroundColor(color),
                     ));
                 });
+            // At its right end, while it is being healed or mended, a cross.
+            if healed.as_ref().is_some_and(|h| h.shows(&sim, e)) {
+                let size = if def.is_building() { 15.0 } else { 12.0 } * k;
+                let node = Node {
+                    position_type: PositionType::Absolute,
+                    left: px(screen.x + w / 2.0 + 3.0 * k),
+                    top: px(screen.y - 6.0 * k - size / 2.0),
+                    width: px(size),
+                    height: px(size),
+                    ..default()
+                };
+                let sign = ImageNode::new(art.icon(Icon::Repair)).with_color(Color::srgb(0.35, 1.0, 0.45));
+                commands.spawn((node, sign, Overlay));
+            }
             // Rank chevrons at the bar's left end, one amber mark per rank.
             if rank > 0 {
                 commands
