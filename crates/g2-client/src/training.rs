@@ -91,7 +91,7 @@ const GROUP: Step = Step {
 
 const ADVANCE: Step = Step {
     title: "Attack-move across the crater",
-    how: "Select the group, hold Ctrl and right-click far out, toward the opposite corner of the minimap. Your \
+    how: "Select the group, press {attack-move} and left-click far out, or the opposite corner of the minimap. Your \
           units fight whatever they meet on the way; a plain right click only moves them.",
     touch: "With your army selected, tap the far corner of the minimap to look there, then Attack, then \
             the ground. Your units fight whatever they meet on the way; without Attack they only move.",

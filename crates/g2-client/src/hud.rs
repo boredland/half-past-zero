@@ -1751,10 +1751,15 @@ impl Slot {
             AbilityKind::Refit { into: what, .. } | AbilityKind::Drone { drone: what, .. } => {
                 (Icon::of_def(rules.def(what)), Some(what))
             }
-            AbilityKind::Scan { .. } | AbilityKind::Spy { .. } => (Icon::Recon, None),
+            // From above, or round the vehicle that sends.
+            AbilityKind::Scan { .. } if rules.def(d).is_building() => (Icon::Satellite, None),
+            AbilityKind::Scan { .. } => (Icon::Radar, None),
+            AbilityKind::Spy { .. } => (Icon::Recon, None),
             AbilityKind::Earn { .. } => (Icon::Supply, None),
-            AbilityKind::Switch if rules.def(d).is_building() => (Icon::Power, None),
-            AbilityKind::Switch | AbilityKind::Salvo { .. } => (Icon::Missile, None),
+            AbilityKind::Switch if rules.def(d).is_building() => (Icon::Overcharge, None),
+            AbilityKind::Switch => (rules.def(d).other.as_ref().map_or(Icon::Missile, Icon::of_weapon), None),
+            AbilityKind::Salvo { .. } if rules.def(d).floats => (Icon::Howitzer, None),
+            AbilityKind::Salvo { blast, .. } => (Icon::of_bomb(&blast), None),
             AbilityKind::Detonate { .. } | AbilityKind::TouchOff => (Icon::Blast, None),
             AbilityKind::Lay { .. } => (Icon::Mine, None),
             AbilityKind::Wall { .. } => (Icon::Fire, None),
@@ -1781,14 +1786,17 @@ impl Slot {
                     Act::Capture => Icon::Building,
                     Act::Disguise => Icon::Cloak,
                     Act::Steal { .. } => Icon::Supply,
-                    Act::Hijack | Act::Unman | Act::Rig { .. } | Act::Tow => Icon::Vehicle,
+                    Act::Hijack => Icon::Mask,
+                    Act::Unman => Icon::Crew,
+                    Act::Rig { .. } => Icon::CarBomb,
+                    Act::Tow => Icon::Hook,
                     Act::Bug { .. } => Icon::Recon,
                     Act::Disable { vehicle: true, .. } => Icon::Shock,
                     Act::Disable { .. } => Icon::Power,
                     Act::Charge { fuse: Some(_), .. } => Icon::Timer,
                     Act::Charge { .. } => Icon::Remote,
                     Act::Trap { .. } => Icon::Mine,
-                    Act::Sabotage { .. } => Icon::Barrage,
+                    Act::Sabotage { .. } => Icon::Sabotage,
                     Act::Knife { .. } | Act::Storm => Icon::Infantry,
                 },
                 None,
@@ -1844,7 +1852,8 @@ pub(crate) fn build_menu(sim: &Sim, sel: &Selection) -> Vec<Option<Slot>> {
     // A way out for everyone, then one for each of those inside, as far as there are cells for them
     // (src: `Command_Evacuate`, `Command_StructureExit`, `Command_TransportExit`).
     let way_out = |free: usize| {
-        let men = if ours { world.occupants(e.id) } else { Vec::new() };
+        let mut men = if ours { world.occupants(e.id) } else { Vec::new() };
+        men.retain(|&m| world.entity(m).is_some_and(|m| m.leaves.is_none()));
         let all = (!men.is_empty()).then_some(Some(Slot::Unload));
         let each = men.into_iter().filter_map(|id| Some(Some(Slot::Out(id, world.entity(id)?.def))));
         all.into_iter().chain(each).take(free).collect::<Vec<_>>()
@@ -1996,8 +2005,13 @@ fn aim_label(sim: &Sim, sel: &Selection, aim: u8) -> Option<String> {
     use g2_sim::defs::AbilityAim;
     let world = &sim.world;
     let defs = || sel.0.iter().filter_map(|&id| world.entity(id)).map(|e| world.rules.def(e.def));
-    if aim == crate::input::GUARD {
-        return Some("Guard: click a spot, or who to go along with".to_owned());
+    match aim {
+        crate::input::GUARD => return Some("Guard: click a spot, or who to go along with".to_owned()),
+        crate::input::GUARD_AIR => {
+            return Some("Guard against aircraft: click a spot, or who to go along with".to_owned());
+        }
+        crate::input::ATTACK_MOVE => return Some("Attack-move: click where to".to_owned()),
+        _ => {}
     }
     let slot = aim.checked_sub(crate::input::ABILITY)? as usize;
     let a = defs().find_map(|d| d.abilities.get(slot))?;
@@ -2070,7 +2084,7 @@ fn update_fields(
             Field::Aim => {
                 let power = |slot: u8| sim.powers().get(slot as usize).copied().flatten();
                 t.0 = match aim {
-                    Some(a) if a >= crate::input::GUARD => aim_label(&sim, &sel, a).unwrap_or_default(),
+                    Some(a) if a >= crate::input::ATTACK_MOVE => aim_label(&sim, &sel, a).unwrap_or_default(),
                     Some(slot) => power(slot).map_or(String::new(), |p| format!("{}: click to aim", p.name)),
                     None => String::new(),
                 }
@@ -2681,6 +2695,23 @@ fn cargo_pips(cargo: i64, capacity: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    /// No two abilities of one thing have the same picture, whichever of them an upgrade or a general brings.
+    #[test]
+    fn abilities_of_one_thing_look_different() {
+        let rules = g2_rules::rules();
+        for d in (0..rules.defs.len()).map(|d| g2_sim::DefId(d as u16)) {
+            let icons: Vec<_> = (0..rules.def(d).abilities.len())
+                .map(|n| super::Slot::Ability(d, n as u8).ability_icon(rules).unwrap())
+                // What it is made into is shown by a picture of that.
+                .filter(|i| i.1.is_none())
+                .map(|i| i.0)
+                .collect();
+            for (n, i) in icons.iter().enumerate() {
+                assert!(!icons[..n].contains(i), "{}: {i:?} twice", rules.def(d).name);
+            }
+        }
+    }
+
     /// A second match on a map of another size once stopped the game on its first frame.
     #[test]
     fn the_minimap_takes_the_next_maps_size() {

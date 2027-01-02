@@ -259,6 +259,12 @@ Read again in January 2027, each against the 1.04 data.
 | Superweapons | Everybody sees them once they stand | **Done** |
 | Magazines | The Rocket Buggy's and the Comanche's rockets fill up again after a pause in the firing | **Done** |
 | Speaker on an Emperor, an Overlord or a Helix | Mends and spurs its carrier too | **Done**; a Troop Crawler's leaves it out, as the original's |
+| Force fire | Ctrl and a click: at a spot on the ground, at one's own or a friend's | **Done** (Ctrl + right click; attack-move is O now). Buildings can't, as yet |
+| Planes on guard | Circle over the post, land to load and come back; the Raptor and the MiG can be told to take aircraft alone | **Done** (K, P) |
+| Letting one man out | A button with each one's picture | **Done** |
+| Scatter | X: everybody runs four of their own radii away from the middle | **Done** (I; X is taken). Not for planes |
+| The radar | A right click sends the selection there, attack-move works there and powers can be aimed there | **Done** |
+| Force move | Alt, but left out of the retail key map | Not built: nobody has it in 1.04 |
 
 ### What is seen of units and buildings
 
@@ -269,6 +275,20 @@ Read again in January 2027, each against the 1.04 data.
 | Steering | Front wheels turn with it, the bike leans | **Done**, with each vehicle's own lock |
 | Tyre tracks, exhaust | Two lines behind wheels; smoke from bulldozers, bikes and the Helix | **Done** |
 | The Scud's missile | Gone from its rail until it has loaded anew | **Done** |
+| Helicopters in flight | Nose down with speed, banking with a slide; the Helix sways | **Done**, with Zero Hour's springs: 9 degrees for the Longbow, 23 for the EU Harvester |
+| Jets in flight | Nose along climb and descent, trails off the wingtips, flame at take-off | **Done** |
+| Aircraft shot down | A helicopter comes down in a ring, turning ever faster, loses its blades and trails soot; a jet rolls and blows up twice | **Done** |
+| A man on a parachute | A soldier hanging in the straps | **Done**; two cylinders before |
+| A building hurt | Smokes below 70 %, burns below 35 %, from up to 14 spots, bursting as it crosses each line; broken walls | **Done** but for the broken walls: the same lines and as many spots, on the roofs |
+| Superweapons | The silo's doors open 8 s before it is ready, steam comes out, and shut behind the missile; the particle cannon unfolds and packs up; nine Scuds leave one by one and new ones come up | **Done** (`arms.rs`) at Zero Hour's times; how long new Scuds take to come up is ours, 4 s |
+| What is bought | The TOW on the Humvee, the Sentry's gun, pods on the Comanche, bombs on the Helix, the Scorpion's rocket, another rack on the Rocket Buggy; control rods, more dishes on the Internet Center, fortified and camouflaged houses | **Done** (`worn.rs`, `sculpt/extras.rs`). Composite armour, chain guns and the like show nothing in the original either |
+| Power plants past their limit | Sparks from control rods and overcharged reactors | **Done** |
+| The technical | Three different chassis; its gun looks around while it has nothing to do | **Done**, the Sentry's head as well. Salvage shows on all three |
+| The Battle Drone | Comes down to the vehicle it repairs and welds | **Done** |
+| A vehicle hurt | A small blast and smoke below 35 % | **Done** but for the battered models |
+| Life in a base | The GLA's houses smoke, a fire burns at the barracks, coloured smoke marks the drop zone | **Done** |
+| A factory at work | Its machines move while it builds, a supply center's while it is unloaded | **Done** for the cranes: they stand still otherwise |
+| Trees | Fall over before vehicles, bounce and sink; bushes bend aside | **Done** for what the player sees happen |
 | A wheeled vehicle blown up | Its wheels fly off one by one, and the bike's rider | **Done** for the front wheels |
 
 ### Economy
