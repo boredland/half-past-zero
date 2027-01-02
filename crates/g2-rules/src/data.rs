@@ -919,6 +919,7 @@ fn ability(mut t: Entry, ids: &Ids) -> Res<Ability> {
                 _ => Ok([v.int()?; 4]),
             })?,
             every: t.need("every", Val::time)?,
+            packs: t.or("packs", 0, Val::time)?,
         },
         4 => AbilityKind::Switch,
         5 => AbilityKind::Refit {

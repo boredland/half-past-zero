@@ -457,3 +457,116 @@ fn tactical_nukes_are_small_nukes() {
     run(&mut w, 2);
     assert!(hp(&w, tank) < whole - 50, "{} of {whole}", hp(&w, tank));
 }
+
+/// A Tank Hunter sticks TNT to a tank, which takes it along, and runs; 10 s later it does 500 to that and 150 to
+/// whoever is near, their own side too.
+#[test]
+fn tnt_rides_along() {
+    let mut w =
+        scene(None, &[(0, "APA Tank Hunter", 200, 200), (1, "EU Bulldozer", 206, 200), (0, "APA Crane", 206, 238)]);
+    let (him, theirs) = (the(&w, P0, "APA Tank Hunter"), the(&w, P1, "EU Bulldozer"));
+    let ours = the(&w, P0, "APA Crane");
+    order(&mut w, P0, CommandKind::Hold { units: vec![him] });
+    assert_eq!(does(&mut w, him, "TNT", Aim::Unit(theirs)), vec![]);
+    let set = until(&mut w, 10 * S, "the charge", |w| w.blasts().iter().any(|b| b.on == Some(theirs)));
+    assert!(set < 3 * S);
+    let b = w.blasts()[0];
+    assert_eq!((b.lands - w.tick()).div_ceil(S), 10);
+    assert_eq!((b.blast.damage, b.blast.outer.map(|o| o.damage)), (500 * HP_SCALE, Some(150 * HP_SCALE)));
+    assert_eq!(does(&mut w, him, "TNT", Aim::Unit(theirs)), vec![Reject::AbilityNotReady]);
+    let from = w.entity(him).unwrap().pos;
+    w.submit(P1, CommandKind::Move { units: vec![theirs], target: V(206, 230) });
+    run(&mut w, 9 * S);
+    assert!(w.entity(him).unwrap().pos.distance(from) > Fx::from_int(20), "he runs");
+    let hp = |w: &World, e| w.entity(e).map(|e| e.hp);
+    let whole = hp(&w, ours);
+    assert!(hp(&w, theirs).is_some());
+    until(&mut w, 3 * S, "the blast", |w| w.blasts().is_empty());
+    run(&mut w, 1);
+    assert!(hp(&w, theirs).is_none(), "500 is more than it has");
+    assert!(hp(&w, ours) < whole, "nor does it spare his own side");
+}
+
+/// A Saboteur at work in the open packs up before they leave, 2.6 to 7.7 s; told to while still unpacking, they go
+/// at once.
+#[test]
+fn a_saboteur_packs_up_first() {
+    for (works, least, most) in [(12 * S, 5 * S / 2, 8 * S), (3 * S, 0, S)] {
+        let mut w = scene(None, &[(0, "APA Saboteur", 200, 200)]);
+        let him = the(&w, P0, "APA Saboteur");
+        assert_eq!(does(&mut w, him, "Hack for Cash", Aim::Here), vec![]);
+        run(&mut w, works);
+        let at = w.entity(him).unwrap().pos;
+        order(&mut w, P0, CommandKind::Move { units: vec![him], target: V(230, 200) });
+        let earned = w.player(P0).credits;
+        let took = until(&mut w, 20 * S, "their leaving", |w| w.entity(him).unwrap().pos != at);
+        assert!((least..=most).contains(&took), "{took} ticks");
+        assert_eq!(w.player(P0).credits, earned, "nothing more meanwhile");
+    }
+}
+
+/// The Pulse Bomb stops its owner's buildings and vehicles as it does the enemy's, and brings down their aircraft.
+#[test]
+fn a_pulse_takes_no_sides() {
+    let mut w = rich(
+        IRON_TIDE,
+        &[
+            (0, "APA Barracks", 200, 225),
+            (0, "APA Gatling Tank", 190, 200),
+            (0, "APA Air Transport", 215, 200),
+            (1, "EU Barracks", 200, 170),
+        ],
+    );
+    let science = w.rules.find_science("Pulse Bomb").unwrap();
+    assert_eq!(order(&mut w, P0, CommandKind::BuyScience { science }), vec![]);
+    let p = w.player(P0);
+    let slot = w.rules.support_powers(p.faction, p.general).iter().position(|p| p.name == "Pulse Bomb").unwrap() as u8;
+    assert_eq!(order(&mut w, P0, CommandKind::Power { slot, at: V(200, 200) }), vec![]);
+    let things = [the(&w, P0, "APA Barracks"), the(&w, P0, "APA Gatling Tank"), the(&w, P1, "EU Barracks")];
+    until(&mut w, 60 * S, "the pulse", |w| things.iter().all(|&t| w.entity(t).unwrap().stunned()));
+    run(&mut w, 2);
+    assert!(all(&w, P0, rules().own(Some(IRON_TIDE), def("APA Air Transport"))).is_empty());
+}
+
+/// A Saboteur's computer gets into what can be captured: no turret, bunker, tower or Network Center.
+#[test]
+fn some_buildings_cant_be_shut_down() {
+    for (name, open) in [
+        ("EU Power Plant", true),
+        ("EU Tech Lab", true),
+        ("GLA Scud Storm", true),
+        ("EU Rocket Turret", false),
+        ("EU Cannon Turret", false),
+        ("APA Bunker", false),
+        ("APA Feed Tower", false),
+        ("APA Network Center", false),
+    ] {
+        let mut w = scene(None, &[(0, "APA Saboteur", 200, 200), (1, name, 230, 200)]);
+        let (him, it) = (the(&w, P0, "APA Saboteur"), the(&w, P1, name));
+        let want = if open { vec![] } else { vec![Reject::InvalidTarget] };
+        assert_eq!(does(&mut w, him, "Disable Building", Aim::Unit(it)), want, "{name}");
+    }
+}
+
+/// Subliminal Messaging is for who has speakers: a computer's Troop Carriers without any are no reason to buy it.
+#[test]
+fn the_computer_pays_for_no_speakers_it_hasnt_got() {
+    let subliminal = UpgradeId(rules().upgrades.iter().position(|u| u.name == "Subliminal Messaging").unwrap() as u16);
+    let asked = |name: &'static str| {
+        let forces = vec![
+            Force::new(1, def("APA Command Center"), 30, 370),
+            Force::new(1, def("APA Power Plant"), 70, 370),
+            Force::new(1, def("APA Tech Lab"), 30, 320),
+            Force::new(1, def(name), 80, 330).times(3),
+            Force::new(0, def("EU Command Center"), 370, 30),
+        ];
+        let sides = [(Faction::Eu, None), (Faction::Apa, Some(g2_sim::AiLevel::Normal))];
+        let mut w = seated(g2_rules::crater_ridge(), &sides, forces).w;
+        (0..240 * S).any(|_| {
+            w.step();
+            w.researched_or_queued(P1, subliminal)
+        })
+    };
+    assert!(asked("APA Heavy Tank (Speaker)"));
+    assert!(!asked("APA Troop Carrier"));
+}

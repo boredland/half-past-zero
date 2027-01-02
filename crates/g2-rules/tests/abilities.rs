@@ -118,7 +118,7 @@ fn a_sentry_sets_up_first() {
     until(&mut w, 10 * S, "it to drive", |w| w.entity(drone).unwrap().pos != at);
 }
 
-/// The commando sets one charge of a kind on a building, eight remote ones in all, and gets away from each.
+/// The commando sets one charge on a building, of whichever kind, eight remote ones in all, and gets away from each.
 #[test]
 fn a_commando_has_so_many_charges() {
     let mut forces = vec![Force::new(0, EU_COMMANDO, 200, 200)];
@@ -141,7 +141,9 @@ fn a_commando_has_so_many_charges() {
         assert!(matches!(w.entity(man).unwrap().order, Order::Move { .. }), "he stays beside it");
         until(&mut w, 30 * S, "him to be off", |w| w.entity(man).unwrap().order == Order::Idle);
         assert!(apart(&w, man, p) >= 20, "{}", apart(&w, man, p));
-        assert_eq!(cast(&mut w, man, 1, Aim::Unit(p)), vec![Reject::InvalidTarget], "two on one");
+        for slot in [0, 1] {
+            assert_eq!(cast(&mut w, man, slot, Aim::Unit(p)), vec![Reject::InvalidTarget], "two on one");
+        }
     }
 }
 
