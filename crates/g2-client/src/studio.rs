@@ -145,6 +145,7 @@ pub fn run(mut sheet: Sheet, path: String) -> AppExit {
             .disable::<bevy::audio::AudioPlugin>(),
     )
     .add_plugins(crate::site::plugin)
+    .init_resource::<crate::view::Surfaces>()
     .insert_resource(pages[0].0.clone())
     .add_systems(Startup, (crate::view::setup_scene, crate::look::reflect, stock, lay_ground, stand).chain());
     let frames = crate::thumbs::count(&mut app);

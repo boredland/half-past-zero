@@ -44,6 +44,7 @@ mod behind;
 mod birds;
 mod camera;
 mod challenge;
+mod chores;
 mod contact;
 mod crew;
 mod curtain;
@@ -709,7 +710,7 @@ fn windowed(
             (movie::MoviePlugin, film::FilmPlugin),
             rig::RigPlugin,
             touch::TouchPlugin,
-            (quality::plugin, rehearse::plugin),
+            (quality::plugin, rehearse::plugin, chores::plugin),
         ))
         .add_systems(Startup, spawn_camera)
         .add_systems(Last, saves::autosave_on_exit)

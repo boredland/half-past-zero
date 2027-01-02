@@ -51,6 +51,8 @@ mod imp {
 
     pub fn curtain(_what: &str) {}
 
+    pub fn whole() {}
+
     pub fn page_music(_side: &str, _volume: f32) -> bool {
         false
     }
@@ -70,6 +72,10 @@ mod imp {
 
     pub fn invitation() -> Option<String> {
         None
+    }
+
+    pub fn invited() -> bool {
+        false
     }
 
     /// Only a page can tell (`quality.rs`).
@@ -167,6 +173,11 @@ mod imp {
         page("curtain", what);
     }
 
+    /// Tells the page that the main menu is there, so that it gives way.
+    pub fn whole() {
+        page("whole", "");
+    }
+
     /// Has the page play the soundtrack from YouTube at `volume` (0: silence), the pieces of
     /// `side` (`voice::side_key`; "" in the menus); false while it isn't there yet, failed or was
     /// closed, and ours plays.
@@ -214,6 +225,12 @@ mod imp {
         let w = web_sys::window()?;
         let f = js_sys::Reflect::get(&w, &f.into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
         f.call1(&w, &arg.into()).ok()
+    }
+
+    /// Whether a host's link opened the page, until `invitation` takes its code.
+    pub fn invited() -> bool {
+        let query = web_sys::window().and_then(|w| w.location().search().ok());
+        query.and_then(|q| web_sys::UrlSearchParams::new_with_str(&q).ok()).is_some_and(|q| q.has("join"))
     }
 
     /// The code in the page's address, if a host's link opened it. Only once: the address

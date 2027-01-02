@@ -140,6 +140,10 @@ pub(super) struct Road {
     ctrl: Vec2,
     b: Vec2,
     straight: bool,
+    /// Points along a curve, for `distance`.
+    curve: Vec<Vec2>,
+    /// The corners of the box all that `distance` looks at lies in.
+    bounds: [Vec2; 2],
     /// An imported road's way from `a` to `b`: straight, with bends in steps too short to tell from
     /// a curve.
     way: Vec<Vec2>,
@@ -147,17 +151,37 @@ pub(super) struct Road {
     joined: [bool; 2],
 }
 
+fn bounds(points: &[Vec2]) -> [Vec2; 2] {
+    [points.iter().copied().fold(Vec2::MAX, Vec2::min), points.iter().copied().fold(Vec2::MIN, Vec2::max)]
+}
+
 impl Road {
     pub fn new(kind: Kind, a: Vec2, b: Vec2, bend: f32) -> Road {
         let mid = (a + b) / 2.0;
         let normal = (b - a).perp().normalize_or_zero();
-        Road { kind, a, ctrl: mid + normal * bend, b, straight: bend == 0.0, way: Vec::new(), joined: [false; 2] }
+        let (ctrl, straight) = (mid + normal * bend, bend == 0.0);
+        let road = Road {
+            kind,
+            a,
+            ctrl,
+            b,
+            straight,
+            curve: Vec::new(),
+            bounds: [a.min(b), a.max(b)],
+            way: Vec::new(),
+            joined: [false; 2],
+        };
+        if straight {
+            return road;
+        }
+        let curve: Vec<Vec2> = (0..=48).map(|i| road.point(i as f32 / 48.0)).collect();
+        Road { bounds: bounds(&curve), curve, ..road }
     }
 
     /// A road along `way`.
     pub fn along(kind: Kind, way: Vec<Vec2>, joined: [bool; 2]) -> Road {
         let ends = Road::new(kind, *way.first().unwrap(), *way.last().unwrap(), 0.0);
-        Road { way, joined, ..ends }
+        Road { bounds: bounds(&way), way, joined, ..ends }
     }
 
     /// Where on its way `t` is, and the step it is in.
@@ -197,9 +221,16 @@ impl Road {
                 chord
             }
         } else {
-            (0..=48).map(|i| self.point(i as f32 / 48.0).distance(p)).fold(f32::MAX, f32::min)
+            self.curve.iter().map(|q| q.distance_squared(p)).fold(f32::MAX, f32::min).sqrt()
         };
         to_middle - self.kind.half
+    }
+
+    /// `distance`, unless the road is sure to be further than `near`.
+    pub fn nearer(&self, p: Vec2, near: f32) -> Option<f32> {
+        let least = p.distance(p.clamp(self.bounds[0], self.bounds[1])) - self.kind.half;
+        // What rounding may take from either is far less.
+        (least - 0.1 <= near).then(|| self.distance(p))
     }
 
     /// Unit vector to the left of the direction of travel at `t`.

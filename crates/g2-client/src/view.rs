@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use g2_sim::{BuildingRole, Class, EntityId, Faction};
 
+use crate::chores::{Chores, Slowly};
 use crate::models::{self, Part, Prim, Slot};
 use crate::sculpt::PieceMeshes;
 use crate::sculpt::rubble::Fall;
@@ -443,6 +444,8 @@ struct SculptMeshes {
     /// The far version of each mesh, by the near one's id.
     far: BTreeMap<AssetId<Mesh>, Handle<Mesh>>,
     pieces: PartMeshes,
+    /// What those are made of (`Slot::index`).
+    slots: BTreeSet<u8>,
     /// How high each model stands where, for its building site.
     reliefs: BTreeMap<u16, Relief>,
     /// What each model that falls apart breaks into, with the meshes of each chunk.
@@ -466,13 +469,19 @@ impl SculptMeshes {
         }
     }
 
+    fn has(&self, model: u16, snow: bool) -> bool {
+        self.made.get(&model).is_some_and(|&with| with >= (snow && crate::sculpt::holds_snow(model)))
+    }
+
     fn stock_model(&mut self, model: u16, snow: bool, meshes: &mut Assets<Mesh>) {
-        let snow = snow && crate::sculpt::holds_snow(model);
-        if self.made.get(&model).is_some_and(|&with| with >= snow) {
-            return;
+        if !self.has(model, snow) {
+            self.put(crate::chores::now(crate::sculpt::make(model, snow)), meshes);
         }
+    }
+
+    fn put(&mut self, made: crate::sculpt::Made, meshes: &mut Assets<Mesh>) {
+        let crate::sculpt::Made { model, snow, pieces, relief, fall } = made;
         self.made.insert(model, snow);
-        let (pieces, relief, fall) = crate::sculpt::meshes(model, snow);
         if let Some(mut fall) = fall {
             let handles = fall.chunks.iter_mut().map(|c| {
                 let own = std::mem::take(&mut c.meshes).into_iter();
@@ -488,6 +497,7 @@ impl SculptMeshes {
                 self.far.insert(near.id(), far);
                 near
             };
+            self.slots.insert(part.slot.index());
             let key = crate::surface::key(&part);
             match piece {
                 PieceMeshes::Still(pair) => drop(self.pieces.parts.insert(key, add(*pair))),
@@ -505,6 +515,9 @@ impl SculptMeshes {
         }
     }
 }
+
+/// Sculpted models, and whether each is wanted with the snow on it.
+type Models = Vec<(u16, bool)>;
 
 #[derive(Resource)]
 pub(crate) struct Assets3d {
@@ -634,39 +647,95 @@ impl Assets3d {
         self.film = Some(film);
     }
 
-    /// Makes the meshes that `def`'s model needs and that aren't there yet.
-    fn stock(&mut self, def: &g2_sim::Def, snow: bool, meshes: &mut Assets<Mesh>) {
-        if !self.alpha.contains_key(def.name) {
-            self.sculpts.stock(def.name, snow, meshes);
-            if def.name == "AOC FPV Drone" {
-                self.sculpts.stock(crate::sculpt::WIRED_FPV, false, meshes);
-            }
-            crate::worn::stock(def.name).for_each(|name| self.sculpts.stock(name, false, meshes));
-            (1..=def.salvage.len() as u8)
-                .filter_map(|g| crate::sculpt::geared(def.name, g))
-                .for_each(|m| self.sculpts.stock_model(m, false, meshes));
+    /// The sculpted models `def` is drawn with, and whether with the `snow` on them.
+    fn models(&self, def: &g2_sim::Def, snow: bool) -> Models {
+        if self.alpha.contains_key(def.name) {
+            return Vec::new();
         }
+        let own = crate::sculpt::model_of(def.name).map(|m| (m, snow));
+        let wired = (def.name == "AOC FPV Drone").then(|| crate::sculpt::model_of(crate::sculpt::WIRED_FPV)).flatten();
+        let worn = crate::worn::stock(def.name).filter_map(crate::sculpt::model_of);
+        let geared = (1..=def.salvage.len() as u8).filter_map(|g| crate::sculpt::geared(def.name, g));
+        own.into_iter().chain(wired.into_iter().chain(worn).chain(geared).map(|m| (m, false))).collect()
     }
 
-    /// Those of every def of the factions in `sim`: its players' and any whose units are there.
-    fn stock_match(&mut self, sim: &Sim, meshes: &mut Assets<Mesh>) {
+    /// Makes the meshes that `def`'s model needs and that aren't there yet; whether any were.
+    pub(crate) fn stock(&mut self, def: &g2_sim::Def, meshes: &mut Assets<Mesh>) -> bool {
+        let new: Vec<_> = self.models(def, false).into_iter().filter(|&(m, snow)| !self.sculpts.has(m, snow)).collect();
+        new.iter().for_each(|&(m, snow)| self.sculpts.stock_model(m, snow, meshes));
+        !new.is_empty()
+    }
+
+    /// The models of every def of the factions in `sim`, its players' and any whose units are there,
+    /// but for those of the factions that had their turn.
+    fn roster(&self, sim: &Sim) -> Vec<(Option<Faction>, Models)> {
         let world = &sim.world;
         let there = world.entities().filter_map(|e| world.rules.def(e.def).faction);
         let sides = world.players().iter().map(|p| p.faction).chain(there).map(Some);
         let snow = sim.snowy();
+        let mut roster = Vec::new();
         // And what is nobody's: supplies, oil, the map's own houses.
         for f in sides.chain([None]) {
-            if !self.stocked.contains(&(f, snow)) {
-                self.stocked.push((f, snow));
-                world.rules.defs.iter().filter(|d| d.faction == f).for_each(|d| self.stock(d, snow, meshes));
-                if f == Some(Faction::Gla) {
-                    self.sculpts.stock(crate::sculpt::HOLE, false, meshes);
-                    self.sculpts.stock(crate::sculpt::CRATE, false, meshes);
-                }
-                if f.is_none() && self.alpha.is_empty() {
-                    sim.town.models().into_iter().for_each(|m| self.sculpts.stock_model(m, snow, meshes));
-                }
+            if self.stocked.contains(&(f, snow)) || roster.iter().any(|(had, _)| *had == f) {
+                continue;
             }
+            let defs = world.rules.defs.iter().filter(|d| d.faction == f);
+            let mut all: Models = defs.flat_map(|d| self.models(d, snow)).collect();
+            if f == Some(Faction::Gla) {
+                let left = [crate::sculpt::HOLE, crate::sculpt::CRATE];
+                all.extend(left.into_iter().filter_map(crate::sculpt::model_of).map(|m| (m, false)));
+            }
+            if f.is_none() && self.alpha.is_empty() {
+                all.extend(sim.town.models().into_iter().map(|m| (m, snow)));
+            }
+            roster.push((f, all));
+        }
+        roster
+    }
+
+    /// Makes all that a match may show.
+    fn stock_match(&mut self, sim: &Sim, meshes: &mut Assets<Mesh>) {
+        for (f, models) in self.roster(sim) {
+            models.into_iter().for_each(|(m, snow)| self.sculpts.stock_model(m, snow, meshes));
+            self.stocked.push((f, sim.snowy()));
+        }
+    }
+
+    /// Makes what stands on the battlefield as it is, which is all that is seen behind the main menu.
+    fn stock_sight(&mut self, sim: &Sim, meshes: &mut Assets<Mesh>) {
+        let (rules, snow) = (sim.world.rules, sim.snowy());
+        for e in sim.world.entities() {
+            for def in BTreeSet::from([e.def, sim.looks(e).0]) {
+                let models = self.models(rules.def(def), snow);
+                models.into_iter().for_each(|(m, snow)| self.sculpts.stock_model(m, snow, meshes));
+            }
+            if e.is_hole() {
+                self.sculpts.stock(crate::sculpt::HOLE, false, meshes);
+            }
+        }
+        if self.alpha.is_empty() {
+            sim.town.models().into_iter().for_each(|m| self.sculpts.stock_model(m, snow, meshes));
+        }
+    }
+
+    /// Leaves what a match may show besides to the `chores`.
+    fn stock_later(&self, sim: &Sim, chores: &mut Chores) {
+        for (model, snow) in self.roster(sim).into_iter().flat_map(|(_, models)| models) {
+            let mut making = None;
+            chores.add(move |world| {
+                world.resource_scope(|world, mut assets: Mut<Assets3d>| {
+                    let sculpts = &mut assets.bypass_change_detection().sculpts;
+                    if sculpts.has(model, snow) {
+                        return true;
+                    }
+                    let making =
+                        making.get_or_insert_with(|| -> Slowly<_> { Box::pin(crate::sculpt::make(model, snow)) });
+                    let made = crate::chores::go_on(making.as_mut());
+                    let done = made.is_some();
+                    made.into_iter().for_each(|m| sculpts.put(m, &mut world.resource_mut::<Assets<Mesh>>()));
+                    done
+                })
+            });
         }
     }
 
@@ -751,7 +820,7 @@ impl Plugin for ViewPlugin {
             crate::fx::shapes::plugin,
         ));
         app.add_systems(crate::rehearse::Rehearse, (rehearse, crate::fx::rehearse));
-        app.init_resource::<Mirror>().init_resource::<FarView>().add_systems(
+        app.init_resource::<Mirror>().init_resource::<FarView>().init_resource::<Surfaces>().add_systems(
             Update,
             (
                 (setup_scene, spawn_landmarks, crate::trains::spawn).chain().run_if(crate::menu::scene_start),
@@ -791,87 +860,18 @@ pub(crate) fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
-    mut surfaces: Local<BTreeMap<crate::surface::Style, SurfaceMaps>>,
+    mut surfaces: ResMut<Surfaces>,
     cache: Option<Res<crate::alpha::Cache>>,
     server: Res<AssetServer>,
     before: Option<ResMut<Assets3d>>,
     sim: Option<Res<Sim>>,
     sky: Option<Res<crate::sky::Sky>>,
+    (ui, chores): (Option<Res<crate::menu::Ui>>, Option<ResMut<Chores>>),
 ) {
-    let mut table = BTreeMap::new();
-    let all_slots = [
-        Slot::Hull,
-        Slot::Panel,
-        Slot::Dark,
-        Slot::Tread,
-        Slot::Team,
-        Slot::Hazard,
-        Slot::Concrete,
-        Slot::Glow,
-        Slot::Oil,
-        Slot::Wood,
-        Slot::Deck,
-        Slot::Paint,
-        Slot::Metal,
-        Slot::Matte,
-        Slot::Glass,
-    ]
-    .into_iter()
-    .chain((0..5).map(Slot::Crate));
-    let factions = [None].into_iter().chain(Faction::ALL.map(Some));
     // The procedural look's parts get the surface maps of `surface.rs`; with an imported alpha
     // the few parts still drawn (scaffolds, defs it has no model for) keep plain colours, so
     // that look is exactly what it was.
     let textured = cache.is_none();
-    let mut material = |base_color: Color, faction: Option<Faction>, slot: Slot, vehicle: bool| {
-        let (roughness, metallic, emissive) = match slot {
-            Slot::Glow => (0.3, 0.0, base_color.to_linear() * 1.5),
-            Slot::Oil => (0.08, 0.0, LinearRgba::BLACK),
-            Slot::Hull | Slot::Panel | Slot::Deck | Slot::Dark | Slot::Tread => (0.55, 0.35, LinearRgba::BLACK),
-            Slot::Paint => (0.52, 0.1, LinearRgba::BLACK),
-            Slot::Metal => (0.38, 0.8, LinearRgba::BLACK),
-            Slot::Matte => (0.95, 0.0, LinearRgba::BLACK),
-            Slot::Glass => (0.06, 0.0, LinearRgba::BLACK),
-            _ => (0.8, 0.0, LinearRgba::BLACK),
-        };
-        // Three times as much of a mirror as real glass: a window is a few pixels wide.
-        let reflectance = if slot == Slot::Glass { 0.87 } else { 0.5 };
-        let plain = StandardMaterial {
-            base_color,
-            perceptual_roughness: roughness,
-            metallic,
-            reflectance,
-            emissive,
-            ..default()
-        };
-        match crate::surface::style(faction, slot, vehicle).filter(|_| textured) {
-            Some(style) => {
-                let maps = surfaces.entry(style).or_insert_with(|| {
-                    let m = crate::surface::maps(style, roughness, metallic);
-                    SurfaceMaps {
-                        albedo: images.add(m.albedo),
-                        normal: images.add(m.normal),
-                        surface: images.add(m.surface),
-                        mean: m.mean,
-                    }
-                });
-                with_maps(plain, maps)
-            }
-            None => plain,
-        }
-    };
-    for slot in all_slots.filter(|&s| s != Slot::Team) {
-        for f in factions.clone() {
-            let color = models::color(f, slot);
-            table.insert((f, SlotKey::from(slot)), materials.add(material(color, f, slot, false)));
-            if SlotKey::vehicle(slot) != SlotKey::from(slot) {
-                table.insert((f, SlotKey::vehicle(slot)), materials.add(material(color, f, slot, true)));
-            }
-        }
-    }
-    let nobodys = Color::srgb(0.42, 0.42, 0.40);
-    let team = models::TEAM_PALETTE.iter().chain([&nobodys]);
-    let team = team.map(|&c| materials.add(material(c, None, Slot::Team, false))).collect();
     let mut before = before;
     let film = before.as_mut().and_then(|b| b.film.take());
     let mut assets = Assets3d {
@@ -881,8 +881,8 @@ pub(crate) fn setup_scene(
         sculpts: before.map(|mut b| std::mem::take(&mut b.sculpts)).unwrap_or_default(),
         stocked: Vec::new(),
         sites: BTreeMap::new(),
-        materials: table,
-        team,
+        materials: BTreeMap::new(),
+        team: Vec::new(),
         screen: crate::screen::materials(film.clone()).map(|m| materials.add(m)),
         film,
         rubble: materials.add(StandardMaterial {
@@ -898,8 +898,85 @@ pub(crate) fn setup_scene(
         alpha: cache.map_or_else(BTreeMap::new, |c| alpha_models(&c, &server)),
         ring: meshes.add(Torus::new(0.94, 1.0)),
     };
-    if let Some(sim) = sim {
-        assets.stock_match(&sim, &mut meshes);
+    // Behind the main menu, what is made of anything that isn't in sight is left to the chores.
+    let mut chores = chores.filter(|_| !crate::chores::playing(ui.as_deref()));
+    match &sim {
+        Some(sim) if chores.is_some() => assets.stock_sight(sim, &mut meshes),
+        Some(sim) => assets.stock_match(sim, &mut meshes),
+        None => {}
+    }
+    let seen = chores.is_some().then(|| assets.sculpts.slots.clone());
+    let mut later: BTreeMap<crate::surface::Style, Vec<(Handle<StandardMaterial>, StandardMaterial)>> = BTreeMap::new();
+    let mut material = |base_color: Color, faction: Option<Faction>, slot: Slot, vehicle: bool| {
+        let plain = finish(base_color, slot);
+        let Some(style) = crate::surface::style(faction, slot, vehicle).filter(|_| textured) else {
+            return materials.add(plain);
+        };
+        if !surfaces.made.contains_key(&style) && seen.as_ref().is_some_and(|s| !s.contains(&slot.index())) {
+            let handle = materials.reserve_handle();
+            later.entry(style).or_default().push((handle.clone(), plain));
+            return handle;
+        }
+        let maps = surfaces.made.entry(style).or_insert_with(|| {
+            let (roughness, metallic) = (plain.perceptual_roughness, plain.metallic);
+            SurfaceMaps::of(crate::surface::Making::new(style, roughness, metallic).finish(), &mut images)
+        });
+        materials.add(with_maps(plain, maps))
+    };
+    let all_slots = [
+        Slot::Hull,
+        Slot::Panel,
+        Slot::Dark,
+        Slot::Tread,
+        Slot::Hazard,
+        Slot::Concrete,
+        Slot::Glow,
+        Slot::Oil,
+        Slot::Wood,
+        Slot::Deck,
+        Slot::Paint,
+        Slot::Metal,
+        Slot::Matte,
+        Slot::Glass,
+    ]
+    .into_iter()
+    .chain((0..5).map(Slot::Crate));
+    let factions = [None].into_iter().chain(Faction::ALL.map(Some));
+    for slot in all_slots {
+        for f in factions.clone() {
+            let color = models::color(f, slot);
+            assets.materials.insert((f, SlotKey::from(slot)), material(color, f, slot, false));
+            if SlotKey::vehicle(slot) != SlotKey::from(slot) {
+                assets.materials.insert((f, SlotKey::vehicle(slot)), material(color, f, slot, true));
+            }
+        }
+    }
+    let nobodys = Color::srgb(0.42, 0.42, 0.40);
+    let team = models::TEAM_PALETTE.iter().chain([&nobodys]);
+    assets.team = team.map(|&c| material(c, None, Slot::Team, false)).collect();
+    for (style, mut waiting) in later {
+        let mut making = None;
+        let Some(chores) = &mut chores else { break };
+        surfaces.waiting += 1;
+        chores.add(move |world| {
+            world.resource_scope(|world, mut surfaces: Mut<Surfaces>| {
+                if let std::collections::btree_map::Entry::Vacant(place) = surfaces.made.entry(style) {
+                    let (roughness, metallic) = (waiting[0].1.perceptual_roughness, waiting[0].1.metallic);
+                    let making = making.get_or_insert_with(|| crate::surface::Making::new(style, roughness, metallic));
+                    let Some(made) = making.step() else { return false };
+                    place.insert(SurfaceMaps::of(made, &mut world.resource_mut::<Assets<Image>>()));
+                }
+                let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+                for (handle, plain) in waiting.drain(..) {
+                    let _ = materials.insert(&handle, with_maps(plain, &surfaces.made[&style]));
+                }
+                surfaces.waiting -= 1;
+                true
+            })
+        });
+    }
+    if let (Some(sim), Some(chores)) = (&sim, &mut chores) {
+        assets.stock_later(sim, chores);
     }
     assets.thread(&mut materials, &mut images);
     commands.insert_resource(assets);
@@ -912,12 +989,50 @@ pub(crate) fn setup_scene(
     crate::look::spawn_lights(&mut commands, textured);
 }
 
+/// What `slot` is made of, in `base_color`, without the maps of its surface.
+fn finish(base_color: Color, slot: Slot) -> StandardMaterial {
+    let (roughness, metallic, emissive) = match slot {
+        Slot::Glow => (0.3, 0.0, base_color.to_linear() * 1.5),
+        Slot::Oil => (0.08, 0.0, LinearRgba::BLACK),
+        Slot::Hull | Slot::Panel | Slot::Deck | Slot::Dark | Slot::Tread => (0.55, 0.35, LinearRgba::BLACK),
+        Slot::Paint => (0.52, 0.1, LinearRgba::BLACK),
+        Slot::Metal => (0.38, 0.8, LinearRgba::BLACK),
+        Slot::Matte => (0.95, 0.0, LinearRgba::BLACK),
+        Slot::Glass => (0.06, 0.0, LinearRgba::BLACK),
+        _ => (0.8, 0.0, LinearRgba::BLACK),
+    };
+    StandardMaterial {
+        base_color,
+        perceptual_roughness: roughness,
+        metallic,
+        // Three times as much of a mirror as real glass: a window is a few pixels wide.
+        reflectance: if slot == Slot::Glass { 0.87 } else { 0.5 },
+        emissive,
+        ..default()
+    }
+}
+
+/// The surface maps made so far, which are kept from match to match.
+#[derive(Resource, Default)]
+pub(crate) struct Surfaces {
+    made: BTreeMap<crate::surface::Style, SurfaceMaps>,
+    /// How many are still among the chores: until then some materials aren't there.
+    pub waiting: usize,
+}
+
 /// One surface style's maps (`surface::Maps`) once they are assets.
 pub(crate) struct SurfaceMaps {
     albedo: Handle<Image>,
     normal: Handle<Image>,
     surface: Handle<Image>,
     mean: Vec3,
+}
+
+impl SurfaceMaps {
+    fn of(m: crate::surface::Maps, images: &mut Assets<Image>) -> SurfaceMaps {
+        let (albedo, normal, surface) = (images.add(m.albedo), images.add(m.normal), images.add(m.surface));
+        SurfaceMaps { albedo, normal, surface, mean: m.mean }
+    }
 }
 
 /// `m` drawn with `maps`: its colour divided by the albedo map's mean, so the palette in
@@ -1222,8 +1337,13 @@ fn stock(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     sim: Res<Sim>,
+    ui: Option<Res<crate::menu::Ui>>,
 ) {
     let assets = assets.bypass_change_detection();
+    // Behind the main menu, and while a match is only about to replace what is there, nobody new comes.
+    if ui.is_some_and(|u| u.screen != crate::menu::Screen::Match && !u.paused) {
+        return assets.thread(&mut materials, &mut images);
+    }
     assets.stock_match(&sim, &mut meshes);
     assets.thread(&mut materials, &mut images);
 }

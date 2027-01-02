@@ -151,33 +151,38 @@ pub fn falls(name: &str) -> bool {
 }
 
 /// The chunks of `built`, the model called `name`, under `snow`, near and far.
-pub(super) fn fall(name: &str, faction: Option<Faction>, built: &Built, snow: Option<[&Shape; 2]>) -> Option<Fall> {
+pub(super) async fn fall(
+    name: &str,
+    faction: Option<Faction>,
+    built: &Built,
+    snow: Option<[&Shape; 2]>,
+) -> Option<Fall> {
     let which = COLLAPSES.iter().position(|c| c.0 == name)?;
     let plan = COLLAPSES[which].1();
     let near = plan.stands(built).map(|(p, _)| (p.slot, &p.shape)).chain(snow.map(|s| (Slot::Matte, s[0])));
     let far = plan.stands(built).map(|(p, s)| (p.slot, s)).chain(snow.map(|s| (Slot::Matte, s[1])));
     let (near, far) = (
-        carve(&plan, faction, near, false, stored(which, false)),
-        carve(&plan, faction, far, true, stored(which, true)),
+        carve(&plan, faction, near.collect(), false, stored(which, false)).await,
+        carve(&plan, faction, far.collect(), true, stored(which, true)).await,
     );
-    let chunks = |cuts: &[Cut], when: Option<u8>, near: Vec<Sheets>, far: Vec<Sheets>| -> Vec<Chunk> {
-        let all = (0..).zip(near).zip(far);
-        all.filter_map(|((k, n), f)| {
-            chunk(&plan, cuts.get(k), when.unwrap_or(cuts.get(k).map_or(ALWAYS, |c| c.when)), n, f)
-        })
-        .collect()
-    };
-    let mut all = chunks(&plan.cuts, None, near, far);
+    let mut chunks: Vec<Chunk> = Vec::new();
+    for ((k, near), far) in (0..).zip(near).zip(far) {
+        pause().await;
+        let cut = plan.cuts.get(k);
+        chunks.extend(chunk(&plan, cut, cut.map_or(ALWAYS, |c| c.when), near, far));
+    }
     for gear in &plan.gear {
         let parts = || built.near.iter().zip(&built.far).filter(|(p, _)| gear.takes(p.motion));
         let near: Vec<(Slot, Shape)> = parts().map(|(p, _)| (p.slot, raised(&p.shape, p.motion))).collect();
         let far: Vec<(Slot, Shape)> = parts().map(|(p, s)| (p.slot, raised(s, p.motion))).collect();
-        let [near, far] = [(near, false), (far, true)]
-            .map(|(s, far)| carve_by(&plan, &gear.cuts, faction, s.iter().map(|(slot, s)| (*slot, s)), far, &[]));
-        all.extend(chunks(&gear.cuts, Some(gear.when), near, far));
+        let near = carve_by(&plan, &gear.cuts, faction, near.iter().map(|(s, p)| (*s, p)).collect(), false, &[]).await;
+        let far = carve_by(&plan, &gear.cuts, faction, far.iter().map(|(s, p)| (*s, p)).collect(), true, &[]).await;
+        for ((k, near), far) in (0..).zip(near).zip(far) {
+            pause().await;
+            chunks.extend(chunk(&plan, gear.cuts.get(k), gear.when, near, far));
+        }
     }
-    all.push(heap(&plan));
-    let chunks = all;
+    chunks.push(heap(&plan));
     Some(Fall { chunks })
 }
 
@@ -508,22 +513,22 @@ fn corners(shape: &Shape) -> Vec<Corner> {
 
 /// `shapes`, near by or `far` off, dealt out to the chunks of `plan`, the last being what is left. Only
 /// those for far off get backs: these do for both, being flat, dark and seldom seen from near by.
-fn carve<'a>(
+async fn carve(
     plan: &Plan,
     faction: Option<Faction>,
-    shapes: impl Iterator<Item = (Slot, &'a Shape)>,
+    shapes: Vec<(Slot, &Shape)>,
     far: bool,
     stored: &[u8],
 ) -> Vec<Sheets> {
-    carve_by(plan, &plan.cuts, faction, shapes, far, stored)
+    carve_by(plan, &plan.cuts, faction, shapes, far, stored).await
 }
 
 /// The same, along other `cuts`.
-fn carve_by<'a>(
+async fn carve_by(
     plan: &Plan,
     cuts: &[Cut],
     faction: Option<Faction>,
-    shapes: impl Iterator<Item = (Slot, &'a Shape)>,
+    shapes: Vec<(Slot, &Shape)>,
     far: bool,
     stored: &[u8],
 ) -> Vec<Sheets> {
@@ -532,6 +537,7 @@ fn carve_by<'a>(
     let mut stored = stored.iter();
     let spaces = spaces(cuts);
     for (slot, shape) in shapes {
+        pause().await;
         // On the others the colour of a vertex multiplies the slot's own.
         let own = matches!(slot, Slot::Paint | Slot::Metal | Slot::Matte | Slot::Glass | Slot::Team);
         let tone = crate::models::color(faction, slot).to_linear();
@@ -579,7 +585,10 @@ fn carve_by<'a>(
         };
         let mut todo: Vec<(Vec<Corner>, usize)> = Vec::new();
         let mut close: Vec<Space> = Vec::new();
-        for t in shape.index.as_chunks::<3>().0 {
+        for (k, t) in shape.index.as_chunks::<3>().0.iter().enumerate() {
+            if k % STEP == STEP - 1 {
+                pause().await;
+            }
             let mut face = t.map(|i| corners[i as usize]);
             if let Some(&chunk) = stored.next()
                 && chunk != BROKEN
@@ -734,15 +743,15 @@ mod tests {
             let (built, plan) = (built(k), plan());
             let tall = built.near.iter().flat_map(|p| &p.shape.pos).map(|p| p.y).fold(0.0, f32::max);
             let whole: f32 = plan.stands(&built).map(|(p, _)| p.shape.area()).sum();
-            let stands = plan.stands(&built).map(|(p, _)| (p.slot, &p.shape));
-            let cut = carve(&plan, faction(k as u16), stands, false, &[]);
+            let stands = plan.stands(&built).map(|(p, _)| (p.slot, &p.shape)).collect();
+            let cut = now(carve(&plan, faction(k as u16), stands, false, &[]));
             let dealt: f32 = cut.iter().map(|s| s.plain.area() + s.team.area()).sum();
             check((dealt / whole - 1.0).abs() < 0.01, format!("{dealt} of {whole} square metres"));
             // A strip here and there has nothing left to take where two halls meet.
             let empty = |s: &&Sheets| s.plain.pos.is_empty() && s.team.pos.is_empty();
             let missing = cut.iter().filter(empty).count();
             check(missing <= 2, format!("{missing} cuts come out empty"));
-            let fall = fall(name, faction(k as u16), &built, None).unwrap();
+            let fall = now(fall(name, faction(k as u16), &built, None)).unwrap();
             let count = |far: usize| -> usize {
                 let mesh = |m: &(bool, [Mesh; 2])| m.1[far].indices().map_or(0, |i| i.len() / 3);
                 fall.chunks.iter().flat_map(|c| &c.meshes).map(mesh).sum()

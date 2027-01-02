@@ -58,8 +58,11 @@ impl Plugin for SoundPlugin {
         #[cfg(target_arch = "wasm32")]
         web::build(app);
         if bevys || crate::platform::WEB {
-            app.add_systems(Startup, (compose, crate::voice::fetch, fetch_effects.after(load_sounds)))
-                .add_systems(Update, (take_music.before(play_music), take_effects.before(play_cues)));
+            app.add_systems(
+                Startup,
+                (compose.after(load_sounds), crate::voice::fetch, fetch_effects.after(load_sounds)),
+            )
+            .add_systems(Update, (take_music.before(play_music), take_effects.before(play_cues)));
         }
         app.init_resource::<Muted>()
             .init_resource::<Music>()
@@ -269,15 +272,32 @@ impl Bank {
 #[derive(Resource, Default)]
 pub struct Voices(pub BTreeMap<(&'static str, crate::alpha::Response), Vec<Handle<Sound>>>);
 
-fn load_sounds(mut commands: Commands, mut sounds: ResMut<Assets<Sound>>, cache: Option<Res<crate::alpha::Cache>>) {
+/// The effects there are from the start. Behind the main menu only clicks are heard, so the other
+/// stand-ins are left to the `chores`.
+fn load_sounds(
+    mut commands: Commands,
+    mut sounds: ResMut<Assets<Sound>>,
+    cache: Option<Res<crate::alpha::Cache>>,
+    mut chores: Option<ResMut<crate::chores::Chores>>,
+) {
     let alpha = cache.map(|c| crate::alpha::Sounds::load(&c)).unwrap_or_default();
     let mut bank = Bank { sounds: BTreeMap::new(), stand_ins: Vec::new() };
     for cue in Cue::ALL {
-        let variations = alpha.effects.get(&cue).cloned().unwrap_or_else(|| {
-            bank.stand_ins.push(cue);
-            at_pitches(cue, vec![Sound::synth(synth::synth(cue))])
-        });
-        bank.put(&mut sounds, cue, variations);
+        if let Some(variations) = alpha.effects.get(&cue) {
+            bank.put(&mut sounds, cue, variations.clone());
+            continue;
+        }
+        bank.stand_ins.push(cue);
+        let make = move || at_pitches(cue, vec![Sound::synth(synth::synth(cue))]);
+        match &mut chores {
+            Some(chores) if !matches!(cue, Cue::Click | Cue::Refused) => chores.add(move |world| {
+                world.resource_scope(|world, mut bank: Mut<Bank>| {
+                    bank.put(&mut world.resource_mut::<Assets<Sound>>(), cue, make());
+                });
+                true
+            }),
+            _ => bank.put(&mut sounds, cue, make()),
+        }
     }
     commands.insert_resource(bank);
     let voices = alpha
@@ -310,11 +330,11 @@ fn at_pitches(cue: Cue, takes: Vec<Sound>) -> Vec<Sound> {
 struct Coming(std::sync::Mutex<std::sync::mpsc::Receiver<Vec<u8>>>);
 
 /// The recordings being unpacked: what is still to do, and the takes of the one under way.
-#[derive(Resource)]
 struct Unpacking {
-    pack: crate::voice::Lines,
+    pack: Arc<crate::voice::Lines>,
     left: Vec<Recorded>,
     takes: Vec<Sound>,
+    take: Option<crate::chores::Slowly<Option<Sound>>>,
 }
 
 /// What there may be a recording of.
@@ -337,9 +357,6 @@ impl Recorded {
 /// in the middle of one would be cut off at full scale.
 const HEADROOM: f32 = 0.75;
 
-/// Samples unpacked a frame, about: some milliseconds' work, so the game doesn't stop for it.
-const UNPACKED: usize = 30_000;
-
 fn fetch_effects(mut commands: Commands) {
     let (tx, rx) = std::sync::mpsc::channel();
     crate::platform::pack(crate::platform::Pack::Effects, move |bytes| {
@@ -348,49 +365,56 @@ fn fetch_effects(mut commands: Commands) {
     commands.insert_resource(Coming(std::sync::Mutex::new(rx)));
 }
 
-/// Unpacks the recordings a few a frame, each kind's in place of its stand-in once it has all.
+/// Takes the recordings when they are there, to be unpacked among the `chores`.
 fn take_effects(
     mut commands: Commands,
     coming: Option<Res<Coming>>,
-    unpacking: Option<ResMut<Unpacking>>,
-    (bank, mut beds): (Option<ResMut<Bank>>, ResMut<Beds>),
-    mut sounds: ResMut<Assets<Sound>>,
+    (bank, chores): (Option<Res<Bank>>, Option<ResMut<crate::chores::Chores>>),
 ) {
-    let Some(mut bank) = bank else { return };
-    if let Some(bytes) = coming.and_then(|c| c.0.lock().unwrap().try_recv().ok()) {
-        commands.remove_resource::<Coming>();
-        let Some(pack) = crate::voice::Lines::open(bytes) else {
-            warn!("the recorded effects can't be read");
-            return;
-        };
-        let cues = bank.stand_ins.iter().map(|&c| Recorded::Cue(c));
-        let left = cues.chain(Bed::ALL.map(Recorded::Bed)).filter(|r| pack.count(r.key()) > 0).collect();
-        commands.insert_resource(Unpacking { pack, left, takes: Vec::new() });
-    }
-    let Some(mut u) = unpacking else { return };
-    let mut done = 0;
-    while done < UNPACKED {
-        let Some(&next) = u.left.last() else {
-            commands.remove_resource::<Unpacking>();
-            return;
-        };
-        let take = u.pack.say(next.key(), u.takes.len());
-        done += take.as_ref().map_or(UNPACKED, Sound::frames);
+    let (Some(bank), Some(mut chores)) = (bank, chores) else { return };
+    let Some(bytes) = coming.and_then(|c| c.0.lock().unwrap().try_recv().ok()) else { return };
+    commands.remove_resource::<Coming>();
+    let Some(pack) = crate::voice::Lines::open(bytes) else {
+        warn!("the recorded effects can't be read");
+        return;
+    };
+    let cues = bank.stand_ins.iter().map(|&c| Recorded::Cue(c));
+    let left = cues.chain(Bed::ALL.map(Recorded::Bed)).filter(|r| pack.count(r.key()) > 0).collect();
+    let mut unpacking = Unpacking { pack: Arc::new(pack), left, takes: Vec::new(), take: None };
+    chores.add(move |world| unpacking.step(world));
+}
+
+impl Unpacking {
+    /// Unpacks some of a take, and puts each kind's in place of its stand-in once it has all; true when
+    /// none are left.
+    fn step(&mut self, world: &mut World) -> bool {
+        let Some(&next) = self.left.last() else { return true };
+        let (pack, turn) = (&self.pack, self.takes.len());
+        let take = self.take.get_or_insert_with(|| {
+            let pack = pack.clone();
+            Box::pin(async move { pack.unpack(next.key(), turn).await })
+        });
+        let Some(take) = crate::chores::go_on(take.as_mut()) else { return false };
+        self.take = None;
         let broken = take.is_none();
-        u.takes.extend(take);
-        if !broken && u.takes.len() < u.pack.count(next.key()) {
-            continue;
+        self.takes.extend(take);
+        if !broken && self.takes.len() < self.pack.count(next.key()) {
+            return false;
         }
-        u.left.pop();
-        let takes = core::mem::take(&mut u.takes);
+        self.left.pop();
+        let takes = core::mem::take(&mut self.takes);
         match next {
             _ if takes.is_empty() => {}
-            Recorded::Cue(cue) => bank.put(&mut sounds, cue, at_pitches(cue, takes)),
+            Recorded::Cue(cue) => world.resource_scope(|world, mut bank: Mut<Bank>| {
+                bank.put(&mut world.resource_mut::<Assets<Sound>>(), cue, at_pitches(cue, takes));
+            }),
             Recorded::Bed(bed) => {
                 let sound = takes.into_iter().next().map(Sound::seamless);
-                beds.0.extend(sound.map(|s| (bed, sounds.add(s))));
+                let sound = sound.map(|s| (bed, world.resource_mut::<Assets<Sound>>().add(s)));
+                world.resource_mut::<Beds>().0.extend(sound);
             }
         }
+        self.left.is_empty()
     }
 }
 
@@ -511,13 +535,13 @@ fn play_cues(
     // What matters most and is nearest first: the gap after it silences the rest of a volley.
     cues.sort_by(|a, b| b.0.mix().priority.cmp(&a.0.mix().priority).then(b.1.total_cmp(&a.1)));
     for (cue, gain, slot) in cues {
+        let Some(variations) = bank.sounds.get(&cue) else { continue };
         let Some(admit) = mixer.admit(cue, gain, now) else { continue };
         if let mixer::Admit::Instead(e) = admit {
             commands.entity(e).try_despawn();
         }
         // Variations in turn: local counters, never the sim's RNG, so sound can't touch
         // the match.
-        let variations = &bank.sounds[&cue];
         let turn = turns.entry(cue).or_default();
         *turn = turn.wrapping_add(1);
         let handle = variations[*turn % variations.len()][slot].clone();
@@ -622,8 +646,8 @@ const FADE: f32 = 2.0;
 const UNDER: f32 = 0.45;
 const DUCK: f32 = 3.0;
 
-/// The tracks' synthesis (`music.rs`), under way on threads of its own; `aoc`: the
-/// AntiOrcCoalition's too.
+/// The tracks' synthesis (`music.rs`), under way on threads of its own, or in a browser among the
+/// `chores`; `aoc`: the AntiOrcCoalition's too.
 #[derive(Resource)]
 struct Composing {
     to: std::sync::mpsc::Sender<(Track, Sound)>,
@@ -632,8 +656,18 @@ struct Composing {
 }
 
 impl Composing {
-    fn start(&self, tracks: &'static [Track]) {
+    fn start(&self, tracks: &'static [Track], chores: Option<ResMut<crate::chores::Chores>>) {
         let to = self.to.clone();
+        if let Some(mut chores) = chores.filter(|_| crate::platform::WEB) {
+            for &track in tracks {
+                let (to, mut score) = (to.clone(), None);
+                chores.add(move |_| {
+                    let sound = score.get_or_insert_with(|| crate::music::Score::new(track)).step();
+                    sound.map(|s| to.send((track, s))).is_some()
+                });
+            }
+            return;
+        }
         crate::platform::background(move || {
             for &track in tracks {
                 let _ = to.send((track, crate::music::render(track)));
@@ -642,10 +676,10 @@ impl Composing {
     }
 }
 
-fn compose(mut commands: Commands) {
+fn compose(mut commands: Commands, chores: Option<ResMut<crate::chores::Chores>>) {
     let (to, done) = std::sync::mpsc::channel();
     let composing = Composing { to, done: std::sync::Mutex::new(done), aoc: false };
-    composing.start(&[Track::Menu, Track::Calm, Track::Fight]);
+    composing.start(&[Track::Menu, Track::Calm, Track::Fight], chores);
     commands.insert_resource(composing);
 }
 
@@ -657,11 +691,12 @@ fn take_music(
     mut sounds: ResMut<Assets<Sound>>,
     sim: Option<Res<Sim>>,
     settings: Option<Res<crate::settings::Settings>>,
+    chores: Option<ResMut<crate::chores::Chores>>,
 ) {
     let heard = settings.is_none_or(|s| s.music > 0);
     if !composing.aoc && heard && sim.is_some_and(|s| s.world.player(s.local).faction == g2_sim::Faction::Aoc) {
         composing.aoc = true;
-        composing.start(&[Track::AocCalm, Track::AocFight]);
+        composing.start(&[Track::AocCalm, Track::AocFight], chores);
     }
     while let Ok((track, sound)) = composing.done.lock().unwrap().try_recv() {
         let slot = music.of(track);
@@ -867,19 +902,23 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Sound>().init_resource::<Beds>();
+        app.init_resource::<crate::chores::Chores>();
         app.add_systems(Startup, load_sounds).add_systems(Update, take_effects);
         app.update();
+        while crate::chores::step(app.world_mut()) {}
         let own = Cue::Shot(Gun::Rifle);
         app.world_mut().resource_mut::<Bank>().stand_ins.retain(|&c| c != own);
         let mine = app.world().resource::<Bank>().sounds[&own].clone();
         app.world_mut().run_system_once(fetch_effects).unwrap();
-        let mut frames = 0;
-        while app.world().contains_resource::<Coming>() || app.world().contains_resource::<Unpacking>() {
+        while app.world().contains_resource::<Coming>() {
             app.update();
-            frames += 1;
-            assert!(frames < 2_000, "never done");
         }
-        assert!(frames > 20, "all at once: {frames} frames");
+        let mut steps = 0;
+        while crate::chores::step(app.world_mut()) {
+            steps += 1;
+            assert!(steps < 2_000, "never done");
+        }
+        assert!(steps > 20, "all at once: {steps} steps");
         let (bank, pack) = (app.world().resource::<Bank>(), recorded());
         assert_eq!(bank.sounds.keys().count(), Cue::ALL.len());
         let cannon = Cue::Shot(Gun::Cannon);

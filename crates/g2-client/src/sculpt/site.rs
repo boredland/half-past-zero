@@ -188,7 +188,7 @@ pub fn site(faction: Option<Faction>, relief: &Relief) -> Vec<SitePiece> {
         // Poles and planks stand in the open: no shade to work out, so it is made on the spot.
         let open = vec![235u8; 1 << 17];
         let fin = Finish { scale: 1.0, dusty: 0.3, dust_height: 0.9, grain: 6.0, ..side.finish() };
-        let (pieces, _) = c.finish(&fin, Some(&open));
+        let (pieces, _) = now(c.finish(&fin, Some(&open)));
         out.extend(pieces.into_iter().map(|(_, p)| SitePiece {
             layer,
             part: Part {
@@ -801,7 +801,7 @@ mod tests {
     fn every_building_has_a_site_that_fits() {
         for def in g2_rules::rules().defs.iter().filter(|d| d.is_building()) {
             let Some(model) = model_of(def.name) else { continue };
-            let own: Vec<Piece> = cast(model as usize, false).into_iter().map(|(_, p)| p).collect();
+            let own: Vec<Piece> = now(cast(model as usize, false)).into_iter().map(|(_, p)| p).collect();
             let relief = Relief::of(&own).scaled(def.radius.to_f32() / radius(model));
             assert!(relief.top() > 0.5, "{} is flat", def.name);
             let pieces = site(def.faction, &relief);
