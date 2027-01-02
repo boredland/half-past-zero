@@ -1,8 +1,9 @@
 //! What the main menu doesn't wait for: the models that only a match shows, its music, the sounds that
 //! stand in for recordings. A browser has one thread, so this is done there in steps of a few
-//! milliseconds, some each frame, once the menu is whole; a match that starts sooner has the rest done at
-//! once, behind its loading page, so that none of it is left for the match itself. On a desktop the same,
-//! but for what has a thread of its own (`platform::background`).
+//! milliseconds, some each frame, once the menu is whole. A match that starts sooner has what it needs of the
+//! rest done at once, behind its loading page; what it can begin without (the recordings, the music) goes on
+//! in steps while it is played. On a desktop the same, but for what has a thread of its own
+//! (`platform::background`).
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -18,11 +19,25 @@ use crate::menu::{Screen, Ui};
 type Chore = Box<dyn FnMut(&mut World) -> bool + Send + Sync>;
 
 #[derive(Resource, Default)]
-pub struct Chores(VecDeque<Chore>);
+pub struct Chores {
+    needed: VecDeque<Chore>,
+    later: VecDeque<Chore>,
+}
 
 impl Chores {
+    /// No match begins before `chore` is done.
     pub fn add(&mut self, chore: impl FnMut(&mut World) -> bool + Send + Sync + 'static) {
-        self.0.push_back(Box::new(chore));
+        self.needed.push_back(Box::new(chore));
+    }
+
+    /// Done after all of those, if need be while a match is played.
+    pub fn add_later(&mut self, chore: impl FnMut(&mut World) -> bool + Send + Sync + 'static) {
+        self.later.push_back(Box::new(chore));
+    }
+
+    /// The same, before whatever else can come later.
+    pub fn add_next(&mut self, chore: impl FnMut(&mut World) -> bool + Send + Sync + 'static) {
+        self.later.push_front(Box::new(chore));
     }
 }
 
@@ -53,13 +68,13 @@ pub fn now<T>(work: impl Future<Output = T>) -> T {
     }
 }
 
-/// How long the chores of a frame go on, in milliseconds: as long as there is room for. It grows a
+/// How long the chores of a frame go on in a match, in milliseconds: as long as there is room for. It grows a
 /// little with every frame that came in time and shrinks at once with one that didn't, which is rare then.
 struct Room(f32);
 
 impl Room {
     const LEAST: f32 = 1.0;
-    const MOST: f32 = 8.0;
+    const MOST: f32 = 4.0;
     /// A frame that took longer missed its turn on a display of 60 a second.
     const LATE: Duration = Duration::from_millis(20);
 
@@ -69,17 +84,14 @@ impl Room {
     }
 }
 
-/// How long they go on where the next page may have to wait for them (`curtain.rs`): in a lobby and among the saved
-/// games and replays. Nothing moves on these pages.
-const HURRY: Duration = Duration::from_millis(20);
-
-fn hurries(screen: Screen) -> bool {
-    matches!(screen, Screen::Lobby | Screen::NetGame | Screen::Files | Screen::Loading)
-}
+/// How long they go on in the menus, whatever that does to the frames: some thirty a second are left, enough for
+/// pages to turn and a slow look at a base. Giving way to the frames there as in a match left a busy machine nearly
+/// everything for the loading page, however long the player stayed.
+const MENU: Duration = Duration::from_millis(20);
 
 impl Default for Room {
     fn default() -> Room {
-        Room(4.0)
+        Room(Room::LEAST)
     }
 }
 
@@ -120,7 +132,7 @@ fn look(
     *frame = frame.saturating_add(1);
     // What is counted is the frame before.
     if *frame > 2 && whole.seen < SEEN {
-        let all = chores.0.is_empty() || !whole.with_all;
+        let all = chores.needed.is_empty() || !whole.with_all;
         whole.seen = if (compiling.none() && all) || *frame > AT_MOST { whole.seen + 1 } else { 0 };
         if whole.seen == SEEN {
             crate::platform::whole();
@@ -132,28 +144,30 @@ fn get_on(world: &mut World, mut played: Local<u32>, mut room: Local<Room>) {
     let rises = world.get_resource::<crate::curtain::Curtain>().is_some_and(|c| c.rises());
     let playing = playing(world.get_resource::<Ui>()) && !rises;
     *played = if playing { played.saturating_add(1) } else { 0 };
-    if world.resource::<Chores>().0.is_empty() {
+    let chores = world.resource::<Chores>();
+    if chores.needed.is_empty() && chores.later.is_empty() {
         return;
     }
-    // A match is set up: all that is left is done now. Those without a loading page (online, a saved
+    // A match is set up: what it needs is done now. Those without a loading page (online, a saved
     // game) have their first frames for it. What turns up later must not hold the match up.
     let starts = playing && (*played <= 2 || world.get_resource::<Ui>().is_some_and(|u| u.screen == Screen::Starting));
     let whole = world.resource::<Whole>().seen == SEEN;
     if starts || (!whole && world.resource::<Whole>().with_all) {
-        work(world, Duration::MAX);
-    } else if playing || whole {
-        let hurry = world.get_resource::<Ui>().is_some_and(|u| hurries(u.screen));
+        finish(world);
+    } else if playing {
         let most = room.after(world.resource::<Time<Real>>().delta());
-        work(world, if hurry { HURRY } else { most });
+        work(world, most);
+    } else if whole {
+        work(world, MENU);
     }
 }
 
-/// Whether any are left.
+/// Whether any are left that a match needs.
 pub fn left(world: &World) -> bool {
-    world.get_resource::<Chores>().is_some_and(|c| !c.0.is_empty())
+    world.get_resource::<Chores>().is_some_and(|c| !c.needed.is_empty())
 }
 
-/// Does all that are left.
+/// Does all of those.
 pub fn finish(world: &mut World) {
     while left(world) {
         step(world);
@@ -167,9 +181,12 @@ fn work(world: &mut World, most: Duration) {
 
 /// Does a step of the first chore; false when there is none left.
 pub fn step(world: &mut World) -> bool {
-    let Some(mut chore) = world.resource_mut::<Chores>().0.pop_front() else { return false };
+    let chores = &mut *world.resource_mut::<Chores>();
+    let needed = !chores.needed.is_empty();
+    let Some(mut chore) = chores.needed.pop_front().or_else(|| chores.later.pop_front()) else { return false };
     if !chore(world) {
-        world.resource_mut::<Chores>().0.push_front(chore);
+        let chores = &mut *world.resource_mut::<Chores>();
+        if needed { &mut chores.needed } else { &mut chores.later }.push_front(chore);
     }
     true
 }
@@ -178,19 +195,45 @@ pub fn step(world: &mut World) -> bool {
 mod tests {
     use super::*;
 
-    /// Where a frame has room for five milliseconds, hardly one is late, and the chores still get on.
+    /// Where a frame has room for three milliseconds, hardly one is late, and the chores still get on.
     #[test]
     fn chores_take_the_room_there_is() {
         let (mut room, mut late, mut done) = (Room::default(), 0, 0.0);
         let mut frame = Duration::from_millis(16);
         for _ in 0..600 {
             let most = room.after(frame).as_secs_f32() * 1000.0;
-            frame = Duration::from_millis(if most > 5.0 { 33 } else { 16 });
-            late += (most > 5.0) as u32;
+            frame = Duration::from_millis(if most > 3.0 { 33 } else { 16 });
+            late += (most > 3.0) as u32;
             done += most;
         }
         assert!(late < 12, "{late} of 600 frames late");
-        assert!(done > 600.0 * 3.5, "{done} ms done");
+        assert!(done > 600.0 * 2.2, "{done} ms done");
+    }
+
+    /// A match waits for what it needs and for nothing else.
+    #[test]
+    fn what_can_come_later_holds_no_match_up() {
+        #[derive(Resource, Default)]
+        struct Did(Vec<&'static str>);
+        let mut world = World::new();
+        world.init_resource::<Did>();
+        let mut chores = Chores::default();
+        let does = |what| {
+            move |world: &mut World| {
+                world.resource_mut::<Did>().0.push(what);
+                true
+            }
+        };
+        chores.add_later(does("music"));
+        chores.add_next(does("shot"));
+        chores.add(does("tank"));
+        chores.add(does("house"));
+        world.insert_resource(chores);
+        finish(&mut world);
+        assert!(!left(&world));
+        assert_eq!(world.resource::<Did>().0, ["tank", "house"]);
+        while step(&mut world) {}
+        assert_eq!(world.resource::<Did>().0, ["tank", "house", "shot", "music"]);
     }
 
     /// Work that pauses is done in as many steps, and comes to the same when it is done at once.

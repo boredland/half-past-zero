@@ -381,7 +381,7 @@ fn take_effects(
     let cues = bank.stand_ins.iter().map(|&c| Recorded::Cue(c));
     let left = cues.chain(Bed::ALL.map(Recorded::Bed)).filter(|r| pack.count(r.key()) > 0).collect();
     let mut unpacking = Unpacking { pack: Arc::new(pack), left, takes: Vec::new(), take: None };
-    chores.add(move |world| unpacking.step(world));
+    chores.add_next(move |world| unpacking.step(world));
 }
 
 impl Unpacking {
@@ -661,7 +661,7 @@ impl Composing {
         if let Some(mut chores) = chores.filter(|_| crate::platform::WEB) {
             for &track in tracks {
                 let (to, mut score) = (to.clone(), None);
-                chores.add(move |_| {
+                chores.add_later(move |_| {
                     let sound = score.get_or_insert_with(|| crate::music::Score::new(track)).step();
                     sound.map(|s| to.send((track, s))).is_some()
                 });

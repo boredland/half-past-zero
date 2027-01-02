@@ -9,6 +9,7 @@
 //! rest of the world's Carol of the Bells, in our own arrangement.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 /// Half the effects' rate: nothing here is brighter than 8 kHz, and it halves the memory.
 const RATE: u32 = 22_050;
@@ -79,7 +80,7 @@ impl Score {
             note(&mut self.players);
             return None;
         }
-        let s = &mut self.players.mix.0;
+        let s = self.players.mix.samples();
         let chunk = |from: usize| from..(from + CHUNK).min(s.len());
         if self.heard < s.len() {
             let now = chunk(self.heard);
@@ -92,7 +93,7 @@ impl Score {
         // Loud moments are rounded off rather than setting the level of all the rest.
         s[now].iter_mut().for_each(|v| *v = (*v / self.peak * 1.8).tanh() / 1.8f32.tanh() * PEAK);
         let done = self.levelled == s.len();
-        done.then(|| crate::audio::Sound::new(std::mem::take(s).into(), 2, RATE).looping(0))
+        done.then(|| crate::audio::Sound::new(self.players.mix.0.clone(), 2, RATE).looping(0))
     }
 }
 
@@ -120,12 +121,17 @@ impl Wave {
     }
 }
 
-/// The loop being mixed: interleaved stereo.
-struct Mix(Vec<f32>);
+/// The loop being mixed: interleaved stereo, where it is played from later. Copying the megabytes there once they
+/// are done would hold a browser up.
+struct Mix(Arc<[f32]>);
 
 impl Mix {
     fn new(secs: f32) -> Mix {
-        Mix(vec![0.0; (secs * RATE as f32).round() as usize * 2])
+        Mix(std::iter::repeat_n(0.0, (secs * RATE as f32).round() as usize * 2).collect())
+    }
+
+    fn samples(&mut self) -> &mut [f32] {
+        Arc::get_mut(&mut self.0).expect("nobody plays it before it is done")
     }
 
     /// Adds `secs` of `f(t)` from `start` on, at `pan` (-1 left .. 1 right), wrapping past the
@@ -133,13 +139,14 @@ impl Mix {
     fn add(&mut self, start: f32, secs: f32, pan: f32, mut f: impl FnMut(f32) -> f32) {
         let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
         let (l, r) = (angle.cos(), angle.sin());
-        let frames = self.0.len() / 2;
+        let samples = self.samples();
+        let frames = samples.len() / 2;
         let from = (start * RATE as f32) as usize;
         for i in 0..(secs * RATE as f32) as usize {
             let v = f(i as f32 / RATE as f32);
             let at = (from + i) % frames * 2;
-            self.0[at] += v * l;
-            self.0[at + 1] += v * r;
+            samples[at] += v * l;
+            samples[at + 1] += v * r;
         }
     }
 }
