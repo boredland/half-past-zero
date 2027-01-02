@@ -477,7 +477,7 @@ body = [122, 116]
 exit = 25
 experience = 200
 needs = ["apa_supply"]
-researches = ["black_napalm"]
+researches = ["black_napalm", "chain_guns"]
 abilities = ["mines"]
 
 [[building]]
@@ -518,7 +518,7 @@ body = [114, 87]
 experience = 200
 power = -2
 needs = ["apa_factory"]
-researches = ["nationalism", "subliminal", "chain_guns", "neutron_mines"]
+researches = ["nationalism", "subliminal", "neutron_mines"]
 abilities = ["mines"]
 
 # A runway and four stands; what flies from it comes with the aircraft.
@@ -540,7 +540,7 @@ sight = 200
 body = [142, 95]
 experience = 150
 needs = ["apa_supply"]
-researches = ["helix_bomb", "aircraft_armour"]
+researches = ["aircraft_armour"]
 abilities = ["mines"]
 
 # Its endless clips cheer: those near it mend and fire a quarter faster.

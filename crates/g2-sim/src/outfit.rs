@@ -124,7 +124,7 @@ impl World {
     /// How far `e` is with what it is busy with, as ticks left of how many: an act that takes
     /// time, being fitted out, a plan taking hold, or waiting for its next supplies.
     pub fn progress(&self, e: &Entity) -> Option<(u32, u32)> {
-        let kinds = || self.rules.def(e.def).abilities.iter().map(|a| a.kind);
+        let kinds = || (0..crate::defs::MAX_ABILITIES as u8).filter_map(|n| self.ability(e, n)).map(|a| a.kind);
         let (until, whole) = if let Some((what, until)) = e.fitting {
             let of = |k| match k {
                 AbilityKind::Refit { into: d, ticks, .. } | AbilityKind::Drone { drone: d, ticks, .. } if d == what => {
@@ -310,11 +310,12 @@ impl World {
             let Some((what, _)) = e.fitting.filter(|f| f.1 <= tick && e.hp > 0) else { continue };
             let Some(player) = e.owner else { continue };
             let (at, max) = (e.pos, self.max_hp(e));
-            let fits = self.rules.def(e.def).abilities.iter().find_map(|a| match a.kind {
+            let all = (0..crate::defs::MAX_ABILITIES as u8).filter_map(|n| self.ability(e, n));
+            let fits = all.filter(|_| what == e.def).find_map(|a| match a.kind {
                 AbilityKind::Fit { what, .. } => Some(what),
                 _ => None,
             });
-            if let Some(fitting) = fits.filter(|_| what == e.def) {
+            if let Some(fitting) = fits {
                 self.entities.get_mut(id).unwrap().fitting = None;
                 self.fit(id, player, fitting);
                 self.events.push(Event::Fitted { player, unit: id, what, at });
