@@ -958,6 +958,8 @@ pub struct Def {
     pub shows_hit: bool,
     /// Nobody can capture it (`IMMUNE_TO_CAPTURE`).
     pub immune: bool,
+    /// It can be told to guard against aircraft alone (`CommandKind::GuardAir`).
+    pub guards_air: bool,
     /// Once it stands everybody sees the ground this near to it, unless it is hidden
     /// (`ShroudRevealToAllRange`); zero for what its enemies have to find.
     pub seen_by_all: Fx,

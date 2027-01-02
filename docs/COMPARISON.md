@@ -261,6 +261,12 @@ Read again in January 2027, each against the 1.04 data.
 | Superweapons | Everybody sees them once they stand | **Done** |
 | Magazines | The Rocket Buggy's and the Comanche's rockets fill up again after a pause in the firing | **Done** |
 | Speaker on an Emperor, an Overlord or a Helix | Mends and spurs its carrier too | **Done**; a Troop Crawler's leaves it out, as the original's |
+| Force fire | Ctrl and a click: at a spot on the ground, at one's own or a friend's | **Done** (Ctrl + right click; attack-move is O now). Buildings can't, as yet |
+| Planes on guard | Circle over the post, land to load and come back; the Raptor and the MiG can be told to take aircraft alone | **Done** (K, P) |
+| Letting one man out | A button with each one's picture | **Done** |
+| Scatter | X: everybody runs four of their own radii away from the middle | **Done** (I; X is taken). Not for planes |
+| The radar | A right click sends the selection there, attack-move works there and powers can be aimed there | **Done** |
+| Force move | Alt, but left out of the retail key map | Not built: nobody has it in 1.04 |
 
 ### What is seen of units and buildings
 
