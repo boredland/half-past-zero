@@ -147,7 +147,16 @@ impl Plugin for InputPlugin {
             .add_plugins((crate::select::SelectPlugin, crate::feedback::FeedbackPlugin))
             .add_systems(
                 Update,
-                (prune_selection, keyboard, cycle_collectors, cycle_idle_constructors, mouse, draw_overlays, drag_box)
+                (
+                    prune_selection,
+                    keyboard,
+                    cycle_collectors,
+                    cycle_idle_constructors,
+                    mouse,
+                    draw_overlays,
+                    crate::signs::paths,
+                    drag_box,
+                )
                     .chain()
                     .in_set(InputSet)
                     .run_if(crate::menu::playing),
@@ -218,6 +227,12 @@ fn next_after(list: &[EntityId], current: Option<EntityId>) -> Option<EntityId> 
 /// Cursor ray → rendered ground.
 pub(crate) fn cursor_ground(sim: &Sim, window: &Window, cam: (&Camera, &GlobalTransform)) -> Option<Vec3> {
     ground_at(sim, window.cursor_position()?, cam)
+}
+
+/// Who the cursor points at, of those the local player sees.
+pub(crate) fn under_cursor(sim: &Sim, window: &Window, cam: (&Camera, &GlobalTransform)) -> Option<EntityId> {
+    let ray = cam.0.viewport_to_world(cam.1, window.cursor_position()?).ok()?;
+    pick(sim, Spot { ground: to_sim(cursor_ground(sim, window, cam)?), ray }, |_| true)
 }
 
 /// The rendered ground at `point` of the window.
@@ -1060,7 +1075,7 @@ fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option
 
 /// Where an order takes its unit, and what kind of mark that is; `None` for one that has no place
 /// or whose target is gone or out of sight.
-fn goal(sim: &Sim, order: g2_sim::Order) -> Option<(g2_sim::Vec2, crate::feedback::Kind)> {
+pub(crate) fn goal(sim: &Sim, order: g2_sim::Order) -> Option<(g2_sim::Vec2, crate::feedback::Kind)> {
     use crate::feedback::Kind;
     use g2_sim::Order;
     let of = |id: EntityId| sim.world.entity(id).filter(|e| sim.shows(e)).map(|e| e.pos);

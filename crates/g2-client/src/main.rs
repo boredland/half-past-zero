@@ -84,6 +84,7 @@ mod screen;
 mod sculpt;
 mod select;
 mod settings;
+mod signs;
 mod sim;
 mod site;
 mod sketch;
