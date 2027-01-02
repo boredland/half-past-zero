@@ -474,7 +474,6 @@ fn captors(sim: &Sim, units: &[EntityId]) -> Option<(u8, Vec<EntityId>)> {
 fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<CommandKind> {
     use g2_sim::command::Aim;
     use g2_sim::defs::AbilityAim;
-    let me = sim.local;
     let world = &sim.world;
     let kinds = sel.iter().filter_map(|&id| world.rules.def(world.entity(id)?.def).abilities.get(slot as usize));
     let aim = match kinds.map(|a| a.kind.aim()).find(|k| *k != AbilityAim::Here)? {
@@ -484,9 +483,9 @@ fn aimed_ability(sim: &Sim, sel: &[EntityId], slot: u8, here: Spot) -> Option<Co
             Aim::Unit(pick(sim, here, |e| !sel.contains(&e.id) && act.takes(world.rules.def(e.def)))?)
         }
         AbilityAim::Do(_, g2_sim::defs::Act::Capture) => {
-            Aim::Unit(pick(sim, here, |e| world.hostile(me, e.owner) || world.up_for_grabs(e.id))?)
+            Aim::Unit(pick(sim, here, |e| sim.theirs(e) || world.up_for_grabs(e.id))?)
         }
-        _ => Aim::Unit(pick(sim, here, |e| world.hostile(me, e.owner))?),
+        _ => Aim::Unit(pick(sim, here, |e| sim.theirs(e))?),
     };
     Some(CommandKind::Ability { units: sel.to_vec(), slot, aim })
 }
@@ -973,9 +972,9 @@ fn give_orders(
         .collect();
     let rules = sim.world.rules;
     // An enemy under the cursor wins over our own entities or a pile it stands next to.
-    let enemy = pick(sim, at, |e| sim.world.hostile(me, e.owner));
+    let enemy = pick(sim, at, |e| sim.theirs(e));
     let force = way == Way::Force;
-    let target = enemy.or_else(|| pick(sim, at, |e| !(force && sel.0.contains(&e.id))));
+    let target = enemy.or_else(|| pick(sim, at, |e| !sim.theirs(e) && !(force && sel.0.contains(&e.id))));
     if target.is_none() {
         for producer in selected_producers(sim, sel) {
             let kind = CommandKind::SetRally { producer, at: here };
@@ -984,7 +983,8 @@ fn give_orders(
         }
     }
     // Turrets and bunkers fire at an enemy in their reach, and with Ctrl at what is nobody's.
-    let unclaimed = |t: &EntityId| attack_move && sim.world.entity(*t).is_some_and(|t| sim.world.unclaimed(t));
+    let unclaimed =
+        |t: &EntityId| attack_move && sim.world.entity(*t).is_some_and(|t| sim.world.looks_unclaimed(me, t));
     if let Some(t) = enemy.or(target.filter(unclaimed)) {
         let guns: Vec<_> =
             sel.0.iter().copied().filter(|&id| !units.contains(&id) && sim.world.takes_on(id, t)).collect();
@@ -1003,7 +1003,7 @@ fn give_orders(
     let kinds = match target.and_then(|t| sim.world.entity(t)) {
         // Armed units attack; the rest of a mixed selection walks to the spot instead of
         // having the whole order rejected.
-        Some(t) if sim.world.hostile(me, t.owner) => {
+        Some(t) if sim.theirs(t) => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| armed_at(u, t.id));
             [
                 (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
@@ -1042,7 +1042,7 @@ fn give_orders(
                 (!others.is_empty()).then_some(CommandKind::Move { units: others, target: here }),
             ]
         }
-        Some(t) if attack_move && sim.world.unclaimed(t) => {
+        Some(t) if attack_move && sim.world.looks_unclaimed(me, t) => {
             let (fighters, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| sim.world.takes_on(*u, t.id));
             [
                 (!fighters.is_empty()).then_some(CommandKind::Attack { units: fighters, target: t.id }),
@@ -1120,7 +1120,7 @@ fn overrides_selection(sim: &Sim, sel: &Selection, at: impl Into<Spot>) -> bool 
     let rules = sim.world.rules;
     let has_units = sel.0.iter().any(|&id| sim.world.entity(id).is_some_and(|e| rules.def(e.def).is_unit()));
     if !has_units {
-        let enemy = pick(sim, here, |e| sim.world.hostile(me, e.owner));
+        let enemy = pick(sim, here, |e| sim.theirs(e));
         let fires = enemy.is_some_and(|t| sel.0.iter().any(|&id| sim.world.takes_on(id, t)));
         return fires || !selected_producers(sim, sel).is_empty() && pick(sim, here, |_| true).is_none();
     }

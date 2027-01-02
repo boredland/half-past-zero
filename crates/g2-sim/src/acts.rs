@@ -182,10 +182,11 @@ impl World {
                 self.steal(player, victim, credits);
                 self.gain_experience(unit, EXPERIENCE);
             }
-            Act::Sabotage { ticks, credits } => {
-                match self.rules.def(def).role() {
-                    Some(BuildingRole::SupplyCenter) => self.steal(player, victim, credits),
-                    Some(BuildingRole::PowerPlant) => {
+            Act::Sabotage { ticks, network, credits } => {
+                use crate::defs::Sabotaged;
+                match self.rules.def(def).sabotaged() {
+                    Some(Sabotaged::Robbed) => self.steal(player, victim, credits),
+                    Some(Sabotaged::Dark) => {
                         let plants: Vec<EntityId> = self
                             .entities
                             .iter()
@@ -198,16 +199,14 @@ impl World {
                             self.stun(p, ticks);
                         }
                     }
-                    // It has to start over.
-                    Some(BuildingRole::Superweapon) => {
-                        let kind = self.rules.kind(def);
-                        let powers = victim.map_or(Vec::new(), |v| self.powers_of(v));
-                        let wait = powers.iter().flatten().find(|p| p.requires == Some(kind)).map(|p| p.cooldown_ticks);
-                        if let Some(wait) = wait {
-                            self.entities.get_mut(target).unwrap().launch_at = Some(tick + wait);
+                    Some(Sabotaged::Recharges) => self.recharge(target),
+                    Some(Sabotaged::Offline) => {
+                        for who in self.occupants(target).into_iter().chain([target]) {
+                            self.stun(who, network);
                         }
                     }
-                    _ => self.stun(target, ticks),
+                    Some(Sabotaged::Stops) => self.stun(target, ticks),
+                    None => {}
                 }
                 self.spend(unit);
             }
@@ -235,6 +234,27 @@ impl World {
             }
         }
         self.events.push(Event::Done { player, unit, target, at, act });
+    }
+
+    /// Every power and ability that hangs on building `id` starts charging again from now.
+    ///
+    /// src: Zero Hour's `SabotageCommandCenterCrateCollide` and `SabotageSuperweaponCrateCollide`.
+    fn recharge(&mut self, id: EntityId) {
+        let (tick, e) = (self.tick, self.entities.get(id).unwrap());
+        let (Some(owner), d, kind) = (e.owner, self.rules.def(e.def), self.rules.kind(e.def)) else { return };
+        for (slot, p) in self.powers_of(owner).into_iter().enumerate() {
+            let Some(p) = p.filter(|p| p.requires == Some(kind)) else { continue };
+            let ready = tick + p.cooldown_ticks;
+            if d.role() == Some(BuildingRole::Superweapon) {
+                self.entities.get_mut(id).unwrap().launch_at = Some(ready);
+            } else if let Some(at) = &mut self.players[owner.0 as usize].power_ready[slot] {
+                *at = ready;
+            }
+        }
+        let e = self.entities.get_mut(id).unwrap();
+        for (at, a) in e.ability_at.iter_mut().zip(d.abilities).filter(|(_, a)| a.cooldown_ticks > 0) {
+            *at = tick + a.cooldown_ticks;
+        }
     }
 
     fn stun(&mut self, id: EntityId, ticks: u32) {

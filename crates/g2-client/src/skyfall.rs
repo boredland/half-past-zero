@@ -19,7 +19,7 @@ pub struct SkyfallPlugin;
 impl Plugin for SkyfallPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
-            .add_systems(Update, (falling, charges, scans).after(crate::menu::MenuSet))
+            .add_systems(Update, (falling, doomed, charges, scans).after(crate::menu::MenuSet))
             .add_systems(Rehearse, rehearse);
     }
 }
@@ -168,7 +168,10 @@ fn in_the_air(sim: &Sim) -> Vec<Falling> {
         }
     });
     // A blast with a flight of its own is drawn as the shell it is (`Event::Fired`).
-    let bombs = w.blasts().iter().filter(|b| b.launch.is_none() && b.shooter == g2_sim::world::POWER_SOURCE);
+    // What shakes the ground over a tunnel comes from below.
+    let power = |s| matches!(s, g2_sim::world::ShellSource::Power { .. });
+    let bombs = w.blasts().iter().filter(|b| b.launch.is_none() && power(b.source));
+    let bombs = bombs.filter(|b| b.shooter == g2_sim::world::POWER_SOURCE);
     let bombs = bombs.map(|b| Falling { at: b.at, lands: b.lands, chute: false, goods: false, unit: None });
     drops.chain(bombs).filter(near).collect()
 }
@@ -265,6 +268,47 @@ fn falling(
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 struct Bulb(g2_sim::EntityId);
 
+/// A trap in its last second, which is no longer one of the match's things.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+struct Doomed(g2_sim::EntityId);
+
+/// Keeps a trap that is about to go off where it stood.
+fn doomed(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    assets: Option<Res<crate::view::Assets3d>>,
+    drawn: Query<(Entity, &Doomed)>,
+) {
+    let Some(assets) = assets else { return };
+    let w = &sim.world;
+    let now: Vec<_> = w
+        .blasts()
+        .iter()
+        .filter_map(|b| match b.source {
+            g2_sim::world::ShellSource::Blast { def } if w.rules.def(def).blast_delay > 0 => Some((def, b)),
+            _ => None,
+        })
+        .filter(|(_, b)| b.on.is_none() && (!sim.fog || w.vision(sim.local).is_visible(b.at)))
+        .collect();
+    for (e, d) in &drawn {
+        if !now.iter().any(|(_, b)| b.shooter == d.0) {
+            commands.entity(e).despawn();
+        }
+    }
+    for (def, b) in now {
+        if drawn.iter().any(|(_, d)| d.0 == b.shooter) {
+            continue;
+        }
+        let side = w.player(b.owner).faction;
+        let at = Transform::from_translation(sim.to_world(b.at));
+        commands.spawn((MatchEntity, Doomed(b.shooter), at, Visibility::default())).with_children(|c| {
+            for part in crate::view::still_model(&assets, w.rules.def(def), Some(side), sim.teams[b.owner.0 as usize]) {
+                c.spawn(part);
+            }
+        });
+    }
+}
+
 /// Whether a charge's light is lit `t` seconds into the match, `left` seconds before it goes off
 /// (`None`: when it is told to): once a second, and ever faster over the last five.
 fn lit(t: f32, left: Option<f32>) -> bool {
@@ -272,7 +316,7 @@ fn lit(t: f32, left: Option<f32>) -> bool {
     (t * rate).fract() < 0.45
 }
 
-/// A red light blinks over whatever carries a charge the player can see.
+/// A red light blinks over whatever carries a charge the player can see, and where a trap is about to go off.
 fn charges(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -284,20 +328,33 @@ fn charges(
     let w = &sim.world;
     let t = w.tick() as f32 / TICKS_PER_SECOND as f32 + since(&sim, &fixed);
     let seen = |id| w.entity(id).filter(|e| sim.sees(e));
-    let on: Vec<_> = w.blasts().iter().filter_map(|b| b.on.and_then(seen).map(|e| (e, b.lands))).collect();
+    let on: Vec<(g2_sim::EntityId, Vec3, u32)> = w
+        .blasts()
+        .iter()
+        .filter_map(|b| match b.source {
+            _ if b.on.is_some() => b.on.and_then(seen).map(|e| (e.id, crate::view::overlay_anchor(&sim, e), b.lands)),
+            // A trap that is gone but has yet to go off.
+            g2_sim::world::ShellSource::Blast { def }
+                if w.rules.def(def).blast_delay > 0 && (!sim.fog || w.vision(sim.local).is_visible(b.at)) =>
+            {
+                Some((b.shooter, sim.to_world(b.at) + Vec3::Y * 2.4, b.lands))
+            }
+            _ => None,
+        })
+        .collect();
     for (entity, bulb, mut tf, mut vis) in &mut drawn {
-        let first = on.iter().filter(|(e, _)| e.id == bulb.0).min_by_key(|c| c.1);
-        let Some(&(e, lands)) = first else {
+        let first = on.iter().filter(|c| c.0 == bulb.0).min_by_key(|c| c.2);
+        let Some(&(_, at, lands)) = first else {
             commands.entity(entity).despawn();
             continue;
         };
-        tf.translation = crate::view::overlay_anchor(&sim, e);
+        tf.translation = at;
         let left = (lands != u32::MAX).then(|| lands.saturating_sub(w.tick()) as f32 / TICKS_PER_SECOND as f32);
         vis.set_if_neq(if lit(t, left) { Visibility::Inherited } else { Visibility::Hidden });
     }
     let mut new: Vec<Bulb> = Vec::new();
-    for (e, _) in &on {
-        let bulb = Bulb(e.id);
+    for &(what, at, _) in &on {
+        let bulb = Bulb(what);
         if new.contains(&bulb) || drawn.iter().any(|(_, b, ..)| *b == bulb) {
             continue;
         }
@@ -308,7 +365,7 @@ fn charges(
             Mesh3d(kit.bulb.clone()),
             MeshMaterial3d(kit.red.clone()),
             NotShadowCaster,
-            Transform::from_translation(crate::view::overlay_anchor(&sim, e)),
+            Transform::from_translation(at),
         ));
     }
 }
