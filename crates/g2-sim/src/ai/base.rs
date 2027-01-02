@@ -76,6 +76,10 @@ pub(super) fn guns(d: &Def) -> impl Iterator<Item = Weapon> {
 /// feeding them and wins 19% against the GLA, at 70 there is too little left to buy.)
 const POOR: i64 = 50;
 
+/// From how many free wells on it saves up for the research that takes them: an oil field's, not the few of a
+/// skirmish, where that came at the price of its first men and matches went on for ever.
+const WELLS: usize = 8;
+
 /// How many who find what hides go with the army.
 const FINDERS: usize = 2;
 
@@ -389,7 +393,7 @@ pub(super) fn safe(world: &World, me: PlayerId, p: Vec2, radius: Fx) -> bool {
         let hides = world.hidden(e) && !world.vision(me).detected.contains(&e.id);
         e.hp > 0 && (d.is_unit() || d.is_building()) && !works && !hides
     };
-    !world.entities().any(|e| world.hostile(me, e.owner) && e.pos.distance(p) - radius <= SAFE && threat(e))
+    !world.entities().any(|e| world.known_foe(me, e) && e.pos.distance(p) - radius <= SAFE && threat(e))
 }
 
 impl Ai {
@@ -988,7 +992,7 @@ impl Ai {
             }
             // Not into the guns that just shot the last one.
             let raided = world.entities().any(|e| {
-                world.hostile(me, e.owner)
+                world.known_foe(me, e)
                     && e.pos.distance(center.pos) <= RAIDED
                     && strength(world, e) > 0
                     && world.sees(me, e)
@@ -1093,7 +1097,7 @@ impl Ai {
     /// building that others wait for.
     fn clock(&self, look: &Look) -> u32 {
         let (world, rules) = (look.world, look.world.rules);
-        let tech = |e: &Entity| e.is_complete() && world.hostile(self.player, e.owner) && is_tech(rules, e.def);
+        let tech = |e: &Entity| e.is_complete() && world.known_foe(self.player, e) && is_tech(rules, e.def);
         world.tick() + if world.entities().any(tech) { 200 * TICKS_PER_SECOND } else { 0 }
     }
 
@@ -1202,9 +1206,26 @@ impl Ai {
             all.any(|a| a.needs == Some(u) && matches!(a.kind, AbilityKind::Act { act: Act::Capture, .. }))
         };
         let hackers = self.hackers_wanted(look);
+        // With several wells about it saves up for that: what is left over when its barracks happen to be free can
+        // stay too little for a whole match.
+        let learn = |f: &&Entity| {
+            let new = |u: &&UpgradeId| captures(**u) && !world.researched_or_queued(me, **u);
+            f.is_complete().then(|| rules.def(f.def).researches.iter().find(new)).flatten()
+        };
+        let school = (oil >= WELLS).then(|| look.mine.iter().find_map(|f| Some((f.id, *learn(f)?)))).flatten();
+        if let Some((_, upgrade)) = school {
+            credits -= rules.upgrade(upgrade).cost.credits;
+        }
         for f in look.mine.iter().filter(|e| e.is_complete() && e.queue.is_empty()) {
             let fd = rules.def(f.def);
             if fd.researches.is_empty() && !matches!(fd.role(), Some(BuildingRole::Factory | BuildingRole::Lab)) {
+                continue;
+            }
+            if let Some((_, upgrade)) = school.filter(|s| s.0 == f.id) {
+                // What it costs is put by already.
+                if credits >= 0 {
+                    out.push(CommandKind::Research { producer: f.id, upgrade });
+                }
                 continue;
             }
             // How to capture comes as soon as it has two factories, while there is oil for it.
@@ -1374,7 +1395,7 @@ impl Ai {
             })
             .collect();
         let known: Vec<&Entity> =
-            world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.attackable(me, e.id)).collect();
+            world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && world.attackable(me, e.id)).collect();
         let guarded = |p: Vec2| {
             known.iter().any(|e| {
                 let d = rules.def(e.def);
@@ -1518,11 +1539,23 @@ impl Ai {
             || self.campaign.away(u.id) && t.pos.distance(u.pos) <= d.detection.max(Fx::ONE)
     }
 
-    /// Those who find what hides go along with whoever is furthest out, once somebody unseen has
-    /// shot at this side. Returns them all.
+    /// Whether an enemy's builders can put up what goes off under who comes near (a mission may keep it from them).
+    fn expects_traps(&self, look: &Look) -> bool {
+        let (world, rules) = (look.world, look.world.rules);
+        let lays = |p: PlayerId| {
+            let builders = rules.defs.iter().enumerate().filter(|(_, d)| d.is_constructor());
+            let mut theirs = builders.filter(|(_, d)| d.faction == Some(world.player(p).faction));
+            theirs.any(|(i, _)| world.offers_of(p, DefId(i as u16)).iter().any(|&b| rules.def(b).trip > Fx::ZERO))
+        };
+        let mut enemies = (0..world.players().len() as u8).map(PlayerId);
+        enemies.any(|p| world.hostile(self.player, Some(p)) && lays(p))
+    }
+
+    /// Those who find what hides go along with whoever is furthest out, once somebody unseen has shot at this
+    /// side, and from the start against who lays traps: one alone takes a whole first squad. Returns them all.
     fn finders(&self, look: &Look, out: &mut Vec<CommandKind>) -> Vec<EntityId> {
         let (world, rules) = (look.world, look.world.rules);
-        if self.level == AiLevel::Easy || !world.player(self.player).hit_by_stealth {
+        if self.level == AiLevel::Easy || !world.player(self.player).hit_by_stealth && !self.expects_traps(look) {
             return Vec::new();
         }
         let fights = |e: &&&Entity| {
@@ -1530,8 +1563,16 @@ impl Ai {
             d.is_unit() && !d.flies() && !finds(d) && matches!(e.order, Order::AttackMove { .. }) && e.inside.is_none()
         };
         let front = look.mine.iter().filter(fights).max_by_key(|e| (e.pos.distance(look.home), e.id));
-        let ours = look.mine.iter().filter(|e| finds(rules.def(e.def)) && e.hp > 0 && !world.scripted(e.id));
-        let ours: Vec<_> = ours.collect();
+        let free = |e: &&&Entity| e.hp > 0 && !world.scripted(e.id);
+        let mut ours: Vec<_> = look.mine.iter().filter(free).filter(|e| finds(rules.def(e.def))).collect();
+        // Without enough of those, soldiers go who can see it too and have nothing else to do: traps lie in wait
+        // for whole armies, and the snipers who would have seen them stood at home.
+        let scouts = look.mine.iter().filter(free).filter(|e| {
+            let d = rules.def(e.def);
+            let idle = e.inside.is_none() && matches!(e.order, Order::Idle | Order::Guard { .. });
+            idle && !finds(d) && d.is_unit() && d.armour == Armour::Infantry && !d.unique && d.detection > Fx::ZERO
+        });
+        ours.extend(scouts.take(FINDERS.saturating_sub(ours.len())));
         for e in &ours {
             match (e.order, front) {
                 (Order::Idle, Some(f)) => {
@@ -1616,7 +1657,7 @@ impl Ai {
         let tick = world.tick();
         let vision = world.vision(me);
         let near = |p: Vec2| {
-            let seen = world.entities().filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e));
+            let seen = world.entities().filter(|e| world.known_foe(me, e) && e.hp > 0 && world.sees(me, e));
             let ground = seen.filter(|e| !world.aloft(e));
             ground.min_by_key(|e| (e.pos.distance(p), e.id)).map(|e| e.pos)
         };
@@ -1711,7 +1752,7 @@ impl Ai {
         let known = || {
             world
                 .entities()
-                .filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.attackable(me, e.id))
+                .filter(|e| world.known_foe(me, e) && e.hp > 0 && world.attackable(me, e.id))
                 .filter(|e| reach(e) > 0)
         };
         let dear = |e: &&Entity| (rules.def(e.def).cost.credits, std::cmp::Reverse(e.id));
@@ -1763,7 +1804,7 @@ impl Ai {
         // the price of each.
         let units: Vec<(Vec2, i64)> = world
             .entities()
-            .filter(|e| world.hostile(me, e.owner) && e.hp > 0 && world.sees(me, e))
+            .filter(|e| world.known_foe(me, e) && e.hp > 0 && world.sees(me, e))
             .filter(|e| rules.def(e.def).is_unit() && !world.aloft(e))
             .map(|e| (e.pos, rules.def(e.def).cost.credits))
             .collect();
@@ -1832,7 +1873,7 @@ impl Ai {
                 .filter(|&p| vision.is_explored(p) && !near_base(world, look.mine, p)),
             PowerKind::CashHack { .. } => world
                 .entities()
-                .filter(|e| world.hostile(me, e.owner) && e.hp > 0 && is_supply(rules.def(e.def)) && world.sees(me, e))
+                .filter(|e| world.known_foe(me, e) && e.hp > 0 && is_supply(rules.def(e.def)) && world.sees(me, e))
                 .min_by_key(|e| e.id)
                 .map(|e| e.pos),
             PowerKind::Scramble { radius } => {
