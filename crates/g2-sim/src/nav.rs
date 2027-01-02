@@ -100,6 +100,8 @@ pub struct Grid {
     /// does the blocked.
     bridges: Vec<Cell>,
     bridged: Vec<u32>,
+    /// Cells of bridges and those round them, where a step has to ask for levels. Empty as well.
+    beside: Vec<bool>,
     /// The nodes under decks: of each `Over` cell its node there, and back.
     below: Vec<u32>,
     above: Vec<u32>,
@@ -198,6 +200,14 @@ impl Grid {
         grid.sums = Self::summed(w, h, |i| blocked[i]);
         if !grid.bridges.is_empty() {
             grid.bridged = Self::summed(w, h, |i| grid.bridges[i] != Cell::Ground);
+            grid.beside = vec![false; grid.bridges.len()];
+            for i in (0..w * h).filter(|&i| grid.bridges[i as usize] != Cell::Ground) {
+                let (x, y) = (i % w, i / w);
+                for y in (y - 1).max(0)..=(y + 1).min(h - 1) {
+                    let row = (y * w) as usize;
+                    grid.beside[row + (x - 1).max(0) as usize..=row + (x + 1).min(w - 1) as usize].fill(true);
+                }
+            }
         }
         grid.blocked = blocked;
         grid.area = grid.areas();
@@ -436,7 +446,7 @@ impl Grid {
 
     /// The same for cells of bridges.
     fn any_bridge_in(&self, a: (i32, i32), b: (i32, i32)) -> bool {
-        self.any_in(&self.bridged, a, b)
+        !self.bridges.is_empty() && self.any_in(&self.bridged, a, b)
     }
 
     fn any_in(&self, sums: &[u32], a: (i32, i32), b: (i32, i32)) -> bool {
@@ -540,16 +550,19 @@ impl Grid {
         if !self.any_bridge_in(c, b) {
             return false;
         }
-        loop {
+        let bridge = |x: i32, y: i32| self.bridges[(y * self.w + x) as usize] != Cell::Ground;
+        if bridge(c.0, c.1) {
+            return true;
+        }
+        while c != b {
             let next = self.ahead(c, from, to);
-            if self.any_bridge_in(c, next) {
+            // Past a corner it touches the cells on either side of that.
+            if bridge(next.0, next.1) || bridge(next.0, c.1) || bridge(c.0, next.1) {
                 return true;
-            }
-            if next == b {
-                return false;
             }
             c = next;
         }
+        false
     }
 
     /// The node a diagonal step from node `i` in cell `c` to cell `to` leads to, if it is the same by way of
@@ -572,13 +585,18 @@ impl Grid {
         let (dx, dy) = ((b.0 - x).abs(), (b.1 - y).abs());
         let (sx, sy) = ((b.0 - x).signum(), (b.1 - y).signum());
         let mut err = dx - dy;
+        // With no bridge about it is a matter of what is blocked.
+        let plain = a < (self.w * self.h) as usize && !self.any_bridge_in((x, y), b);
+        let step = |at, (x, y)| {
+            if plain { (!self.blocked(x, y)).then(|| (y * self.w + x) as usize) } else { self.step(at, (x, y)) }
+        };
         while (x, y) != b {
             let e2 = 2 * err;
             match (e2 > -dy, e2 < dx) {
                 (true, true) => {
                     // Exact corner: both side cells must be free too.
-                    self.step(at, (x + sx, y))?;
-                    self.step(at, (x, y + sy))?;
+                    step(at, (x + sx, y))?;
+                    step(at, (x, y + sy))?;
                     err += dx - dy;
                     x += sx;
                     y += sy;
@@ -592,7 +610,7 @@ impl Grid {
                     y += sy;
                 }
             }
-            at = self.step(at, (x, y))?;
+            at = step(at, (x, y))?;
         }
         Some(at)
     }
@@ -645,7 +663,7 @@ impl Grid {
             let (dx, dy) = ((x - target.0).abs(), (y - target.1).abs());
             10 * dx.max(dy) + 4 * dx.min(dy)
         };
-        let n = self.nodes();
+        let (n, cells) = (self.nodes(), (self.w * self.h) as usize);
         let mut g = vec![i32::MAX; n];
         let mut closed = vec![false; n];
         let mut parent = vec![u32::MAX; n];
@@ -663,7 +681,9 @@ impl Grid {
             }
             closed[i] = true;
             let c = self.cell_of_node(i);
-            if goal(self.spot(i)) {
+            // Nothing but ground round it: whatever isn't blocked can be walked.
+            let plain = i < cells && self.beside.get(i) != Some(&true);
+            if goal(Spot { at: Self::centre(c.0, c.1), under: i >= cells }) {
                 return Some((self.smooth(start, i, &parent, Some(end), &toll), true));
             }
             best = best.min((h(c), i));
@@ -671,7 +691,14 @@ impl Grid {
                 [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)]
             {
                 let nb = (c.0 + dx, c.1 + dy);
-                let way = if dx != 0 && dy != 0 { self.cut(i, c, nb) } else { self.step(i, nb) };
+                let way = if plain {
+                    let cuts = dx != 0 && dy != 0 && (self.blocked(nb.0, c.1) || self.blocked(c.0, nb.1));
+                    (!self.blocked(nb.0, nb.1) && !cuts).then(|| (nb.1 * self.w + nb.0) as usize)
+                } else if dx != 0 && dy != 0 {
+                    self.cut(i, c, nb)
+                } else {
+                    self.step(i, nb)
+                };
                 let Some(j) = way else { continue };
                 let ng = g[i] + cost * toll(j);
                 if ng < g[j] {
@@ -795,6 +822,12 @@ impl Grid {
             let dear = cells[a..=k].iter().map(|&c| toll(c)).max().unwrap_or(1);
             let (from, to) = (self.spot(cells[a]), self.spot(cells[k]).at);
             let steps = (from.at.distance(to).floor_int() / CELL).max(1);
+            if dear == 1 && !self.any_bridge_in(self.cell(from.at), self.cell(to)) {
+                return (1..steps).all(|s| {
+                    let (x, y) = self.cell(from.at + (to - from.at).scale(Fx::from_ratio(s, steps)));
+                    toll((y * self.w + x) as usize) == 1
+                });
+            }
             let mut at = from;
             let mut cheap = |s| {
                 at = self.onward(at, from.at + (to - from.at).scale(Fx::from_ratio(s, steps)));
