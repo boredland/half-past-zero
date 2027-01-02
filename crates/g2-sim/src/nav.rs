@@ -288,7 +288,15 @@ impl Grid {
                 ((edge(c.0 - r, self.w), edge(c.1 - r, self.h)), (edge(c.0 + r, self.w), edge(c.1 + r, self.h)));
             if near(c, a) || near(c, b) || !self.any_blocked_in(low, high) { 1 } else { 5 }
         };
-        let (way, there) = self.search(from, to, |c| c.distance(to) <= Fx::from_int(CELL), toll)?;
+        let goal = |c: Vec2| c.distance(to) <= Fx::from_int(CELL);
+        // Without one it would search all there is to find that out.
+        let start = self.nearest_free(a)?;
+        let area = |(x, y): (i32, i32)| self.area[(y * self.w + x) as usize];
+        let joined = |c: (i32, i32)| !self.blocked(c.0, c.1) && area(c) == area(start) && goal(Self::centre(c.0, c.1));
+        if !(-2..=2).any(|dy| (-2..=2).any(|dx| joined((b.0 + dx, b.1 + dy)))) {
+            return None;
+        }
+        let (way, there) = self.search(from, to, goal, toll)?;
         there.then_some(way)
     }
 
