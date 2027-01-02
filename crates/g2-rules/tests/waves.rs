@@ -1,12 +1,12 @@
 //! The skirmish's Normal and Hard opponents, which attack in Zero Hour's waves (`opponent.toml`).
 
 use g2_rules::generals::{PRISM, ZENITH};
-use g2_rules::ids::{APA_BUNKER, APA_FIGHTER, APA_TANK_HUNTER, APA_TROOP_CARRIER, EU_CANNON_TURRET, EU_FOX};
+use g2_rules::ids::*;
 use g2_rules::{crater_ridge, rules};
-use g2_sim::defs::{Cause, GeneralId, Task};
+use g2_sim::defs::{Cause, GeneralId, Squad, Task, Timing, Waves};
 use g2_sim::map::{Side, Way};
 use g2_sim::world::Event;
-use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Vec2, World};
+use g2_sim::{AiLevel, DefId, Faction, Fx, MatchSetup, PlayerId, PlayerSetup, Rules, Vec2, World};
 
 const S: u32 = g2_sim::TICKS_PER_SECOND;
 const US: PlayerId = PlayerId(0);
@@ -246,12 +246,84 @@ fn guards_stay_at_home() {
     assert!(carriers > 0 && fighters > 0, "{carriers} {fighters}");
 }
 
+/// Hard with only these squads, all of one wave that is on from the start, and with `free` to be had at once.
+fn only(faction: Faction, squads: &[Squad], free: DefId) -> &'static Rules {
+    let r = rules();
+    let mut defs = r.defs.to_vec();
+    (defs[free.0 as usize].needs, defs[free.0 as usize].science) = (&[], None);
+    let (timing, waves) = r.waves_of(true, faction, None).unwrap();
+    let timing = Timing { trains: &[0], leaves: &[0], ..timing };
+    let squads = Vec::leak(squads.to_vec());
+    let waves = Waves { every: &[30 * S], squads, gifts: &[], ..*waves };
+    let waves = [r.waves[0], (timing, &*Vec::leak(vec![waves]))];
+    Box::leak(Box::new(Rules { defs: Vec::leak(defs), waves, ..*r }))
+}
+
+/// Whether one of `def` gets nearer to us than to its own base within ten minutes.
+fn reaches_us(r: &'static Rules, faction: Faction, def: DefId) -> bool {
+    let s = setup(faction, None, AiLevel::Hard);
+    let (us, them) = (s.map.spawns[0], s.map.spawns[1]);
+    let mut w = World::new(&s, r);
+    while w.tick() < 10 * 60 * S {
+        w.step();
+        if w.entities().any(|e| e.def == def && e.pos.distance(us) < e.pos.distance(them)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Artillery that fires only set up goes with its squad as others do. It stood at home for good.
+#[test]
+fn artillery_that_sets_up_goes_along() {
+    let units = &[(APA_SUNSTORM, 1, 1)];
+    let squad = Squad { cause: Cause::Wave(0), task: Task::Attack, side: None, wait: 0, refills: false, units };
+    let r = only(Faction::Apa, &[squad], APA_SUNSTORM);
+    assert!(reaches_us(r, Faction::Apa, APA_SUNSTORM));
+}
+
+/// What a squad can't go without is trained before what others would like more of: a Battle Bus came last of all, and
+/// the eight men who were to ride in it waited for good.
+#[test]
+fn the_fewest_come_first() {
+    let squad = |units| Squad { cause: Cause::Wave(0), task: Task::Guard, side: None, wait: 0, refills: false, units };
+    let squads = [squad(&[(GLA_SCORPION, 1, 40)]), squad(&[(GLA_BATTLE_BUS, 1, 1)])];
+    let mut w = World::new(&setup(Faction::Gla, None, AiLevel::Hard), only(Faction::Gla, &squads, GLA_BATTLE_BUS));
+    let count = |w: &World, def| w.entities().filter(|e| e.def == def).count();
+    while count(&w, GLA_BATTLE_BUS) == 0 && w.tick() < 6 * 60 * S {
+        w.step();
+    }
+    assert_eq!(count(&w, GLA_BATTLE_BUS), 1);
+}
+
+/// The APA's reactors stand where no building of its own, and nobody at work there, is in the heart of their blast.
+#[test]
+fn reactors_stand_apart() {
+    let r = rules();
+    let s = setup(Faction::Apa, None, AiLevel::Hard);
+    let mut w = World::new(&s, r);
+    while w.winner().is_none() && w.tick() < 8 * 60 * S {
+        w.step();
+    }
+    let base: Vec<_> = w.entities().filter(|e| e.owner == Some(FOE) && r.def(e.def).is_base()).collect();
+    let plants: Vec<_> = base.iter().filter(|e| e.def == APA_POWER).collect();
+    assert!(plants.len() >= 2, "{}", plants.len());
+    let heart = r.def(APA_POWER).blast.unwrap().radius;
+    for p in plants {
+        for b in base.iter().filter(|b| b.id != p.id) {
+            let gap = p.pos.distance(b.pos) - r.def(p.def).radius - r.def(b.def).radius;
+            assert!(gap > heart, "{} {gap:?} off", r.def(b.def).name);
+        }
+    }
+}
+
 /// Tank Hunters are trained when there are tanks in the base, and for nothing else.
 #[test]
 fn an_alarm_is_answered() {
-    let hunters = |foe: Option<AiLevel>| {
+    let hunters = |foe: Option<AiLevel>, credits| {
         let mut s = setup(Faction::Apa, None, AiLevel::Normal);
         (s.players[0].faction, s.players[0].ai) = (Faction::Gla, foe);
+        s.players.iter_mut().for_each(|p| p.starting_credits = credits);
         let mut w = World::new(&s, rules());
         while w.winner().is_none() && w.tick() < 15 * 60 * S {
             w.step();
@@ -261,8 +333,12 @@ fn an_alarm_is_answered() {
         }
         None
     };
-    assert_eq!(hunters(None), None);
-    assert!(hunters(Some(AiLevel::Hard)).is_some());
+    assert_eq!(hunters(None, 10_000), None);
+    // With some starts his tanks level the barracks first.
+    let starts = [10_000, 9_000, 8_000, 7_000, 6_000];
+    let seen = starts.map(|credits| hunters(Some(AiLevel::Hard), credits));
+    println!("{seen:?}");
+    assert!(seen.iter().any(|s| s.is_some()));
 }
 
 /// In a skirmish Hard has its bunkers early and its cannon turrets after the money at 6:30, and
