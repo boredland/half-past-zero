@@ -609,12 +609,17 @@ fn tread_sprite(half: f32, bars: f32) -> Image {
     )
 }
 
+/// The sheets of smoke and fire (`puffs.rs`), which are the same in every match: made once.
+#[derive(Resource)]
+pub struct Films([(Sheet, Handle<Image>); 4]);
+
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut chores: Option<ResMut<crate::chores::Chores>>,
+    films: Option<Res<Films>>,
 ) {
     let sprite = images.add(puff_sprite());
     // Additive: the sprite's alpha scales what is added, so the edges fade to nothing.
@@ -642,18 +647,24 @@ pub fn setup(
         ..default()
     };
     // Nothing burns behind the main menu.
-    let films = [Sheet::Smoke, Sheet::Flame, Sheet::Dust, Sheet::Ball].map(|s| {
-        let mut making = puffs::Making::new(s);
-        let Some(chores) = &mut chores else { return (s, images.add(making.finish())) };
-        let film = images.reserve_handle();
-        let to = film.clone();
-        chores.add(move |world| {
-            let Some(image) = making.step() else { return false };
-            let _ = world.resource_mut::<Assets<Image>>().insert(&to, image);
-            true
-        });
-        (s, film)
-    });
+    let films = films.map_or_else(
+        || {
+            [Sheet::Smoke, Sheet::Flame, Sheet::Dust, Sheet::Ball].map(|s| {
+                let mut making = puffs::Making::new(s);
+                let Some(chores) = &mut chores else { return (s, images.add(making.finish())) };
+                let film = images.reserve_handle();
+                let to = film.clone();
+                chores.add(move |world| {
+                    let Some(image) = making.step() else { return false };
+                    let _ = world.resource_mut::<Assets<Image>>().insert(&to, image);
+                    true
+                });
+                (s, film)
+            })
+        },
+        |films| films.0.clone(),
+    );
+    commands.insert_resource(Films(films.clone()));
     let mut track = |fade: Fade, stops: [Color; STAGES], f: &dyn Fn(Color) -> StandardMaterial| {
         let Some(sheet) = fade.sheet() else { return stops.map(|c| materials.add(f(c))).to_vec() };
         let film = &films.iter().find(|(s, _)| *s == sheet).unwrap().1;
