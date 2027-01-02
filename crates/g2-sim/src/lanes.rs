@@ -719,7 +719,7 @@ impl World {
         let flies = self.entities.get(id).is_some_and(|e| self.rules.def(e.def).flies());
         self.entities.iter().filter(move |o| {
             let d = self.rules.def(o.def);
-            o.id != id && o.hp > 0 && o.inside.is_none() && d.collector().is_some() && d.flies() == flies
+            o.id != id && o.hp > 0 && o.about() && d.collector().is_some() && d.flies() == flies
         })
     }
 
@@ -731,7 +731,7 @@ impl World {
     /// way round, and anyone goes through once others have been in its way for a while.
     pub(crate) fn bump(&mut self, id: EntityId, before: Vec2) {
         let Some(e) = self.entities.get(id) else { return };
-        if e.pos == before || e.inside.is_some() {
+        if e.pos == before || !e.about() {
             return;
         }
         let road = self.road_of(id);
