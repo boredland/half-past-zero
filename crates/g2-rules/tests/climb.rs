@@ -7,6 +7,7 @@ mod common;
 use common::*;
 use g2_rules::crater_ridge;
 use g2_rules::ids::*;
+use g2_rules::rules;
 use g2_sim::map::Heights;
 use g2_sim::mission::Force;
 use g2_sim::nav::Grid;
