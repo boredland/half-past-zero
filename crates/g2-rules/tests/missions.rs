@@ -356,7 +356,7 @@ fn guards_do_not_turn_in_circles() {
         let base = with(vec![mission(Vec::leak(forces), &OBJ, &[])]);
         // Nobody falls.
         let mut defs = base.defs.to_vec();
-        defs.iter_mut().for_each(|d| d.hp *= 1_000);
+        defs.iter_mut().for_each(|d| d.hp = d.hp.min(1_000_000) * 1_000);
         let r: &'static Rules = Box::leak(Box::new(Rules { defs: Vec::leak(defs), ..*base }));
         let (mut w, _) = start(r);
         let enemy = w.mission().unwrap().tagged(1).unwrap();

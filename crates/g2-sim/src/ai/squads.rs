@@ -16,6 +16,7 @@ use crate::entity::{Entity, EntityId, Order, PlayerId};
 use crate::fixed::{Fx, Vec2};
 use crate::map::{AiLevel, Side};
 use crate::world::{TICKS_PER_SECOND, World};
+use std::collections::BTreeMap;
 
 /// How long the first of a squad to get somewhere wait for the rest.
 const GATHER: u32 = 10 * TICKS_PER_SECOND;
@@ -382,17 +383,29 @@ impl Ai {
             }
         }
         let mut lacking = Vec::new();
-        for b in self.campaign.bands.iter().filter(|b| matches!(b.stage, Stage::Forming(_))) {
-            for &(def, _, most) in waves.squads[b.squad as usize].units {
-                let def = rules.own(general, def);
-                let like = |e: &EntityId| world.entity(*e).is_some_and(|e| rules.kind(e.def) == rules.kind(def));
-                let mut n = most as i64 - b.units.iter().filter(|e| like(e)).count() as i64;
-                if let Some(c) = coming.iter_mut().find(|c| c.0 == def) {
-                    let taken = n.min(c.1);
-                    (n, c.1) = (n - taken, c.1 - taken);
-                }
-                if n > 0 {
-                    lacking.push((def, n));
+        // What each can't go without comes before what any would like as well.
+        // src: Zero Hour's `AIPlayer::buildSpecificAITeam` puts a team's required units at the head of its orders.
+        let mut asked: BTreeMap<(usize, DefId), i64> = BTreeMap::new();
+        for least in [true, false] {
+            let forming = self.campaign.bands.iter().enumerate();
+            for (k, b) in forming.filter(|(_, b)| matches!(b.stage, Stage::Forming(_))) {
+                let s = &waves.squads[b.squad as usize];
+                // An answer to the enemy comes whole.
+                let least = least && matches!(s.cause, Cause::Wave(_));
+                for &(def, fewest, most) in s.units {
+                    let def = rules.own(general, def);
+                    let like = |e: &EntityId| world.entity(*e).is_some_and(|e| rules.kind(e.def) == rules.kind(def));
+                    let asked = asked.entry((k, def)).or_default();
+                    let want = if least { fewest } else { most } as i64;
+                    let mut n = want - b.units.iter().filter(|e| like(e)).count() as i64 - *asked;
+                    *asked += n.max(0);
+                    if let Some(c) = coming.iter_mut().find(|c| c.0 == def) {
+                        let taken = n.min(c.1).max(0);
+                        (n, c.1) = (n - taken, c.1 - taken);
+                    }
+                    if n > 0 {
+                        lacking.push((def, n));
+                    }
                 }
             }
         }
