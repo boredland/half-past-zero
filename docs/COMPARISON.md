@@ -361,5 +361,8 @@ Each step is its own change, with the AI surveys run again after it.
    killed in it is anybody's again, and empty ones can be shot down.
 7. **Done. Normal and Hard:** money, waves and ways in (`ai/squads.rs`, `opponent.toml`), and buildings by the original's
    clock, with its teams that answer an alarm or what the enemy has much of (`[[answers]]`). Left out:
-   teams of one specialist (Burton, Jarmen Kell, saboteurs), tunnels and demo traps out in the field, and bunkers and
-   loudspeakers for Overlords.
+   teams of one specialist (Burton, Jarmen Kell, saboteurs), and tunnels and demo traps out in the field.
+   **Since January 2027** its points go by the original's two lists for each side and general, Hard's strikes fall as a
+   wave leaves, Overlords and Helixes are fitted out against what the enemy has, squads go for power or supplies first
+   where the original's do, empty vehicles get a crew and the EU's hurt go to the barracks. Its Hackers only
+   bring in money; they no longer walk off to switch buildings off, which no script of the original has them do.

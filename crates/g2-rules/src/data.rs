@@ -15,9 +15,9 @@ use g2_sim::defs::{
     Ability, AbilityKind, Act, Arc, Armour, Aura, Blast, Brings, BuildingRole, Cargo, Cause, Class, Clip,
     CollectorSpec, Cost, Crew, DamageKind, Def, DefId, Deploy, Door, Effect, Faction, Field, Fitting, Flown, Gains,
     Garrison, Gear, General, GeneralId, Guard, HP_SCALE, Hackers, Hangar, Horde, Jet, MAX_ABILITIES, Momentum, Origin,
-    Outer, Plan, Power, PowerKind, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares, Spin,
-    Squad, StatusEffect, StatusKind, Storm, StrikesBack, Taps, Targets, Task, Teams, Tech, Timing, Turret, Unasked,
-    Upgrade, UpgradeId, Veterancy, Waves, Weapon,
+    Outer, Plan, Power, PowerKind, Prey, Rebuilt, Residue, Resists, Rules, Science, ScienceId, Shell, Sort, Spares,
+    Spin, Squad, StatusEffect, StatusKind, Storm, StrikesBack, Studies, Taps, Targets, Task, Teams, Tech, Timing,
+    Turret, Unasked, Upgrade, UpgradeId, Veterancy, Waves, Weapon,
 };
 use g2_sim::map::Side;
 use g2_sim::{Angle, Fx, TICKS_PER_SECOND};
@@ -180,17 +180,21 @@ pub fn parse(files: Files) -> Res<Rules> {
         .map(|mut e| Ok((e.need("faction", Val::faction)?, power(e, &ids)?)))
         .collect::<Res<Vec<_>>>()?;
 
-    let easy = list(opponent, d_opponent, "easy", &["timing", "hackers", "normal", "hard", "answers"])?
+    let studies = list(opponent, d_opponent, "sciences", &["timing", "hackers", "easy", "normal", "hard", "answers"])?
+        .into_iter()
+        .map(|e| studies(e, &ids, &generals))
+        .collect::<Res<Vec<_>>>()?;
+    let easy = list(opponent, d_opponent, "easy", &["timing", "hackers", "normal", "hard", "answers", "sciences"])?
         .into_iter()
         .map(|e| easy_teams(e, &ids, &defs, &generals))
         .collect::<Res<Vec<_>>>()?;
     let timing = d_opponent.get("timing").ok_or_else(|| opponent.err(&(0..0), "timing", "missing"))?;
     let mut timing = Val { file: opponent, path: "timing".to_owned(), v: timing }.table()?;
-    let answers = list(opponent, d_opponent, "answers", &["timing", "hackers", "easy", "normal", "hard"])?
+    let answers = list(opponent, d_opponent, "answers", &["timing", "hackers", "easy", "normal", "hard", "sciences"])?
         .into_iter()
         .map(|e| answers(e, &ids, &defs, &generals))
         .collect::<Res<Vec<_>>>()?;
-    let mut level = |name: &'static str, others: [&'static str; 5]| {
+    let mut level = |name: &'static str, others: [&'static str; 6]| {
         let timing = timing.need(name, wave_timing)?;
         let all = list(opponent, d_opponent, name, &others)?;
         let all =
@@ -198,8 +202,8 @@ pub fn parse(files: Files) -> Res<Rules> {
         Ok((timing, leak(all)))
     };
     let waves = [
-        level("normal", ["timing", "hackers", "easy", "hard", "answers"])?,
-        level("hard", ["timing", "hackers", "easy", "normal", "answers"])?,
+        level("normal", ["timing", "hackers", "easy", "hard", "answers", "sciences"])?,
+        level("hard", ["timing", "hackers", "easy", "normal", "answers", "sciences"])?,
     ];
     timing.done()?;
     let hackers = d_opponent.get("hackers").ok_or_else(|| opponent.err(&(0..0), "hackers", "missing"))?;
@@ -215,6 +219,7 @@ pub fn parse(files: Files) -> Res<Rules> {
         easy: leak(easy),
         waves,
         hackers,
+        studies: leak(studies),
         missions: &crate::missions::MISSIONS,
     })
 }
@@ -1830,6 +1835,18 @@ fn whose(t: &mut Entry, ids: &Ids, generals: &[General]) -> Res<(Faction, &'stat
     Ok((faction, whose))
 }
 
+/// An entry of the opponent's `[[sciences]]`.
+fn studies(mut t: Entry, ids: &Ids, generals: &[General]) -> Res<Studies> {
+    let (faction, whose) = whose(&mut t, ids, generals)?;
+    let lists = t.need("lists", |v| {
+        let list = |v: &Val| Ok(leak(v.array()?.iter().map(|s| s.science(ids)).collect::<Res<Vec<_>>>()?));
+        let lists = v.array()?.iter().map(list).collect::<Res<Vec<_>>>()?;
+        if lists.is_empty() { Err(v.err("needs a list")) } else { Ok(leak(lists)) }
+    })?;
+    t.done()?;
+    Ok(Studies { faction, generals: whose, lists })
+}
+
 /// The squads of a side, or of some of its generals, that answer what the enemy does.
 type Answers = (Faction, &'static [GeneralId], Vec<Squad>);
 
@@ -1842,25 +1859,33 @@ fn answers(mut t: Entry, ids: &Ids, defs: &[Def], generals: &[General]) -> Res<A
             let mut s = v.table()?;
             let sort = s.need("to", |v| {
                 v.pick(&[
-                    ("soldiers", Sort::Soldiers),
-                    ("tanks", Sort::Tanks),
-                    ("vehicles", Sort::Vehicles),
-                    ("aircraft", Sort::Aircraft),
-                    ("defences", Sort::Defences),
+                    ("soldiers", Some(Sort::Soldiers)),
+                    ("tanks", Some(Sort::Tanks)),
+                    ("vehicles", Some(Sort::Vehicles)),
+                    ("aircraft", Some(Sort::Aircraft)),
+                    ("defences", Some(Sort::Defences)),
+                    ("crewless", None),
                 ])
             })?;
-            let cause = match (s.get("inside", Val::int)?, s.get("has", Val::int)?) {
-                (Some(n), None) => Cause::Invaded(sort, n),
-                (None, Some(n)) => Cause::Has(sort, n),
-                _ => return Err(v.err("needs how many it `has` or are `inside`")),
+            let cause = match (sort, s.get("inside", Val::int)?, s.get("has", Val::int)?) {
+                (Some(sort), Some(n), None) => Cause::Invaded(sort, n),
+                (Some(sort), None, Some(n)) => Cause::Has(sort, n),
+                (None, None, None) => Cause::Crewless,
+                _ => return Err(v.err("needs how many it `has` or are `inside`, or is to \"crewless\"")),
             };
-            let task = s.need("task", |v| v.pick(&[("guard", Task::Guard), ("join", Task::Join)]))?;
+            let task = s.need("task", |v| match v.str()? {
+                "guard" if sort.is_some() => Ok(Task::Guard),
+                "join" if sort.is_some() => Ok(Task::Join),
+                "board" if sort.is_none() => Ok(Task::Board),
+                _ => Err(v.err("expected \"guard\" or \"join\", or \"board\" for what is crewless")),
+            })?;
             let many = s.or("many", 1, Val::int::<usize>)?;
             let wait = s.or("wait", 0, Val::time)?;
             let refills = s.or("refills", false, Val::bool)?;
             let units = s.need("units", |v| squad_units(v, faction, ids, defs))?;
             s.done()?;
-            squads.extend(std::iter::repeat_n(Squad { cause, task, side: None, wait, refills, units }, many));
+            let squad = Squad { cause, task, side: None, wait, refills, prey: Prey::Dear, fitted: None, units };
+            squads.extend(std::iter::repeat_n(squad, many));
         }
         Ok(())
     })?;
@@ -1967,6 +1992,12 @@ fn waves(
                     })?,
                     wait: s.or("wait", 100 * TICKS_PER_SECOND, Val::time)?,
                     refills: false,
+                    prey: s.or("prey", Prey::Dear, |v| v.pick(&[("supply", Prey::Supply), ("power", Prey::Power)]))?,
+                    fitted: s.get("fitted", |v| {
+                        let def = v.def(ids)?;
+                        let ours = defs[def.0 as usize].faction == Some(faction);
+                        ours.then_some(def).ok_or_else(|| v.err("isn't of this side"))
+                    })?,
                     units: s.need("units", |v| squad_units(v, faction, ids, defs))?,
                 };
                 s.done()?;
