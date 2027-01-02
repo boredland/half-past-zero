@@ -64,7 +64,7 @@ In the order they were built.
    which any infantry may take.
    The EU Commando has a knife, the trooper flash bangs that empty a building, the terrorist makes a
    bomb of an empty car, a saboteur sets a superweapon's timer back, and what is hacked grows with rank.
-   Ours: a mob is one unit whose damage falls with its numbers, and its stones and bottles are only drawn.
+   An Angry Mob is ten people, each a unit of his own, who do what the one thing their player selects is told.
    With the buildings came garrisons that take one kind of unit and earn by it (the APA's network
    center), loudspeakers that mend and speed up fire, a tunnel with its own gun and crew, rocket
    defences, a bunker to build, demo traps that hide until an enemy is near, and a blast from a
@@ -149,11 +149,9 @@ In the order they were built.
    Colossus has its tower already and takes the gun beside it, Ten Thousand's Strongholds come with
    mines. For the GLA: the Scorpion's rocket, Toxin Shells, Arm the Mob, Camouflage, Fortified Structures,
    Junk Repair, Buggy Ammo, Worker Shoes, the Rebels' Booby Trap, and netting for a tunnel or rocket site.
-   The Air Transport's bomb is bought for each of them, as there. Ours: the Scorpion's rocket is at the GLA's
-   tech lab, since a building's menu has twelve places, and Mirage's netting, sold vehicle by vehicle there, is
-   researched once for all. `g2-rules/tests/upgrades.rs` checks what each of them does.
-   Still missing: the GLA's fake buildings. Left out on purpose: China's radar upgrade, since the minimap is always
-   on here, for every side.
+   Mirage's buildings each have a net of their own, a Worker's fakes can be made real one by one, and the Air
+   Transport's bomb is bought for each of them, as there. `g2-rules/tests/upgrades.rs` checks what each of them does.
+   Left out on purpose: China's radar upgrade, since the minimap is always on here, for every side.
 
 ## Oil derricks
 
@@ -318,8 +316,8 @@ What is ours:
   the barracks no longer spends the war factory's money.
 - It puts control rods in when short of power, mines and netting when rich, and fits Heavy Tanks with guns
   and loudspeakers in turn. It lays no booby traps, fills no Heavy Tank's bunker and fires no neutron shells.
-- Once it can pay for a few fighters, a side whose research hides its buildings (Mirage's netting) saves for
-  that before anything else it trains.
+- Once it can pay for a few fighters, a side whose buildings can have nets (Mirage) saves for those before
+  anything else it trains, the dearest building first.
 - Once somebody unseen has shot at it, it makes two of those who find what hides (Sentry Drone, Listening Post,
   Radar Van) and sends them along with whoever is furthest out. That shows up the GLA's Rebels as well, which
   helps the EU against it most. Easy does neither.
@@ -441,7 +439,7 @@ The first weapon is the one a unit starts with; upgrades and secondary weapons a
 | GLA Rocket Buggy | RocketBuggy | 900 | 10 | 120 | 20 explosion at 300, 200 ms, 6 then 6000 ms | GLA War Factory, GLA Tech Lab | gu_lightrocketvehicle |
 | GLA Mobile Chemist | ToxinTruck | 600 | 5 | 240 | 10 poison at 100, 40 ms, 30 then 40 ms | GLA War Factory | gu_lightchemicalvehicle |
 | GLA Radar Van | RadarVan | 500 | 10 | 200 |  | GLA War Factory | gu_lightcastervehicle |
-| GLA Combat Cycle | CombatBike | 500 | 4 | 100 | 8 small arms at 150, 100 ms, 6 then 700 ms | GLA War Factory | - |
+| GLA Combat Cycle | CombatBike | 500 | 4 | 100 | 8 small arms at 150, 100 ms, 6 then 700 ms (a Rebel's; each rider's own) | GLA War Factory | - |
 | GLA Battle Bus | BattleBus | 1000 | 15 | 400 |  | GLA War Factory, GLA Tech Lab | gu_battlebus |
 | GLA Bomb Truck | BombTruck | 1200 | 15 | 220 | 999999 explosion at 1, 0 ms, 1 then 0 ms | GLA War Factory, GLA Tech Lab | gu_lightbombvehicle |
 | GLA Rocket Artillery | ScudLauncher | 1200 | 15 | 180 | 300 explosion at 350, 1 ms, 1 then 10000 ms | GLA War Factory, GLA Tech Lab, a general's point | gu_heavyrocketartillery |

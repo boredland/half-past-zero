@@ -362,8 +362,21 @@ pub(super) fn combat_harvester(c: &mut Clay) -> Finish {
 
 /// The bomb truck under high explosive: two bombs meant for aircraft lashed on over the drums.
 pub(super) fn bomb_truck_he(c: &mut Clay) -> Finish {
-    use gla::*;
     let fin = bomb_truck(c);
+    lash_on_bombs(c);
+    fin
+}
+
+/// Both at once: the two bombs, and bottles of anthrax along either side of them.
+pub(super) fn bomb_truck_both(c: &mut Clay) -> Finish {
+    let fin = bomb_truck(c);
+    lash_on_bombs(c);
+    bottles(c);
+    fin
+}
+
+fn lash_on_bombs(c: &mut Clay) {
+    use gla::*;
     c.bevel = 0.03;
     for (x, z, t) in [(-0.55, -2.95, green()), (0.55, -2.75, tan())] {
         let at = v(x, 3.22, z);
@@ -381,7 +394,6 @@ pub(super) fn bomb_truck_he(c: &mut Clay) -> Finish {
     for z in [-2.0, -0.7] {
         c.wire(&[v(-1.2, 2.3, z), v(-0.95, 3.5, z), v(0.0, 3.62, z), v(0.95, 3.5, z), v(1.2, 2.3, z)], 0.045, 5);
     }
-    fin
 }
 
 /// The bomb truck under anthrax: a tank of it between glowing bottles.
@@ -400,6 +412,12 @@ pub(super) fn bomb_truck_bio(c: &mut Clay) -> Finish {
     for z in [0.95, 1.95] {
         c.turned(at + v(0.0, 0.48, z), Vec3::Y, &[(0.0, 0.17), (0.1, 0.17), (0.16, 0.07)], 10);
     }
+    bottles(c);
+    fin
+}
+
+fn bottles(c: &mut Clay) {
+    c.glow();
     c.both(|c| {
         for k in 0..3 {
             let foot = v(0.92, 2.42, -2.6 + k as f32 * 0.95);
@@ -412,5 +430,4 @@ pub(super) fn bomb_truck_bio(c: &mut Clay) -> Finish {
             );
         }
     });
-    fin
 }

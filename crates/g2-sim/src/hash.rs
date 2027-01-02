@@ -321,16 +321,24 @@ impl World {
                 (8, e.launch_at.map(u64::from)),
                 (9, e.fitted.then_some(1)),
                 (10, (e.gun_at != 0).then_some(e.gun_at as u64)),
+                (12, e.soaking.map(|s| (s.0 as u64) << 32 | (s.1 as u64) << 16 ^ s.2 as u64)),
                 (11, e.trap.map(|t| (t.0.0 as u64) << 32 | t.1.damage as u64)),
                 (12, e.leaves.map(|c| (c.index as u64) << 32 | c.generation as u64)),
                 (13, (e.exit_at != 0).then_some(e.exit_at as u64)),
                 (14, (e.refill_at != 0).then_some(e.refill_at as u64)),
                 (15, e.forced.map(|c| (c.index as u64) << 32 | c.generation as u64)),
+                (16, e.thief.map(|d| d.0 as u64)),
             ] {
                 if let Some(what) = what {
                     h.u64(0x6f75_7400 | tag);
                     h.u64(what);
                 }
+            }
+            if let Some(m) = &e.mob {
+                h.u64(0x6d6f_6200_0000_0000 | (m.called as u64) << 16 ^ m.were as u64);
+                h.u64((m.door as u64) << 32 | m.lost as u64);
+                m.of.into_iter().for_each(|of| id(&mut h, of));
+                m.due.iter().for_each(|&t| h.u64(t as u64));
             }
             if let Some(s) = &e.sent {
                 h.u64(0x7365_6e74_0000 | (s.wired as u64) << 32 | s.def.0 as u64);

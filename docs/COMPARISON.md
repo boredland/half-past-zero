@@ -69,7 +69,7 @@ writing the same thing and need a check, not a fix:
 - EU Assault APC: 20 damage at 300, against 200 at 200 (the original's first entry is its target designator)
 - Howitzer and Rocket Artillery: the wait between shots is written as a cooldown, in the original as a reload
 - Terrorist, Bomb Truck: our own blast figures instead of the original's "kill itself" weapon
-- Angry Mob: one body with 500 hit points, against a nexus with separate people
+- Angry Mob: one body with 500 hit points, against a nexus with separate people. **Fixed**, they are ten people now
 - **EU Spy Drone: 200 hit points against 100.** It is the Spy Drone of the power that has 200 and sees 250; for a while
   ours had another drone's 100 and 500. **Fixed**
 
@@ -218,6 +218,7 @@ on both sides unless it says otherwise; what has been changed since is marked. D
 | Skyhammer's carpet bombing | Costs a point, from the first rank on | **Done** |
 | Skyhammer's planes | His Raptor finds who hides within 200; his Comanche takes 100% where the side's takes 120 or 130 | **Done** |
 | Pilots | Out of a destroyed Humvee, tank, plane or helicopter of some rank comes its pilot, who gives the rank to another vehicle; the computer's looks for one within 300 | **Done** (`pilot` in `units.toml`, `crate::bail`), for the EU as for the USA |
+| Hijacker | Rides along in what he took if its crew can get out, and is there again when it is destroyed; both get the higher of their two ranks; no vehicle is hijacked twice or with passengers in it (`HijackerUpdate`, `ConvertToHijackedVehicleCrateCollide`) | **Done** (`Entity::thief`, `crate::bail`). Left out: the vehicle sees as far as he does |
 | Who lives in a building | 2 to 10 Rangers run out of the USA's buildings as they are destroyed | **Done** (`survivors` in `buildings.toml`) |
 | EU Rocket Trooper | Guided missiles: within 200 of a vehicle or aircraft and after a second's aim, 40 twice a second until it is destroyed or 250 away; the computer's use them | **Done** (`lock` in `abilities.toml`) |
 | EU Sentry Drone | Sets up for a second before it fires, packs up for one before it drives, and gains no rank | **Done** (`deploy`) |
@@ -238,6 +239,22 @@ Read on 31 December 2026 against the 1.04 data and EA's released source of Zero 
 | Saboteur | Command center, superweapon and Strategy Center: what they charge starts over. Internet Center: off for 15 s, its hackers too. Factories 30 s, power for all plants 30 s, $1000 from a supply center. Nothing else can be entered; the drop zone's module is commented out | **Done** (`Def::sabotaged`), the AntiOrcCoalition's buildings by what they do |
 | Scud Storm destroyed | Leaves a medium pool of toxin: 2 each half second within 80, 30 s | **Done** |
 | Hidden men in a house | One with only Jarmen Kell, a Hijacker or a Pathfinder in it stays nobody's to look at, even as they fire, until a detector finds them | **Done** (`furtive`). Who suspects it can have it fired at, and the computer doesn't know either |
+| Technical | Carries five soldiers, who don't fire out of it and lose 10% with it | **Done** |
+| Bomb Truck | High explosive and bio bomb can both be bought; a button sets it off. The bio bomb leaves 2 each half second within 80 for 30 s, 2.5 with Anthrax Beta. The Toxin General's starts plain and buys it | **Done**; ours was 15 within 140 for 45 s |
+| Toxin Tractor | Sprays a spot for as long as it is told to, 2 each fifth of a second within 75, and the ground stays poisoned ten times as long, 180 s at most. Destroyed it leaves a small pool; at the top rank it has the improved toxin | **Done** (`taint`, `masters`) |
+| Battle Bus | Its first end throws it into the air and costs those inside half their health; the wreck goes a second after the last has left | **Done** (`wreck_harm`, `crumbles`) |
+| Terrorist | Goes off by himself, or when blown up, burnt, lasered or run over; shot or poisoned he just dies | **Done** (`disarmed`) |
+| Booby trap, capturing | 7.5 s between two traps; a building taken teaches a Rebel 12, a Ranger 15, a Red Guard 4, Black Lotus 20 | **Done** |
+| Car bombs | Only out of civilian cars, which stand about on the maps | Out of any vehicle without a crew: our maps have no cars yet, and by the original's rule nobody could ever make one |
+| AP Rockets | Better the Scorpion's rocket too, which its arms dealer sells | **Done** (`missiles`) |
+| Anthrax Beta | Also makes the poison of tank shells worse: 2.5 within 7.5 in place of 2 within 12 | **Done** (`narrow`) |
+| Toxin General | Has Toxin Shells and Anthrax Beta from the start; the Scorpion's rocket is bought. Bus $1100; no booby traps, no netting. His Terrorist leaves poison and does 200 within 10 more, whatever he dies of. Anthrax Gamma: 40 a missile of the Stinger Site on the ground and 50 in the air | **Done** (`starts_with`, `parting`) |
+| Stealth General | A net for every building, $500 and 5 s each; the Hijacker is hidden on the move; no booby traps | **Done** (`netting`). The data also hide Workers for 20 s as they leave the stash, but those have nothing that could hide them: in the original it does nothing |
+| Demolition General | Booby traps from the start, no Anthrax Beta, the Scud Launcher explosive only, the truck high explosive only. Jarmen Kell lays timed charges (10) and remote ones (8), one to a thing | **Done** (`may_charge`), the same for the EU's Commando |
+| Suicide bombs | On command 500 within 18 and 300 within 50, for who is merely shot 50 within 60. Workers, tunnel and Battle Bus too; the Stinger Site 1,400 on command and 500 destroyed, the Combat Cycle and Scud Launcher 500 destroyed. Command center, palace, black market and cycle have the button, but no weapon to it, so that it does nothing | **Done**; there is no button where it would do nothing. The bus becomes its wreck first, which can go off in turn |
+| Combat Cycle | It is what its rider makes it. A Rebel comes with it, with Short Fuse a Terrorist, and a Worker, RPG Trooper, Agent, Terrorist, Hijacker or Saboteur can take the place. Each brings his weapon, his rank and what hides him; the Terrorist's is slower and a bomb (700 within 20, 100 within 50). Left alone it falls over within 1.5 s. Shoot the rider and it does so too, or is wrecked if it was moving | **Done** (`riders`, `g2-sim/src/riders.rs`), leaning into its turns, its rider thrown off when it is destroyed |
+| Angry Mob | Nobody sees or hits the mob itself, only its ten people of 50 hit points: five at once, then one every 5 s, and another 30 s after each loss as long as one lives. They have pistols, stones (40) and petrol bombs (40 within 11); the upgrade gives all but the last a rifle (20, range 120). They run at 32 to catch up beyond 40, and who stays lost is gone. One kill, for the whole | **Done** (`people`, `g2-sim/src/mob.rs`) |
+| Fake buildings | Command center, barracks, supply stash, arms dealer and black market at a quarter of the price, with a quarter of the hit points (barracks, stash and market an eighth), soon built. Nobody but the owner and his allies can tell, by a mark on the ground. They go off when destroyed, sabotaged or told to: 200 within 50 and 50 within 200, for everybody. The other three quarters make one real. They open nothing and make nothing, but count as buildings their owner lives by | **Done** (`role = "fake"`), on a second page of the Worker's menu. The computer never builds them, as there, and takes a person's for real |
 
 ### Different, and it shows
 

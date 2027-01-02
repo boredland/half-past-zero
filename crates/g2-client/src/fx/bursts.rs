@@ -143,7 +143,10 @@ struct Bursts(Vec<Burst>);
 pub fn reach_of(world: &World, source: ShellSource) -> Fx {
     let blast = match source {
         ShellSource::Gun { .. } => None,
-        ShellSource::Blast { def } => world.rules.def(def).blast,
+        ShellSource::Blast { def } => {
+            let d = world.rules.def(def);
+            d.blast.or(d.parting.map(|p| p.0))
+        }
         ShellSource::Power { player, slot } => world.power_in(player, slot).and_then(|p| match p.kind {
             PowerKind::Shelling { blast, .. } | PowerKind::Volley { blast, .. } => Some(blast),
             PowerKind::Flyby { cargo: Cargo::Bomb(blast), .. } => Some(blast),

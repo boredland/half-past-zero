@@ -66,7 +66,8 @@ impl Key {
     /// `def` as `owner`'s (no owner: neutral, in the first palette entry, as `view.rs` draws it).
     pub(crate) fn of(sim: &Sim, def: DefId, owner: Option<PlayerId>) -> Key {
         Key {
-            def,
+            // A fake has the same picture.
+            def: sim.world.def_passes_for(def, owner),
             faction: owner.map(|o| sim.world.player(o).faction),
             team: owner.map_or(0, |o| sim.teams[o.0 as usize]),
             model: None,
@@ -175,7 +176,9 @@ pub(crate) fn buildable(sim: &Sim) -> BTreeSet<DefId> {
     let rules = sim.world.rules;
     let faction = sim.world.player(sim.local).faction;
     let makers = (0..rules.defs.len() as u16).map(DefId).filter(|&m| rules.def(m).faction == Some(faction));
-    makers.flat_map(|m| sim.world.offers_of(sim.local, m)).collect()
+    let general = sim.world.player(sim.local).general;
+    // One that somebody rides is shown with whoever is on it from the first.
+    makers.flat_map(|m| sim.world.offers_of(sim.local, m)).map(|d| rules.manned(general, d)).collect()
 }
 
 /// A new match brings new materials and maybe another side, so the pictures are taken afresh.

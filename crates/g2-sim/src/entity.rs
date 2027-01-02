@@ -315,6 +315,8 @@ pub struct Entity {
     pub fitted: bool,
     /// The tick from which its guns on top can fire again (`Def::guns`).
     pub gun_at: u32,
+    /// Who made off with it (`Act::Hijack`), and sits in it if its crew can get out (`Def::pilot`).
+    pub thief: Option<DefId>,
     /// Someone's trap hidden in it (`Act::Trap`).
     pub trap: Option<(PlayerId, crate::defs::Blast)>,
     /// Per entry of `Def::abilities`: the tick from which it can be used again (0: ready).
@@ -364,6 +366,8 @@ pub struct Entity {
     pub disguise: Option<DefId>,
     /// What it is being fitted out as, or with, and the tick that is done.
     pub fitting: Option<(DefId, u32)>,
+    /// It poisons the ground (`AbilityKind::Taint`): since when, how many shots, and the tick of its last there.
+    pub soaking: Option<(u32, u32, u32)>,
     /// A car with a bomb in it (`Act::Rig`).
     pub rigged: Option<crate::defs::Blast>,
     /// The carrier it came out of to storm something (`Act::Storm`) and goes back to.
@@ -389,6 +393,8 @@ pub struct Entity {
     pub fire: Option<crate::fire::Fire>,
     /// Set for what a weapon has sent, for good.
     pub sent: Option<Box<Sent>>,
+    /// The middle of a mob, or one of its people (`crate::mob`).
+    pub mob: Option<Box<crate::mob::Mob>>,
 }
 
 /// What is left of a building that goes up again by itself.
@@ -483,6 +489,12 @@ pub struct Route {
 }
 
 impl Entity {
+    /// Whether it is somewhere on the map to be seen, hit and bumped into: not inside something, nor a mob's
+    /// mere middle.
+    pub fn about(&self) -> bool {
+        self.inside.is_none() && self.mob.as_ref().is_none_or(|m| m.of.is_some())
+    }
+
     /// What its gun points at at `tick`: whoever its turret fired at in passing the last second
     /// and a half, else its order's target.
     pub fn aims_at(&self, tick: u32) -> Option<EntityId> {
@@ -728,6 +740,7 @@ mod tests {
             fitted: false,
             gun_at: 0,
             trap: None,
+            thief: None,
             sent: None,
             hole: None,
             bound: false,
@@ -759,8 +772,10 @@ mod tests {
             switched: false,
             disguise: None,
             fitting: None,
+            soaking: None,
             rigged: None,
             carrier: None,
+            mob: None,
             crew_lost: 0,
             crew_back: 0,
             plan: None,

@@ -1,7 +1,7 @@
 //! What a general does otherwise than their side, worked out from the rules: the Generals page
 //! (`menu/pages.rs`) shows it, so a figure changed in `generals.toml` is right there as well.
 
-use g2_sim::defs::{DefId, General, GeneralId, UpgradeId};
+use g2_sim::defs::{AbilityKind, DefId, Fitting, General, GeneralId, UpgradeId};
 use g2_sim::{Class, Def, Faction, Rules};
 
 /// `name` without its side's tag: the page is about one side.
@@ -47,15 +47,24 @@ pub fn lines(r: &Rules, general: GeneralId) -> Vec<(&'static str, String)> {
     let research = pairs.iter().flat_map(|(b, o)| o.researches.iter().filter(|u| !b.researches.contains(u)));
     let research: Vec<String> =
         research.map(|&u| format!("{}: {}", r.upgrade(u).name, improves(r, g.faction, Some(general), u))).collect();
+    let given = g.starts_with.iter();
+    let given: Vec<String> =
+        given.map(|&u| format!("{}: {}", r.upgrade(u).name, improves(r, g.faction, Some(general), u))).collect();
+    let nets = |d: &Def| {
+        let net = |k| matches!(k, AbilityKind::Fit { what: Fitting::Netting, .. });
+        d.abilities.iter().any(|a| net(a.kind))
+    };
     let ranks: Vec<String> =
         g.ranks.iter().map(|&(s, rank)| format!("{} at rank {rank}", unnumbered(r.science(s).name))).collect();
     let without = |ids: &[DefId]| ids.iter().map(|&d| short(r.def(d).name)).collect::<Vec<_>>().join(", ");
     let all = [
         ("Own versions", own.join(", ")),
         ("Own powers", powers.join(", ")),
+        ("From the start", given.join("; ")),
         ("Research", research.join("; ")),
         ("Veterans at once", which(&|b, o| o.veteran && !b.veteran)),
         ("Hidden", which(&|b, o| o.stealth && !b.stealth)),
+        ("Under a net", which(&|b, o| nets(o) && !nets(b))),
         ("Tougher", which(&|b, o| o.hp > b.hp || (o.resists != b.resists && o.hp >= b.hp))),
         ("Faster", which(&|b, o| o.speed() > b.speed())),
         ("More power", which(&|b, o| supply(o) > supply(b).max(0))),
@@ -118,7 +127,6 @@ pub fn improves(r: &Rules, side: Faction, general: Option<GeneralId>, upgrade: U
 
 /// What an upgrade lets units and buildings of `side` do that changes nothing about them by itself.
 fn gives(r: &Rules, side: Faction, general: Option<GeneralId>, upgrade: UpgradeId) -> String {
-    use g2_sim::defs::{AbilityKind, Fitting};
     let with = |holds: &dyn Fn(&g2_sim::defs::Ability) -> bool| {
         // The side's own, each as the general has it: several sides research the same.
         let ids = (0..r.defs.len() as u16).map(DefId).filter(|&d| r.def(d).like.is_none());
@@ -149,8 +157,9 @@ fn does(effect: g2_sim::defs::Effect) -> String {
     use g2_sim::defs::{Effect, HP_SCALE};
     let more = |percent: i32| format!("{}{}%", if percent < 100 { "-" } else { "+" }, (percent - 100).abs());
     match effect {
-        Effect::Damage { percent, top, .. } => {
-            format!("{} damage{}", more(percent), if top { " of the gun on top" } else { "" })
+        Effect::Damage { percent, top, missiles, .. } => {
+            let of = ["", " of the gun on top", " of its rockets"][if missiles { 2 } else { top as usize }];
+            format!("{} damage{of}", more(percent))
         }
         Effect::Rate { percent } => format!("{} rate of fire", more(percent)),
         Effect::Horde { percent } => format!("{} rate of fire side by side", more(percent)),
@@ -167,7 +176,7 @@ fn does(effect: g2_sim::defs::Effect) -> String {
         Effect::Weapon(_) => "a better weapon".into(),
         Effect::Second { .. } => "one more weapon".into(),
         Effect::Leaves(_) => "leaves poison where it hits".into(),
-        Effect::Clouds { percent } => format!("{} damage of what they leave on the ground", more(percent)),
+        Effect::Clouds { percent, .. } => format!("{} damage of what they leave on the ground", more(percent)),
         Effect::Aura { .. } => "its propaganda does more".into(),
         Effect::Safe => "no longer blows up when destroyed".into(),
         Effect::Busts { .. } => "drives soldiers out of buildings and throws about what stands near".into(),

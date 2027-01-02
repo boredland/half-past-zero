@@ -41,24 +41,24 @@ const ALL: &[(&str, By, &str)] = &[
     ("GLA War Factory", By::Bought(FORT), "GLA War Factory +Fort"),
     ("GLA Tech Lab", By::Bought(FORT), "GLA Tech Lab +Fort"),
     ("GLA Black Market", By::Bought(FORT), "GLA Black Market +Fort"),
-    ("GLA Command Center", By::Bought(NETS), "GLA Command Center +Nets"),
-    ("GLA Supply Stash", By::Bought(NETS), "GLA Supply Stash +Nets"),
-    ("GLA Barracks", By::Bought(NETS), "GLA Barracks +Nets"),
-    ("GLA War Factory", By::Bought(NETS), "GLA War Factory +Nets"),
-    ("GLA Tech Lab", By::Bought(NETS), "GLA Tech Lab +Nets"),
-    ("GLA Black Market", By::Bought(NETS), "GLA Black Market +Nets"),
-    ("GLA Scud Storm", By::Bought(NETS), "GLA Scud Storm +Nets"),
+    ("GLA Command Center", By::Fitted, "GLA Command Center +Nets"),
+    ("GLA Supply Stash", By::Fitted, "GLA Supply Stash +Nets"),
+    ("GLA Barracks", By::Fitted, "GLA Barracks +Nets"),
+    ("GLA War Factory", By::Fitted, "GLA War Factory +Nets"),
+    ("GLA Tech Lab", By::Fitted, "GLA Tech Lab +Nets"),
+    ("GLA Black Market", By::Fitted, "GLA Black Market +Nets"),
+    ("GLA Scud Storm", By::Fitted, "GLA Scud Storm +Nets"),
     ("GLA Tunnel Network", By::Fitted, "GLA Tunnel Network +Nets"),
     ("GLA Rocket Site", By::Fitted, "GLA Rocket Site +Nets"),
 ];
 const FORT: &str = "Fortified Structures";
-const NETS: &str = "Camouflage Netting";
 
 /// What the technical comes on: the first is its plain model.
 const CHASSIS: [&str; 3] = ["GLA Technical", "GLA Technical +Open", "GLA Technical +Lorry"];
 
 /// The models the def called `name` may have on.
 pub fn names(name: &str) -> impl Iterator<Item = &'static str> {
+    let name = crate::sculpt::real(name);
     ALL.iter().filter(move |w| w.0 == name).map(|w| w.2)
 }
 
@@ -74,7 +74,8 @@ fn known(def: DefId) -> &'static [(Option<UpgradeId>, u16)] {
     static KNOWN: OnceLock<Vec<Known>> = OnceLock::new();
     let rules = g2_rules::rules();
     let of = |d: &Def| -> Known {
-        let own = ALL.iter().filter(|w| w.0 == d.name);
+        // A fake has on what the real one would.
+        let own = ALL.iter().filter(|w| w.0 == crate::sculpt::real(d.name));
         let id = |by| match by {
             By::Bought(name) => {
                 let k = rules.upgrades.iter().position(|u| u.name == name);
@@ -184,7 +185,9 @@ mod tests {
             if *by == By::Fitted {
                 use g2_sim::defs::AbilityKind;
                 let fits = |a: &g2_sim::defs::Ability| a.bought.is_some() || matches!(a.kind, AbilityKind::Fit { .. });
-                assert!(rules.defs[d].abilities.iter().any(fits), "{def} can't be fitted");
+                // Perhaps only a general's own.
+                let mut own = rules.defs.iter().filter(|d| d.name == *def);
+                assert!(own.any(|d| d.abilities.iter().any(fits)), "{def} can't be fitted");
             }
         }
     }

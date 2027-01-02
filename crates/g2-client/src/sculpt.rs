@@ -86,6 +86,9 @@ pub const WIRED_FPV: &str = "AOC FPV Drone (Fibre)";
 pub const HOLE: &str = "GLA Hole";
 pub const CRATE: &str = "Salvage Crate";
 
+/// A Combat Cycle whose rider has got off.
+pub const RIDERLESS: &str = "GLA Combat Cycle (Left)";
+
 /// The model of the def called `name` once it has made something of `gear` salvage crates.
 pub fn geared(name: &str, gear: u8) -> Option<u16> {
     MODELS
@@ -100,7 +103,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// In the order of the stored shade (`SHADE`); a part names its model by its place here.
-static MODELS: [Model; 276] = [
+static MODELS: [Model; 290] = [
     model("EU Aegis Tank", 4.04, tanks::aegis),
     model("APA Warlord Tank", 4.67, tanks::warlord),
     model("GLA Scorpion Tank", 4.45, tanks::scorpion),
@@ -228,6 +231,7 @@ static MODELS: [Model; 276] = [
     model("APA Air Transport (Bunker)", 6.0, outfits::transport_bunker),
     model("GLA Bomb Truck (High Explosive)", 3.34, outfits::bomb_truck_he),
     model("GLA Bomb Truck (Bio)", 3.31, outfits::bomb_truck_bio),
+    model("GLA Bomb Truck (Both Bombs)", 3.34, outfits::bomb_truck_both),
     model("AOC Gamer", 1.62, infantry::gamer),
     model("AOC Pro Gamer", 1.62, infantry::pro_gamer),
     model("AOC FPV Drone", 1.79, aoc::fpv),
@@ -378,6 +382,19 @@ static MODELS: [Model; 276] = [
     model("GLA Technical +Lorry", 2.76, gla_vehicles::technical_lorry),
     model("EU Combat Harvester", 3.5, outfits::combat_harvester),
     model("EU Pilot", 1.5, infantry::eu_pilot),
+    model(RIDERLESS, 1.98, gla_vehicles::cycle_alone),
+    model("GLA Combat Cycle (Worker)", 1.98, gla_vehicles::cycle_worker),
+    model("GLA Combat Cycle (RPG Trooper)", 1.98, gla_vehicles::cycle_rpg),
+    model("GLA Combat Cycle (Agent)", 1.98, gla_vehicles::cycle_agent),
+    model("GLA Combat Cycle (Terrorist)", 1.98, gla_vehicles::cycle_terrorist),
+    model("GLA Combat Cycle (Hijacker)", 1.98, gla_vehicles::cycle_hijacker),
+    model("GLA Combat Cycle (Saboteur)", 1.98, gla_vehicles::cycle_saboteur),
+    model("GLA Mob (Pistol)", 0.85, infantry::mob_pistol),
+    model("GLA Mob (Pistol) +1", 0.85, infantry::mob_fork),
+    model("GLA Mob (Pistol) +2", 0.85, infantry::mob_banner),
+    model("GLA Mob (Rock)", 0.85, infantry::mob_rock),
+    model("GLA Mob (Petrol Bomb)", 0.9, infantry::mob_bottle),
+    model("GLA Mob (Petrol Bomb) +1", 0.9, infantry::mob_bottle_too),
 ];
 
 /// A model shaped twice: as it is seen close by, and from far off with its small fittings left
@@ -451,8 +468,21 @@ pub fn all_parts() -> Vec<Part> {
     (0..MODELS.len()).flat_map(|k| parts(k, None)).copied().collect()
 }
 
+/// The building the one called `name` looks like: itself, but for a fake.
+pub fn real(name: &str) -> &str {
+    match name {
+        "GLA Fake Command Center" => "GLA Command Center",
+        "GLA Fake Barracks" => "GLA Barracks",
+        "GLA Fake Supply Stash" => "GLA Supply Stash",
+        "GLA Fake War Factory" => "GLA War Factory",
+        "GLA Fake Black Market" => "GLA Black Market",
+        _ => name,
+    }
+}
+
 /// Which sculpted model the def called `name` has, if any.
 pub fn model_of(name: &str) -> Option<u16> {
+    let name = real(name);
     MODELS.iter().position(|m| m.name == name).map(|k| k as u16)
 }
 
@@ -570,7 +600,7 @@ fn muzzles_of(model: u16, r: f32) -> Vec<Muzzle> {
 /// where it steams.
 pub fn stacks(name: &str, r: f32) -> Vec<Vec3> {
     let Some(model) = model_of(name) else { return Vec::new() };
-    let at: &[[f32; 3]] = match name {
+    let at: &[[f32; 3]] = match real(name) {
         "EU Power Plant" => &[[-1.95, 5.7, -1.95], [1.95, 5.7, -1.95]],
         "EU War Factory" => &[[-8.35, 9.7, -7.0], [-8.35, 9.0, -5.55], [-8.35, 8.3, -4.1]],
         "APA Power Plant" => &[[-1.9, 6.9, -1.9], [4.1, 5.9, 0.4]],
@@ -614,7 +644,7 @@ pub enum Vent {
 /// src: Zero Hour's GLA buildings, the barracks of China and the supply drop zone.
 pub fn hearths(name: &str, r: f32) -> Vec<(Vent, Vec3)> {
     use Vent::*;
-    let at: &[(Vent, [f32; 3])] = match name {
+    let at: &[(Vent, [f32; 3])] = match real(name) {
         "GLA Command Center" => &[(Steam, [1.2, 6.0, -2.6]), (Smoke, [-5.2, 5.8, -0.6])],
         "GLA Supply Stash" => &[(Steam, [-3.4, 3.9, -4.6])],
         "GLA Barracks" => &[(Fire, [-0.6, 0.45, 0.9]), (Smoke, [-0.6, 1.6, 0.9])],
@@ -686,7 +716,7 @@ pub fn nozzles(name: &str, r: f32) -> Vec<Vec3> {
 /// Whose materials sculpted model `model` is drawn in, whoever holds it.
 pub fn faction(model: u16) -> Option<Faction> {
     let name = MODELS[model as usize].name;
-    if [HOLE, CRATE].contains(&name) {
+    if [HOLE, CRATE, RIDERLESS].contains(&name) {
         return Some(Faction::Gla);
     }
     def(plain(name))?.faction
@@ -1944,6 +1974,18 @@ impl Belt {
 mod tests {
     use super::*;
 
+    /// A fake is drawn as what it is a fake of.
+    #[test]
+    fn fakes_look_real() {
+        let r = g2_rules::rules();
+        for d in r.defs {
+            assert_eq!(real(d.name), d.fakes.map_or(d.name, |f| r.def(f).name));
+            // Nor does its smoke give it away, or what is put on it.
+            assert!(hearths(d.name, 5.0) == hearths(real(d.name), 5.0), "{}", d.name);
+            assert!(crate::worn::names(d.name).eq(crate::worn::names(real(d.name))), "{}", d.name);
+        }
+    }
+
     /// Every sculpted model stands for a def, is closed over real numbers, and keeps to its
     /// budget: triangles for phones, pieces because each is a draw.
     #[test]
@@ -1953,7 +1995,7 @@ mod tests {
             // Some are a second look of a plain one.
             let def = def(plain(name));
             assert!(
-                def.is_some() || MODELS[k].body.is_some() || [HOLE, CRATE].contains(&name),
+                def.is_some() || MODELS[k].body.is_some() || [HOLE, CRATE, RIDERLESS].contains(&name),
                 "no def is called {name}"
             );
             let radius = def.map_or(MODELS[k].radius, |d| d.radius.to_f32());
@@ -1968,7 +2010,7 @@ mod tests {
             }
             // A crowd stands for as many soldiers of five pieces each.
             let (most, draws) = match radius {
-                _ if def.is_some_and(|d| d.crowd > 0) => (20_000, 32),
+                _ if def.is_some_and(|d| d.people.is_some()) => (20_000, 32),
                 // The one ship, of which a mission has one.
                 _ if name == "APA Flagship" => (45_000, 40),
                 r if r > 5.0 => (32_000, 24),

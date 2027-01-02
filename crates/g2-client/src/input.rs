@@ -266,11 +266,37 @@ fn ray_ground(sim: &Sim, origin: Vec3, dir: Vec3) -> Option<Vec3> {
 }
 
 /// Drops what is gone or sold from the selection; a Sell pressed once is forgotten with its building.
-fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>) {
+fn prune_selection(mut sim: ResMut<Sim>, mut sel: ResMut<Selection>, mut riders: Local<Vec<(EntityId, EntityId)>>) {
+    follow_riders(&sim.world, &mut sel.0, &mut riders);
     sel.0.retain(|&id| sim.world.entity(id).is_some_and(|e| e.owner == Some(sim.local) && e.selling.is_none()));
     if sim.selling.is_some() && sim.selling != sel.0.first().copied() {
         sim.selling = None;
     }
+    if sim.fakes.is_some() && sim.fakes != sel.0.first().copied() {
+        sim.fakes = None;
+    }
+}
+
+/// Whoever gets on a cycle is selected as the cycle from then on, and the other way round once he gets off:
+/// `riders` has who sat on which of the selected ones.
+fn follow_riders(world: &g2_sim::World, sel: &mut Vec<EntityId>, riders: &mut Vec<(EntityId, EntityId)>) {
+    let on = |id: EntityId| world.entity(id).filter(|e| world.riding(e)).and_then(|e| e.inside);
+    let off = |bike: EntityId| {
+        let left = world.entity(bike).is_some_and(|b| b.owner.is_none() && world.ridden(b));
+        riders.iter().find(|r| left && r.0 == bike).map(|r| r.1)
+    };
+    let follow = |&id: &EntityId| on(id).or(off(id)).unwrap_or(id);
+    if sel.iter().any(|id| follow(id) != *id) {
+        let mut now: Vec<EntityId> = Vec::new();
+        for id in sel.iter().map(follow) {
+            if !now.contains(&id) {
+                now.push(id);
+            }
+        }
+        *sel = now;
+    }
+    let ridden = |&id: &EntityId| world.entity(id).is_some_and(|b| world.ridden(b));
+    *riders = sel.iter().filter(|id| ridden(id)).filter_map(|&id| Some((id, world.rider_of(id)?))).collect();
 }
 
 /// The first selected entity whose def is a constructor, if any.
@@ -622,6 +648,10 @@ fn press_slot(sim: &mut Sim, sel: &Selection, placing: &mut Placement, aim: &mut
     }
     if let Slot::Ability(_, n) = slot {
         use_ability(sim, &sel.0, placing, aim, n);
+        return;
+    }
+    if let Slot::Page(turned) = slot {
+        sim.fakes = sel.0.first().copied().filter(|_| !turned);
         return;
     }
     if let (Slot::Out(man, _), Some(&container)) = (slot, sel.0.first()) {
@@ -1161,6 +1191,8 @@ impl From<g2_sim::Vec2> for Spot {
 /// footprint contains the spot on the ground. Of several the smallest, so a unit standing next to a building
 /// is still clickable. Enemies hidden by the fog can't be picked, nor those in disguise, which a click would
 /// give away.
+///
+/// One of a mob stands for all of it where they are the local player's: they go where it is sent.
 fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option<EntityId> {
     let def = |e: &g2_sim::Entity| sim.world.rules.def(e.def);
     sim.world
@@ -1177,7 +1209,7 @@ fn pick(sim: &Sim, at: Spot, filter: impl Fn(&g2_sim::Entity) -> bool) -> Option
             off.length() <= near || crate::view::house(sim, e).is_some_and(|h| h.covers(off, 0.5))
         })
         .min_by_key(|e| (!def(e).flies(), def(e).radius))
-        .map(|e| e.id)
+        .map(|e| sim.world.mob_of(e).filter(|_| e.owner == Some(sim.local)).unwrap_or(e.id))
 }
 
 /// Where an order takes its unit, and what kind of mark that is; `None` for one that has no place
@@ -1215,7 +1247,18 @@ fn draw_overlays(mut gizmos: Gizmos, sim: Res<Sim>, sel: Res<Selection>) {
         let def = sim.world.rules.def(e.def);
         let at = crate::view::drawn_at(&sim, e);
         let ring = crate::view::house(&sim, e).map_or(def.radius.to_f32(), |h| h.half().max_element());
-        gizmos.circle(flat(at), ring + 1.0, Color::srgb(0.3, 1.0, 0.4));
+        let green = Color::srgb(0.3, 1.0, 0.4);
+        if def.people.is_some() {
+            for one in sim.world.people_of(id) {
+                gizmos.circle(
+                    flat(crate::view::drawn_at(&sim, one)),
+                    sim.world.rules.def(one.def).radius.to_f32(),
+                    green,
+                );
+            }
+        } else {
+            gizmos.circle(flat(at), ring + 1.0, green);
+        }
         // What is still in line for it: a line through each place, in its order's colour.
         if e.owner == Some(sim.local) && (!e.steps.is_empty() || matches!(e.order, g2_sim::Order::Guard { .. })) {
             let mut from = at + Vec3::Y * 0.5;
@@ -1297,6 +1340,56 @@ mod tests {
         let gone = EntityId { index: 9, generation: 0 };
         assert_eq!(next_after(&ids, Some(gone)), Some(ids[0]), "selection isn't a collector: first");
         assert_eq!(next_after(&[], Some(ids[0])), None);
+    }
+
+    /// Who gets on a cycle is selected as it, and is himself again once he gets off.
+    #[test]
+    fn the_selection_follows_a_rider() {
+        use g2_sim::mission::{Campaign, Difficulty, Force, Goal, Mission, MissionId, Objective, Side};
+        use g2_sim::{Faction, PlayerId, Rules, World};
+        let (rules, me) = (g2_rules::rules(), PlayerId(0));
+        let id = |n: &str| rules.find(n).unwrap();
+        let forces = [
+            Force::new(0, id("GLA Command Center"), 60, 60),
+            Force::new(1, id("EU Command Center"), 340, 340),
+            Force::new(0, id("GLA Combat Cycle"), 200, 200),
+            Force::new(0, id("GLA Agent"), 206, 200),
+        ];
+        let side = |faction| Side { faction, credits: 0, ai: None, general: None, builds: None };
+        let mission = Mission {
+            campaign: Campaign::HalfPastZero,
+            key: "test",
+            name: "Test",
+            map: "Crater Ridge",
+            briefing: "",
+            sides: Box::leak(Box::new([side(Faction::Gla), side(Faction::Eu)])),
+            forces: Box::leak(Box::new(forces)),
+            objectives: Box::leak(Box::new([Objective { text: "", goal: Goal::Survive { ticks: 1_000_000 } }])),
+            triggers: &[],
+        };
+        let rules: &'static Rules = Box::leak(Box::new(Rules { missions: Box::leak(Box::new([mission])), ..*rules }));
+        let setup = rules.missions[0].setup(g2_rules::crater_ridge(), 1, None);
+        let mut world = World::with_mission(&setup, rules, MissionId(0), Difficulty::Normal);
+        world.step();
+        let bike = world.entities().find(|e| world.ridden(e)).unwrap().id;
+        let agent = world.entities().find(|e| e.def == id("GLA Agent")).unwrap().id;
+        let (mut sel, mut riders) = (vec![bike, agent], Vec::new());
+        follow_riders(&world, &mut sel, &mut riders);
+        assert_eq!(sel, [bike, agent]);
+        world.submit(me, CommandKind::Garrison { units: vec![agent], container: bike });
+        let mut go = |w: &mut g2_sim::World, sel: &mut Vec<EntityId>, until: &[EntityId]| {
+            for _ in 0..300 {
+                w.step();
+                follow_riders(w, sel, &mut riders);
+                if sel == until {
+                    return;
+                }
+            }
+            panic!("{sel:?}, not {until:?}");
+        };
+        go(&mut world, &mut sel, &[bike]);
+        world.submit(me, CommandKind::Evacuate { container: bike });
+        go(&mut world, &mut sel, &[agent]);
     }
 
     /// A camera ray aimed at a point lands on that point, on the high and low ground of an

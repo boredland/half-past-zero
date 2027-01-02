@@ -112,6 +112,7 @@ experience = [20, 20, 40, 60]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture", "flash_bangs"]
+learns = 15
 ropes = true
 other_weapon = { damage = 35, kind = "explosion", range = 175, min_range = 20, cooldown = 0.1, clip = { shots = 1, reload = 2 }, scatter = 4, outer = { damage = 10, radius = 40 }, shell = { radius = 10, arc = { heights = [50, 150], percent = [30, 70] }, speed = 120 }, empties = 10 }
 
@@ -447,6 +448,7 @@ ranks = { at = [20, 40, 80] }
 weapon = { damage = 15, kind = "small_arms", range = 100, cooldown = 1 }
 batch = 2
 abilities = ["capture"]
+learns = 4
 horde = { count = 5, radius = 30, rub_off = 60, rate = 150 }
 
 [[unit]]
@@ -751,7 +753,7 @@ experience = 0
 # minute with eleven workers. That decides more than any weapon how strong the side is ("Balance" in
 # docs/ZERO_HOUR.md).
 collector = { capacity = 75, load_time = 1.3, unload_time = 0.5 }
-builds = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market", "gla_tunnel", "gla_rocket_site", "gla_demo_trap", "gla_scud", "gla_cc"]
+builds = ["gla_stash", "gla_barracks", "gla_factory", "gla_tech_lab", "gla_black_market", "gla_tunnel", "gla_rocket_site", "gla_demo_trap", "gla_scud", "gla_cc", "gla_fake_cc", "gla_fake_barracks", "gla_fake_stash", "gla_fake_factory", "gla_fake_black_market"]
 abilities = ["clear_mines"]
 
 [[unit]]
@@ -771,6 +773,7 @@ experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture", "booby_trap"]
+learns = 12
 stealth_by = "camouflage"
 
 [[unit]]
@@ -806,10 +809,15 @@ sight = 200
 experience = 20
 weapon = { damage = 500, kind = "explosion", range = 12, cooldown = 1, suicidal = true }
 blast = { damage = 500, kind = "explosion", radius = 18, outer = { damage = 300, radius = 50 }, spares = "kin" }
+# src: the `DeathTypes` his blast needs.
+disarmed = "hurt"
 abilities = ["car_bomb"]
 
-# Ten people in one unit: fewer as it is hurt, and one more joins every half minute or so. Its
-# pistols do the damage of all ten; the rocks and bottles some throw are only drawn.
+# What its player selects and orders: ten people who go with it, each with a weapon of their own. Nobody sees it,
+# and its hit points are theirs together. Its weapon is what one of them does on average, for the computer to
+# reckon with, and how near it leads them; it is never fired.
+# src: `GLAInfantryAngryMobNexus`, its `SpawnBehavior` and `QueueProductionExitUpdate`, and the people's
+# `MobMemberSlavedUpdate`, `AngryMobWanderLocomotor` and `AngryMobPanicLocomotor`.
 
 [[unit]]
 id = "gla_mob"
@@ -824,11 +832,55 @@ radius = 12
 speed = 18
 sight = 150
 turns = 360
-regen = 3
-crowd = 10
+people = { count = 10, kinds = ["gla_mob_pistol", "gla_mob_rock", "gla_mob_molotov", "gla_mob_pistol", "gla_mob_rock", "gla_mob_molotov", "gla_mob_pistol"], first = 5, every = 5, back = 30, strays = 40, slow = 13, fast = 32, gives_up = 30 }
 experience = 5
-weapon = { damage = 100, kind = "molotov", range = 100, cooldown = 0.25, clip = { shots = 8, reload = 3 } }
+ranks = { at = [150, 450, 900] }
+weapon = { damage = 30, kind = "molotov", range = 90, cooldown = 1 }
 needs = ["gla_tech_lab"]
+
+# src: `GLAInfantryAngryMobPistol01`, `03` and `05`, which differ in looks alone.
+[[unit]]
+id = "gla_mob_pistol"
+name = "GLA Mob (Pistol)"
+faction = "gla"
+hp = 50
+armour = "infantry"
+resists = "infantry"
+cost = 100
+radius = 4
+speed = 20
+damaged_speed = 10
+turns = 500
+sight = 150
+experience = 5
+ranks = { at = [150, 450, 900] }
+weapon = { damage = 10, kind = "molotov", range = 100, cooldown = 0.25, clip = { shots = 8, reload = 3 } }
+
+[[unit]]
+id = "gla_mob_rock"
+name = "GLA Mob (Rock)"
+like = "gla_mob_pistol"
+# src: `GLAAngryMobRockProjectileWeapon`.
+weapon = { damage = 40, kind = "molotov", range = 100, cooldown = 0.5, aim = 0.5, shell = { radius = 1, arc = { heights = [10, 10], percent = [50, 90] }, speed = 130 } }
+
+[[unit]]
+id = "gla_mob_molotov"
+name = "GLA Mob (Petrol Bomb)"
+# Not `like` the others, who get rifles.
+faction = "gla"
+hp = 50
+armour = "infantry"
+resists = "infantry"
+cost = 100
+radius = 4
+speed = 20
+damaged_speed = 10
+turns = 500
+sight = 150
+experience = 5
+ranks = { at = [150, 450, 900] }
+# src: `GLAAngryMobMolotovCocktailProjectileWeapon`.
+weapon = { damage = 40, kind = "molotov", range = 100, min_range = 12, cooldown = 0.5, aim = 0.5, shell = { radius = 11, arc = { heights = [30, 30], percent = [50, 90] }, speed = 60 } }
 
 [[unit]]
 id = "gla_hijacker"
@@ -919,6 +971,8 @@ turret = 240
 experience = [25, 25, 50, 100]
 ranks = { at = [50, 75, 150] }
 weapon = { damage = 10, kind = "gatling", range = 150, cooldown = 0.2 }
+# src: `TransportContain` of `GLAVehicleTechnicalChassisOne`; nobody fires out.
+garrison = { capacity = 5, harm = 10 }
 # Each crate it finds is another gun (docs/RULES.md): a cannon, then rockets.
 salvage = [
   { weapon = { damage = 45, kind = "gatling", splash = 25, scatter_infantry = 10, range = 150, speed = 300, cooldown = 1 } },
@@ -1022,6 +1076,11 @@ experience = [50, 50, 100, 150]
 ranks = { at = [100, 150, 300] }
 weapon = { empties = 2, damage = 10, kind = "poison", splash = 10, range = 100, cooldown = 0.04, clip = { shots = 30, reload = 0.04 } }
 salvage = [{ percent = 125 }, { percent = 150, with = { upgrade = "anthrax_beta", percent = 125 } }]
+abilities = ["contaminate"]
+# src: `WeaponSetUpgrade`, `TriggeredBy = ... Upgrade_Veterancy_HEROIC`.
+masters = "anthrax_beta"
+# What is in the tank runs out: `ToxinShellWeapon`, which leaves `PoisonFieldSmall`.
+parting = { blast = { damage = 0, kind = "poison", radius = 0, cloud = { radius = 12, damage = 2, every = 0.5, kind = "poison", duration = 10 } } }
 
 [[unit]]
 id = "gla_gun_truck"
@@ -1074,7 +1133,80 @@ turns = 120
 within = 20
 experience = [50, 50, 100, 150]
 ranks = { at = [200, 400, 800] }
+# A Rebel's, who is on it as it leaves the factory. Those after it are the same cycle with somebody else.
+# src: `RiderChangeContain`, its `WEAPON_RIDER2` to `5` and its `ScuttleDelay`.
 weapon = { damage = 8, kind = "small_arms", range = 150, cooldown = 0.1, clip = { shots = 6, reload = 0.7 } }
+stealth_by = "camouflage"
+garrison = { capacity = 1 }
+payload = { unit = "gla_rebel", count = 1 }
+riders = { gla_rebel = "gla_cycle", gla_worker = "gla_cycle_worker", gla_rpg = "gla_cycle_rpg", gla_agent = "gla_cycle_agent", gla_terrorist = "gla_cycle_terrorist", gla_hijacker = "gla_cycle_hijacker", gla_saboteur = "gla_cycle_saboteur" }
+crumbles = 1.5
+
+[[unit]]
+id = "gla_cycle_worker"
+name = "GLA Combat Cycle (Worker)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_worker", count = 1 }
+drop = ["weapon", "stealth_by"]
+
+[[unit]]
+id = "gla_cycle_rpg"
+name = "GLA Combat Cycle (RPG Trooper)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_rpg", count = 1 }
+drop = ["stealth_by"]
+# src: `TunnelDefenderBikerRocketWeapon`, his own but for where he fires it from.
+weapon = "infantry_rocket"
+
+[[unit]]
+id = "gla_cycle_agent"
+name = "GLA Combat Cycle (Agent)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_agent", count = 1 }
+drop = ["stealth_by"]
+# src: `GLABikerKellSniperRifle`, a quarter faster than on foot; `UseRiderStealth`.
+weapon = { damage = 180, kind = "sniper", range = 225, cooldown = 0.75 }
+abilities = ["kill_crew"]
+stealth = true
+hides_after = 2
+
+[[unit]]
+id = "gla_cycle_terrorist"
+name = "GLA Combat Cycle (Terrorist)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_terrorist", count = 1 }
+drop = ["stealth_by"]
+# src: `CombatBikeTerroristGroundLocomotor`, `SuicideBikeBomb` and its `DeathTypes`.
+speed = 90
+damaged_speed = 68
+momentum = { gain = 68, damaged = 60, brakes = 60 }
+weapon = { damage = 700, kind = "explosion", range = 12, cooldown = 1, suicidal = true }
+blast = { damage = 700, kind = "explosion", radius = 20, outer = { damage = 100, radius = 50 }, spares = "kin" }
+disarmed = "hurt"
+
+[[unit]]
+id = "gla_cycle_hijacker"
+name = "GLA Combat Cycle (Hijacker)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_hijacker", count = 1 }
+drop = ["weapon", "stealth_by"]
+stealth = true
+hides_after = 0.5
+still = true
+
+[[unit]]
+id = "gla_cycle_saboteur"
+name = "GLA Combat Cycle (Saboteur)"
+like = "gla_cycle"
+body = [6, 17]
+payload = { unit = "gla_saboteur", count = 1 }
+drop = ["weapon", "stealth_by"]
+stealth = true
 
 [[unit]]
 id = "gla_radar_van"
@@ -1115,6 +1247,8 @@ sight = 200
 experience = 50
 garrison = { capacity = 8, fires = true, exit = 0.25 }
 wreck = "gla_bus_wreck"
+# src: `PercentDamageToPassengers` of `BattleBusSlowDeathBehavior`.
+wreck_harm = 50
 needs = ["gla_tech_lab"]
 # Plates on its sides, which stay on the wreck.
 salvage = [{ resists = "battle_bus_1" }, { resists = "battle_bus_2" }]
@@ -1141,7 +1275,7 @@ strikes_back = "never"
 weapon = { damage = 1000, kind = "explosion", range = 18, cooldown = 1, suicidal = true }
 blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 } }
 needs = ["gla_tech_lab"]
-abilities = ["bomb_disguise", "high_explosive", "bio_bomb"]
+abilities = ["bomb_disguise", "detonate_now", "high_explosive", "bio_bomb"]
 
 [[unit]]
 id = "gla_artillery"
@@ -1390,12 +1524,13 @@ ranks = { at = [1, 2, 3] }
 abilities = ["crew"]
 outdoors = true
 
-# The bomb truck's two other bombs.
+# The bomb truck's two other bombs, and both in one.
+# src: the `FireWeaponWhenDeadBehavior`s of `GLAVehicleBombTruck`; the bio bomb leaves `PoisonFieldMedium`.
 [[unit]]
 id = "gla_bomb_truck_he"
 name = "GLA Bomb Truck (High Explosive)"
 like = "gla_bomb_truck"
-abilities = ["bomb_disguise"]
+abilities = ["bomb_disguise", "detonate_now", "bio_bomb_too"]
 weapon = { damage = 2000, kind = "explosion", range = 18, cooldown = 1, suicidal = true }
 blast = { damage = 2000, kind = "explosion", radius = 50, outer = { damage = 200, radius = 85 } }
 
@@ -1403,8 +1538,16 @@ blast = { damage = 2000, kind = "explosion", radius = 50, outer = { damage = 200
 id = "gla_bomb_truck_bio"
 name = "GLA Bomb Truck (Bio)"
 like = "gla_bomb_truck"
-abilities = ["bomb_disguise"]
-blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 140, damage = 15, every = 0.5, kind = "poison", duration = 45 } }
+abilities = ["bomb_disguise", "detonate_now", "high_explosive_too"]
+blast = { damage = 1000, kind = "explosion", radius = 40, outer = { damage = 100, radius = 65 }, cloud = { radius = 80, damage = 2, every = 0.5, kind = "poison", duration = 30 } }
+
+[[unit]]
+id = "gla_bomb_truck_both"
+name = "GLA Bomb Truck (Both Bombs)"
+like = "gla_bomb_truck"
+abilities = ["bomb_disguise", "detonate_now"]
+weapon = { damage = 2000, kind = "explosion", range = 18, cooldown = 1, suicidal = true }
+blast = { damage = 2000, kind = "explosion", radius = 50, outer = { damage = 200, radius = 85 }, cloud = { radius = 80, damage = 2, every = 0.5, kind = "poison", duration = 30 } }
 
 # The drones that follow an EU vehicle (abilities.toml). `mends`: what they give it back a second.
 [[unit]]
@@ -1657,6 +1800,7 @@ experience = [15, 15, 30, 40]
 ranks = { at = [40, 60, 120] }
 weapon = "burst_rifle"
 abilities = ["capture"]
+learns = 12
 
 # The Tunnel Defender.
 [[unit]]
