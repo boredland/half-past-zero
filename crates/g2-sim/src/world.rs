@@ -3423,8 +3423,10 @@ impl World {
         if planned && (again || e.route.round != self.parked_key && (self.tick + id.index).is_multiple_of(15)) {
             planned = !obstructed(e.route.waypoints.last().map_or(stop, |w| w.at));
         }
-        // Pushed to where a railing is in its way, too.
-        if planned && (self.tick + id.index).is_multiple_of(15) {
+        // Pushed to where a railing is in its way, too, once it gets nowhere: who has just turned a corner has
+        // one close by, and would be sent back to it.
+        let held = e.vel == Vec2::ZERO || self.stuck_for(e) >= 15;
+        if planned && held && (self.tick + id.index).is_multiple_of(15) {
             let grid = self.grid_of(self.rules.def(def)).0;
             planned = !e.route.waypoints.last().is_some_and(|&next| grid.fenced(here, next));
         }
