@@ -292,6 +292,7 @@ cooldown = 30
 needs = "longbow_pods"
 
 # Let go right above it; the fall is ours.
+# Each transport's own, bought once. src: `Upgrade_HelixNapalmBomb`.
 [napalm_bomb]
 name = "Napalm Bomb"
 kind = "salvo"
@@ -299,7 +300,7 @@ range = 10
 speed = 10
 blast = { damage = 75, kind = "explosion", radius = 5, outer = { damage = 40, radius = 30 }, spares = "kin", cloud = { radius = 90, damage = 100, every = 0.5, delay = 0.8, swells = 3, duration = 6, kind = "flame" } }
 cooldown = 10
-needs = "helix_bomb"
+bought = { cost = 800, takes = 20 }
 
 # Critical Mass's.
 [nuke_bomb]
@@ -309,7 +310,7 @@ range = 10
 speed = 10
 blast = { damage = 300, kind = "explosion", radius = 50, outer = { damage = 50, radius = 60 }, spares = "kin", cloud = { radius = 50, damage = 15, every = 0.75, kind = "radiation", duration = 30 } }
 cooldown = 10
-needs = "helix_bomb"
+bought = { cost = 800, takes = 20 }
 
 [transport_gatling]
 name = "Gatling Gun"
